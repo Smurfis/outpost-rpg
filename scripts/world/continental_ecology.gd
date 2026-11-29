@@ -36,6 +36,25 @@ func _retire(key: Vector2i) -> void:
 	parent.queue_free()
 	columns.erase(key)
 
+func _prune_unloaded() -> void:
+	# An ecology column may outlive a vertical section when the hero moves
+	# uphill or the stream reaches capacity. Retire any unsupported prop
+	# and retry its deterministic candidate when physical ground returns.
+	for key: Vector2i in columns.keys():
+		var entry: Dictionary = columns[key]
+		var parent: Node3D = entry.root
+		var pending: Array = entry.pending
+		for node in parent.get_children():
+			var at: Vector3 = node.global_position
+			var floor_cell := Vector3i(floori(at.x),floori(at.y)-1,floori(at.z))
+			var section := STORE.section_of(floor_cell)
+			if mainland.stream.is_physics_ready(section) and mainland.stream.streamer.world.voxels.voxel_at(floor_cell)!=STORE.AIR: continue
+			_remember(node)
+			var id := str(node.get_meta("natural_id"))
+			pending.append({"id":id,"position":at-Vector3.UP*0.02,"kind":node.kind,"species":node.environment_tree_species,"size":node.environment_size})
+			parent.remove_child(node)
+			node.queue_free()
+
 func _restore(node: Node,id: String) -> void:
 	if not history.has(id): return
 	var state: Dictionary = history[id]
@@ -98,6 +117,7 @@ func tick(hero: CharacterBody3D) -> void:
 			ordered.append(key)
 	for key: Vector2i in columns.keys():
 		if not wanted.has(key): _retire(key)
+	_prune_unloaded()
 	ordered.sort_custom(func(a: Vector2i,b: Vector2i)->bool: return a.distance_squared_to(center)<b.distance_squared_to(center))
 	# Build candidates once per column; next ticks allocate real resources.
 	for key: Vector2i in ordered:
