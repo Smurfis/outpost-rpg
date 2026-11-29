@@ -30,6 +30,7 @@ jobs:
           grep -q 'EXPANSION WORLD READY' mobile-world.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . res://scenes/expansion_dwarven_preview.tscn --quit-after 10 2>&1 | tee dwarven.log
           grep -q 'DWARVEN DESCENT READY' dwarven.log
+          grep -q 'DWARVEN CITY LINK READY' dwarven.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/city_lab_dungeon_connectors.gd 2>&1 | tee connectors.log
           grep -q 'CONNECTOR LAB RESULT: 0 failures' connectors.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/city_lab_dungeon_sector.gd 2>&1 | tee sectors.log
