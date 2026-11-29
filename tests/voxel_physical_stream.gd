@@ -20,7 +20,8 @@ func _wait_ready(stream,section: Vector3i) -> bool:
 func _run() -> void:
 	var stream := STREAM.new()
 	root.add_child(stream)
-	stream.configure(64012)
+	var save_path := "user://physical-section-%d.json" % Time.get_ticks_usec()
+	check(stream.configure(64012,save_path),"Fresh isolated journal configuration failed")
 	var h: int = stream.streamer.world.terrain.column(4,4).height
 	var section := Vector3i(0,(h-1)>>4,0)
 	var key := STORE.section_key(section.x,section.y,section.z)
@@ -64,6 +65,7 @@ func _run() -> void:
 	check(not stream.request_edit(edit_position,1),"An occupied section accepted a staged edit")
 	check(stream.set_actor_sections([]),"Could not release actor retention")
 	check(stream.request_edit(edit_position,1),"Safe interior staged edit was rejected")
+	check(not stream.save_edits(),"In-flight edit was saved before publication")
 	check(stream.streamer.world.voxels.voxel_at(edit_position)==STORE.AIR,"Staged edit changed occupancy before publication")
 	check(not stream.set_actor_sections([section]),"Actor entered while staged edit was pending")
 	check(await _wait_ready(stream,section),"Staged edit did not publish")
@@ -73,9 +75,30 @@ func _run() -> void:
 	check(stream.streamer.world.voxels.voxel_at(edit_position)==1 and not hit.is_empty() and absf(hit.position.y-float(h))<0.01,"Staged occupancy and collision did not agree after commit")
 	var boundary := Vector3i(0,h-1,4)
 	check(not stream.request_edit(boundary,0),"Unsafe cross-section edit was accepted")
+	check(stream.request_edit(edit_position,STORE.AIR),"Persistent removal was rejected")
+	check(await _wait_ready(stream,section),"Persistent removal did not publish")
+	check(stream.journal_dirty and stream.save_edits() and not stream.journal_dirty,"Published edit was not saved")
+	var saved := FileAccess.get_file_as_string(save_path)
 	check(stream.hide_section(section),"Released section did not unload")
 	print("VOXEL PHYSICAL STREAM max worker mesh ms: %.2f | main-thread publication ms: %.2f" % [stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0])
 	stream.queue_free()
+	await process_frame
+	var restored := STREAM.new()
+	root.add_child(restored)
+	check(restored.configure(64012,save_path),"Saved journal did not load")
+	check(restored.show_section(section),"Reloaded section request failed")
+	check(await _wait_ready(restored,section),"Reloaded section did not publish")
+	await physics_frame
+	await physics_frame
+	hit = root.world_3d.direct_space_state.intersect_ray(query)
+	check(restored.streamer.world.voxels.voxel_at(edit_position)==STORE.AIR and (hit.is_empty() or hit.position.y<float(h)-0.5),"Reloaded voxel and collision disagree")
+	restored.queue_free()
+	await process_frame
+	var wrong_world := STREAM.new()
+	root.add_child(wrong_world)
+	check(not wrong_world.configure(64013,save_path),"Wrong world identity was accepted")
+	check(FileAccess.get_file_as_string(save_path)==saved,"Wrong-world load modified the journal")
+	wrong_world.queue_free()
 	await process_frame
 	print("VOXEL PHYSICAL STREAM RESULT: %d failures" % failures)
 	quit(0 if failures==0 else 1)

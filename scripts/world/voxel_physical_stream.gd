@@ -6,6 +6,7 @@ const STREAMER = preload("res://scripts/world/voxel_section_streamer.gd")
 const PUBLISHER = preload("res://scripts/world/voxel_section_publication.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
 const MAX_VISIBLE := 32
 var streamer: Node
@@ -27,19 +28,47 @@ var mesh_result: Dictionary = {}
 var mesh_busy := false
 var mesh_stopping := false
 var staged_edit: Dictionary = {}
+var journal_path := ""
+var journal_seed := 0
+var journal_generator_version := 1
+var journal_dirty := false
 signal edit_published(position: Vector3i, material_id: int)
 
-func configure(seed_value: int) -> void:
+## Optional journal must be a separate user:// file. A malformed or mismatched
+## record fails closed before any section or collider is published.
+func configure(seed_value: int, save_path: String = "", generator_version: int = 1) -> bool:
 	assert(not initialized)
+	if (not save_path.is_empty() and not save_path.begins_with("user://")) or generator_version < 1: return false
 	streamer = STREAMER.new()
 	add_child(streamer)
 	streamer.configure(seed_value)
+	journal_path = save_path
+	journal_seed = seed_value
+	journal_generator_version = generator_version
+	journal_dirty = false
+	if not save_path.is_empty() and (FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak")):
+		var loaded: Dictionary = JOURNAL.load_into(save_path,streamer.world.voxels,seed_value,generator_version)
+		if not loaded.get("ok",false):
+			streamer.stop()
+			remove_child(streamer)
+			streamer.queue_free()
+			push_warning("Physical voxel journal rejected: %s" % str(loaded.get("reason","invalid")))
+			return false
 	publisher = PUBLISHER.new()
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
 	add_child(publisher)
 	mesh_stopping = false
 	mesh_thread.start(_mesh_work)
 	initialized = true
+	return true
+
+## Explicit checkpoint. An in-flight edit is never saved halfway through its
+## publication. A failed write leaves the running edit dirty and retriable.
+func save_edits() -> bool:
+	if not initialized or journal_path.is_empty() or not staged_edit.is_empty(): return false
+	if not JOURNAL.save(journal_path,streamer.world.voxels,journal_seed,journal_generator_version): return false
+	journal_dirty = false
+	return true
 
 func show_section(section: Vector3i, priority: int = 0) -> bool:
 	if not initialized: return false
@@ -153,6 +182,7 @@ func _physics_process(_delta: float) -> void:
 					var applied: bool = streamer.world.voxels.set_edit(edit.position,int(edit.material))
 					assert(applied)
 					streamer.world.voxels.dirty.erase(key)
+					journal_dirty = true
 					staged_edit.clear()
 				pending_meshes.erase(key)
 				if not edit.is_empty(): edit_published.emit(edit.position,int(edit.material))
