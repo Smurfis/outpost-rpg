@@ -71,6 +71,10 @@ func _open_post(blueprint: CITY,p: Vector2i,wide: bool) -> bool:
 
 func _add_occupation_posts(blueprint: CITY,streets: Array[Vector2i],offset: Vector3i,seed_value: int,encounters: Array[Dictionary]) -> void:
 	var used: Array[Vector2i]=[]
+	var occupied: Dictionary={}
+	for marker: Dictionary in encounters:
+		var local: Vector3i=marker.position-offset
+		occupied[Vector2i(local.x,local.z)]=true
 	# Explicit occupation posts, not reclassification of ordinary buildings.
 	var roles: Array[String]=["gatehouse","temple","plaza","outdoor_patrol"]
 	for index in roles.size():
@@ -82,7 +86,7 @@ func _add_occupation_posts(blueprint: CITY,streets: Array[Vector2i],offset: Vect
 			for x in range(2,CITY.SIZE-2):
 				var p:=Vector2i(x,z)
 				if p.distance_squared_to(wanted)>144 or not _open_post(blueprint,p,role=="outdoor_patrol"): continue
-				if streets.has(p): continue
+				if streets.has(p) or occupied.has(p): continue
 				var separated:=true
 				for other in used:
 					if p.distance_squared_to(other)<36: separated=false
