@@ -5,6 +5,7 @@ extends Node3D
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
+const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
 const SEA := -2.82
@@ -13,6 +14,7 @@ var terrain: Node
 var game: Node
 var source: DATA
 var stream
+var ecology
 var initialized := false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
@@ -30,6 +32,11 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	stream = STREAM.new()
 	add_child(stream)
 	initialized = stream.configure(seed_value,JOURNAL,2,DATA.OUTPOST_PROFILE)
+	if initialized:
+		ecology = ECOLOGY.new()
+		ecology.name = "MainlandEcology"
+		add_child(ecology)
+		ecology.configure(self,game)
 	return initialized
 
 func contains(x: float,z: float) -> bool:
@@ -196,6 +203,7 @@ func _physics_process(delta: float) -> void:
 		clock = 0.0
 		_plan_window(at)
 	_sync_water()
+	if not pending_teleport.is_finite(): ecology.tick(game.hero)
 	if pending_teleport.is_finite():
 		var target := pending_teleport
 		var required := _collect(target,target)
@@ -203,6 +211,7 @@ func _physics_process(delta: float) -> void:
 			var held: Array[Vector3i] = []
 			for section: Vector3i in required.values(): held.append(section)
 			if stream.set_actor_sections(held):
+				ecology.clear()
 				game.hero.global_position = target
 				game.hero.velocity = Vector3.ZERO
 				game.hero.knockback_velocity = Vector3.ZERO
