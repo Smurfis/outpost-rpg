@@ -56,24 +56,46 @@ func build_data(store: Store, section: Vector3i) -> Dictionary:
 	return build_data_xyz(store, section.x, section.y, section.z)
 
 func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=false) -> Dictionary:
-	var quads: Array = []
-	var exposed := 0
-	var voxels := _padded(store,sx,sy,sz,city_view)
+	var occupancy_started:=Time.get_ticks_usec()
+	var voxels:=_padded(store,sx,sy,sz,city_view)
+	var occupancy_usec:=Time.get_ticks_usec()-occupancy_started
+	var greedy_started:=Time.get_ticks_usec()
+	var geometry:=_greedy(voxels)
+	var quads: Array=geometry.quads
+	var exposed: int=geometry.exposed
+	var greedy_usec:=Time.get_ticks_usec()-greedy_started
+	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz],"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec}
+	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
+		result["visibility"]=VISIBILITY.analyze(voxels,store.generated.has(Store.section_key(sx,sy,sz)))
+	return result
+
+# The same face/plane/row order as the reference. A flat padded index
+# advances by precomputed strides instead of allocating Vector3i per cell.
+func _greedy(voxels: PackedByteArray) -> Dictionary:
+	var quads: Array=[]
+	var exposed:=0
+	var mask:=PackedInt32Array()
+	mask.resize(Store.SIZE*Store.SIZE)
 	for face in 6:
-		var normal: Vector3i = NORMALS[face]
-		var offset := normal.x+normal.y*PLANE+normal.z*PAD
+		var normal: Vector3i=NORMALS[face]
+		var offset:=normal.x+normal.y*PLANE+normal.z*PAD
+		var plane_stride:=1 if face<2 else PLANE if face<4 else PAD
+		var u_stride:=PAD if face<2 else 1
+		var v_stride:=PAD if face>=2 and face<4 else PLANE
 		for plane in Store.SIZE:
-			var mask := PackedInt32Array()
-			mask.resize(Store.SIZE * Store.SIZE)
+			mask.fill(Store.AIR)
+			var plane_base:=PLANE+PAD+1+plane*plane_stride
+			var has_faces:=false
 			for v in Store.SIZE:
+				var index:=plane_base+v*v_stride
 				for u in Store.SIZE:
-					var local := _local(face, plane, u, v)
-					var index := (local.y+1)*PLANE+(local.z+1)*PAD+local.x+1
-					var material_id := int(voxels[index])
-					if material_id == Store.AIR or voxels[index+offset] != Store.AIR:
-						continue
-					mask[v * Store.SIZE + u] = material_id
-					exposed += 1
+					var material_id:=int(voxels[index])
+					if material_id!=Store.AIR and voxels[index+offset]==Store.AIR:
+						mask[v*Store.SIZE+u]=material_id
+						exposed+=1
+						has_faces=true
+					index+=u_stride
+			if not has_faces: continue
 			for v in Store.SIZE:
 				for u in Store.SIZE:
 					var material_id := mask[v * Store.SIZE + u]
@@ -97,10 +119,7 @@ func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=fals
 							mask[(v + dv) * Store.SIZE + u + du] = Store.AIR
 					# Existing city mesher uses zero-based material palette IDs.
 					quads.append([Vector3i(face, plane, material_id - 1), u, v, width, height])
-	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz]}
-	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
-		result["visibility"]=VISIBILITY.analyze(voxels,store.generated.has(Store.section_key(sx,sy,sz)))
-	return result
+	return {"quads":quads,"exposed":exposed}
 
 func publish_mesh(data: Dictionary, architecture: String = "") -> ArrayMesh:
 	if (data["quads"] as Array).is_empty():

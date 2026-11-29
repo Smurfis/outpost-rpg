@@ -23,6 +23,9 @@ var published_frames: Dictionary = {}
 var revision_counter := 0
 var initialized := false
 var max_mesh_usec := 0
+var max_occupancy_usec := 0
+var max_greedy_usec := 0
+var max_array_usec := 0
 var max_publication_usec := 0
 var mesh_mutex := Mutex.new()
 var mesh_wake := Semaphore.new()
@@ -294,6 +297,9 @@ func _physics_process(_delta: float) -> void:
 	if not result.is_empty():
 		var key: String = result.key
 		max_mesh_usec = maxi(max_mesh_usec,int(result.usec))
+		max_occupancy_usec=maxi(max_occupancy_usec,int(result.get("occupancy_usec",0)))
+		max_greedy_usec=maxi(max_greedy_usec,int(result.get("greedy_usec",0)))
+		max_array_usec=maxi(max_array_usec,int(result.get("array_usec",0)))
 		if visible_sections.has(key) and int(versions.get(key,-1)) == int(result.revision):
 			var started := Time.get_ticks_usec()
 			var transaction := int(result.get("transaction",0))
@@ -364,10 +370,16 @@ func _mesh_work() -> void:
 		var section: Vector3i=job.section
 		if job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
 			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true)
+		var occupancy_usec: int=data.occupancy_usec
+		var greedy_usec: int=data.greedy_usec
+		if data.has("city_view"):
+			occupancy_usec+=int(data.city_view.occupancy_usec)
+			greedy_usec+=int(data.city_view.greedy_usec)
+		var array_started:=Time.get_ticks_usec()
 		if job.get("packed",false):
 			mesher.prepare_render_arrays(data,str(job.architecture))
 			if data.has("city_view"): mesher.prepare_render_arrays(data.city_view,str(job.architecture))
-		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started}
+		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started,"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec,"array_usec":Time.get_ticks_usec()-array_started if job.get("packed",false) else 0}
 		mesh_mutex.lock()
 		mesh_result = result
 		mesh_mutex.unlock()

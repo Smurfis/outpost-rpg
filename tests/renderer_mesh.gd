@@ -30,6 +30,50 @@ func reference(store: STORE,s: Vector3i,cut: bool) -> PackedByteArray:
 				out[(y+1)*324+(z+1)*18+x+1]=store.voxel_at_xyz(gx,gy,gz)
 	return out
 
+# Original coordinate-vector implementation retained only as independent oracle.
+func reference_greedy(voxels: PackedByteArray) -> Dictionary:
+	var quads: Array = []
+	var exposed := 0
+	for face in 6:
+		var normal: Vector3i = CITY.NORMALS[face]
+		var offset := normal.x+normal.y*324+normal.z*18
+		for plane in STORE.SIZE:
+			var mask := PackedInt32Array()
+			mask.resize(STORE.SIZE * STORE.SIZE)
+			for v in STORE.SIZE:
+				for u in STORE.SIZE:
+					var local := MESHER._local(face, plane, u, v)
+					var index := (local.y+1)*324+(local.z+1)*18+local.x+1
+					var material_id := int(voxels[index])
+					if material_id == STORE.AIR or voxels[index+offset] != STORE.AIR:
+						continue
+					mask[v * STORE.SIZE + u] = material_id
+					exposed += 1
+			for v in STORE.SIZE:
+				for u in STORE.SIZE:
+					var material_id := mask[v * STORE.SIZE + u]
+					if material_id == STORE.AIR:
+						continue
+					var width := 1
+					while u + width < STORE.SIZE and mask[v * STORE.SIZE + u + width] == material_id:
+						width += 1
+					var height := 1
+					while v + height < STORE.SIZE:
+						var full := true
+						for du in width:
+							if mask[(v + height) * STORE.SIZE + u + du] != material_id:
+								full = false
+								break
+						if not full:
+							break
+						height += 1
+					for dv in height:
+						for du in width:
+							mask[(v + dv) * STORE.SIZE + u + du] = STORE.AIR
+					# Existing city mesher uses zero-based material palette IDs.
+					quads.append([Vector3i(face, plane, material_id - 1), u, v, width, height])
+	return {"quads":quads,"exposed":exposed}
+
 func _run() -> void:
 	var store := STORE.new()
 	var s := Vector3i(-3,-2,4)
@@ -62,6 +106,29 @@ func _run() -> void:
 	for i in 20: mesher._padded(store,s.x,s.y,s.z,false)
 	var new_us := Time.get_ticks_usec()-start
 	print("SLAB BENCHMARK old/new us per section: %.1f / %.1f" % [old_us/20.0,new_us/20.0])
+	for cut: bool in [false,true]:
+		var padded:=mesher._padded(store,s.x,s.y,s.z,cut)
+		check(mesher._greedy(padded)==reference_greedy(padded),"Greedy geometry parity cut=%s" % cut)
+	var empty:=PackedByteArray()
+	empty.resize(5832)
+	check(mesher._greedy(empty)==reference_greedy(empty),"Empty section parity")
+	empty.fill(1)
+	check(mesher._greedy(empty)==reference_greedy(empty),"Buried solid parity")
+	# Uniform solid interior with air neighbors, exercises all six directions.
+	var solid:=PackedByteArray()
+	solid.resize(5832)
+	for y in 16:
+		for z in 16:
+			for x in 16: solid[(y+1)*324+(z+1)*18+x+1]=2
+	check(mesher._greedy(solid)==reference_greedy(solid),"Solid seam parity")
+	var sample:=mesher._padded(store,s.x,s.y,s.z,false)
+	start=Time.get_ticks_usec()
+	for i in 10: reference_greedy(sample)
+	old_us=Time.get_ticks_usec()-start
+	start=Time.get_ticks_usec()
+	for i in 10: mesher._greedy(sample)
+	new_us=Time.get_ticks_usec()-start
+	print("GREEDY BENCHMARK old/new us per section: %.1f / %.1f" % [old_us/10.0,new_us/10.0])
 	# All 256 AO signatures, both diagonals, all six normals, varied UV2 profiles.
 	var quads: Array = []
 	for face in 6:

@@ -34,6 +34,8 @@ func _run() -> void:
 		quit(1)
 		return
 	check(stream.set_actor_sections([section]),"Published section could not be retained")
+	check(stream.max_occupancy_usec>0 and stream.max_greedy_usec>0,"Worker stage timings missing")
+	if OS.get_environment("OUTPOST_PACKED_MESH")=="1": check(stream.max_array_usec>0,"Packed stage timing missing")
 	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
 		var resident: Node3D=stream.publisher.residents[key]
 		check(resident.has_meta("physical_visibility"),"Live worker visibility metadata missing")

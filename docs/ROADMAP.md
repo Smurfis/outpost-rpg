@@ -99,3 +99,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Adaptive graphics/profile CI passed at 43167c3. Added actual shadow-enabled cutaway raster comparison for both software graphics backends. Latest validation pending.
 
 - Added isolated Vulkan AABB visibility compute experiment with CPU fallback and parity/timing fixture; not integrated into live rendering or physics. Native C++ and GPU-driven submission still research gates.
+
+- Optimised greedy face-mask traversal (flat strides/reused mask/skip empty planes) and added per-stage worker peak diagnostics plus independent old-path parity and timing tests. Native C++ gated on live profiling. CI pending.
