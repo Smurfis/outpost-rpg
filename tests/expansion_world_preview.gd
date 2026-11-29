@@ -3,6 +3,8 @@ const Data = preload("res://scripts/world/expansion_terrain_data.gd")
 const Builder = preload("res://scripts/world/expansion_chunk_mesh.gd")
 const Mesher = preload("res://scripts/world/city_lab_mesher.gd")
 const World = preload("res://scripts/world/expansion_world_preview.gd")
+const Atlas = preload("res://scripts/world/expansion_atlas.gd")
+const Dwarven = preload("res://scripts/world/expansion_dwarven_preview.gd")
 var failures := 0
 
 func check(ok: bool,message: String) -> void:
@@ -54,8 +56,21 @@ func _run() -> void:
 	check(absf(world.local_position.x)<64.0 and absf(world.local_position.y)<64.0,"origin shift failed")
 	world._open_atlas()
 	await process_frame
-	check(world.get_child_count()>0,"atlas opening")
+	var atlas_found := false
+	for child in world.get_children():
+		if child is Atlas:
+			atlas_found = child.picture.texture != null
+	check(atlas_found,"atlas did not produce its map texture")
 	world.queue_free()
+	await process_frame
+	var dwarven := Dwarven.new()
+	root.add_child(dwarven)
+	dwarven.set_process(false)
+	check(dwarven.city_linked,"dwarven preview did not connect its WFC city")
+	for i in range(dwarven.descent_length,dwarven.route.size()):
+		var delta: Vector3i = dwarven.route[i]-dwarven.route[i-1]
+		check(absi(delta.x)+absi(delta.z)==1 and absi(delta.y)<=1,"dwarven street connection has a gap or steep step")
+	dwarven.queue_free()
 	await process_frame
 	print("EXPANSION PREVIEW RESULT: %d failures" % failures)
 	quit(0 if failures==0 else 1)
