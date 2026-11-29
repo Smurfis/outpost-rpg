@@ -196,6 +196,9 @@ func _build_ui() -> void:
 	underground_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	underground_view.offset_bottom=-64
 	underground_view.setup(service)
+	if GM.enabled():
+		underground_view.mouse_filter=Control.MOUSE_FILTER_STOP
+		underground_view.gui_input.connect(_underground_gm_input)
 	var floor_buttons:=HBoxContainer.new()
 	underground_panel.add_child(floor_buttons)
 	floor_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -411,6 +414,20 @@ func _canvas_input(event: InputEvent) -> void:
 		else: pan(event.position - old)
 		fingers[event.index] = event.position
 	map_art.accept_event()
+
+func _underground_gm_input(event: InputEvent) -> void:
+	if not GM.enabled() or not gm_teleport or not is_open() or not service.underground_active(): return
+	var point:=Vector2.INF
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and event.device!=-1: point=event.position
+	elif event is InputEventScreenTouch and not event.pressed: point=event.position
+	if not point.is_finite(): return
+	var at: Vector3=underground_view.destination_at(point)
+	if not at.is_finite(): return
+	var world: Variant=service.biome.continental_world
+	if world.queue_teleport(at):
+		game.hud.toast("Preparing explored underground floor.")
+		close_map()
+	underground_view.accept_event()
 
 func gm_teleport_at(point: Vector2) -> bool:
 	if not GM.enabled() or not gm_teleport or not is_open() or not service.in_overworld() or service.underground_active(): return false
