@@ -2,6 +2,14 @@
 
 Read this register and [ROADMAP.md](ROADMAP.md) at the beginning of each development session and update them before ending. Technical baseline and measurements: [WORLD_ENGINE_CONSOLIDATION.md](WORLD_ENGINE_CONSOLIDATION.md).
 
+## 29 November 2026 — mainland relief and natural population increment
+
+- New deterministic coastal profile `outpost_coastal_v2` introduces continuous hills, valleys, ridges, mountain relief and dune crests. Versioned progress, dungeon, map and terrain edit files isolate v2 from v1; original lab profile remains available. New forest terrain uses its own natural material.
+- A pure per-column ecology planner selects tree species/size, woodland clusters, gatherable undergrowth, ores and rocks. The live ecology controller creates existing RPG resource nodes only after their supporting voxel collision is published. It checks occupancy, raycast support, placement and player clearance; keeps at most nine columns, with at most 16 candidates each, and creates at most one resource per tick. Unsupported props are retired. Harvest state is retained across streaming within a bounded in-memory history, not persisted across restarts.
+- Tests cover deterministic population, ownership, supported ground, biome constraints and revised live spawn requirement. Runtime and visuals have not been verified. The GitHub connector's workflow lookup only returns pull-request runs, so absence of results is not evidence that push CI passed or failed.
+- Parallel work: keep this branch as integration owner. Separate branches for Goblin faction assets/AI, terrain-adaptive WFC plan generation and distant visual LOD. Do not edit shared `game.gd`, `player.gd`, `voxel_biome.gd`, `outpost_continental_world.gd` or physical streaming/publication scripts from those branches. Each agent should deliver focused tests, documented interface, pushed SHA and known limits. No merges to release branches. Reconcile through integration review.
+- Remaining: verify actual live traversal, fix any regressions, profile woodland cost, improve terrain transitions and distant rendering, connect terrain-aware settlements and animated Goblins, complete shared NPC navigation and edit transactions.
+
 ## 29 November 2026 — remote continuation after desktop playtest
 
 **User-observed failures:** the original experimental city looked like an isolated/floating terrain slab, appeared suddenly with substantial lag after a teleport, initially lacked reliable collision, had placeholder green box inhabitants, visually inconsistent building/terrain materials and a strange central keep. It was absent from the shared map on tested devices. The continuous continent had not been integrated. These are reported observations, not new remote graphical captures.
