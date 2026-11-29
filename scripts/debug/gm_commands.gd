@@ -2,6 +2,7 @@ extends RefCounted
 ## Local developer console, disabled by default. This is not multiplayer authorization.
 const MAX_TELEPORT: float = 380.0
 const MAX_GIVE: int = 99
+const SECTION_GRAPH = preload("res://scripts/world/renderer_section_graph.gd")
 const FRAME_SAMPLER = preload("res://scripts/debug/renderer_frame_sampler.gd")
 const RENDERER_PROBE = preload("res://scripts/debug/renderer_probe.gd")
 const OVERLORD = preload("res://scripts/creatures/gm_abyssal_overlord.gd")
@@ -275,4 +276,26 @@ static func _visibility_report(game: Node) -> String:
 			if row!=63: all_open=false
 		if all_open: open+=1
 		else: limited+=1
-	return "Visibility diagnostic only | complete %d | fully open %d | limited %d | unknown %d | no culling applied" % [complete,open,limited,unknown]
+	var records: Dictionary={}
+	for key: String in publisher.residents:
+		var parts:=key.split(":")
+		if parts.size()!=3: continue
+		var section:=Vector3i(int(parts[0]),int(parts[1]),int(parts[2]))
+		var node: Node3D=publisher.residents[key]
+		var record: Dictionary={}
+		# Ordinary shader-cutaway geometry can expose holes not represented
+		# by physical occupancy. Treat it, stale and missing metadata as open.
+		if not world.stream.pending_meshes.has(key) and publisher.city_view_active and node.has_meta("has_city_view"):
+			record=node.get_meta("city_visibility",{})
+		elif not world.is_underground(game.hero.global_position) and not world.stream.pending_meshes.has(key):
+			record=node.get_meta("physical_visibility",{})
+		records[section]=record
+	var seeds: Array[Vector3i]=[]
+	var camera:=game.get_viewport().get_camera_3d()
+	if camera!=null:
+		var p:=camera.global_position
+		seeds.append(Vector3i(floori(p.x)>>4,floori(p.y)>>4,floori(p.z)>>4))
+	var started:=Time.get_ticks_usec()
+	var graph:=SECTION_GRAPH.traverse(records,seeds)
+	var elapsed:=Time.get_ticks_usec()-started
+	return "Visibility diagnostic only | complete %d | fully open %d | limited %d | unknown %d | graph candidates %d/%d (%dus) | no graph culling applied" % [complete,open,limited,unknown,records.size()-graph.visible.size(),records.size(),elapsed]

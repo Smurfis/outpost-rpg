@@ -103,3 +103,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Optimised greedy face-mask traversal (flat strides/reused mask/skip empty planes) and added per-stage worker peak diagnostics plus independent old-path parity and timing tests. Native C++ gated on live profiling. CI pending.
 
 - Greedy traversal CI passed at bff331a (7.73 to 4.31ms isolated greedy stage). Added opt-in desktop automatic API selection using isolated raster startup probes, timeout and GL fallback; defaults unchanged. CI pending.
+
+- Added bounded section connectivity traversal and live .visibility candidate diagnostics, with boundary/camera seeds and unknown/budget fail-open. No live graph hiding pending orthographic camera/picking/shadow evidence.
