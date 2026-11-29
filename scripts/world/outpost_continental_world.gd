@@ -62,6 +62,17 @@ func map_cell_at(x: int,z: int) -> Dictionary:
 func underground_region(at: Vector3) -> bool:
 	return source.profile==DATA.UNDERGROUND_PROFILE and DATA.UNDERGROUND.intersects(floori(at.x)>>4,floori(at.y)>>4,floori(at.z)>>4)
 
+func is_underground(at: Vector3) -> bool:
+	return initialized and active_overworld() and underground_region(at) and at.y<surface_y_at(at.x,at.z)-3.0
+
+func update_cutaway(at: Vector3) -> bool:
+	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
+	var enabled:=is_underground(at)
+	var material: ShaderMaterial=stream.publisher.material
+	material.set_shader_parameter("underground_cutaway",enabled)
+	if enabled: material.set_shader_parameter("cutaway_y",floorf(at.y+0.15)+1.45)
+	return enabled
+
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
 
