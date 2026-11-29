@@ -11,6 +11,8 @@ const SOLID = preload("res://scripts/interaction/resource_collision.gd")
 @export_range(0.0, 20.0, 0.05) var collision_width: float = 0.0
 @export_range(0.1, 2.0, 0.05) var tree_trunk_width: float = 0.65
 @export_range(1.8, 4.0, 0.05) var tree_canopy_clearance: float = 2.05
+var environment_size := 1.0
+var environment_tree_species := -1
 var resource_body: StaticBody3D
 var _harvest_tween: Tween
 var _mesh_scales: Dictionary = {}
@@ -61,6 +63,14 @@ func setup(resource_type: String, count: int = 1) -> void:
 					bundled.position += Vector3(-0.8 if i == 1 else 0.8, 0, 0.65)
 					bundled.scale *= 0.72
 					add_child(bundled)
+	# Mainland vegetation uses the same art, collision and picking as the RPG.
+	# Scale individual art before bounds/pick shapes, never the physics root.
+	if not is_equal_approx(environment_size,1.0):
+		for child in get_children():
+			if child is MeshInstance3D:
+				child.position *= environment_size
+				child.scale *= environment_size
+		if kind == "wood": tree_canopy_clearance *= environment_size
 	max_hits = (3 if kind in ["wood", "stone", "iron", "coal", "clay", "shrimp"] else 2) * bundle_count
 	hits_left = max_hits
 	recovery = 28.0 if kind in ["iron", "coal", "herbs"] else 18.0
@@ -91,7 +101,8 @@ func _model(id: String, size_factor: Vector3) -> void:
 		if id == "oak_tree":
 			# Deterministic species based on world position. Harvesting remains
 			# handled by this resource node; only the mesh/material changes.
-			model = FOLIAGE.tree(FOLIAGE.species_at(global_position.x, global_position.z),
+			var species := environment_tree_species if environment_tree_species >= 0 else FOLIAGE.species_at(global_position.x, global_position.z)
+			model = FOLIAGE.tree(species,
 				posmod(roundi(global_position.x * 7.0 + global_position.z * 11.0), 3))
 		elif id == "rock_deposit":
 			model = VOXEL_PROPS.rock()
