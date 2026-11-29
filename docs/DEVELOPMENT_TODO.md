@@ -1,5 +1,11 @@
 # World development TODO
 
+## 29 November 2026 — LOD woodland and profiling increment
+
+- Added optional v2 distant tree silhouettes from the existing ecology plan; stable candidate ranking, exact X/Z, species and size, rendered-height grounding, bounded geometry (eight trees/tile) and one terrain surface per tile. Added controller CPU build telemetry and `tests/distant_terrain_lod_trees.gd`. Default is terrain-only. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md).
+- Python mathematical geometry and budget checks passed. Godot runtime, visual continuity, desktop/Android profiling and harvested-tree visual history remain unverified/open. No shared gameplay or physical streamer changes; integration owner must opt in and preserve exclusions. No merges.
+
+
 ## 29 November 2026 — isolated distant terrain LOD candidate
 
 - Parallel workstream: `feature/distant-terrain-lod`, based on `1bade34df8b564a9ca44628830aa1abec8879db9`. Added deterministic fine/coarse visual mesh tiles, bounded explicit-tick controller, physical column exclusions and allocation pause, plus `tests/distant_terrain_lod.gd`. No shared game, player, terrain generation, streaming or publication scripts changed. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md) for the integration contract and verification command.
