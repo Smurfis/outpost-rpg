@@ -135,7 +135,8 @@ func _process(_delta: float) -> void:
 		return
 	var point: Vector3 = player.global_position
 	if is_instance_valid(continental_world) and continental_world.active_overworld():
-		point = continental_world.focus_for_stream(point)
+		var destination: Vector3 = continental_world.focus_for_stream(point)
+		if not continental_world.contains(destination.x,destination.z): point = destination
 		# Keep the old shore's chunks ready before approaching from the mainland.
 		if absf(point.x) < float(map_half)+24.0 and absf(point.z) < float(map_half)+24.0:
 			point.x = clampf(point.x,-float(map_half)+0.5,float(map_half)-0.5)
