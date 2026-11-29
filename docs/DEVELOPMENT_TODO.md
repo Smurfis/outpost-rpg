@@ -196,3 +196,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 
 - Previous launcher/probe CI passed at ac88828 ([run 46310621127](https://github.com/Smurfis/outpost-rpg/actions/runs/46310621127)); broad smoke cancelled. Added indexed quad geometry and seven-slab occupancy preparation with legacy parity/timing fixtures. See [research and benchmark plan](MINECRAFT_RENDERER_RESEARCH.md).
 - [ ] Verify new CI, full streaming/underground traversal, graphical parity and actual performance; implement rolling profiler and conservative visibility/region batching after measured bottlenecks. No release merges.
+
+- Added on-demand .bench frame-time capture (p50/p95/p99/max, stutter counts, bounded ring and static memory delta); test pending. No per-frame profiler work until explicitly started in GM mode.

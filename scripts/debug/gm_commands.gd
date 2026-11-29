@@ -2,6 +2,7 @@ extends RefCounted
 ## Local developer console, disabled by default. This is not multiplayer authorization.
 const MAX_TELEPORT: float = 380.0
 const MAX_GIVE: int = 99
+const FRAME_SAMPLER = preload("res://scripts/debug/renderer_frame_sampler.gd")
 const RENDERER_PROBE = preload("res://scripts/debug/renderer_probe.gd")
 const OVERLORD = preload("res://scripts/creatures/gm_abyssal_overlord.gd")
 
@@ -16,7 +17,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .renderer  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -27,6 +28,8 @@ static func execute(game: Node, raw: String) -> String:
 				return island.mine_auto.status(island, game)
 			island.call_deferred("run_mine_command", words[1])
 			return "Checking mine."
+		".bench":
+			return _bench(game,words)
 		".renderer":
 			return RENDERER_PROBE.describe()
 		".perf":
@@ -217,3 +220,22 @@ static func _move(game: Node, at: Vector3) -> void:
 	game.hero.velocity = Vector3.ZERO
 	game.hero.knockback_velocity = Vector3.ZERO
 	game.camera_focus_smooth = Vector3.ZERO
+
+## Sampler is attached only by explicit GM command and follows the game lifetime.
+static func _bench(game: Node,words: PackedStringArray) -> String:
+	if words.size()!=2 or words[1] not in ["start","report","stop"]:
+		return "Usage: .bench start | report | stop"
+	if not is_instance_valid(game): return "No active game."
+	var sampler := game.get_node_or_null("RendererFrameSampler") as FRAME_SAMPLER
+	if words[1]=="start":
+		if sampler==null:
+			sampler=FRAME_SAMPLER.new()
+			sampler.name="RendererFrameSampler"
+			game.add_child(sampler)
+		sampler.start_capture()
+		return "Benchmark started. Warm before capture; use .bench stop after your route."
+	if sampler==null: return "No benchmark. Use .bench start."
+	if words[1]=="stop": sampler.stop_capture()
+	var report: String = sampler.report()+" | "+RENDERER_PROBE.identity()
+	print(report)
+	return report

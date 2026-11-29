@@ -46,4 +46,6 @@ jobs:
           grep -q 'VOXEL SHADER LIGHTING RESULT: 0 failures' lighting.log
           "$engine" --headless --path . -s res://tests/voxel_section_publication.gd 2>&1 | tee publication.log
           grep -q 'VOXEL SECTION PUBLICATION RESULT: 0 failures' publication.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log; then exit 1; fi
+          "$engine" --headless --path . -s res://tests/renderer_bench.gd 2>&1 | tee bench.log
+          grep -q 'RENDERER BENCH RESULT: 0 failures' bench.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log; then exit 1; fi
