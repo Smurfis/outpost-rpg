@@ -1,6 +1,6 @@
 param(
     [string]$GodotPath = '',
-    [ValidateSet('OpenGL','VulkanMobile','VulkanForwardPlus')]
+    [ValidateSet('OpenGL','VulkanMobile','VulkanForwardPlus','Automatic')]
     [string]$Renderer = 'OpenGL',
     [ValidatePattern('^[A-Za-z0-9_-]{1,48}$')]
     [string]$SaveSlot = 'default',
@@ -33,7 +33,15 @@ $profileDefaults = @{
 foreach ($key in $profileDefaults[$GraphicsProfile].Keys) {
     if (-not $PSBoundParameters.ContainsKey($key)) { Set-Variable -Name $key -Value $profileDefaults[$GraphicsProfile][$key] }
 }
+$requestedRenderer = $Renderer
+if ($Renderer -eq 'Automatic' -and -not $PrintCommand) {
+    if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot executable not found: $godot" }
+    . (Join-Path $project 'scripts/debug/renderer_selection.ps1')
+    $Renderer = Resolve-OutpostRenderer -Probe { param($candidate) Test-OutpostRenderer -Executable $godot -Project $project -Candidate $candidate }
+    Write-Host "Automatic renderer selected: $Renderer"
+}
 $renderArgs = switch ($Renderer) {
+    'Automatic' { @() }
     'OpenGL' { @('--rendering-method','gl_compatibility','--rendering-driver','opengl3') }
     'VulkanMobile' { @('--rendering-method','mobile','--rendering-driver','vulkan') }
     'VulkanForwardPlus' { @('--rendering-method','forward_plus','--rendering-driver','vulkan') }
@@ -42,7 +50,7 @@ $saveRoot = Join-Path $project '.playtest-saves'
 if ($SaveSlot -ne 'default') { $saveRoot = Join-Path (Join-Path $project '.playtest-saves-slots') $SaveSlot }
 $launchArgs = @('--path', $project) + $renderArgs + @('res://scenes/main.tscn')
 if ($PrintCommand) {
-    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer; region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling } | ConvertTo-Json -Compress
+    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $requestedRenderer; probe_order = $(if ($requestedRenderer -eq 'Automatic') { @("VulkanMobile","OpenGL") } else { @() }); region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling } | ConvertTo-Json -Compress
     return
 }
 if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) {

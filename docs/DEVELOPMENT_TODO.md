@@ -224,3 +224,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Added isolated Vulkan AABB visibility compute experiment with CPU fallback and parity/timing fixture; not integrated into live rendering or physics. Native C++ and GPU-driven submission still research gates.
 
 - Optimised greedy face-mask traversal (flat strides/reused mask/skip empty planes) and added per-stage worker peak diagnostics plus independent old-path parity and timing tests. Native C++ gated on live profiling. CI pending.
+
+- Greedy traversal CI passed at bff331a (7.73 to 4.31ms isolated greedy stage). Added opt-in desktop automatic API selection using isolated raster startup probes, timeout and GL fallback; defaults unchanged. CI pending.

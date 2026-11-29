@@ -21,4 +21,12 @@ $auto = & $launcher -GraphicsProfile Automatic -TargetFps 60 -PrintCommand | Con
 if ($auto.requested_renderer -ne 'OpenGL' -or -not $auto.adaptive_distance -or -not $auto.packed_mesh -or -not $auto.vertex_compression -or $auto.low_cost_terrain -or $auto.target_fps -ne 60) { throw 'Automatic profile wrong' }
 $perf = & $launcher -GraphicsProfile Performance -VertexCompression:$false -CutawayCulling -PrintCommand | ConvertFrom-Json
 if (-not $perf.low_cost_terrain -or $perf.vertex_compression -or -not $perf.adaptive_distance -or -not $perf.cutaway_culling) { throw 'Explicit override failed' }
+$apiAuto = & $launcher -Renderer Automatic -PrintCommand | ConvertFrom-Json
+if ($apiAuto.requested_renderer -ne 'Automatic' -or ($apiAuto.probe_order -join '|') -ne 'VulkanMobile|OpenGL') { throw 'Automatic dry-run contract' }
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/debug/renderer_selection.ps1')
+if ((Resolve-OutpostRenderer { param($c) $c -eq 'VulkanMobile' }) -ne 'VulkanMobile') { throw 'Vulkan preference' }
+if ((Resolve-OutpostRenderer { param($c) $c -eq 'OpenGL' }) -ne 'OpenGL') { throw 'Fallback failed' }
+$rejected = $false
+try { Resolve-OutpostRenderer { param($c) $false } | Out-Null } catch { $rejected = $true }
+if (-not $rejected) { throw 'Both failed must not start game' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

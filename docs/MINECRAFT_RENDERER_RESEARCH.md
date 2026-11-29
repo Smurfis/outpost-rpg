@@ -87,3 +87,9 @@ Added scripts/debug/gpu_visibility_lab.gd and tests/renderer_gpu_lab.gd. Conserv
 ## CPU greedy hot-loop refinement before native extension
 
 Replaced per-cell Vector3i coordinate construction and index multiplication with face-specific linear strides; reusable mask, skip empty planes, preserve greedy rectangle order and materials. Independent legacy oracle compares byte-identical quad output for dense/edited/capped, empty, buried and exposed solid sections. Headless microbenchmark reports old/new greedy time; no hard timing threshold. Worker now reports peak occupancy, greedy and packed-array times separately (sums for ordinary + capped variants per job); .perf exposes them on demand. Use this evidence to decide which native CPU stage, if any, is worth porting. Native GDExtension build/export remains deferred until target hardware profiling. CI pending.
+
+## Automatic desktop graphics API selection
+
+Greedy traversal CI at bff331a passed (https://github.com/Smurfis/outpost-rpg/actions/runs/46315342217): isolated dense greedy pass 7,730.8 to 4,305.7 us (44.3% shorter); exact oracle parity, live stream fixture worker peak 4.19 ms and publication peak 0.44 ms. No game FPS inference.
+
+-Renderer Automatic probes Vulkan Mobile then OpenGL in a separate graphical Godot process with isolated temporary APPDATA, 25-second limit per candidate and no game scene or save access. Requires actual method/driver marker, successful exit, and a red 3D cube raster readback; rejects silent API fallback. Both fail -> explicit error; no blind retry after gameplay begins. PrintCommand is side-effect-free and reports candidate order. Existing default and explicit modes untouched. Capability selection is not a performance benchmark; Vulkan may be slower on some hardware. Windows launcher policy tests and software GL/Vulkan probe tests are added. Android selection remains pending export/device validation.
