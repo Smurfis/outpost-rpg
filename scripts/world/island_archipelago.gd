@@ -1241,6 +1241,7 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 			add_child(decoration)
 			members.append(decoration)
 	_install_cave_ore(key,game,members)
+	if terrain.expanded_preview: _install_cavern_dressing(key,game,members)
 	_loaded[key] = members
 	if natural_population != null:
 		natural_population.populate(self,game,key,members)
@@ -1547,3 +1548,19 @@ func _install_civilians(plan,key: Vector2i,game: Node,members: Array) -> void:
 		actor.message=str(info[1])
 		for point: Vector3 in spec.get("patrol",[]): actor.patrol.append(point)
 		members.append(actor)
+
+func _install_cavern_dressing(key: Vector2i,game: Node,members: Array) -> void:
+	var art=preload("res://scripts/world/preview_cavern_scenery.gd").build(terrain,key,CHUNK)
+	if art!=null:
+		add_child(art)
+		members.append(art)
+	if game==null: return
+	for chamber in terrain.preview_cave_chambers:
+		var p: Vector2i=chamber["cache"]
+		if p==Vector2i.MAX: continue
+		var at:=Vector3(p.x+0.5,terrain.caves.floor_at(p.x,p.y)+0.08,p.y+0.5)
+		if _cell_at(at)!=key: continue
+		var id: String="cavern_side_cache:%d:%d" % [terrain.seed,int(chamber["island"])]
+		var loot: Dictionary={"herbs":4,"fiber":5,"coal":2} if int(chamber["island"])==1 else {"stone":5,"iron":3,"coal":2}
+		if game.opened_world_objects.get(id,loot).is_empty(): continue
+		_spawn_village_chest(game,id,"Forgotten cavern cache",at,loot,"",members)
