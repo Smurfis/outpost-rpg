@@ -391,7 +391,7 @@ func _test_town_and_coves(data) -> void:
 				for n in range(1,patrol.size()):
 					var a: Vector3=patrol[n-1]
 					var p: Vector3=patrol[n]
-					check(absf(a.y-p.y)<=1.0 and Vector2(a.x,a.z).distance_to(Vector2(p.x,p.z))<=1.01,"Civilian patrol crosses cliff or gap")
+					check(is_equal_approx(a.y,p.y) and Vector2(a.x,a.z).distance_to(Vector2(p.x,p.z))<=1.01,"Civilian patrol leaves level adjacent street")
 			var ids: Dictionary={}
 			for item in plan.buildings:
 				check(not ids.has(item["id"]),"Duplicate building identity")
