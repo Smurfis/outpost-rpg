@@ -6,6 +6,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
+const LOD_BRIDGE = preload("res://scripts/world/continental_lod_bridge.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
 const SEA := -2.82
@@ -15,6 +16,7 @@ var game: Node
 var source: DATA
 var stream
 var ecology
+var lod_bridge: LOD_BRIDGE
 var initialized := false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
@@ -37,6 +39,9 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
 		ecology.configure(self,game)
+		if OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
+			lod_bridge=LOD_BRIDGE.new()
+			if not lod_bridge.configure(self,seed_value,source.profile): lod_bridge=null
 	return initialized
 
 func contains(x: float,z: float) -> bool:
@@ -63,6 +68,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
 	pending_teleport = at
+	if lod_bridge!=null: lod_bridge.clear()
 	motion_required.clear()
 	center = Vector2i(99999,99999)
 	stream.cancel_pending_generation()
@@ -196,7 +202,9 @@ func _sync_water() -> void:
 		break # One water allocation per tick.
 
 func _physics_process(delta: float) -> void:
-	if not initialized or not active_overworld() or not is_instance_valid(game.hero): return
+	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
+		if lod_bridge!=null: lod_bridge.clear()
+		return
 	var at: Vector3 = focus_for_stream(game.hero.global_position)
 	clock += delta
 	if center != _column_at(at) or clock >= 0.25:
@@ -218,6 +226,7 @@ func _physics_process(delta: float) -> void:
 				game.camera_focus_smooth = Vector3.ZERO
 				pending_teleport = Vector3.INF
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
+	if lod_bridge!=null: lod_bridge.tick(game.hero.global_position,not pending_teleport.is_finite())
 	save_clock += delta
 	if save_clock >= 10.0:
 		save_clock = 0.0
