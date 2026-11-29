@@ -38,7 +38,7 @@ func destination_at(point: Vector2) -> Vector3:
 	var xz: Vector2=plot_min+(point-plot_origin)/plot_scale
 	var best:=Vector3.INF
 	var distance:=0.75
-	for p: Vector3i in service.underground_map.cells:
+	for p: Vector3i in service.underground_map.display_cells():
 		if service.underground_map.band(p.y)!=selected_band: continue
 		var d:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
 		if d<distance:
@@ -55,7 +55,7 @@ func _draw() -> void:
 	var cells: Array[Vector3i]=[]
 	var lo:=Vector2(INF,INF)
 	var hi:=Vector2(-INF,-INF)
-	for p: Vector3i in service.underground_map.cells:
+	for p: Vector3i in service.underground_map.display_cells():
 		if service.underground_map.band(p.y)!=selected_band: continue
 		cells.append(p)
 		var xy:=Vector2(p.x,p.z)
