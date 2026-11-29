@@ -98,13 +98,10 @@ func _completed(token: int,committed: bool) -> void:
 			var map_data: Variant=game.map_service.underground_map
 			var upper:=p+Vector3i.UP
 			var lower:=p
-			var previous:=upper if row.remove else lower
-			var next:=lower if row.remove else upper
-			if map_data.cells.erase(previous):
-				map_data.cells[next]=true
-				map_data.revision+=1
-				game.map_service.dirty=true
-				game.map_service.changed.emit()
+			if row.remove: map_data.temporary_floors[upper]=lower
+			else: map_data.temporary_floors.erase(upper)
+			map_data.revision+=1
+			game.map_service.changed.emit()
 	for p: Vector3i in batch.get("refresh",[]): active[p]=maxf(float(active[p]),now+float(batch.recovery))
 	if batch.has("receipt"): receipts[batch.receipt]=true
 
