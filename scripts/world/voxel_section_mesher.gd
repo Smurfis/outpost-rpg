@@ -4,6 +4,22 @@ extends RefCounted
 const Store = preload("res://scripts/world/voxel_section_store.gd")
 const CITY_MESHER = preload("res://scripts/world/city_lab_mesher.gd")
 const NORMALS: Array[Vector3i] = CITY_MESHER.NORMALS
+const PAD := 18
+const PLANE := PAD*PAD
+
+# Copy a section and its six face neighbours exactly once. The old inner
+# loop performed two string-keyed world lookups for every candidate face.
+# A flat padded buffer keeps the expensive lookups outside greedy meshing.
+func _padded(store: Store,sx: int,sy: int,sz: int) -> PackedByteArray:
+	var voxels := PackedByteArray()
+	voxels.resize(PAD*PAD*PAD)
+	for y in range(-1,Store.SIZE+1):
+		for z in range(-1,Store.SIZE+1):
+			for x in range(-1,Store.SIZE+1):
+				var outside := int(x<0 or x>=Store.SIZE)+int(y<0 or y>=Store.SIZE)+int(z<0 or z>=Store.SIZE)
+				if outside > 1: continue
+				voxels[(y+1)*PLANE+(z+1)*PAD+x+1] = store.voxel_at_xyz(sx*Store.SIZE+x,sy*Store.SIZE+y,sz*Store.SIZE+z)
+	return voxels
 
 static func _local(face: int, plane: int, u: int, v: int) -> Vector3i:
 	if face < 2:
@@ -18,18 +34,19 @@ func build_data(store: Store, section: Vector3i) -> Dictionary:
 func build_data_xyz(store: Store, sx: int, sy: int, sz: int) -> Dictionary:
 	var quads: Array = []
 	var exposed := 0
+	var voxels := _padded(store,sx,sy,sz)
 	for face in 6:
+		var normal: Vector3i = NORMALS[face]
+		var offset := normal.x+normal.y*PLANE+normal.z*PAD
 		for plane in Store.SIZE:
 			var mask := PackedInt32Array()
 			mask.resize(Store.SIZE * Store.SIZE)
 			for v in Store.SIZE:
 				for u in Store.SIZE:
 					var local := _local(face, plane, u, v)
-					var x: int = sx * Store.SIZE + local.x
-					var y: int = sy * Store.SIZE + local.y
-					var z: int = sz * Store.SIZE + local.z
-					var material_id := store.voxel_at_xyz(x, y, z)
-					if material_id == Store.AIR or store.voxel_at_xyz(x + NORMALS[face].x, y + NORMALS[face].y, z + NORMALS[face].z) != Store.AIR:
+					var index := (local.y+1)*PLANE+(local.z+1)*PAD+local.x+1
+					var material_id := int(voxels[index])
+					if material_id == Store.AIR or voxels[index+offset] != Store.AIR:
 						continue
 					mask[v * Store.SIZE + u] = material_id
 					exposed += 1
