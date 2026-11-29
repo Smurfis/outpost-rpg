@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - feature/continuous-world-integration
+      - feature/physical-underground-city
   pull_request:
     branches:
       - wip/playable-world-integration
+      - feature/continuous-world-integration
   workflow_dispatch:
 jobs:
   validate:
@@ -44,6 +46,8 @@ jobs:
           run_test continental_ecology_plan 'CONTINENTAL ECOLOGY RESULT: 0 failures'
           run_test continental_progress 'CONTINENTAL PROGRESS RESULT: 0 failures'
           run_test outpost_continental_live 'CONTINENTAL HARVEST RELOAD RESULT: 0 failures'
+          run_test skeletal_city_mountain_plan 'SKELETAL CITY MOUNTAIN PLAN RESULT: 0 failures'
+          run_test physical_underground_city 'PHYSICAL UNDERGROUND RESULT: 0 failures'
           run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
       - uses: actions/upload-artifact@v4
         if: always()
