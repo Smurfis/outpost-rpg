@@ -392,6 +392,13 @@ func _detect_surface_swimming() -> bool:
 	# the private dungeon is never mistaken for a swimmable sea.
 	if game == null or not bool(game.get("chunk_streaming_enabled")):
 		return false
+	var live_terrain: Node = game.get_node_or_null("VoxelAtmosphere")
+	var mainland: Variant = live_terrain.get("continental_world") if live_terrain != null else null
+	if is_instance_valid(mainland):
+		if not mainland.active_overworld(): return false
+		if mainland.contains(global_position.x,global_position.z):
+			var h: float = mainland.surface_y_at(global_position.x,global_position.z)
+			return h <= WATER_SURFACE_Y+1.0 and global_position.y < WATER_SURFACE_Y+0.6
 	# The ocean extends well beyond the procedural island. Its real floor
 	# and far perimeter are built in game.gd; water buoyancy never shuts off
 	# at the original x/z=96 terrain-streaming boundary.
@@ -430,6 +437,11 @@ func _remote_shore_float_target(direction: Vector3) -> float:
 	if terrain == null:
 		return default_depth
 	var ahead: Vector3 = global_position + direction.normalized() * 1.25
+	var mainland: Variant = terrain.get("continental_world")
+	if is_instance_valid(mainland) and mainland.contains(ahead.x,ahead.z):
+		var shore_y: float = mainland.surface_y_at(ahead.x,ahead.z)
+		var shore_rise: float = shore_y-global_position.y
+		return maxf(default_depth,shore_y+0.16) if shore_rise >= -0.30 and shore_rise <= max_auto_step_height+0.30 else default_depth
 	var city: Variant = terrain.get("experimental_city")
 	if is_instance_valid(city) and city.is_land_at(ahead.x,ahead.z):
 		var city_y: float = city.surface_y_at(ahead.x,ahead.z)
@@ -579,6 +591,14 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = -0.1 if grounded_before_motion else velocity.y - 18.0 * delta
 	var motion_from: Vector3 = global_position
+	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+	if is_instance_valid(mainland) and not mainland.admit_motion(motion_from,motion_from+velocity*delta):
+		velocity = Vector3.ZERO
+		return
+	var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
+	if is_instance_valid(city) and not city.admits_motion(motion_from,motion_from+velocity*delta):
+		velocity = Vector3.ZERO
+		return
 	move_and_slide()
 	if auto_step_enabled and not modal_open and ((grounded_before_motion and velocity.y <= 0.0) or swimming) and is_on_wall() and direction.length_squared() > 0.02:
 		_try_auto_step(direction * speed * delta)
@@ -705,6 +725,10 @@ func _try_auto_step(horizontal_motion: Vector3) -> bool:
 	if test_move(raised, probe_motion):
 		return false # The elevated path is blocked by a full-height wall.
 	var candidate: Vector3 = original.origin + probe_motion
+	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+	if is_instance_valid(mainland) and not mainland.admit_motion(original.origin,candidate+up): return false
+	var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
+	if is_instance_valid(city) and not city.admits_motion(original.origin,candidate+up): return false
 	var start: Vector3 = candidate + Vector3.UP * (step_limit + 0.28)
 	var end: Vector3 = candidate - Vector3.UP * 0.25
 	var query := PhysicsRayQueryParameters3D.create(start, end, collision_mask, [get_rid()])

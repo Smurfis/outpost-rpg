@@ -6,10 +6,14 @@ const NORMALS: Array[Vector3i] = [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.UP,Vecto
 const PALETTE: Array[Color] = [Color("#71855c"),Color("#a99b82"),Color("#777d83"),Color("#4d5158"),Color("#997452"),Color("#4c754c"),Color("#8e3c3e")]
 
 var palette: Array[Color] = PALETTE.duplicate()
+var terrain_profiles := false
 
 func set_architecture(style: String) -> void:
 	palette = PALETTE.duplicate()
+	terrain_profiles = style == "terrain"
 	match style:
+		"terrain":
+			palette.assign([Color("#739b50"),Color("#806347"),Color("#85878a"),Color("#d3bc82"),Color("#e0e8ec"),Color("#416d3f"),Color("#896342")])
 		"goblin":
 			palette.assign([Color("#667451"),Color("#9b8866"),Color("#77796b"),Color("#494139"),Color("#896343"),Color("#526a43"),Color("#863d31")])
 		"skeletal":
@@ -126,6 +130,7 @@ func build_mesh(result: Dictionary) -> ArrayMesh:
 			vertex_color.a = float(LIGHTING.unpack(lighting,index))/3.0
 			surface.set_color(vertex_color)
 			surface.set_uv([Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN][index])
-			surface.set_uv2(Vector2(float(group.z),0.0))
+			var profile: int = [8,9,11,10,12,13,9][group.z] if terrain_profiles else group.z
+			surface.set_uv2(Vector2(float(profile),0.0))
 			surface.add_vertex(points[index])
 	return surface.commit()

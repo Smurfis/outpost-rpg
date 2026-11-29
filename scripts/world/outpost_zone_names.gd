@@ -8,6 +8,12 @@ static func resolve(position: Vector3, biome: Node, in_dungeon: bool = false) ->
 		return "OUTPOST CLEARING"
 	var x: float = position.x
 	var z: float = position.z
+	var mainland: Variant = biome.get("continental_world")
+	if is_instance_valid(mainland) and mainland.contains(x,z):
+		var cell: Dictionary = mainland.map_cell_at(floori(x),floori(z))
+		return "OPEN WATER" if cell.get("zone","") == "water" else str(cell.get("biome","wilderness")).replace("_"," ").to_upper()
+	var city: Variant = biome.get("experimental_city")
+	if is_instance_valid(city) and city.is_land_at(x,z): return "GOBLIN SETTLEMENT"
 	var kind: String = str(biome.coast_zone_at(x, z))
 	match kind:
 		"water":

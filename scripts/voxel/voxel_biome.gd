@@ -9,6 +9,7 @@ const HARVESTABLE = preload("res://scripts/resource_node.gd")
 const WILD_BOAR = preload("res://scripts/enemy.gd")
 const WATER_SHADER = preload("res://scripts/voxel/coastal_water.gdshader")
 const ARCHIPELAGO = preload("res://scripts/world/island_archipelago.gd")
+const CONTINENTAL = preload("res://scripts/world/outpost_continental_world.gd")
 const SEA_LEVEL: float = -2.82
 const SEABED_LEVEL: float = -4.20
 const CHUNK_SIZE: int = 12
@@ -38,6 +39,7 @@ var map_half: int = MAP_HALF
 var map_world_half: int = MAP_HALF # Map can see remote islands while home terrain stays +/-96.
 var archipelago
 var experimental_city
+var continental_world
 var fields_enabled: bool = false
 var world_seed: int = 64012
 var _noise: FastNoiseLite
@@ -54,17 +56,17 @@ var _initial_total: int = 0
 var _initial_built: int = 0
 var _initial_completed: bool = true
 
-func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: bool = false, defer_initial_chunks: bool = false, enable_archipelago: bool = false) -> void:
+func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: bool = false, defer_initial_chunks: bool = false, enable_archipelago: bool = false, enable_continental: bool = false) -> void:
 	name = "VoxelAtmosphere"
 	fields_enabled = enable_fields
 	stream_enabled = enable_fields and enable_streaming
-	defer_streaming = stream_enabled and defer_initial_chunks
+	defer_streaming = stream_enabled and (defer_initial_chunks or enable_continental)
 	_pending_chunks.clear()
 	_initial_total = 0
 	_initial_built = 0
 	_initial_completed = not defer_streaming
 	map_half = STREAM_MAP_HALF if stream_enabled else FIELDS_MAP_HALF if fields_enabled else MAP_HALF
-	map_world_half = 384 if stream_enabled and enable_archipelago else map_half
+	map_world_half = CONTINENTAL.HALF if stream_enabled and enable_continental else 384 if stream_enabled and enable_archipelago else map_half
 	world_seed = seed
 	_noise = FastNoiseLite.new()
 	_noise.seed = world_seed
@@ -81,8 +83,15 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 	else:
 		_make_ground()
 	if stream_enabled:
-		_make_water_horizon()
-		if enable_archipelago:
+		if enable_continental:
+			continental_world = CONTINENTAL.new()
+			continental_world.name = "ContinentalWorld"
+			add_child(continental_world)
+			if not continental_world.configure(self,world_seed):
+				push_error("Continental journal rejected; experimental movement disabled")
+		else:
+			_make_water_horizon()
+		if enable_archipelago and not enable_continental:
 			archipelago = ARCHIPELAGO.new()
 			add_child(archipelago)
 			archipelago.setup(world_seed)
@@ -95,6 +104,8 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			_make_fields_scenery()
 
 func surface_y_at(x: float, z: float) -> float:
+	if is_instance_valid(continental_world) and continental_world.contains(x,z):
+		return continental_world.surface_y_at(x,z)
 	# All landmarks, stations and starter portals remain on the original flat
 	# ground. Quantized Perlin elevation beyond the clearing gives the visual
 	# silhouette and traversable one-block steps of Minecraft Dungeons.
@@ -123,6 +134,13 @@ func _process(_delta: float) -> void:
 	if player == null:
 		return
 	var point: Vector3 = player.global_position
+	if is_instance_valid(continental_world) and continental_world.active_overworld():
+		var destination: Vector3 = continental_world.focus_for_stream(point)
+		if not continental_world.contains(destination.x,destination.z): point = destination
+		# Keep the old shore's chunks ready before approaching from the mainland.
+		if absf(point.x) < float(map_half)+24.0 and absf(point.z) < float(map_half)+24.0:
+			point.x = clampf(point.x,-float(map_half)+0.5,float(map_half)-0.5)
+			point.z = clampf(point.z,-float(map_half)+0.5,float(map_half)-0.5)
 	_update_water_horizon(point)
 	# Entering a private dungeon teleports far beyond the overworld. Do not
 	# unload the entire Fields map merely because the player entered an instance.
@@ -255,12 +273,16 @@ func _coast_margin(x: float, z: float) -> float:
 		minf(float(map_half) - 1.0 - absf(x), float(map_half) - 1.0 - absf(z)))
 
 func is_land_at(x: float, z: float) -> bool:
+	if is_instance_valid(continental_world) and continental_world.contains(x,z):
+		return continental_world.surface_y_at(x,z) >= SEA_LEVEL
 	return _coast_margin(x, z) > 0.0 or (archipelago != null and archipelago.is_land_at(x, z)) or (is_instance_valid(experimental_city) and experimental_city.is_land_at(x,z))
 
 func _land_cell(x: int, z: int) -> bool:
 	return _coast_margin(float(x) + 0.5, float(z) + 0.5) > 0.0
 
 func coast_zone_at(x: float, z: float) -> String:
+	if is_instance_valid(continental_world) and continental_world.contains(x,z):
+		return "inland" if is_land_at(x,z) else "water"
 	if not stream_enabled:
 		return "inland"
 	var margin: float = _coast_margin(x, z)
@@ -277,6 +299,11 @@ func coast_zone_at(x: float, z: float) -> String:
 	return "inland"
 
 func map_cell_at(x: int, z: int) -> Dictionary:
+	if is_instance_valid(continental_world) and continental_world.contains(x,z):
+		return continental_world.map_cell_at(x,z)
+	if is_instance_valid(experimental_city):
+		var settlement: Dictionary = experimental_city.map_cell_at(x,z)
+		if not settlement.is_empty(): return settlement
 	# Map consumers use the same cell heights and material choices as the
 	# terrain mesher. An empty result means no generated terrain exists here.
 	if x < -map_half or x >= map_half or z < -map_half or z >= map_half:
@@ -293,6 +320,8 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 	}
 
 func _tile_height(x: int, z: int) -> float:
+	if is_instance_valid(continental_world) and continental_world.contains(x,z):
+		return continental_world.surface_y_at(x+0.5,z+0.5)
 	var px: float = float(x) + 0.5
 	var pz: float = float(z) + 0.5
 	var margin: float = _coast_margin(px, pz)
@@ -626,6 +655,12 @@ func _shore_foam(chunk_x: int, chunk_z: int) -> MeshInstance3D:
 
 
 func _ground_tile(x: int, z: int) -> int:
+	if is_instance_valid(continental_world) and continental_world.contains(x,z):
+		var cell: Dictionary = continental_world.map_cell_at(x,z)
+		match str(cell.get("biome","")):
+			"desert","coast": return TILE_DRY_SAND
+			"mountains","snowy_highlands","tundra": return 4
+		return 0
 	if stream_enabled:
 		var margin: float = _coast_margin(float(x) + 0.5, float(z) + 0.5)
 		if margin <= 0.0:

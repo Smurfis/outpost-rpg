@@ -1,0 +1,61 @@
+name: Continuous Outpost integration validation
+on:
+  push:
+    branches:
+      - feature/continuous-world-integration
+  pull_request:
+    branches:
+      - wip/playable-world-integration
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install matching Godot
+        run: |
+          curl --fail --location --retry 3 --silent --show-error -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.7.2-stable_linux.x86_64
+      - name: Import and execute isolated tests
+        run: |
+          set -euo pipefail
+          engine="$PWD/Godot_v4.7.2-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/outpost-tests" logs
+          export XDG_DATA_HOME="$RUNNER_TEMP/outpost-tests/import"
+          "$engine" --headless --editor --path . --quit 2>&1 | tee logs/import.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' logs/import.log; then exit 1; fi
+          run_test() {
+            export XDG_DATA_HOME="$RUNNER_TEMP/outpost-tests/$1"
+            mkdir -p "$XDG_DATA_HOME"
+            timeout 220 "$engine" --headless --path . --script "res://tests/$1.gd" 2>&1 | tee "logs/$1.log"
+            grep -q "$2" "logs/$1.log"
+            if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "logs/$1.log"; then return 1; fi
+          }
+          export OUTPOST_CONTINENTAL_WORLD=0 OUTPOST_PLAYABLE_WORLD=0
+          export XDG_DATA_HOME="$RUNNER_TEMP/outpost-tests/ordinary-startup"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 100 "$engine" --headless --path . res://scenes/main.tscn --quit-after 60 2>&1 | tee logs/ordinary-startup.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' logs/ordinary-startup.log; then exit 1; fi
+          run_test world_geography 'WORLD GEOGRAPHY RESULT: 0 failures'
+          run_test terrain_city_lab_plan 'CITY LAB RESULT: 0 failures'
+          run_test voxel_physical_stream 'VOXEL PHYSICAL STREAM RESULT: 0 failures'
+          run_test continental_ecology_plan 'CONTINENTAL ECOLOGY RESULT: 0 failures'
+          run_test continental_progress 'CONTINENTAL PROGRESS RESULT: 0 failures'
+          run_test outpost_continental_live 'CONTINENTAL HARVEST RELOAD RESULT: 0 failures'
+          run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
+          export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=0
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          export OUTPOST_LOD_VEGETATION=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          export OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: continuous-outpost-validation-logs
+          path: logs/
+          retention-days: 5

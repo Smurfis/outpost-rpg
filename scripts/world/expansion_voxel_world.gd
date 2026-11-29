@@ -8,8 +8,8 @@ var terrain: DATA
 var voxels := STORE.new()
 var mesher := MESHER.new()
 
-func _init(seed_value: int = 64012) -> void:
-	terrain = DATA.new(seed_value)
+func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
+	terrain = DATA.new(seed_value,terrain_profile)
 
 func ensure_section(section: Vector3i) -> void:
 	ensure_section_xyz(section.x, section.y, section.z)
@@ -39,7 +39,7 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			maximum = maxi(maximum, int(sample["height"]))
 	if bottom >= maximum:
 		return {"uniform": STORE.AIR}
-	if top <= minimum - 2:
+	if top <= minimum - (3 if source.profile == DATA.OUTPOST_PROFILE else 2):
 		return {"uniform": 3} # Deep rock.
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
@@ -48,6 +48,10 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			var sample: Dictionary = columns[z * STORE.SIZE + x]
 			var height: int = int(sample["height"])
 			var surface_id := _surface_material(str(sample["biome"]))
+			if source.is_outpost_profile():
+				if sample.biome == "mountains": surface_id = 3
+				elif sample.biome == "ocean": surface_id = 4 if height >= -5 else 3
+				elif source.profile == DATA.OUTPOST_PROFILE and sample.biome in ["forest","dense_forest"]: surface_id = 6
 			for y in STORE.SIZE:
 				var global_y := bottom + y
 				if global_y < height:

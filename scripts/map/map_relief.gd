@@ -90,8 +90,12 @@ func build(key: Vector2i) -> void:
 				"coastal_soil": tint = Color("78975c")
 			if int(cell.ground_tile) in [5, 6] and cell.zone == "inland":
 				tint = Color("a58a60")
+			var tile: int = -2 if cell.zone == "water" else int(cell.ground_tile)
+			if cell.zone != "water" and cell.has("map_color"):
+				tint = cell.map_color
+				tile = -1
 			var h: float = cell.height
-			quad(st, Vector3(x,h,z), Vector3(x,h,z+2), Vector3(x+2,h,z+2), Vector3(x+2,h,z), tint, -2 if cell.zone == "water" else int(cell.ground_tile))
+			quad(st, Vector3(x,h,z), Vector3(x,h,z+2), Vector3(x+2,h,z+2), Vector3(x+2,h,z), tint, tile)
 			count += 1
 			if cell.zone == "water":
 				continue

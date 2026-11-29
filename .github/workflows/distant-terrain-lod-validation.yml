@@ -1,0 +1,48 @@
+name: Distant terrain LOD validation
+on:
+  pull_request:
+    branches: [feature/continuous-world-integration]
+    paths:
+      - 'scripts/world/distant_terrain*'
+      - 'tests/distant_terrain*'
+      - '.github/workflows/distant-terrain-lod-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-lod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install matching Godot
+        run: |
+          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Import and execute LOD acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          mkdir -p logs
+          export XDG_DATA_HOME="$RUNNER_TEMP/lod-import"
+          timeout 180 "$engine" --headless --editor --path . --import 2>&1 | tee logs/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed' logs/import.log
+          for test in distant_terrain_lod distant_terrain_lod_trees distant_terrain_lod_continuity distant_terrain_lod_profile; do
+            export XDG_DATA_HOME="$RUNNER_TEMP/$test"
+            mkdir -p "$XDG_DATA_HOME"
+            timeout 220 "$engine" --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "logs/$test.log"
+            ! grep -E 'SCRIPT ERROR|ERROR:|Parse Error' "logs/$test.log"
+            if [[ "$test" == distant_terrain_lod_profile ]]; then
+              test "$(grep -c 'LOD_PROFILE ' "logs/$test.log")" -eq 2
+            else
+              grep -q 'PASS distant' "logs/$test.log"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lod-validation-logs
+          path: logs/
+          retention-days: 7

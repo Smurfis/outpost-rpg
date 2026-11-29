@@ -78,6 +78,42 @@ func _run() -> void:
 	check(stream.request_edit(edit_position,STORE.AIR),"Persistent removal was rejected")
 	check(await _wait_ready(stream,section),"Persistent removal did not publish")
 	check(stream.journal_dirty and stream.save_edits() and not stream.journal_dirty,"Published edit was not saved")
+	# Two adjacent surface cells at the X section seam. The neighbouring
+	# section is required even for a one-cell edit at the boundary.
+	var left := Vector3i(15,h-1,4)
+	var right := Vector3i(16,h-1,4)
+	var adjacent := STORE.section_of(right)
+	check(stream.show_section(adjacent),"Neighbour request rejected")
+	check(await _wait_ready(stream,adjacent),"Neighbour did not publish")
+	var rows := [{"position":left,"material":STORE.AIR},{"position":right,"material":STORE.AIR}]
+	var before_left: int = stream.streamer.world.voxels.voxel_at(left)
+	var before_right: int = stream.streamer.world.voxels.voxel_at(right)
+	check(before_left!=STORE.AIR and before_right!=STORE.AIR,"Seam fixture does not contain solid floor")
+	check(stream.set_actor_sections([adjacent]),"Could not retain neighbouring actor")
+	check(not stream.request_edits(rows),"Transaction accepted occupied neighbour")
+	check(stream.set_actor_sections([]),"Could not release neighbouring actor")
+	check(not stream.request_edits([rows[0],rows[0]]),"Duplicate edit was accepted")
+	check(stream.request_edits(rows),"Cross-section transaction was rejected")
+	check(not stream.hide_section(adjacent),"Staged neighbour unloaded")
+	check(not stream.save_edits(),"Pending group was saved")
+	check(not stream.set_actor_sections([adjacent]),"Actor entered staged neighbour")
+	var saw_partial := false
+	for tick in 600:
+		var left_now: int = stream.streamer.world.voxels.voxel_at(left)
+		var right_now: int = stream.streamer.world.voxels.voxel_at(right)
+		if (left_now==STORE.AIR)!=(right_now==STORE.AIR): saw_partial = true
+		if stream.is_published(section) and stream.is_published(adjacent): break
+		await physics_frame
+	check(not saw_partial,"Cross-section occupancy committed partially")
+	check(stream.is_published(section) and stream.is_published(adjacent),"Cross-section transaction did not finish")
+	check(stream.streamer.world.voxels.voxel_at(left)==STORE.AIR and stream.streamer.world.voxels.voxel_at(right)==STORE.AIR,"Cross-section occupancy not committed")
+	await physics_frame
+	await physics_frame
+	for block: Vector3i in [left,right]:
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(block.x+0.5,h+2,block.z+0.5),Vector3(block.x+0.5,h-1.5,block.z+0.5),1)
+		var seam_hit := root.world_3d.direct_space_state.intersect_ray(ray)
+		check(seam_hit.is_empty() or seam_hit.position.y<float(h)-0.5,"Stale collision at edited seam")
+	check(stream.save_edits(),"Committed seam did not save")
 	var saved := FileAccess.get_file_as_string(save_path)
 	check(stream.hide_section(section),"Released section did not unload")
 	print("VOXEL PHYSICAL STREAM max worker mesh ms: %.2f | main-thread publication ms: %.2f" % [stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0])
@@ -87,6 +123,9 @@ func _run() -> void:
 	root.add_child(restored)
 	check(restored.configure(64012,save_path),"Saved journal did not load")
 	check(restored.show_section(section),"Reloaded section request failed")
+	check(restored.show_section(adjacent),"Reloaded neighbour request failed")
+	check(await _wait_ready(restored,adjacent),"Reloaded neighbour did not publish")
+	check(restored.streamer.world.voxels.voxel_at(left)==STORE.AIR and restored.streamer.world.voxels.voxel_at(right)==STORE.AIR,"Reloaded seam lost committed edits")
 	check(await _wait_ready(restored,section),"Reloaded section did not publish")
 	await physics_frame
 	await physics_frame

@@ -27,6 +27,9 @@ static func execute(game: Node, raw: String) -> String:
 			var p: Vector3 = game.hero.global_position
 			return "Position: X %.1f  Y %.1f  Z %.1f" % [p.x, p.y, p.z]
 		".home":
+			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+			if is_instance_valid(mainland):
+				return "Preparing Outpost destination." if mainland.queue_teleport(Vector3(0,0.35,0)) else "Destination unavailable."
 			_move(game, Vector3(0, 0.35, 0))
 			return "Returned to Outpost."
 		".heal":
@@ -76,8 +79,13 @@ static func execute(game: Node, raw: String) -> String:
 					return "Teleport coordinates must be numbers."
 			var x: float = words[1].to_float()
 			var z: float = words[2].to_float() if words.size() == 3 else words[3].to_float()
-			if absf(x) >= MAX_TELEPORT or absf(z) >= MAX_TELEPORT:
-				return "Teleport is limited to the playable 380m ocean region."
+			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+			var limit: float = float(game.terrain_surface.map_world_half)-4.0 if is_instance_valid(mainland) else MAX_TELEPORT
+			if not is_finite(x) or not is_finite(z) or absf(x) >= limit or absf(z) >= limit:
+				return "Teleport is limited to the playable %.0fm region." % limit
+			var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
+			if is_instance_valid(city) and city.contains_candidate(x,z):
+				return "Preparing settlement destination." if city.queue_teleport(x,z) else "Settlement unavailable."
 			var y: float = 0.0
 			if words.size() == 4:
 				y = clampf(words[2].to_float(), -8.0, 100.0)
@@ -87,6 +95,10 @@ static func execute(game: Node, raw: String) -> String:
 				if cell.is_empty():
 					return "Terrain unavailable there on this build."
 				y = -3.60 if str(cell.get("zone", "")) == "water" else float(cell.get("ground_height", 0.0)) + 0.45
+			if is_instance_valid(mainland):
+				# Explicit Y cannot place a player inside solid generated terrain.
+				if mainland.contains(x,z): y = maxf(y,mainland.surface_y_at(x,z)+0.45)
+				return "Preparing destination X %.1f  Z %.1f" % [x,z] if mainland.queue_teleport(Vector3(x,y,z)) else "Destination unavailable."
 			_move(game, Vector3(x, y, z))
 			return "Teleported to X %.1f  Y %.1f  Z %.1f" % [x, y, z]
 		".island":
@@ -151,6 +163,8 @@ static func _move(game: Node, at: Vector3) -> void:
 		game.controls.cancel()
 	var biome: Node = game.terrain_surface
 	if biome != null:
+		var city: Variant = biome.get("experimental_city")
+		if is_instance_valid(city): city.cancel_teleport()
 		var remote: Variant = biome.get("archipelago")
 		if remote != null and remote.terrain != null and remote.terrain.near_island(at):
 			remote._queue_near(at)
