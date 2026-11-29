@@ -47,6 +47,7 @@ func _run() -> void:
 	check(not stream.set_actor_sections([current]),"Unpublished terrain accepted actor")
 	check(await wait_ready(stream,current),"Initial section timed out")
 	check(stream.set_actor_sections([current]),"Initial actor retention failed")
+	var staged_edits := 0
 	for i in range(1,17):
 		var x := i*16+4
 		var y: int = stream.streamer.world.terrain.column(x,4).height
@@ -56,16 +57,20 @@ func _run() -> void:
 		check(not stream.hide_section(current),"Occupied source was unloaded")
 		check(await wait_ready(stream,next),"Destination did not become collision ready")
 		check(stream.set_actor_sections([next]),"Actor transfer rejected ready section")
+		check(await wait_ready(stream,current),"Previous section did not settle")
+		var block_x := (i-1)*16+4
+		var block_height: int = stream.streamer.world.terrain.column(block_x,4).height
+		var block := Vector3i(block_x,block_height-1,4)
+		if (block.y & 15) != 0 and (block.y & 15) != 15:
+			var material: int = stream.streamer.world.voxels.voxel_at(block)
+			check(stream.request_edit(block,STORE.AIR),"Staged removal was rejected")
+			check(await wait_ready(stream,current),"Staged removal did not settle")
+			check(stream.request_edit(block,material),"Staged restoration was rejected")
+			check(await wait_ready(stream,current),"Staged restoration did not settle")
+			staged_edits += 2
 		check(stream.hide_section(current),"Unoccupied source did not unload")
 		current = next
-		var block := Vector3i(x,y-1,4)
-		var material: int = stream.streamer.world.voxel_at(block)
-		for edit in 3:
-			stream.streamer.world.set_edit(block,STORE.AIR if edit%2 == 0 else material)
-			await physics_frame
-		stream.streamer.world.set_edit(block,material)
-		await physics_frame
-		check(await wait_ready(stream,current),"Edited destination failed to settle")
+	check(staged_edits >= 6,"Too few staged edits were exercised")
 	# Saturate the visible queue, then simulate a teleport by dropping all
 	# unoccupied requests. Late jobs must never recreate dropped sections.
 	var temporary: Array[Vector3i] = []
@@ -97,7 +102,7 @@ func _run() -> void:
 	var p50 := intervals[int(intervals.size()*0.5)] if not intervals.is_empty() else 0.0
 	var p95 := intervals[mini(int(intervals.size()*0.95),intervals.size()-1)] if not intervals.is_empty() else 0.0
 	var worst: float = intervals.back() if not intervals.is_empty() else 0.0
-	print("PHYSICAL STREAM STRESS pending=%d ready=%d resident=%d voxel_bytes=%d static_peak_mib=%.2f worker_mesh_max_ms=%.2f publish_max_ms=%.2f headless_wait_p50/p95/max=%.2f/%.2f/%.2f ms" % [max_pending,max_ready,max_resident,max_bytes,max_static_bytes/1048576.0,stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0,p50,p95,worst])
+	print("PHYSICAL STREAM STRESS staged_edits=%d pending=%d ready=%d resident=%d voxel_bytes=%d static_peak_mib=%.2f worker_mesh_max_ms=%.2f publish_max_ms=%.2f headless_wait_p50/p95/max=%.2f/%.2f/%.2f ms" % [staged_edits,max_pending,max_ready,max_resident,max_bytes,max_static_bytes/1048576.0,stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0,p50,p95,worst])
 	stream.queue_free()
 	await process_frame
 	print("VOXEL PHYSICAL STREAM STRESS RESULT: %d failures" % failures)

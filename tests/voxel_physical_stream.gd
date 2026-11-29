@@ -60,7 +60,20 @@ func _run() -> void:
 	await physics_frame
 	hit = root.world_3d.direct_space_state.intersect_ray(query)
 	check(hit.is_empty() or hit.position.y<float(h)-0.5,"An outdated mesh restored obsolete collision")
-	check(stream.set_actor_sections([]) and stream.hide_section(section),"Released section did not unload")
+	var edit_position := Vector3i(4,h-1,4)
+	check(not stream.request_edit(edit_position,1),"An occupied section accepted a staged edit")
+	check(stream.set_actor_sections([]),"Could not release actor retention")
+	check(stream.request_edit(edit_position,1),"Safe interior staged edit was rejected")
+	check(stream.streamer.world.voxels.voxel_at(edit_position)==STORE.AIR,"Staged edit changed occupancy before publication")
+	check(not stream.set_actor_sections([section]),"Actor entered while staged edit was pending")
+	check(await _wait_ready(stream,section),"Staged edit did not publish")
+	await physics_frame
+	await physics_frame
+	hit = root.world_3d.direct_space_state.intersect_ray(query)
+	check(stream.streamer.world.voxels.voxel_at(edit_position)==1 and not hit.is_empty() and absf(hit.position.y-float(h))<0.01,"Staged occupancy and collision did not agree after commit")
+	var boundary := Vector3i(0,h-1,4)
+	check(not stream.request_edit(boundary,0),"Unsafe cross-section edit was accepted")
+	check(stream.hide_section(section),"Released section did not unload")
 	print("VOXEL PHYSICAL STREAM max worker mesh ms: %.2f | main-thread publication ms: %.2f" % [stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0])
 	stream.queue_free()
 	await process_frame

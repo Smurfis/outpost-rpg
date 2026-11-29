@@ -26,6 +26,8 @@ var mesh_job: Dictionary = {}
 var mesh_result: Dictionary = {}
 var mesh_busy := false
 var mesh_stopping := false
+var staged_edit: Dictionary = {}
+signal edit_published(position: Vector3i, material_id: int)
 
 func configure(seed_value: int) -> void:
 	assert(not initialized)
@@ -57,6 +59,7 @@ func hide_section(section: Vector3i) -> bool:
 	if actor_sections.has(key): return false
 	if not visible_sections.has(key): return false
 	visible_sections.erase(key)
+	if not staged_edit.is_empty() and staged_edit.key == key: staged_edit.clear()
 	pending_meshes.erase(key)
 	priorities.erase(key)
 	revision_counter += 1
@@ -88,6 +91,21 @@ func is_published(section: Vector3i) -> bool:
 ## already-running mesh jobs are protected by their revision checks.
 func cancel_pending_generation() -> void:
 	if initialized: streamer.cancel_generation()
+
+## Initial safe edit contract: one edit at a time, in an unoccupied, published
+## section, away from its boundaries. Its occupancy remains unchanged while
+## the replacement is built. Boundary edits need a multi-section transaction.
+func request_edit(position: Vector3i, material_id: int) -> bool:
+	if not initialized or not staged_edit.is_empty() or material_id < 0 or material_id > 7: return false
+	for axis in [position.x,position.y,position.z]:
+		if (axis & 15) == 0 or (axis & 15) == 15: return false
+	var section := STORE.section_of(position)
+	var key := STORE.section_key(section.x,section.y,section.z)
+	if actor_sections.has(key) or not is_published(section): return false
+	if streamer.world.voxels.voxel_at(position) == material_id: return false
+	staged_edit = {"key":key,"position":position,"material":material_id}
+	_mark_pending(key)
+	return true
 
 func _mark_pending(key: String) -> void:
 	revision_counter += 1
@@ -125,7 +143,19 @@ func _physics_process(_delta: float) -> void:
 		max_mesh_usec = maxi(max_mesh_usec,int(result.usec))
 		if visible_sections.has(key) and int(versions.get(key,-1)) == int(result.revision):
 			var started := Time.get_ticks_usec()
-			if publisher.publish(result.data,int(result.revision)): pending_meshes.erase(key)
+			var edit: Dictionary = result.get("edit",{})
+			if not edit.is_empty() and (staged_edit.is_empty() or staged_edit != edit or actor_sections.has(key)):
+				pass # State changed while the worker was busy; keep the old section.
+			elif publisher.publish(result.data,int(result.revision)):
+				if not edit.is_empty():
+					# Material and boundary validation make this in-memory update
+					# deterministic; no actor can enter this section mid-commit.
+					var applied: bool = streamer.world.voxels.set_edit(edit.position,int(edit.material))
+					assert(applied)
+					streamer.world.voxels.dirty.erase(key)
+					staged_edit.clear()
+				pending_meshes.erase(key)
+				if not edit.is_empty(): edit_published.emit(edit.position,int(edit.material))
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	if busy: return
 	var ordered := pending_meshes.keys()
@@ -150,8 +180,10 @@ func _physics_process(_delta: float) -> void:
 			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
 			if streamer.world.voxels.edits.has(neighbour):
 				snapshot.edits[neighbour] = streamer.world.voxels.edits[neighbour].duplicate(true)
+		var edit: Dictionary = staged_edit.duplicate() if not staged_edit.is_empty() and staged_edit.key == key else {}
+		if not edit.is_empty(): snapshot.set_edit(edit.position,int(edit.material))
 		mesh_mutex.lock()
-		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot}
+		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"edit":edit}
 		mesh_busy = true
 		mesh_mutex.unlock()
 		mesh_wake.post()
@@ -170,7 +202,7 @@ func _mesh_work() -> void:
 		mesh_mutex.unlock()
 		var started := Time.get_ticks_usec()
 		var data := mesher.build_data(job.store,job.section)
-		var result := {"key":job.key,"revision":job.revision,"data":data,"usec":Time.get_ticks_usec()-started}
+		var result := {"key":job.key,"revision":job.revision,"data":data,"edit":job.edit,"usec":Time.get_ticks_usec()-started}
 		mesh_mutex.lock()
 		mesh_result = result
 		mesh_mutex.unlock()
