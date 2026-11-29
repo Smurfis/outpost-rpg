@@ -1,6 +1,7 @@
 extends RefCounted
 ## Greedy meshing per 16-cube section. Occupancy queries cross section boundaries.
 const SECTION := 16
+const LIGHTING = preload("res://scripts/world/voxel_face_lighting.gd")
 const NORMALS: Array[Vector3i] = [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.UP,Vector3i.DOWN,Vector3i.BACK,Vector3i.FORWARD]
 const PALETTE: Array[Color] = [Color("#71855c"),Color("#a99b82"),Color("#777d83"),Color("#4d5158"),Color("#997452"),Color("#4c754c"),Color("#8e3c3e")]
 
@@ -75,7 +76,7 @@ func rectangles(blocks: Dictionary, cells: Array, key: Vector3i) -> Dictionary:
 			if blocks.has(p+NORMALS[face]): continue
 			var group := Vector3i(face,_plane(local,face),int(blocks[p]))
 			if not masks.has(group): masks[group] = {}
-			masks[group][_uv(local,face)] = true
+			masks[group][_uv(local,face)] = LIGHTING.signature(blocks,p,face)
 			exposed += 1
 	var quads: Array = []
 	for group: Vector3i in masks:
@@ -83,20 +84,21 @@ func rectangles(blocks: Dictionary, cells: Array, key: Vector3i) -> Dictionary:
 		for v in range(SECTION):
 			for u in range(SECTION):
 				if not mask.has(Vector2i(u,v)): continue
+				var lighting: int = mask[Vector2i(u,v)]
 				var w := 1
-				while mask.has(Vector2i(u+w,v)): w += 1
+				while u+w < SECTION and mask.get(Vector2i(u+w,v),-1) == lighting: w += 1
 				var h := 1
 				while v+h < SECTION:
 					var full := true
 					for x in range(u,u+w):
-						if not mask.has(Vector2i(x,v+h)):
+						if mask.get(Vector2i(x,v+h),-1) != lighting:
 							full = false
 							break
 					if not full: break
 					h += 1
 				for y in range(v,v+h):
 					for x in range(u,u+w): mask.erase(Vector2i(x,y))
-				quads.append([group,u,v,w,h])
+				quads.append([group,u,v,w,h,lighting])
 	return {"quads":quads,"exposed":exposed}
 
 func build_mesh(result: Dictionary) -> ArrayMesh:
@@ -108,16 +110,22 @@ func build_mesh(result: Dictionary) -> ArrayMesh:
 		var v: int = quad[2]
 		var w: int = quad[3]
 		var h: int = quad[4]
+		var lighting: int = quad[5] if quad.size() > 5 else 255
 		var points: Array[Vector3] = [
 			_point(group.x,group.y,u,v),_point(group.x,group.y,u+w,v),
 			_point(group.x,group.y,u+w,v+h),_point(group.x,group.y,u,v+h)]
 		var normal := Vector3(NORMALS[group.x])
 		# Godot uses clockwise front faces.
-		var order := [0,1,2,0,2,3]
+		var diagonal_flip: bool = LIGHTING.unpack(lighting,0)+LIGHTING.unpack(lighting,2) > LIGHTING.unpack(lighting,1)+LIGHTING.unpack(lighting,3)
+		var order := [0,1,2,0,2,3] if not diagonal_flip else [0,1,3,1,2,3]
 		if (points[1]-points[0]).cross(points[2]-points[0]).dot(normal)>0:
-			order = [0,2,1,0,3,2]
+			order = [0,2,1,0,3,2] if not diagonal_flip else [0,3,1,1,3,2]
 		for index in order:
 			surface.set_normal(normal)
-			surface.set_color(palette[group.z])
+			var vertex_color: Color = palette[group.z]
+			vertex_color.a = float(LIGHTING.unpack(lighting,index))/3.0
+			surface.set_color(vertex_color)
+			surface.set_uv([Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN][index])
+			surface.set_uv2(Vector2(float(group.z),0.0))
 			surface.add_vertex(points[index])
 	return surface.commit()

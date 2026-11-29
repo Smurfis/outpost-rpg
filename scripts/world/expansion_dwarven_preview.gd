@@ -58,7 +58,7 @@ func _ready() -> void:
 		builder._box(st,p+Vector3(-0.45,0,-0.45),Vector3(0.3,3.0,0.3),Color("#ad9162"))
 	var instance := MeshInstance3D.new()
 	instance.mesh = st.commit()
-	var mat := preload("res://scripts/world/voxel_block_material.gd").create(0.14)
+	var mat := preload("res://scripts/world/voxel_block_material.gd").create(0.30)
 	instance.material_override = mat
 	add_child(instance)
 	descent_length = route.size()

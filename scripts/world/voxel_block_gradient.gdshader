@@ -1,26 +1,59 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_lambert;
-uniform float gradient_strength : hint_range(0.0, 0.4) = 0.17;
-uniform float grain_strength : hint_range(0.0, 0.15) = 0.045;
-varying vec3 block_position;
-varying vec3 block_normal;
-varying vec4 block_color;
+render_mode cull_back, diffuse_lambert;
+
+// RGB is the palette; alpha is voxel corner accessibility; UV2.x is profile.
+uniform int visual_mode : hint_range(0, 4) = 4;
+uniform float gradient_strength : hint_range(0.0, 0.6) = 0.35;
+uniform float ao_strength : hint_range(0.0, 0.9) = 0.45;
+uniform float color_variation : hint_range(0.0, 0.5) = 0.25;
+uniform float grain_strength : hint_range(0.0, 0.1) = 0.008;
+uniform float lighting_strength : hint_range(0.0, 0.5) = 0.16;
+uniform vec3 sun_direction = vec3(-0.5, 0.8, -0.35);
+uniform vec3 warm_tint : source_color = vec3(1.0, 0.965, 0.88);
+uniform vec3 cool_tint : source_color = vec3(0.83, 0.91, 1.0);
+uniform int debug_view : hint_range(0, 3) = 0;
+
+varying vec4 voxel_color;
+varying vec3 voxel_normal;
+varying float voxel_material;
 
 void vertex() {
-	block_position = VERTEX;
-	block_normal = NORMAL;
-	block_color = COLOR;
+	voxel_color = COLOR;
+	voxel_normal = NORMAL;
+	voxel_material = UV2.x;
 }
 
 void fragment() {
-	vec3 n = normalize(block_normal);
-	// Bias inward at exact face boundaries. Local integer meshes repeat across sections.
-	vec3 cell = fract(block_position - n * 0.001);
-	float vertical = smoothstep(0.04, 0.96, cell.y);
-	float top = 0.5 * (cell.x + cell.z);
-	float shade = mix(vertical, top, abs(n.y));
-	// Soft per-block gradient, not a black voxel outline.
-	float grain = sin(dot(floor(cell * 8.0), vec3(12.9898, 78.233, 37.719)));
-	ALBEDO = clamp(block_color.rgb * (1.0 + (shade - 0.5) * gradient_strength * 2.0 + grain * grain_strength), 0.0, 1.0);
-	ROUGHNESS = 1.0;
+	vec3 n = normalize(voxel_normal);
+	float material = voxel_material;
+	bool water = material > 13.5 && material < 14.5;
+	float face_profile = 1.0;
+	if (material > 11.5 && material < 12.5) face_profile = 0.43;
+	else if (material > 9.5 && material < 10.5) face_profile = 0.62;
+	else if (material > 12.5 && material < 13.5) face_profile = 0.40;
+	else if (material > 10.5 && material < 11.5) face_profile = 1.15;
+	else if (material > 3.5 && material < 4.5) face_profile = 0.85;
+	// Broad palette variation carries horizontal surfaces; avoid a tiled checkerboard.
+	float face_ramp = abs(n.y) > 0.5 ? 0.0 : ((UV.y - 0.5) * 0.80);
+	float ao = clamp(voxel_color.a, 0.0, 1.0);
+	float contact = mix(1.0 - ao_strength * face_profile * 0.72, 1.0, smoothstep(0.0, 1.0, ao));
+	float sun = max(dot(n, normalize(sun_direction)), 0.0);
+	vec3 light_tint = mix(cool_tint, warm_tint, sun);
+	vec3 color = voxel_color.rgb;
+	if (visual_mode == 1 || visual_mode == 4) color *= 1.0 + face_ramp * gradient_strength * face_profile;
+	if (visual_mode == 2 || visual_mode == 4) color *= water ? 1.0 : contact;
+	if (visual_mode == 3 || visual_mode == 4) {
+		float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
+		color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.85 + color_variation * 0.6 + chroma * 0.1);
+	}
+	if (visual_mode != 0) {
+		color *= mix(vec3(1.0), light_tint * (0.92 + sun * 0.12), lighting_strength);
+		float grain = fract(sin(dot(vec3(floor(UV * 12.0), 0.0) + voxel_color.rgb * 8.0, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5;
+		color += grain * grain_strength;
+	}
+	if (debug_view == 1) color = vec3(ao);
+	if (debug_view == 2) color = n * 0.5 + 0.5;
+	if (debug_view == 3) color = vec3(fract(material * 0.23), fract(material * 0.47), fract(material * 0.69));
+	ALBEDO = clamp(color, vec3(0.0), vec3(1.0));
+	ROUGHNESS = 0.94;
 }

@@ -81,6 +81,7 @@ func _test_creator() -> void:
 	check(edits.changes.size() == 12,"Overlay did not record fill")
 	var dirty := edits.dirty_sections(patch)
 	check(dirty.has(Vector3i(0,1,0)) and dirty.has(Vector3i(1,1,1)),"Boundary dirty sections missing")
+	check(edits.dirty_sections({Vector3i(15,15,15):2}).has(Vector3i(1,1,1)),"Diagonal AO section was not invalidated")
 	var captured := prefab.capture(plan.blocks,a,b)
 	var decoded := prefab.decode(JSON.parse_string(JSON.stringify(captured)))
 	check(not decoded.is_empty() and decoded.get("size") == Vector3i(2,2,3),"Prefab round trip dimensions")
@@ -127,6 +128,16 @@ func _test_architecture() -> void:
 		check(a.districts == baseline.districts and a.entrances == baseline.entrances,"Detail changed WFC sockets")
 		check(a.blocks != baseline.blocks,"Style did not change geometry: "+style)
 		check(a.validate(),"Style blocked public route")
+		var furnished_houses := 0
+		for lot: Vector2i in a.districts:
+			if a.districts[lot] != "house": continue
+			for local in [Vector2i(2,2),Vector2i(2,5),Vector2i(5,5)]:
+				var floor_cell: Vector2i = lot*8+Vector2i(local)
+				var furnishing := Vector3i(floor_cell.x,a.height_at(floor_cell)+1,floor_cell.y)
+				if a.blocks.has(furnishing):
+					furnished_houses += 1
+					break
+		check(furnished_houses > 0,"Styled interiors have no physical furnishings: "+style)
 		for door: Vector2i in a.entrances.values():
 			check(a.walkable(door),"Style blocked entrance")
 			check(a.blocks.get(Vector3i(door.x,a.height_at(door),door.y),-1)==1,"Entrance missing paved approach")

@@ -71,9 +71,11 @@ func undo(plan, player_cell: Vector2i) -> Dictionary:
 func dirty_sections(patch: Dictionary) -> Dictionary:
 	var dirty: Dictionary = {}
 	for p: Vector3i in patch:
-		dirty[mesher.section_of(p)] = true
-		for d in Mesher.NORMALS:
-			dirty[mesher.section_of(p+d)] = true
+		# A corner AO sample can cross three section boundaries at once.
+		for dz in range(-1,2):
+			for dy in range(-1,2):
+				for dx in range(-1,2):
+					dirty[mesher.section_of(p+Vector3i(dx,dy,dz))] = true
 	return dirty
 
 func _identity(seed_value: int, rx: int, rz: int) -> String:

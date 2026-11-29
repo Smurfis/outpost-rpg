@@ -14,7 +14,7 @@ Integration branch: `feature/world-engine-consolidation`, starting from world ex
 
 ## Current integration boundary
 
-The playable expansion preview still uses its established 2D surface mesh and sampled-height movement. The new 3D source and mesher are a tested engine foundation, not yet its active renderer, navigation or save format. Do not use a carved voxel as a gameplay destination until section collision, picker and navigation are published together. The section cache is currently unbounded and must gain streaming eviction before large-world traversal.
+The playable expansion preview still uses its established 2D surface mesh and sampled-height movement. The new 3D source and mesher are a tested engine foundation, not yet its active renderer, navigation or save format. Do not use a carved voxel as a gameplay destination until section collision, picker and navigation are published together. The section cache now has bounded resident eviction; active chunks retain ownership.
 
 The newer Goblin village behaviour described in the 28 November development chat was not present in the verified source branch. The reported 17 buildings, 11 guards, two gatherers, seven loot caches and two stockpiles remain implementation requirements, not verified existing code.
 
@@ -24,10 +24,12 @@ The newer Goblin village behaviour described in the 28 November development chat
 
 The preview at X 0 / Z 0 still starts over ocean. The original protected Outpost Island has not yet been mapped into the expansion generator. Do not claim starter-region preservation from this branch.
 
+The World Lab surface and city visual pass is documented in [VOXEL_SHADER_LAB.md](VOXEL_SHADER_LAB.md), with actual before/after captures and measured AO costs. It changes the isolated world expansion preview, not the live Alpha island shader.
+
 ## Next implementation gates
 
 1. Connect the edit journal to the playable world after the 3D renderer becomes active. The save file format is tested independently and must not be silently applied to old Alpha saves.
 2. Extend the bounded generation queue to prepare mesh data, then add a main-thread mesh/collision/navigation publication gate with revision checks. Current worker publication covers occupancy only; the active scene does not yet use these sections.
 3. Connect 3D sections to the world-preview renderer and physical movement behind a development flag, retaining the working surface path as fallback until graphical traversal passes.
 4. Add multi-level navigation, underground visibility, settlements and NPC simulation on that shared occupancy source.
-5. Build the separate World Lab Android package only after the playable PC path and memory budget pass. Android device performance is unverified.
+5. The separate World Lab Android export is available through CI under `com.fivestarinteractive.outpost.worldlab`; this is an export smoke test, not a playable 3D-engine acceptance test. Android device performance is unverified.

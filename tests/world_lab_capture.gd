@@ -49,6 +49,8 @@ func _run() -> void:
 		push_error("World preview capture failed")
 		quit(1)
 		return
+	var profiler: RefCounted = world.get("profiler")
+	print("WORLD LAB GRAPHICAL METRICS ",profiler.call("label",world.get("chunks").size(),world.get("pending").size(),world.get("chunk_memory_bytes"),0,RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
 	world.queue_free()
 	await process_frame
 	print("WORLD LAB CAPTURE SITE ", chosen)

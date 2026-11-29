@@ -21,7 +21,7 @@ var radius := 3
 var chunk_root: Node3D
 var player: MeshInstance3D
 var camera: Camera3D
-var material := preload("res://scripts/world/voxel_block_material.gd").create(0.13)
+var material := preload("res://scripts/world/voxel_block_material.gd").create(0.30)
 var status: Label
 var held := Vector2.ZERO
 var target_site: Dictionary = {}

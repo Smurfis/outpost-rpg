@@ -81,7 +81,7 @@ func sample(x: int, z: int) -> Dictionary:
 		else:
 			biome = "grassland"
 			architecture = "temperate"
-	return {"land_signal":land,"height":height,"biome":biome,"architecture":architecture,"temperature":temperature,"moisture":moisture,"canopy":canopy,"dunes":dunes}
+	return {"land_signal":land,"height":height,"biome":biome,"architecture":architecture,"temperature":temperature,"moisture":moisture,"canopy":canopy,"dunes":dunes,"ridge":ridge}
 
 func cache_size() -> int:
 	return _cache.size()

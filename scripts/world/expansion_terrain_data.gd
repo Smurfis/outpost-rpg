@@ -3,7 +3,7 @@ extends RefCounted
 const Geography = preload("res://scripts/world/world_geography.gd")
 const SIZE := 16
 const SEA := -2
-const COLORS := {"ocean":Color("#526b73"),"coast":Color("#cabb88"),"grassland":Color("#8eae63"),"forest":Color("#608b4e"),"dense_forest":Color("#416c42"),"desert":Color("#dcb678"),"mountains":Color("#8f8a83"),"snowy_highlands":Color("#e4edf0"),"tundra":Color("#a0b6aa")}
+const COLORS := {"ocean":Color("#526b73"),"coast":Color("#cabb88"),"grassland":Color("#66954d"),"forest":Color("#47794a"),"dense_forest":Color("#2b5039"),"desert":Color("#d4ab6c"),"mountains":Color("#82878d"),"snowy_highlands":Color("#d1e2ed"),"tundra":Color("#a0b6aa")}
 var geography := Geography.new()
 
 func _init(seed_value: int = 64012) -> void:
@@ -18,14 +18,19 @@ func chunk_key(cx: int,cz: int) -> String:
 func column(x: int,z: int) -> Dictionary:
 	var data: Dictionary = geography.sample(x,z)
 	var h: int = data["height"]
+	var local_detail := 0.5
 	if data["biome"] != "ocean":
 		# Small-scale relief, tapered off at the shoreline.
 		var inland := smoothstep(0.505,0.62,float(data["land_signal"]))
-		h += roundi((geography.field(x,z,24,"local_terrain")-0.5)*5.0*inland)
+		local_detail = geography.field(x,z,24,"local_terrain")
+		h += roundi((local_detail-0.5)*5.0*inland)
 		if data["biome"] == "desert":
 			var wave := geography.field(x,z,12,"dune_detail")
 			h += roundi(wave*float(data["dunes"])*4.0)
 	data["height"] = h
+	# Palette only: exact global coordinates keep colour continuous across chunks.
+	data["palette_region"] = float(data["moisture"])*0.55+float(data["land_signal"])*0.25+float(data["temperature"])*0.20
+	data["palette_patch"] = float(data["ridge"])*0.60+local_detail*0.40
 	return data
 
 func tree_at(x: int,z: int,data: Dictionary) -> int:
@@ -59,13 +64,43 @@ func color_at(data: Dictionary) -> Color:
 	var base: Color = COLORS[data["biome"]]
 	var moisture: float = clampf(float(data["moisture"]),0.0,1.0)
 	var temperature: float = clampf(float(data["temperature"]),0.0,1.0)
+	var region: float = clampf(float(data.get("palette_region",0.5))*0.75+float(data.get("palette_patch",0.5))*0.25,0.0,1.0)
 	match str(data["biome"]):
-		"grassland","forest","dense_forest":
-			return base.lerp(Color("#b2a367"),(1.0-moisture)*0.23).lerp(Color("#385c44"),moisture*0.13)
-		"desert": return base.lerp(Color("#b88048"),temperature*0.24)
-		"mountains": return base.lerp(Color("#626d78"),clampf(float(data["height"])/80.0,0.0,1.0)*0.32)
-		"tundra","snowy_highlands": return base.lerp(Color("#c7dae0"),(1.0-temperature)*0.25)
+		"grassland":
+			return base.lerp(Color("#a9cb75"),region*0.38).lerp(Color("#b2a367"),(1.0-moisture)*0.26)
+		"forest","dense_forest":
+			return base.lerp(Color("#79a45c"),region*0.29).lerp(Color("#315e43"),moisture*0.10)
+		"desert": return base.lerp(Color("#f2dcaa"),region*0.38).lerp(Color("#ac7944"),temperature*0.18)
+		"coast": return base.lerp(Color("#e9d9a6"),region*0.30)
+		"mountains": return base.lerp(Color("#b6b9ba"),region*0.22).lerp(Color("#515965"),clampf(float(data["height"])/80.0,0.0,1.0)*0.28)
+		"tundra","snowy_highlands": return base.lerp(Color("#f5f7ef"),region*0.26).lerp(Color("#839db8"),(1.0-temperature)*0.12)
 	return base
+
+func painted_color(data: Dictionary,tone: float) -> Color:
+	var base := color_at(data)
+	var dark := base
+	var light := base
+	match str(data["biome"]):
+		"grassland":
+			dark = Color("#496c39")
+			light = Color("#a9cb75")
+		"forest","dense_forest":
+			dark = Color("#2b5039")
+			light = Color("#79a45c")
+		"desert":
+			dark = Color("#ac7944")
+			light = Color("#f2dcaa")
+		"coast":
+			dark = Color("#b4ab7a")
+			light = Color("#e9d9a6")
+		"mountains":
+			dark = Color("#515965")
+			light = Color("#b6b9ba")
+		"snowy_highlands","tundra":
+			dark = Color("#839db8")
+			light = Color("#f5f7ef")
+	var weight := clampf((tone-0.5)*1.15,-0.33,0.33)
+	return base.lerp(light,weight) if weight >= 0.0 else base.lerp(dark,-weight)
 
 func side_color(data: Dictionary) -> Color:
 	match str(data["biome"]):
