@@ -35,13 +35,14 @@ func tick() -> void:
 		if thread.start(_prepare.bind(world.source.geography.world_seed))!=OK: return
 	if thread.is_started() and not thread.is_alive(): rows=thread.wait_to_finish()
 	if rows.is_empty() or is_instance_valid(population): return
+	if world.craters!=null: world.craters.set_posts(rows)
 	population=POP.new()
 	add_child(population)
 	if not population.configure("goblin",rows,Vector3.ZERO,game.hero,{
 		"register":_register,"unregister":_unregister,"admit":_admit,
 		"route":_route,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
 		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death,
-		"large_spawn_ready":_large_spawn_ready
+		"large_spawn_ready":_large_spawn_ready,"terrain_impact":_impact
 	}):
 		population.queue_free()
 		population=null
@@ -83,7 +84,7 @@ func _footprint_ready(at: Vector3,radius: float,height: float,flat_floor: bool) 
 	return true
 
 func _register(body: CharacterBody3D,radius: float,height: float) -> bool:
-	if radius>0.65 or height>2.0: return false
+	if radius>0.90 or height>3.6: return false
 	return world.admit_npc(body,Vector3.ZERO)
 
 func _unregister(body: CharacterBody3D) -> void:
@@ -115,6 +116,9 @@ func _segment_ready(a: Vector3,b: Vector3) -> bool:
 		var at:=a.lerp(b,float(i)/count)
 		if not world.stream.is_physics_ready(STORE.section_of(Vector3i(at.floor()))): return false
 	return true
+
+func _impact(id: String,at: Vector3,radius: float,depth: int,recovery: float) -> bool:
+	return world.craters!=null and world.craters.impact(id,at,radius,depth,recovery)
 
 func _restore(id: String) -> Dictionary:
 	return {"hp":game.natural_cave_encounters.get(id,32.0)} if game.natural_cave_encounters.has(id) else {}
