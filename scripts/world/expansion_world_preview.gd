@@ -125,6 +125,11 @@ func _rebase() -> void:
 		node.position = Vector3(int(entry["cx"])*Data.SIZE-origin_x,0,int(entry["cz"])*Data.SIZE-origin_z)
 
 func _jump(x: int,z: int) -> void:
+	for entry in chunks.values():
+		var instance: MeshInstance3D = entry["node"]
+		chunk_root.remove_child(instance)
+		instance.queue_free()
+	chunks.clear()
 	origin_x = clampi(x,-SAFE,SAFE)
 	origin_z = clampi(z,-SAFE,SAFE)
 	local_position = Vector2(0.5,0.5)
@@ -224,4 +229,5 @@ func _enter_site() -> void:
 
 func _back() -> void:
 	_store_context()
+	get_tree().remove_meta(CITY_META)
 	get_tree().change_scene_to_file(CITY)
