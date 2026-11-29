@@ -1,5 +1,10 @@
 # Outpost roadmap
 
+## Parallel candidate — distant terrain LOD
+
+- [ ] Review and integrate the isolated `feature/distant-terrain-lod` visual-only candidate. The mesh builder and bounded controller are implemented with a focused regression fixture; mathematical topology/planning checks passed, but Godot runtime, visual and performance verification remain open. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md). No physical terrain or shared integration scripts were altered.
+
+
 - [x] v0.2 phone-testable Godot prototype with walking and gathering
 - [x] v0.3 inventory, recipe list, gathering tools and combat
 - [x] v0.4 10 resource types, 13 recipes, four hands-on crafting stations
