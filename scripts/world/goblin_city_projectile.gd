@@ -18,6 +18,7 @@ var aim := Vector3.INF
 var launch := Vector3.ZERO
 var elapsed := 0.0
 var flight_time := 1.0
+var landing_warning: MeshInstance3D
 
 func configure(shooter: CharacterBody3D, hero: CharacterBody3D, kind: String, amount: float, segment_ready: Callable, aim_point: Vector3 = Vector3.INF, id: String = "", impact_fn: Callable = Callable()) -> bool:
 	if is_inside_tree() or not is_instance_valid(shooter) or not is_instance_valid(hero) or not segment_ready.is_valid(): return false
@@ -67,6 +68,24 @@ func configure(shooter: CharacterBody3D, hero: CharacterBody3D, kind: String, am
 
 func _ready() -> void:
 	if absf(direction.dot(Vector3.UP)) < 0.99: look_at(global_position+direction,Vector3.UP)
+	if rock:
+		# Keep the locked red target circle visible during projectile flight.
+		# If an obstruction intercepts the rock, the circle disappears on impact.
+		landing_warning = MeshInstance3D.new()
+		var disk := CylinderMesh.new()
+		disk.top_radius = 3.0
+		disk.bottom_radius = 3.0
+		disk.height = 0.025
+		landing_warning.mesh = disk
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0,0.15,0.08,0.4)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		landing_warning.material_override = mat
+		landing_warning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(landing_warning)
+		landing_warning.top_level = true
+		landing_warning.global_transform = Transform3D(Basis.IDENTITY,aim)
 
 func _physics_process(delta: float) -> void:
 	if spent: return
@@ -108,6 +127,7 @@ func _physics_process(delta: float) -> void:
 		_finish()
 
 func _finish() -> void:
+	if is_instance_valid(landing_warning): landing_warning.visible = false
 	spent = true
 	set_physics_process(false)
 	queue_free()
