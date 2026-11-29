@@ -24,6 +24,12 @@ jobs:
           grep -q 'CITY LAB RESULT: 0 failures' test.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/world_geography.gd 2>&1 | tee geography.log
           grep -q 'WORLD GEOGRAPHY RESULT: 0 failures' geography.log
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/expansion_world_preview.gd 2>&1 | tee expansion.log
+          grep -q 'EXPANSION PREVIEW RESULT: 0 failures' expansion.log
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . res://scenes/expansion_world_preview.tscn --quit-after 20 -- --lab-mobile 2>&1 | tee mobile-world.log
+          grep -q 'EXPANSION WORLD READY' mobile-world.log
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . res://scenes/expansion_dwarven_preview.tscn --quit-after 10 2>&1 | tee dwarven.log
+          grep -q 'DWARVEN DESCENT READY' dwarven.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/city_lab_dungeon_connectors.gd 2>&1 | tee connectors.log
           grep -q 'CONNECTOR LAB RESULT: 0 failures' connectors.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/city_lab_dungeon_sector.gd 2>&1 | tee sectors.log
@@ -32,4 +38,4 @@ jobs:
           grep -q 'CITY LAB READY:' launch.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . res://scenes/city_lab_dungeon_preview.tscn --quit-after 10 2>&1 | tee dungeon.log
           grep -q 'DUNGEON LAB READY:' dungeon.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' test.log geography.log connectors.log sectors.log launch.log dungeon.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log test.log geography.log expansion.log mobile-world.log dwarven.log connectors.log sectors.log launch.log dungeon.log; then exit 1; fi
