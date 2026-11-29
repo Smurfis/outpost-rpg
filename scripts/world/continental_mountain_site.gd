@@ -58,14 +58,14 @@ func _path(blueprint: CITY,start: Vector2i,goal: Vector2i) -> Array[Vector2i]:
 
 # Select explicit encounter posts on the existing city's connected road
 # network. Large mounts require a flat 3x3 clear patch, not a house doorway.
-func _open_post(blueprint: CITY,p: Vector2i,wide: bool) -> bool:
+func _open_post(blueprint: CITY,p: Vector2i,wide: bool,tall: bool=false) -> bool:
 	var h:=blueprint.height_at(p)
 	var radius:=1 if wide else 0
 	for z in range(-radius,radius+1):
 		for x in range(-radius,radius+1):
 			var q:=p+Vector2i(x,z)
 			if not blueprint.walkable(q) or blueprint.height_at(q)!=h: return false
-			for y in [h+1,h+2]:
+			for y in range(h+1,h+(5 if tall else 3)):
 				if blueprint.blocks.has(Vector3i(q.x,y,q.y)): return false
 	return true
 
@@ -76,16 +76,16 @@ func _add_occupation_posts(blueprint: CITY,streets: Array[Vector2i],offset: Vect
 		var local: Vector3i=marker.position-offset
 		occupied[Vector2i(local.x,local.z)]=true
 	# Explicit occupation posts, not reclassification of ordinary buildings.
-	var roles: Array[String]=["gatehouse","temple","plaza","outdoor_patrol"]
+	var roles: Array[String]=["gatehouse","temple","plaza","outdoor_patrol","siege_encounter"]
 	for index in roles.size():
 		var role:=roles[index]
-		var wanted:=streets[mini(streets.size()-1,int(float(streets.size()-1)*float(index+1)/5.0))]
+		var wanted:=streets[mini(streets.size()-1,int(float(streets.size()-1)*float(index+1)/6.0))]
 		var best:=Vector2i(-1,-1)
 		var score:=INF
 		for z in range(2,CITY.SIZE-2):
 			for x in range(2,CITY.SIZE-2):
 				var p:=Vector2i(x,z)
-				if p.distance_squared_to(wanted)>144 or not _open_post(blueprint,p,role=="outdoor_patrol"): continue
+				if p.distance_squared_to(wanted)>144 or not _open_post(blueprint,p,role in ["outdoor_patrol","siege_encounter"],role=="siege_encounter"): continue
 				if streets.has(p) or occupied.has(p): continue
 				var separated:=true
 				for other in used:
@@ -99,7 +99,20 @@ func _add_occupation_posts(blueprint: CITY,streets: Array[Vector2i],offset: Vect
 				best=p
 		if best.x<0: continue
 		used.append(best)
-		encounters.append({"id":"skeletal:%d:occupation:%s" % [seed_value,role],"role":role,"position":offset+Vector3i(best.x,blueprint.height_at(best)+1,best.y),"kind":"occupation_post"})
+		var row: Dictionary={"id":"skeletal:%d:occupation:%s" % [seed_value,role],"role":role,"position":offset+Vector3i(best.x,blueprint.height_at(best)+1,best.y),"kind":"occupation_post"}
+		if role=="siege_encounter":
+			var floor_cells: Array[Vector3i]=[]
+			for z in range(maxi(1,best.y-7),mini(CITY.SIZE-1,best.y+8)):
+				for x in range(maxi(1,best.x-7),mini(CITY.SIZE-1,best.x+8)):
+					var p:=Vector2i(x,z)
+					if p.distance_squared_to(best)>49 or not _open_post(blueprint,p,false,true): continue
+					if blueprint.height_at(p)!=blueprint.height_at(best): continue
+					# Exclude building floors/doorways and spiral access. Only
+					# unblocked open road/plaza cells may lose their top voxel.
+					if not blueprint.roads.has(p): continue
+					floor_cells.append(offset+Vector3i(x,blueprint.height_at(p),z))
+			row["impact_cells"]=floor_cells
+		encounters.append(row)
 
 func build(seed_value: int,surface: Callable) -> bool:
 	if attempted: return not plan.is_empty()
