@@ -18,6 +18,7 @@ const ROLE_MODELS := {
 	"gatehouse": "goblin-scout",
 	"patrol": "goblin-grunt",
 	"outdoor_patrol": "wolf-rider",
+	"siege_encounter": "siege-cyclops",
 }
 # No King or Cyclops at ordinary interior markers. Those require explicit
 # encounter placement and suitable navigation clearance.
