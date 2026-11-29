@@ -14,6 +14,7 @@ const MATERIALS := [3,4,3,3,7,6,7]
 var plan: Dictionary = {}
 var attempted := false
 var patches: Dictionary = {}
+var city_floors: PackedInt32Array
 
 static func height_at(base: int,x: int,z: int) -> int:
 	var dx := maxf(0.0,absf(float(x-CENTER.x))-HALF.x)
@@ -156,11 +157,13 @@ func build(seed_value: int,surface: Callable) -> bool:
 	for z in CITY.SIZE:
 		for x in CITY.SIZE:
 			if int(surface.call(offset.x+x,offset.z+z))<ceiling+4: return false
+	city_floors.resize(CITY.SIZE*CITY.SIZE)
 	# Carve the cavern down to its actual WFC floor, then restore its
 	# buildings and floor materials from the already validated blueprint.
 	for z in CITY.SIZE:
 		for x in CITY.SIZE:
 			var foot := offset.y+blueprint.height_at(Vector2i(x,z))+1
+			city_floors[z*CITY.SIZE+x]=foot
 			for y in range(foot,ceiling): _put(Vector3i(offset.x+x,y,offset.z+z),STORE.AIR)
 	for p: Vector3i in blueprint.blocks:
 		_put(offset+p,MATERIALS[int(blueprint.blocks[p])])
@@ -213,3 +216,18 @@ func apply(snapshot: Dictionary,sx: int,sy: int,sz: int) -> Dictionary:
 		cells=snapshot.data.duplicate()
 	for index: int in patches[key]: cells[index]=int(patches[key][index])
 	return {"data":cells}
+
+## Exact blueprint floor elevations, extended one section beyond the city
+## perimeter to provide a capped rock border. Immutable after build.
+func presentation_floors(sx: int,sz: int) -> PackedInt32Array:
+	var result:=PackedInt32Array()
+	if plan.is_empty(): return result
+	var origin: Vector3i=plan.city_offset
+	if sx*16+15<origin.x-16 or sx*16>=origin.x+CITY.SIZE+16 or sz*16+15<origin.z-16 or sz*16>=origin.z+CITY.SIZE+16: return result
+	result.resize(256)
+	for z in 16:
+		for x in 16:
+			var lx:=clampi(sx*16+x-origin.x,0,CITY.SIZE-1)
+			var lz:=clampi(sz*16+z-origin.z,0,CITY.SIZE-1)
+			result[z*16+x]=city_floors[lz*CITY.SIZE+lx]
+	return result

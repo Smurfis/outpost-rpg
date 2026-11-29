@@ -6,6 +6,7 @@ const SIZE := 16
 const VOLUME := SIZE * SIZE * SIZE
 const AIR := 0
 
+var city_floors: Dictionary = {} # Immutable city presentation metadata; not saved.
 var generated: Dictionary = {} # Exact "sx:sy:sz" -> uniform or PackedByteArray.
 var temporary_air: Dictionary = {} # Section -> sparse removed indices; never serialized.
 var edits: Dictionary = {} # Exact section key -> sparse linear-index palette IDs.
@@ -121,6 +122,7 @@ func remove_generated(section: Vector3i) -> void:
 	remove_generated_xyz(section.x, section.y, section.z)
 
 func remove_generated_xyz(sx: int, sy: int, sz: int) -> void:
+	city_floors.erase(section_key(sx,sy,sz))
 	if generated.erase(section_key(sx, sy, sz)):
 		_mark_with_neighbours(sx, sy, sz)
 

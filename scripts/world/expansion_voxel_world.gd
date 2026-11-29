@@ -20,6 +20,8 @@ func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
 	publish_snapshot(sx, sy, sz, prepare_snapshot(terrain, sx, sy, sz))
 
 func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
+	var key:=STORE.section_key(sx,sy,sz)
+	if snapshot.has("city_floors"): voxels.city_floors[key]=snapshot.city_floors
 	if snapshot.has("uniform"):
 		voxels.set_generated_uniform_xyz(sx, sy, sz, int(snapshot["uniform"]))
 	else:
@@ -29,7 +31,10 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 	var snapshot := _natural_snapshot(source,sx,sy,sz)
 	if source.underground_site != null and DATA.UNDERGROUND.intersects(sx,sy,sz):
 		if source.underground_site.build(source.geography.world_seed,func(x: int,z: int)->int: return int(source.column(x,z).height)):
-			return source.underground_site.apply(snapshot,sx,sy,sz)
+			snapshot=source.underground_site.apply(snapshot,sx,sy,sz)
+			var floors: PackedInt32Array=source.underground_site.presentation_floors(sx,sz)
+			if not floors.is_empty(): snapshot["city_floors"]=floors
+			return snapshot
 	return snapshot
 
 static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:

@@ -10,7 +10,7 @@ const PLANE := PAD*PAD
 # Copy a section and its six face neighbours exactly once. The old inner
 # loop performed two string-keyed world lookups for every candidate face.
 # A flat padded buffer keeps the expensive lookups outside greedy meshing.
-func _padded(store: Store,sx: int,sy: int,sz: int) -> PackedByteArray:
+func _padded(store: Store,sx: int,sy: int,sz: int,city_view: bool=false) -> PackedByteArray:
 	var voxels := PackedByteArray()
 	voxels.resize(PAD*PAD*PAD)
 	for y in range(-1,Store.SIZE+1):
@@ -18,7 +18,13 @@ func _padded(store: Store,sx: int,sy: int,sz: int) -> PackedByteArray:
 			for x in range(-1,Store.SIZE+1):
 				var outside := int(x<0 or x>=Store.SIZE)+int(y<0 or y>=Store.SIZE)+int(z<0 or z>=Store.SIZE)
 				if outside > 1: continue
-				voxels[(y+1)*PLANE+(z+1)*PAD+x+1] = store.voxel_at_xyz(sx*Store.SIZE+x,sy*Store.SIZE+y,sz*Store.SIZE+z)
+				var gx:=sx*Store.SIZE+x
+				var gy:=sy*Store.SIZE+y
+				var gz:=sz*Store.SIZE+z
+				if city_view:
+					var floors: PackedInt32Array=store.city_floors.get(Store.section_key_at(gx,gy,gz),PackedInt32Array())
+					if not floors.is_empty() and gy>=floors[(gz&15)*16+(gx&15)]+2: continue
+				voxels[(y+1)*PLANE+(z+1)*PAD+x+1] = store.voxel_at_xyz(gx,gy,gz)
 	return voxels
 
 static func _local(face: int, plane: int, u: int, v: int) -> Vector3i:
@@ -31,10 +37,10 @@ static func _local(face: int, plane: int, u: int, v: int) -> Vector3i:
 func build_data(store: Store, section: Vector3i) -> Dictionary:
 	return build_data_xyz(store, section.x, section.y, section.z)
 
-func build_data_xyz(store: Store, sx: int, sy: int, sz: int) -> Dictionary:
+func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=false) -> Dictionary:
 	var quads: Array = []
 	var exposed := 0
-	var voxels := _padded(store,sx,sy,sz)
+	var voxels := _padded(store,sx,sy,sz,city_view)
 	for face in 6:
 		var normal: Vector3i = NORMALS[face]
 		var offset := normal.x+normal.y*PLANE+normal.z*PAD
