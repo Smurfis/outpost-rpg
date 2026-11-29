@@ -17,6 +17,7 @@ var actor_sections: Dictionary = {}
 var pending_meshes: Dictionary = {}
 var versions: Dictionary = {}
 var priorities: Dictionary = {}
+var published_frames: Dictionary = {}
 var revision_counter := 0
 var initialized := false
 var max_mesh_usec := 0
@@ -97,6 +98,7 @@ func hide_section(section: Vector3i) -> bool:
 	publisher.set_revision(key,revision_counter)
 	if publisher.residents.has(key): publisher.unload(key)
 	versions.erase(key)
+	published_frames.erase(key)
 	publisher.revisions.erase(key)
 	_update_retention()
 	return true
@@ -116,6 +118,11 @@ func set_actor_sections(sections: Array[Vector3i]) -> bool:
 func is_published(section: Vector3i) -> bool:
 	var key := STORE.section_key(section.x,section.y,section.z)
 	return publisher.residents.has(key) and not pending_meshes.has(key)
+
+## Physics synchronization is separate from successful resource publication.
+func is_physics_ready(section: Vector3i) -> bool:
+	var key := STORE.section_key(section.x,section.y,section.z)
+	return is_published(section) and published_frames.has(key) and Engine.get_physics_frames() > int(published_frames[key])
 
 ## After a teleport or major priority change, discard queued generation.
 ## Still-visible sections are requested again on subsequent physics ticks;
@@ -187,6 +194,7 @@ func _physics_process(_delta: float) -> void:
 					journal_dirty = true
 					staged_edit.clear()
 				pending_meshes.erase(key)
+				published_frames[key] = Engine.get_physics_frames()
 				if not edit.is_empty(): edit_published.emit(edit.position,int(edit.material))
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	if busy: return
