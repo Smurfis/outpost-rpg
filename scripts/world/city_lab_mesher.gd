@@ -105,9 +105,10 @@ func rectangles(blocks: Dictionary, cells: Array, key: Vector3i) -> Dictionary:
 				quads.append([group,u,v,w,h,lighting])
 	return {"quads":quads,"exposed":exposed}
 
-func build_mesh(result: Dictionary) -> ArrayMesh:
+func build_mesh(result: Dictionary, indexed: bool = true) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var vertex_base := 0
 	for quad in result["quads"]:
 		var group: Vector3i = quad[0]
 		var u: int = quad[1]
@@ -124,7 +125,10 @@ func build_mesh(result: Dictionary) -> ArrayMesh:
 		var order := [0,1,2,0,2,3] if not diagonal_flip else [0,1,3,1,2,3]
 		if (points[1]-points[0]).cross(points[2]-points[0]).dot(normal)>0:
 			order = [0,2,1,0,3,2] if not diagonal_flip else [0,3,1,1,3,2]
-		for index in order:
+		# Four independent corners per quad preserve UV seams and flat normals.
+		# Retain the legacy path for exact A/B verification.
+		var corners := [0,1,2,3] if indexed else order
+		for index in corners:
 			surface.set_normal(normal)
 			var vertex_color: Color = palette[group.z]
 			vertex_color.a = float(LIGHTING.unpack(lighting,index))/3.0
@@ -133,4 +137,8 @@ func build_mesh(result: Dictionary) -> ArrayMesh:
 			var profile: int = [8,9,11,10,12,13,9][group.z] if terrain_profiles else group.z
 			surface.set_uv2(Vector2(float(profile),0.0))
 			surface.add_vertex(points[index])
+		if indexed:
+			for index in order:
+				surface.add_index(vertex_base + int(index))
+			vertex_base += 4
 	return surface.commit()

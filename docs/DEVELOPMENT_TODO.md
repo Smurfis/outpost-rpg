@@ -191,3 +191,8 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 
 - Added opt-in OpenGL, Vulkan Mobile and Vulkan Forward+ desktop launcher modes, isolated save slots, actual renderer diagnostics and focused regression fixtures. Existing OpenGL and Android defaults retained. See [WFC renderer handoff](WFC_DUAL_RENDERER.md).
 - [ ] Execute launcher and Godot regression tests; benchmark repeated city traversal on actual hardware, audit shaders and verify cutaway, water, map and combat presentation. Player-facing settings, automatic fallback policy and Android Vulkan verification remain open. No performance improvement claimed.
+
+## Minecraft/Sodium-inspired renderer increment — 29 November 2026
+
+- Previous launcher/probe CI passed at ac88828 ([run 46310621127](https://github.com/Smurfis/outpost-rpg/actions/runs/46310621127)); broad smoke cancelled. Added indexed quad geometry and seven-slab occupancy preparation with legacy parity/timing fixtures. See [research and benchmark plan](MINECRAFT_RENDERER_RESEARCH.md).
+- [ ] Verify new CI, full streaming/underground traversal, graphical parity and actual performance; implement rolling profiler and conservative visibility/region batching after measured bottlenecks. No release merges.

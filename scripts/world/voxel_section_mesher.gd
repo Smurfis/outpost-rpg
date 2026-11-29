@@ -7,25 +7,42 @@ const NORMALS: Array[Vector3i] = CITY_MESHER.NORMALS
 const PAD := 18
 const PLANE := PAD*PAD
 
-# Copy a section and its six face neighbours exactly once. The old inner
-# loop performed two string-keyed world lookups for every candidate face.
-# A flat padded buffer keeps the expensive lookups outside greedy meshing.
+# Copy the center and its six face slabs. Resolve section dictionaries
+# once per slab instead of constructing global string keys per voxel.
+# Corners/edges outside the center are deliberately not needed by this mesher.
 func _padded(store: Store,sx: int,sy: int,sz: int,city_view: bool=false) -> PackedByteArray:
 	var voxels := PackedByteArray()
 	voxels.resize(PAD*PAD*PAD)
-	for y in range(-1,Store.SIZE+1):
-		for z in range(-1,Store.SIZE+1):
-			for x in range(-1,Store.SIZE+1):
-				var outside := int(x<0 or x>=Store.SIZE)+int(y<0 or y>=Store.SIZE)+int(z<0 or z>=Store.SIZE)
-				if outside > 1: continue
-				var gx:=sx*Store.SIZE+x
-				var gy:=sy*Store.SIZE+y
-				var gz:=sz*Store.SIZE+z
-				if city_view:
-					var floors: PackedInt32Array=store.city_floors.get(Store.section_key_at(gx,gy,gz),PackedInt32Array())
-					if not floors.is_empty() and gy>=floors[(gz&15)*16+(gx&15)]+2: continue
-				voxels[(y+1)*PLANE+(z+1)*PAD+x+1] = store.voxel_at_xyz(gx,gy,gz)
+	_copy_slab(voxels,store,sx,sy,sz,Vector3i.ZERO,city_view)
+	for normal: Vector3i in NORMALS:
+		_copy_slab(voxels,store,sx+normal.x,sy+normal.y,sz+normal.z,normal,city_view)
 	return voxels
+
+func _copy_slab(voxels: PackedByteArray,store: Store,sx: int,sy: int,sz: int,offset: Vector3i,city_view: bool) -> void:
+	var key := Store.section_key(sx,sy,sz)
+	var snapshot: Dictionary = store.generated.get(key,{})
+	var edits: Dictionary = store.edits.get(key,{})
+	var temporary: Dictionary = store.temporary_air.get(key,{})
+	var dense: PackedByteArray = snapshot.get("data",PackedByteArray())
+	var uniform := int(snapshot.get("uniform",Store.AIR))
+	if dense.is_empty() and uniform==Store.AIR and edits.is_empty(): return
+	var floors: PackedInt32Array = store.city_floors.get(key,PackedInt32Array()) if city_view else PackedInt32Array()
+	var x0 := Store.SIZE-1 if offset.x<0 else 0
+	var x1 := 1 if offset.x>0 else Store.SIZE
+	var y0 := Store.SIZE-1 if offset.y<0 else 0
+	var y1 := 1 if offset.y>0 else Store.SIZE
+	var z0 := Store.SIZE-1 if offset.z<0 else 0
+	var z1 := 1 if offset.z>0 else Store.SIZE
+	var shift := offset*Store.SIZE+Vector3i.ONE
+	for y in range(y0,y1):
+		for z in range(z0,z1):
+			for x in range(x0,x1):
+				if not floors.is_empty() and sy*Store.SIZE+y>=floors[z*Store.SIZE+x]+2: continue
+				var index := (y*Store.SIZE+z)*Store.SIZE+x
+				if temporary.has(index): continue
+				var value := uniform if dense.is_empty() else int(dense[index])
+				if edits.has(index): value=int(edits[index])
+				voxels[(y+shift.y)*PLANE+(z+shift.z)*PAD+x+shift.x]=value
 
 static func _local(face: int, plane: int, u: int, v: int) -> Vector3i:
 	if face < 2:

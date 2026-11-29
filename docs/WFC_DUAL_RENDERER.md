@@ -30,3 +30,5 @@ Compare OpenGL, Vulkan Mobile and Forward+ on the same machine with identical re
 Next: inspect shaders for backend-dependent features; batch geometry and cull by section/room before any GPU compute; separate simulation and render visibility; consider renderer-specific material variants only where needed. Automatic player-facing settings/fallback and optional native/GPU optimizations remain deferred until hardware evidence. Do not create a new engine or duplicate world state.
 
 Tests: tests/renderer_launcher.ps1 checks all launch plans and default save behavior; tests/renderer_probe.gd verifies read-only command and headless/GM gating. Neither proves graphical parity. No graphical or runtime test executed by this agent yet.
+
+Further research and implementation: [Minecraft/Sodium-inspired renderer work](MINECRAFT_RENDERER_RESEARCH.md).

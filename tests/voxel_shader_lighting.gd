@@ -30,7 +30,7 @@ func _run() -> void:
 	var mesh: ArrayMesh = mesher.build_mesh(isolated)
 	var arrays: Array = mesh.surface_get_arrays(0)
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	check(colors.size()==36 and is_equal_approx(colors[0].a,1.0),"mesh must retain alpha accessibility")
+	check(colors.size()==24 and is_equal_approx(colors[0].a,1.0),"mesh must retain alpha accessibility")
 	var border := {Vector3i(15,0,0):2,Vector3i(16,0,0):2}
 	var first := mesher.rectangles(border,[Vector3i(15,0,0)],Vector3i.ZERO)
 	check(first.exposed==5,"cross-section neighbour should hide shared face")
