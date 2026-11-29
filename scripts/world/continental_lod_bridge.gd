@@ -129,6 +129,7 @@ func tick(focus: Vector3,active: bool) -> void:
 		clear()
 		return
 	var hidden:=_hidden_trees() if vegetation else {}
-	var natural:=_ready_natural(focus) if skirts else []
+	var natural: Array[Vector2i]=[]
+	if skirts: natural=_ready_natural(focus)
 	# Physical generation/publication gets first refusal on CPU time.
 	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty(),hidden,natural)
