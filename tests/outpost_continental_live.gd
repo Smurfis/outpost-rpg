@@ -69,6 +69,8 @@ func _run() -> void:
 	hero.move_along_station_path(PackedVector3Array([goal]))
 	check(await _wait_until(func(): return Vector2(hero.global_position.x-goal.x,hero.global_position.z-goal.z).length()<0.6,30.0),"Existing movement controller did not cross mainland")
 	check(mainland.stream.visible_sections.size()<=mainland.stream.MAX_VISIBLE,"Visible section budget exceeded")
+	check(await _wait_until(func(): return mainland.ecology.spawned_count>0,40.0),"Mainland ecology did not spawn on published terrain")
+	check(mainland.ecology.columns.size()<=9,"Ecology exceeded its column budget")
 	check(GM.execute(game,".home").begins_with("Preparing"),"Return home was not queued")
 	check(await _wait_until(func(): return not mainland.pending_teleport.is_finite() and absf(hero.global_position.x)<1 and absf(hero.global_position.z)<1,60.0),"Return to starter island failed")
 	print("CONTINENTAL LIVE RESULT: %d failures | worker peak %.2f ms | publication peak %.2f ms" % [failures,mainland.stream.max_mesh_usec/1000.0,mainland.stream.max_publication_usec/1000.0])
