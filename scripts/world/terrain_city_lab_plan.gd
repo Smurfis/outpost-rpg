@@ -2,6 +2,7 @@ extends RefCounted
 ## Pure, local city blueprint. No scene nodes, global floats or save mutations.
 const Region = preload("res://scripts/world/city_lab_region.gd")
 const Architecture = preload("res://scripts/world/city_lab_architecture.gd")
+const PopulationMarkers = preload("res://scripts/world/city_population_markers.gd")
 const PREFABS = "res://data/city_lab/prefabs.json"
 const LOT: int = 8
 const LOTS: int = 11
@@ -16,6 +17,7 @@ var blocked: Dictionary = {}
 var districts: Dictionary = {}
 var roads: Dictionary = {}
 var rooms: Array[Rect2i] = []
+var population_markers: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var start := Vector2i(44, 2)
 var goal := Vector2i(44, 44)
@@ -220,6 +222,7 @@ func generate(seed_value: int, region_x: int = 0, region_z: int = 0, style: Stri
 	blocked.clear()
 	roads.clear()
 	rooms.clear()
+	population_markers.clear()
 	var digest := ("%d:%d:%d:districts:v1" % [seed_value,region_x,region_z]).sha256_buffer()
 	var local_seed: int = int(digest[0]) | (int(digest[1]) << 8) | (int(digest[2]) << 16) | (int(digest[3]) << 24)
 	if not _solve(local_seed): return false
@@ -278,6 +281,7 @@ func generate(seed_value: int, region_x: int = 0, region_z: int = 0, style: Stri
 		if not validate():
 			blocks = baseline
 			push_warning("Architecture detail rejected: route validation failed")
+	population_markers = PopulationMarkers.new().build(self)
 	return true
 
 func walkable(p: Vector2i) -> bool:

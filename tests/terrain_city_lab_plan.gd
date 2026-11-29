@@ -18,6 +18,22 @@ func _initialize() -> void:
 			check(false,"City route validation failed: %d" % seed_value)
 			continue
 		check(first.blocks == second.blocks and first.districts == second.districts,"Non-deterministic city: %d" % seed_value)
+		check(first.population_markers == second.population_markers,"Non-deterministic population markers")
+		check(not first.population_markers.is_empty(),"City has no accessible population markers")
+		var marker_ids := {}
+		for marker: Dictionary in first.population_markers:
+			var pos: Vector3i = marker["position"]
+			check(first.walkable(Vector2i(pos.x,pos.z)) and pos.y == first.height_at(Vector2i(pos.x,pos.z))+1,"Population marker lacks clear floor")
+			check(first.entrances.get(marker["lot"]) == marker["door"],"Population marker lost its entrance")
+			if marker["kind"] == "house":
+				var lot: Vector2i = marker["lot"]
+				var purpose := ("%d:%d:%d:%d:%d:purpose" % [seed_value,0,0,lot.x,lot.y]).sha256_buffer()
+				check(marker["role"] == ["resident","workshop","storage"][int(purpose[0])%3],"House marker differs from furnishing role")
+			check(not marker_ids.has(marker["id"]),"Population identity collision")
+			marker_ids[marker["id"]] = true
+		if not first.population_markers.is_empty():
+			var pos: Vector3i = first.population_markers[0]["position"]
+			check(first.validate(Vector2i(pos.x,pos.z)),"Population marker is not reachable")
 		for p in first.districts:
 			for d in Plan.DIRS:
 				if first.districts.has(p+d):

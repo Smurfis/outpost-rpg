@@ -9,4 +9,13 @@
 - [ ] v0.6 equipment tiers, drops on ground, NPC traders, quest journal, multiple zones and a cleaner town hub
 - [ ] Later: authoritative dedicated multiplayer, persistent economies, player trading and PvP
 
+## Current development direction
+
+- [ ] Finish the City Builder and purposeful procedural architecture, including accessible interiors, roads and semantic population markers.
+- [ ] Connect section-backed terrain rendering, physical collision, picking and navigation, then persistent world modification.
+- [ ] Integrate the preserved Goblin faction work once settlement and voxel foundations are ready.
+- [ ] Deliver an isolated playable Outpost world prototype and validate it graphically; see [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md).
+
+Read this roadmap and the development TODO at the beginning of each session; update both before ending.
+
 Keep each version playable. Models and coding must be original and suitable for Android hardware.
