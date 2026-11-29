@@ -40,3 +40,10 @@ The experimental changes are now preserved on `wip/playable-world-integration`. 
 Read this roadmap and the development TODO at the beginning of each session; update both before ending.
 
 Keep each version playable. Models and coding must be original and suitable for Android hardware.
+
+
+## Goblin faction staging on underground-city integration
+
+- Imported the nine attributed optimized Blockbench models, importer compatibility/batching changes, cosmetic and physical combat adapters, Bomber/Wolf Rider/Cyclops attacks and warnings, temporary-impact planner, isolated physical crater arena, and focused regression fixtures from `feature/goblin-city-population` at `d86f4bbc5cf4fa3eb7e1f2dcdb57729af34be7e6`. See [combat handoff](GOBLIN_CITY_COMBAT_HANDOFF.md). Original visual preview depended on an earlier City Lab `_process` implementation; omitted that preview and its duplicate marker fixture/tests, using current semantic planner for the visual adapter test. Historical screenshot files remain on original branch, not duplicated here.
+- [ ] Run model import, original importer, healing, city visual/combat/specials, temporary impact and physical crater regressions on this combined branch. No test has been executed by the Goblin integration agent here. Do not conflate isolated fixtures with live gameplay.
+- [ ] Connect underground settlement actors through unified player/NPC retention, physical navigation, large outdoor actor clearance, persistent death/rewards and asynchronous temporary overlay publication. No direct live game/stream/LOD changes were made by this staging commit. Keep PR draft until CI and graphical gates pass.
