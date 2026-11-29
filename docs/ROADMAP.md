@@ -9,6 +9,18 @@
 - [ ] v0.6 equipment tiers, drops on ground, NPC traders, quest journal, multiple zones and a cleaner town hub
 - [ ] Later: authoritative dedicated multiplayer, persistent economies, player trading and PvP
 
+## Current development direction — continuous world first
+
+The desktop playtest exposed isolated/floating city terrain, lag and pop-in, delayed collision, placeholder inhabitants, inconsistent materials, and missing map representation. Preserve the prior WIP; continue from `feature/continuous-world-integration`. See the latest checkpoint in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md).
+
+- [ ] Verify the new opt-in live continental world bridge, bounded physical streamer, collision-ready teleport and shared map sampler in actual Godot gameplay. Remote implementation and test fixtures are committed; tests and visuals are not yet verified.
+- [ ] Verify legacy experimental city's off-thread mesh preparation, collision-ready admission and map cache/marker repair. This mode remains an isolated WIP, not the final terrain-aware city.
+- [ ] Rich continuous landscapes, vegetation, distant terrain LOD, natural biome transitions and streamed resources/wildlife.
+- [ ] Integrate terrain-aware WFC/BSP settlements, roads, physical underground areas, animated Goblin faction and persistent NPCs with shared gameplay navigation and combat.
+- [ ] Finish Codex's section/persistence integration: cross-section transactions, live mining/construction, safe picking, crash recovery and ordinary RPG regression testing.
+- [ ] Verify desktop graphical playtest and actual Android controls, maps, performance and persistence.
+
+### Preserved previous roadmap (historical)
 ## Current development direction
 
 Immediate priority is a small playable desktop Outpost integration and smoke test, preserving the RPG rather than extending isolated demonstrations. The 29 November resume checkpoint in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md) identifies City Lab physics changes and an **unverified** experimental real-game city connection, exact tests and safe isolated launch setup. Neither a complete integrated prototype nor Android device verification has been established. Preserve the separate Goblin faction branch and defer broad engine work until the prototype is safe.
