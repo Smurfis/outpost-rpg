@@ -317,7 +317,7 @@ func _draw_underground() -> void:
 	var data: Variant=game.map_service.underground_map
 	var band: int=data.band(floori(at.y+0.15))
 	var scale_by: float=(radius-8.0)/14.0
-	for p: Vector3i in data.cells:
+	for p: Vector3i in data.display_cells():
 		if data.band(p.y)!=band: continue
 		var delta:=Vector2(p.x+0.5-at.x,p.z+0.5-at.z)
 		if delta.length()>13.0: continue
