@@ -1,5 +1,11 @@
 # World development TODO
 
+## 29 November 2026 — isolated distant terrain LOD candidate
+
+- Parallel workstream: `feature/distant-terrain-lod`, based on `1bade34df8b564a9ca44628830aa1abec8879db9`. Added deterministic fine/coarse visual mesh tiles, bounded explicit-tick controller, physical column exclusions and allocation pause, plus `tests/distant_terrain_lod.gd`. No shared game, player, terrain generation, streaming or publication scripts changed. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md) for the integration contract and verification command.
+- Independent topology/planning cross-check passed; Godot parse, regression fixture, live integration, captures and performance remain unverified because the remote environment has no Godot installation. Integration owner must wire the controller behind an opt-in flag, preserve physical ownership, and inspect physical-to-proxy seams and Android cost. No release or integration merge performed.
+
+
 Read this register and [ROADMAP.md](ROADMAP.md) at the beginning of each development session and update them before ending. Technical baseline and measurements: [WORLD_ENGINE_CONSOLIDATION.md](WORLD_ENGINE_CONSOLIDATION.md).
 
 ## 29 November 2026 — mainland relief and natural population increment
