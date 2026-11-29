@@ -33,6 +33,15 @@ func _run() -> void:
 	if site.plan.is_empty():
 		quit(1)
 		return
+	var posts: Dictionary={}
+	var positions: Dictionary={}
+	for marker: Dictionary in site.plan.encounters:
+		if marker.get("kind")!="occupation_post": continue
+		check(not positions.has(marker.position),"Duplicate occupation position")
+		positions[marker.position]=true
+		posts[marker.role]=marker
+	for role in ["gatehouse","temple","plaza","outdoor_patrol"]:
+		check(posts.has(role),"Missing explicit occupation post: "+role)
 	var target:=Vector3.INF
 	for marker: Dictionary in site.plan.encounters:
 		if VISUAL.model_for_role(marker.role).is_empty(): continue
@@ -78,6 +87,30 @@ func _run() -> void:
 	check(await _wait(func(): return not world.pending_teleport.is_finite(),90.0),"City return failed")
 	await create_timer(2.0).timeout
 	check(enc._defeated(id) and (not is_instance_valid(enc.population) or not enc.population.actors.has(id)),"Defeated actor respawned")
+	# Start a second approach at a connected road near the mounted post.
+	if posts.has("outdoor_patrol"):
+		var mounted: Dictionary=posts.outdoor_patrol
+		var feet:=Vector3(mounted.position)+Vector3(0.5,0.0,0.5)
+		var approach:=Vector3.INF
+		for i in range(int(site.plan.descent_count),site.plan.route.size()):
+			var p:=Vector3(site.plan.route[i])+Vector3(0.5,0.45,0.5)
+			if p.distance_to(feet)>4.0 and p.distance_to(feet)<9.0:
+				approach=p
+				break
+		check(approach.is_finite(),"No road approach to mounted post")
+		if approach.is_finite():
+			check(world.queue_teleport(approach),"Mounted post approach refused")
+			check(await _wait(func(): return not world.pending_teleport.is_finite(),90.0),"Mounted post failed to publish")
+			check(await _wait(func(): return is_instance_valid(enc.population) and enc.population.actors.has(mounted.id) and enc.population.actors[mounted.id].admitted,40.0),"Mounted patrol did not spawn on actual terrain")
+			if is_instance_valid(enc.population) and enc.population.actors.has(mounted.id):
+				var rider: Variant=enc.population.actors[mounted.id]
+				check(rider.model_id=="wolf-rider" and is_equal_approx(rider.body_radius,0.65),"Wrong mounted model or physical radius")
+				var reserved: Dictionary=world.npc_sections.get(rider.get_instance_id(),{})
+				check(not reserved.is_empty(),"Mounted patrol did not reserve sections")
+				for key: String in reserved:
+					check(world.stream.actor_sections.has(key),"Mounted reservation missing from union")
+				check(not enc._admit(rider,Vector3.UP*1.0),"Mounted actor admitted a climbing move")
+				check(not enc._admit(rider,Vector3(5000,0,0)),"Mounted actor admitted missing terrain")
 	print("LIVE GOBLIN ENCOUNTER RESULT: %d failures" % failures)
 	game.queue_free()
 	await process_frame
