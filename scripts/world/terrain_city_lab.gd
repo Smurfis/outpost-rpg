@@ -87,6 +87,12 @@ func _ready() -> void:
 		region_x = site["rx"]
 		region_z = site["rz"]
 		get_tree().remove_meta(Site.META)
+	elif get_tree().has_meta("expansion_city_context"):
+		var context: Dictionary = get_tree().get_meta("expansion_city_context")
+		seed_value = context["seed"]
+		region_x = context["rx"]
+		region_z = context["rz"]
+		get_tree().remove_meta("expansion_city_context")
 	_build()
 	if returning and city_ready:
 		player.position = _standing(plan.goal)
@@ -139,6 +145,9 @@ func _ui() -> void:
 			"Go to keep": button.pressed.connect(func(): _route(plan.goal))
 			"Far region": button.pressed.connect(_far_region)
 
+	var world_row := HBoxContainer.new()
+	column.add_child(world_row)
+	_tool(world_row,"Explore world",_open_expansion_world)
 	_add_creator_ui(column)
 	_add_connector_ui(column)
 
@@ -158,6 +167,9 @@ func _mobile_ui(column: VBoxContainer) -> void:
 	_mobile_button(second,"Zoom +",func(): zoom = maxf(18.0,zoom-6.0))
 	_mobile_button(second,"Zoom -",func(): zoom = minf(100.0,zoom+6.0))
 	_mobile_button(second,"Dungeon Lab",_open_dungeon)
+	var world_row := HBoxContainer.new()
+	column.add_child(world_row)
+	_mobile_button(world_row,"Explore world",_open_expansion_world)
 	edit_status = Label.new()
 	edit_status.text = "Tap terrain to walk. Developer editing is PC-only."
 	edit_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -567,3 +579,9 @@ func _notification(what: int) -> void:
 		if not unsaved or _save(): get_tree().quit()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		if unsaved: _save()
+
+func _open_expansion_world() -> void:
+	if unsaved and not _save(): return
+	if not get_tree().has_meta("expansion_world_context"):
+		get_tree().set_meta("expansion_world_context",{"seed":seed_value,"x":region_x*88+44,"z":region_z*88+44})
+	get_tree().change_scene_to_file("res://scenes/expansion_world_preview.tscn")
