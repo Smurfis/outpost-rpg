@@ -5,6 +5,7 @@ extends Node3D
 const STREAMER = preload("res://scripts/world/voxel_section_streamer.gd")
 const PUBLISHER = preload("res://scripts/world/voxel_section_publication.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
+const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
 const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
@@ -36,12 +37,12 @@ signal edit_published(position: Vector3i, material_id: int)
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
-func configure(seed_value: int, save_path: String = "", generator_version: int = 1) -> bool:
+func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "") -> bool:
 	assert(not initialized)
 	if (not save_path.is_empty() and not save_path.begins_with("user://")) or generator_version < 1: return false
 	streamer = STREAMER.new()
 	add_child(streamer)
-	streamer.configure(seed_value)
+	streamer.configure(seed_value,terrain_profile)
 	journal_path = save_path
 	journal_seed = seed_value
 	journal_generator_version = generator_version
@@ -55,6 +56,7 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 			push_warning("Physical voxel journal rejected: %s" % str(loaded.get("reason","invalid")))
 			return false
 	publisher = PUBLISHER.new()
+	if terrain_profile == DATA.OUTPOST_PROFILE: publisher.architecture = "terrain"
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
 	add_child(publisher)
 	mesh_stopping = false
