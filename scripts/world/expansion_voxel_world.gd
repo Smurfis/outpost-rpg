@@ -1,0 +1,80 @@
+extends RefCounted
+## Adapter from continuous macro geography to compact 3D sections. A section
+## is generated once from the immutable seed; player edits are separate.
+const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
+const STORE = preload("res://scripts/world/voxel_section_store.gd")
+const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+var terrain: DATA
+var voxels := STORE.new()
+var mesher := MESHER.new()
+
+func _init(seed_value: int = 64012) -> void:
+	terrain = DATA.new(seed_value)
+
+func ensure_section(section: Vector3i) -> void:
+	ensure_section_xyz(section.x, section.y, section.z)
+
+func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
+	if voxels.generated.has(STORE.section_key(sx, sy, sz)):
+		return
+	var bottom := sy * STORE.SIZE
+	var top := bottom + STORE.SIZE
+	var columns: Array = []
+	var minimum := 9223372036854775807
+	var maximum := -9223372036854775807
+	for z in STORE.SIZE:
+		for x in STORE.SIZE:
+			var sample: Dictionary = terrain.column(sx * STORE.SIZE + x, sz * STORE.SIZE + z)
+			columns.append(sample)
+			minimum = mini(minimum, int(sample["height"]))
+			maximum = maxi(maximum, int(sample["height"]))
+	if bottom >= maximum:
+		voxels.set_generated_uniform_xyz(sx, sy, sz, STORE.AIR)
+		return
+	if top <= minimum - 2:
+		voxels.set_generated_uniform_xyz(sx, sy, sz, 3) # Deep rock.
+		return
+	var cells := PackedByteArray()
+	cells.resize(STORE.VOLUME)
+	for z in STORE.SIZE:
+		for x in STORE.SIZE:
+			var sample: Dictionary = columns[z * STORE.SIZE + x]
+			var height: int = int(sample["height"])
+			var surface_id := _surface_material(str(sample["biome"]))
+			for y in STORE.SIZE:
+				var global_y := bottom + y
+				if global_y < height:
+					cells[(y * STORE.SIZE + z) * STORE.SIZE + x] = surface_id if global_y == height - 1 else 2 if global_y >= height - 3 else 3
+	voxels.set_generated_dense_xyz(sx, sy, sz, cells)
+
+func _surface_material(biome: String) -> int:
+	if biome in ["desert", "coast"]:
+		return 4
+	if biome in ["snowy_highlands", "tundra"]:
+		return 5
+	return 1
+
+func voxel_at(block: Vector3i) -> int:
+	return voxel_at_xyz(block.x, block.y, block.z)
+
+func voxel_at_xyz(x: int, y: int, z: int) -> int:
+	ensure_section_xyz(x >> 4, y >> 4, z >> 4)
+	return voxels.voxel_at_xyz(x, y, z)
+
+func set_edit(block: Vector3i, material_id: int) -> bool:
+	return set_edit_xyz(block.x, block.y, block.z, material_id)
+
+func set_edit_xyz(x: int, y: int, z: int, material_id: int) -> bool:
+	ensure_section_xyz(x >> 4, y >> 4, z >> 4)
+	return voxels.set_edit_xyz(x, y, z, material_id)
+
+func prepare_mesh_data(section: Vector3i) -> Dictionary:
+	return prepare_mesh_data_xyz(section.x, section.y, section.z)
+
+func prepare_mesh_data_xyz(sx: int, sy: int, sz: int) -> Dictionary:
+	ensure_section_xyz(sx, sy, sz)
+	# A one-section halo guarantees cross-section faces are culled even when
+	# the neighbour has not yet been streamed visually.
+	for direction in MESHER.NORMALS:
+		ensure_section_xyz(sx + direction.x, sy + direction.y, sz + direction.z)
+	return mesher.build_data_xyz(voxels, sx, sy, sz)
