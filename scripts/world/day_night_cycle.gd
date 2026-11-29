@@ -9,9 +9,12 @@ var sunlight: DirectionalLight3D
 var sky_material: ProceduralSkyMaterial
 var _tick: float = 0.0
 var interior_blend: float = 0.0
+var continental_interior:=false
+var outdoor_background:=Environment.BG_COLOR
 
 func configure(env: Environment, light: DirectionalLight3D, sky: ProceduralSkyMaterial) -> void:
 	environment = env
+	outdoor_background=env.background_mode
 	sunlight = light
 	sky_material = sky
 	_apply_light()
@@ -40,6 +43,9 @@ func _process(delta: float) -> void:
 		inside = manager != null and manager.get("active_instance") != null
 		var terrain: Variant = owner_game.get("terrain_surface")
 		var hero: Variant = owner_game.get("hero")
+		var mainland: Variant=terrain.get("continental_world") if is_instance_valid(terrain) else null
+		continental_interior=is_instance_valid(mainland) and is_instance_valid(hero) and mainland.is_underground(hero.global_position)
+		inside=inside or continental_interior
 		if terrain != null and hero != null and terrain.archipelago != null:
 			var remote: Variant = terrain.archipelago
 			inside = inside or remote._is_below_terrain(hero.global_position)
@@ -66,6 +72,15 @@ func _apply_light() -> void:
 	sunlight.light_energy = lerpf(lerpf(0.04, 1.45, daylight), 0.03, interior_blend)
 	sunlight.light_color = Color("aab9e7").lerp(Color("ffdfa9"), daylight)
 	sunlight.rotation_degrees = Vector3(-18.0 - phase * 320.0, -30.0, 0.0)
+	if continental_interior:
+		environment.background_mode=Environment.BG_COLOR
+		environment.background_color=Color("#242129")
+		environment.ambient_light_color=Color("#d9c8b0")
+		environment.ambient_light_energy=0.82
+		sunlight.light_color=Color("#e4d6bd")
+		sunlight.light_energy=0.48
+		sunlight.rotation_degrees=Vector3(-58,-30,0)
+	else: environment.background_mode=outdoor_background
 	if sky_material != null:
 		sky_material.sky_top_color = Color("101a31").lerp(Color("5d81b7"), daylight)
 		sky_material.sky_horizon_color = Color("293451").lerp(Color("efb49b"), daylight)

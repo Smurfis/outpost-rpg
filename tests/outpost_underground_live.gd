@@ -65,6 +65,7 @@ func _run() -> void:
 	check(lowest<5.0,"Player did not descend into city")
 	check(world.update_cutaway(hero.global_position),"Underground cutaway not enabled")
 	check(bool(world.stream.publisher.material.get_shader_parameter("underground_cutaway")),"Visual shader cutaway disabled")
+	check(world.city_view_active and world.stream.publisher.city_view_active,"City capped mesh not active")
 	var previous_yaw: float=game.camera_angle
 	var foot:=floorf(hero.global_position.y+0.15)
 	var origin:=Vector3(hero.global_position.x,foot,hero.global_position.z)
@@ -72,10 +73,13 @@ func _run() -> void:
 		game.camera_angle=angle
 		world.update_cutaway(hero.global_position)
 		var direction:=Vector3(sin(angle),0,cos(angle))
-		check(world.cutaway_hides_hit(origin+direction+Vector3.UP*0.8),"Foreground wall not clipped at yaw "+str(angle))
-		check(not world.cutaway_hides_hit(origin-direction+Vector3.UP*0.8),"Rear wall lost at yaw "+str(angle))
-		check(not world.cutaway_hides_hit(origin+direction),"Walkable floor hidden")
-		check(world.cutaway_hides_hit(origin+Vector3.UP*4.0),"Roof not clipped")
+		var sample:=origin+direction
+		var local_floor: float=world.city_floor_at(sample)
+		check(is_finite(local_floor),"City floor metadata unavailable at yaw "+str(angle))
+		sample.y=local_floor
+		check(not world.cutaway_hides_hit(sample),"Elevated walkable floor hidden")
+		check(not world.cutaway_hides_hit(sample+Vector3.UP*1.0),"City lower wall hidden")
+		check(world.cutaway_hides_hit(sample+Vector3.UP*4.0),"City roof not clipped")
 	game.camera_angle=previous_yaw
 	world.update_cutaway(hero.global_position)
 	game.map_service.observe_player()

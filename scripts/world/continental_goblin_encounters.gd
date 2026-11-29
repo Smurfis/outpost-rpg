@@ -113,9 +113,9 @@ func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
 	var b:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
 	var result: Array[Vector3i]=[]
 	if float(body.get("body_radius"))>0.40:
-		result=nav.route(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
-			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),384)
-	else: result=nav.route(world.stream.streamer.world.voxels,a,b,_ready_cell,768)
+		result=nav.route_local(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
+			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),3500)
+	else: result=nav.route_local(world.stream.streamer.world.voxels,a,b,_ready_cell,3500)
 	route_peak_usec=maxi(route_peak_usec,Time.get_ticks_usec()-started_at)
 	return result
 
