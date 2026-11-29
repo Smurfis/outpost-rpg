@@ -4,6 +4,7 @@ extends CharacterBody3D
 ## No movement, targeting or healing before admission. Owner owns persistence.
 const VISUAL = preload("res://scripts/world/goblin_city_visual.gd")
 const AURA = preload("res://scripts/world/goblin_healing_aura.gd")
+const PIXEL_FEEDBACK = preload("res://scripts/vfx/pixel_feedback.gd")
 const DEFINITIONS := {
 	"goblin-grunt": [32.0, 2.0, 1.7, 8.0, "melee"],
 	"goblin-scout": [24.0, 2.5, 1.7, 6.0, "melee"],
@@ -348,6 +349,8 @@ func _resolve_attack(within: bool) -> void:
 		"bomb","slam":
 			if _ground_hit(target_point,2.0):
 				if kind == "bomb": _fire_effect(target_point)
+				if kind == "slam":
+					PIXEL_FEEDBACK.emit_feedback(get_parent() as Node3D,target_point+Vector3.UP*0.2,0.0,Color("#ac896b"),false)
 				if kind == "slam" and terrain_impact.is_valid():
 					terrain_impact.call(_impact_id(),target_point,2.0,1,20.0)
 			cooldown = 3.0
@@ -383,6 +386,7 @@ func _ground_hit(center: Vector3,radius: float) -> bool:
 func _tick_charge(delta: float) -> void:
 	var motion := charge_direction*minf(charge_left,minf(7.0*delta,0.45))
 	if not bool(admission.call(self,motion)):
+		velocity = Vector3.ZERO
 		charge_left = 0.0
 		_play("idle")
 		return
@@ -402,11 +406,17 @@ func _tick_charge(delta: float) -> void:
 func _fire_effect(at: Vector3) -> void:
 	# Reuse the existing optional PyroLux preset; bounded lifetime, visual only.
 	var path := "res://addons/pyrolux_fx/presets/3d/fire_torch.tscn"
-	if not ResourceLoader.exists(path): return
-	var packed := load(path) as PackedScene
-	if packed == null: return
-	var effect := packed.instantiate() as Node3D
-	if effect == null: return
+	var packed := load(path) as PackedScene if ResourceLoader.exists(path) else null
+	var effect: Node3D
+	if packed != null:
+		var instance := packed.instantiate()
+		if instance is Node3D: effect = instance
+		else: instance.free()
+	if effect == null:
+		# Preset is optional (not present in the inspected remote tree).
+		# Reuse existing lightweight voxel particle burst as a fallback.
+		PIXEL_FEEDBACK.emit_feedback(get_parent() as Node3D,at+Vector3.UP*0.2,0.0,Color("#ff762b"),false)
+		return
 	add_child(effect)
 	effect.top_level = true
 	effect.global_position = at+Vector3.UP*0.2
