@@ -15,7 +15,7 @@ The desktop playtest exposed isolated/floating city terrain, lag and pop-in, del
 
 - [ ] Verify the new opt-in live continental world bridge, bounded physical streamer, collision-ready teleport and shared map sampler in actual Godot gameplay. Remote implementation and test fixtures are committed; tests and visuals are not yet verified.
 - [ ] Verify legacy experimental city's off-thread mesh preparation, collision-ready admission and map cache/marker repair. This mode remains an isolated WIP, not the final terrain-aware city.
-- [ ] Rich continuous landscapes, vegetation, distant terrain LOD, natural biome transitions and streamed resources/wildlife.
+- [ ] Rich continuous landscapes, vegetation, distant terrain LOD, natural biome transitions and streamed resources/wildlife. Coastal v2 relief and bounded real harvestable ecology are committed; runtime verification, LOD, wildlife, graphical polish and persisted resource state remain open.
 - [ ] Integrate terrain-aware WFC/BSP settlements, roads, physical underground areas, animated Goblin faction and persistent NPCs with shared gameplay navigation and combat.
 - [ ] Finish Codex's section/persistence integration: cross-section transactions, live mining/construction, safe picking, crash recovery and ordinary RPG regression testing.
 - [ ] Verify desktop graphical playtest and actual Android controls, maps, performance and persistence.
