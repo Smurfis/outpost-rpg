@@ -125,10 +125,11 @@ func _enter_tree() -> void:
 	if continuous_world_enabled:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
 		# overwrite ordinary character or dungeon progress.
-		if save_path == SAVE: save_path = "user://outpost_continental_progress_v2.json"
+		var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+		if save_path == SAVE: save_path = "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
-			dungeon.save_path = "user://outpost_continental_dungeons_v2.json"
+			dungeon.save_path = "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
 
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
