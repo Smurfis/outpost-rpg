@@ -75,7 +75,7 @@ func _ready() -> void:
 	stack.add_child(transcript)
 	input = LineEdit.new()
 	input.name = "ChatInput"
-	input.placeholder_text = "Message or .help for GM commands"
+	input.placeholder_text = "Message or .help for GM commands" if COMMANDS.enabled() else "Message"
 	input.max_length = 180
 	input.clear_button_enabled = true
 	input.add_theme_font_size_override("font_size", 13)

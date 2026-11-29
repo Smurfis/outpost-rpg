@@ -134,6 +134,9 @@ func _draw() -> void:
 		draw_circle(center, radius - 2.0, RIM)
 		_draw_dungeon_rooms(dungeon, center, interior, radius)
 		return
+	if is_instance_valid(game.map_service) and game.map_service.underground_active():
+		_draw_underground()
+		return
 	if bool(game.get("diorama_map_enabled")) and game.world_map != null:
 		_draw_relief()
 		return
@@ -302,3 +305,23 @@ func _draw_dungeon_rooms(dungeon: Node3D, center: Vector2, interior: float, radi
 	draw_arc(center, radius - 4.0, 0.0, TAU, 72, Color("d8ad68", 0.80), 1.4, true)
 	draw_string(ThemeDB.fallback_font, center + Vector2(-22, radius - 15.0),
 		"F%d/%d" % [int(dungeon.current_floor), int(dungeon.floor_count)], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ffe6a3"))
+
+func _draw_underground() -> void:
+	var center:=size*0.5
+	var radius:=minf(size.x,size.y)*0.5-7.0
+	if radius<=6.0: return
+	draw_circle(center,radius+3,DARK_WOOD)
+	draw_circle(center,radius,RIM)
+	draw_circle(center,radius-3,Color("#172027"))
+	var at: Vector3=game.hero.global_position
+	var data: Variant=game.map_service.underground_map
+	var band: int=data.band(floori(at.y+0.15))
+	var scale_by: float=(radius-8.0)/14.0
+	for p: Vector3i in data.cells:
+		if data.band(p.y)!=band: continue
+		var delta:=Vector2(p.x+0.5-at.x,p.z+0.5-at.z)
+		if delta.length()>13.0: continue
+		var pixel:=center+_world_to_map(delta)*scale_by
+		draw_rect(Rect2(pixel-Vector2.ONE*scale_by*0.5,Vector2.ONE*scale_by),Color("#b7a27b"))
+	draw_circle(center,4,Color("#fff1a5"))
+	draw_string(ThemeDB.fallback_font,center+Vector2(-25,radius-13),"Y %d" % floori(at.y+0.15),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#ffe6a3"))

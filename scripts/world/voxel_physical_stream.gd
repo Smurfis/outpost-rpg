@@ -61,7 +61,7 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 			push_warning("Physical voxel journal rejected: %s" % str(loaded.get("reason","invalid")))
 			return false
 	publisher = PUBLISHER.new()
-	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1]: publisher.architecture = "terrain"
+	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1,DATA.UNDERGROUND_PROFILE]: publisher.architecture = "terrain"
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
 	add_child(publisher)
 	mesh_stopping = false

@@ -6,6 +6,8 @@ const GRID_STEP: float = 1.0
 const APPROACH_RADIUS: float = 2.65
 const STATION_SOLID_RADIUS: float = 1.70
 const WORLD_PADDING: int = 7
+const VOXEL_NAV = preload("res://scripts/world/voxel_section_navigation.gd")
+const VOXEL_STORE = preload("res://scripts/world/voxel_section_store.gd")
 const CAVE_PATH = preload("res://scripts/navigation/fractal_cave_path.gd")
 
 static func _ground(surface: Node, x: float, z: float) -> float:
@@ -73,6 +75,16 @@ static func plan(start: Vector3, station_id: String, stations: Dictionary, surfa
 	return output
 
 static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0) -> PackedVector3Array:
+	var mainland: Variant=game.terrain_surface.get("continental_world") if game.terrain_surface!=null else null
+	if is_instance_valid(mainland) and mainland.is_underground(start):
+		var a:=Vector3i(floori(start.x),floori(start.y+0.15),floori(start.z))
+		var b:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+		var stream: Node=mainland.stream
+		var path:=VOXEL_NAV.new().route(stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
+			return stream.is_physics_ready(VOXEL_STORE.section_of(p)) and stream.is_physics_ready(VOXEL_STORE.section_of(p+Vector3i.DOWN)) and stream.is_physics_ready(VOXEL_STORE.section_of(p+Vector3i.UP)))
+		var underground_result:=PackedVector3Array()
+		for i in range(1,path.size()): underground_result.append(Vector3(path[i])+Vector3(0.5,0.0,0.5))
+		return underground_result
 	# Use the actual carved 3D floor when both ends are within a cavern.
 	# A sky-down physics ray would otherwise pick the mountain roof.
 	var cavern: Dictionary = CAVE_PATH.try_plan(game, start, target, reach)

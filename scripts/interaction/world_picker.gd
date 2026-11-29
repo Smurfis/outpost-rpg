@@ -107,6 +107,9 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 	var archipelago: Variant = null
 	if game.terrain_surface != null:
 		archipelago = game.terrain_surface.get("archipelago")
+	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+	var sliced: bool = is_instance_valid(mainland) and mainland.is_underground(game.hero.global_position)
+	var cut_y: float = floorf(game.hero.global_position.y+0.15)+1.45
 	var cave_fallback := {}
 	var mask := 1 | 2 | 8 | PICK_LAYER
 	if archipelago != null and archipelago.section_active:
@@ -126,6 +129,9 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 		# A hidden foreground dungeon wall remains solid for movement; only
 		# the viewing ray may continue through that specific wall body.
 		var hit_body: Variant = hit.get("collider")
+		if sliced and hit_body is CollisionObject3D and hit_body.get_meta("physical_voxel_section",false) and float(hit.position.y)>cut_y:
+			origin=Vector3(hit.position)+direction*0.025
+			continue
 		if hit_body is CollisionObject3D and (hit_body.get_meta("dungeon_cutaway_hidden", false) or hit_body.get_meta("building_cutaway_hidden", false)):
 			excluded.append(hit_body.get_rid())
 			continue

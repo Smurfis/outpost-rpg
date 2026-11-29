@@ -125,10 +125,11 @@ func _enter_tree() -> void:
 	if continuous_world_enabled:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
 		# overwrite ordinary character or dungeon progress.
-		if save_path == SAVE: save_path = "user://outpost_continental_progress_v2.json"
+		var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+		if save_path == SAVE: save_path = "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
-			dungeon.save_path = "user://outpost_continental_dungeons_v2.json"
+			dungeon.save_path = "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
 
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
@@ -354,7 +355,10 @@ func _camera(delta: float) -> void:
 	# camera collision. Raising the framing for that ray hit displaced the
 	# hero on screen without clearing the obstruction. Only protect the
 	# actual camera position, keeping player and world collisions unchanged.
-	var required_rise: float = _camera_clearance_rise(destination)
+	var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(hero.global_position)
+	var required_rise: float = 0.0 if underground else _camera_clearance_rise(destination)
+	if underground: camera_occlusion_rise = 0.0
 	# Never ease into solid terrain; only smooth the descent after clearance.
 	camera_occlusion_rise = maxf(required_rise, lerpf(camera_occlusion_rise, required_rise, 1.0 - exp(-5.0 * t)))
 	# Old position interpolation lagged behind smoothed yaw, so look_at()

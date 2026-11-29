@@ -13,6 +13,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	OS.set_environment("OUTPOST_CONTINENTAL_WORLD","0")
 	OS.set_environment("OUTPOST_PLAYABLE_WORLD","1")
 	var game := (load("res://scenes/main.tscn") as PackedScene).instantiate()

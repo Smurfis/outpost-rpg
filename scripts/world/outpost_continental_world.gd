@@ -11,6 +11,7 @@ const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
 const SEA := -2.82
 const JOURNAL := "user://outpost_continental_voxel_edits_v2.json"
+const UNDERGROUND_JOURNAL := "user://outpost_underground_voxel_edits_v1.json"
 var terrain: Node
 var game: Node
 var source: DATA
@@ -30,10 +31,11 @@ var last_ready := false
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
-	source = DATA.new(seed_value,DATA.OUTPOST_PROFILE)
+	var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
 	add_child(stream)
-	initialized = stream.configure(seed_value,JOURNAL,2,DATA.OUTPOST_PROFILE)
+	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
 		ecology = ECOLOGY.new()
 		ecology.name = "MainlandEcology"
@@ -61,6 +63,20 @@ func map_cell_at(x: int,z: int) -> Dictionary:
 	var h := float(sample.height)
 	var submerged := h < SEA
 	return {"height":SEA if submerged else h,"ground_height":h,"ground_tile":0,"zone":"water" if submerged else "inland","biome":sample.biome,"map_color":source.color_at(sample)}
+
+func underground_region(at: Vector3) -> bool:
+	return source.profile==DATA.UNDERGROUND_PROFILE and DATA.UNDERGROUND.intersects(floori(at.x)>>4,floori(at.y)>>4,floori(at.z)>>4)
+
+func is_underground(at: Vector3) -> bool:
+	return initialized and active_overworld() and underground_region(at) and at.y<surface_y_at(at.x,at.z)-3.0
+
+func update_cutaway(at: Vector3) -> bool:
+	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
+	var enabled:=is_underground(at)
+	var material: ShaderMaterial=stream.publisher.material
+	material.set_shader_parameter("underground_cutaway",enabled)
+	if enabled: material.set_shader_parameter("cutaway_y",floorf(at.y+0.15)+1.45)
+	return enabled
 
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
@@ -143,6 +159,10 @@ func _plan_window(at: Vector3) -> void:
 				var h := int(source.column(x+offset.x,z+offset.y).height)
 				low = mini(low,h)
 				high = maxi(high,h)
+			if underground_region(at) and at.y<float(low)-4.0:
+				# Follow the actor's vertical stratum, not the mountain peak.
+				low=floori(at.y)-4
+				high=floori(at.y)+6
 			# Include bordering vertical sections and the full near-surface
 			# range; admission independently requests exact actor coverage.
 			for sy in range((low-2)>>4,((high+2)>>4)+1):
@@ -211,7 +231,10 @@ func _physics_process(delta: float) -> void:
 		clock = 0.0
 		_plan_window(at)
 	_sync_water()
-	if not pending_teleport.is_finite(): ecology.tick(game.hero)
+	if not pending_teleport.is_finite():
+		if underground_region(game.hero.global_position) and game.hero.global_position.y<surface_y_at(game.hero.global_position.x,game.hero.global_position.z)-4.0:
+			if not ecology.columns.is_empty(): ecology.clear()
+		else: ecology.tick(game.hero)
 	if pending_teleport.is_finite():
 		var target := pending_teleport
 		var required := _collect(target,target)

@@ -1,6 +1,5 @@
 extends SceneTree
-## Offline Alpha chat is keyboard-first and its testing GM commands are open
-## to every player, without network authentication or console privileges.
+## Offline chat and explicitly enabled local developer commands.
 const GM = preload("res://scripts/debug/gm_commands.gd")
 var failures: int = 0
 
@@ -15,6 +14,7 @@ func check(ok: bool, detail: String) -> void:
 		push_error("FAIL PC CHAT: " + detail)
 
 func _run() -> void:
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	root.set_meta("outpost_new_adventure", true)
 	var source: PackedScene = load("res://scenes/main.tscn")
 	check(source != null, "Game loads")
@@ -36,7 +36,10 @@ func _run() -> void:
 	check(game.controls.modal_open(), "Typing blocks gameplay movement and abilities")
 	chat._submit("Hello Outpost")
 	check(not chat.chat_open and chat.lines.back().contains("Hello Outpost"), "Normal message is shown and Enter closes input")
-	check(GM.execute(game, ".help").contains(".tp"), "Everyone can list GM commands")
+	OS.set_environment("OUTPOST_GM_MODE","0")
+	check(GM.execute(game,".give wood 2").begins_with("GM mode disabled"),"GM commands blocked by default")
+	OS.set_environment("OUTPOST_GM_MODE","1")
+	check(GM.execute(game, ".help").contains(".tp"), "Enabled tester can list GM commands")
 	var initial: int = int(game.inventory.get("wood", 0))
 	var given: String = GM.execute(game, ".give wood 2")
 	check(given.begins_with("Granted ") and int(game.inventory.get("wood", 0)) >= initial,
