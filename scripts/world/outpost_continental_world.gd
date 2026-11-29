@@ -16,6 +16,7 @@ var stream
 var initialized := false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
+var motion_required: Dictionary = {}
 var water: Dictionary = {}
 var center := Vector2i(99999,99999)
 var clock := 0.0
@@ -55,6 +56,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
 	pending_teleport = at
+	motion_required.clear()
 	center = Vector2i(99999,99999)
 	stream.cancel_pending_generation()
 	if game.controls != null: game.controls.cancel()
@@ -104,6 +106,7 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 	if absf(to.x)>=HALF-1 or absf(to.z)>=HALF-1: return false
 	if not _home_ready(at,to): return false
 	var required := _collect(at,to)
+	motion_required = required
 	if not _request_sections(required): return false
 	var held: Array[Vector3i] = []
 	for section: Vector3i in required.values(): held.append(section)
@@ -111,7 +114,9 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 
 func _plan_window(at: Vector3) -> void:
 	var next_center := _column_at(at)
-	var desired: Dictionary = _collect(at,at)
+	var immediate := _collect(at,at)
+	var desired: Dictionary = immediate.duplicate()
+	if not pending_teleport.is_finite(): desired.merge(motion_required)
 	var candidates: Array[Dictionary] = []
 	for dz in range(-RADIUS,RADIUS+1):
 		for dx in range(-RADIUS,RADIUS+1):
@@ -144,7 +149,7 @@ func _plan_window(at: Vector3) -> void:
 			stream.hide_section(stream.visible_sections[key])
 	for key: String in wanted:
 		var section: Vector3i = wanted[key]
-		stream.show_section(section,1000 if _collect(at,at).has(key) else 100)
+		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else 100)
 
 func _sync_water() -> void:
 	# Water is deliberately visual-only. The same streamed occupancy decides
