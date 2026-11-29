@@ -355,7 +355,10 @@ func _camera(delta: float) -> void:
 	# camera collision. Raising the framing for that ray hit displaced the
 	# hero on screen without clearing the obstruction. Only protect the
 	# actual camera position, keeping player and world collisions unchanged.
-	var required_rise: float = _camera_clearance_rise(destination)
+	var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(hero.global_position)
+	var required_rise: float = 0.0 if underground else _camera_clearance_rise(destination)
+	if underground: camera_occlusion_rise = 0.0
 	# Never ease into solid terrain; only smooth the descent after clearance.
 	camera_occlusion_rise = maxf(required_rise, lerpf(camera_occlusion_rise, required_rise, 1.0 - exp(-5.0 * t)))
 	# Old position interpolation lagged behind smoothed yaw, so look_at()
