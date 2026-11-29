@@ -52,6 +52,7 @@ var attack_origin := Vector3.ZERO
 var attack_direction := Vector3.ZERO
 var attack_length := 0.0
 var terrain_impact: Callable
+var bomb_effect: Callable
 var segment_ready: Callable
 var body_radius := 0.35
 var body_height := 1.65
@@ -404,6 +405,10 @@ func _tick_charge(delta: float) -> void:
 	if charge_left<=0.0: _play("idle")
 
 func _fire_effect(at: Vector3) -> void:
+	# Owner can supply the actual existing fire/explosion service.
+	if bomb_effect.is_valid():
+		bomb_effect.call(at,2.0)
+		return
 	# Reuse the existing optional PyroLux preset; bounded lifetime, visual only.
 	var path := "res://addons/pyrolux_fx/presets/3d/fire_torch.tscn"
 	var packed := load(path) as PackedScene if ResourceLoader.exists(path) else null
