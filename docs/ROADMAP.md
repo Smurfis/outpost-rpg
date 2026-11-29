@@ -89,3 +89,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Previous combined stream CI passed at e4a8ebe. Added opt-in Godot GPU attribute compression for physical/capped voxel meshes with integer grid reconstruction, exact original collision, payload diagnostics and regression tests. Default off; CI and graphical verification pending.
 
 - Added actual raster comparison fixture and software-driver GL/Vulkan CI matrix for compressed vs original full/capped adjacent section geometry across four camera yaws. Hardware FPS remains unverified.
+
+- Compression headless and live stream CI passed at f5a9013: 37.2% smaller format payload, exact collision and decoded attribute tests. Added direct CPU-array upload and exact collision from original indices to avoid duplicate render allocation; new CI and graphical parity pending.

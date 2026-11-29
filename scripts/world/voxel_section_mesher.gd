@@ -133,3 +133,17 @@ func prepare_render_arrays(data: Dictionary,architecture: String) -> void:
 		if palette_index<0 or palette_index>=mesher.palette.size(): return
 	data["packed_arrays"]=mesher.packed_arrays(data)
 	data["packed_architecture"]=architecture
+
+## Resolve the matching worker arrays or prepare the same pure data locally.
+## Never trust a payload generated for a different palette architecture.
+func section_arrays(data: Dictionary,architecture: String) -> Array:
+	if (data["quads"] as Array).is_empty(): return []
+	var mesher:=CITY_MESHER.new()
+	if architecture!="": mesher.set_architecture(architecture)
+	for quad in data.quads:
+		var palette_index: int=(quad[0] as Vector3i).z
+		if palette_index<0 or palette_index>=mesher.palette.size(): return []
+	if data.get("packed_architecture",null)==architecture and data.has("packed_arrays"):
+		var arrays: Array=data.packed_arrays
+		if not arrays.is_empty(): return arrays
+	return mesher.packed_arrays(data)

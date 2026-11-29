@@ -341,7 +341,7 @@ func _physics_process(_delta: float) -> void:
 					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
 					else: snapshot.set_edit(position,int(row.material))
 		mesh_mutex.lock()
-		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction,"architecture":publisher.architecture,"packed":OS.get_environment("OUTPOST_PACKED_MESH")=="1"}
+		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction,"architecture":publisher.architecture,"packed":OS.get_environment("OUTPOST_PACKED_MESH")=="1" or publisher.compress_visuals}
 		mesh_busy = true
 		mesh_mutex.unlock()
 		mesh_wake.post()

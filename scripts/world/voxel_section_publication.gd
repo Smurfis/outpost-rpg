@@ -108,9 +108,18 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if section.size() != 3: return {}
 	var key := STORE.section_key(int(section[0]),int(section[1]),int(section[2]))
 	if int(revisions.get(key,-1)) != revision: return {}
-	var mesh: ArrayMesh = mesher.publish_mesh(data,architecture)
-	if not data.quads.is_empty() and mesh == null: return {}
-	var shape: ConcavePolygonShape3D = mesher.publish_collision(mesh) if mesh != null else null
+	var mesh: ArrayMesh
+	var shape: ConcavePolygonShape3D
+	if compress_visuals and not data.quads.is_empty():
+		var arrays:=mesher.section_arrays(data,architecture)
+		if not arrays.is_empty():
+			shape=COMPRESSION.exact_collision(arrays)
+			if shape!=null: mesh=COMPRESSION.compress_arrays(arrays)
+	# Fail open to the original exact geometry if compression is unsupported.
+	if mesh==null:
+		mesh=mesher.publish_mesh(data,architecture)
+		shape=mesher.publish_collision(mesh) if mesh!=null else null
+	if not data.quads.is_empty() and mesh==null: return {}
 	if mesh != null and shape == null: return {}
 	var replacement := Node3D.new()
 	replacement.name = "Section_%s" % key.replace(":","_")
@@ -120,8 +129,8 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if mesh != null:
 		var visual := MeshInstance3D.new()
 		visual.name="PhysicalVisual"
-		# Collision was already constructed from the exact original mesh.
-		visual.mesh = COMPRESSION.compress(mesh) if compress_visuals else mesh
+		# Shape came from unquantized CPU vertices (or the original fallback).
+		visual.mesh = mesh
 		visual.material_override = material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
@@ -134,7 +143,11 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 		replacement.add_child(body)
 	if data.has("city_view"):
 		replacement.set_meta("has_city_view",true)
-		var sliced_mesh: ArrayMesh=mesher.publish_mesh(data.city_view,architecture)
+		var sliced_mesh: ArrayMesh
+		if compress_visuals and not data.city_view.quads.is_empty():
+			var arrays:=mesher.section_arrays(data.city_view,architecture)
+			if not arrays.is_empty(): sliced_mesh=COMPRESSION.compress_arrays(arrays)
+		if sliced_mesh==null: sliced_mesh=mesher.publish_mesh(data.city_view,architecture)
 		if sliced_mesh!=null:
 			if city_material==null:
 				# No global-Y fragment clip on the capped city mesh.
@@ -142,7 +155,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 				if city_material is ShaderMaterial: city_material.set_shader_parameter("underground_cutaway",false)
 			var sliced:=MeshInstance3D.new()
 			sliced.name="CityVisual"
-			sliced.mesh=COMPRESSION.compress(sliced_mesh) if compress_visuals else sliced_mesh
+			sliced.mesh=sliced_mesh
 			sliced.material_override=city_material
 			sliced.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			replacement.add_child(sliced)

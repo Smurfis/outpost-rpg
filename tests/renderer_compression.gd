@@ -58,6 +58,12 @@ func _run() -> void:
 	var after:=COMP.payload_bytes(packed)
 	check(before>0 and after>0 and after<before,"Compression did not reduce surface payload")
 	print("VERTEX COMPRESSION BENCHMARK vertices=%d original_bytes=%d compressed_bytes=%d position_error=%.7f normal_error=%.7f uv_error=%.7f uv2_error=%.7f" % [count,before,after,max_position,max_normal,max_uv,max_uv2])
+	var cpu_arrays:=city.packed_arrays({"quads":quads})
+	var direct:=COMP.compress_arrays(cpu_arrays)
+	check(COMP.is_compressed(direct),"Direct CPU array compression missing")
+	check(direct.surface_get_arrays(0)==packed.surface_get_arrays(0),"Direct upload differs from reference compression")
+	var exact:=COMP.exact_collision(cpu_arrays)
+	check(exact!=null and exact.get_faces()==source.create_trimesh_shape().get_faces(),"Direct exact collision differs")
 	# Different bounds on a flat mesh: compression must not corrupt axes.
 	var flat:=city.build_mesh({"quads":[[Vector3i(2,3,2),0,0,16,16]]})
 	var flat_packed:=COMP.compress(flat)
