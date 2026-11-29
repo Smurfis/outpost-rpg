@@ -13,4 +13,7 @@ foreach ($case in $cases) {
 }
 $default = & $launcher -PrintCommand | ConvertFrom-Json
 if ($default.requested_renderer -ne 'OpenGL' -or (Split-Path -Leaf $default.save_root) -ne '.playtest-saves') { throw 'Default compatibility changed' }
+if ($default.region_batching -or $default.packed_mesh -or $default.low_cost_terrain -or $default.section_visibility) { throw 'Experimental profile changed defaults' }
+$opt = & $launcher -Renderer VulkanMobile -RegionBatching -PackedMesh -LowCostTerrain -SectionVisibility -PrintCommand | ConvertFrom-Json
+if (-not ($opt.region_batching -and $opt.packed_mesh -and $opt.low_cost_terrain -and $opt.section_visibility)) { throw 'Missing experimental flag' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

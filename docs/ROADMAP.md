@@ -83,3 +83,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Added opt-in section air-connectivity diagnostics for physical/capped mesh, bounded flood fill and fail-open behavior; no actual occlusion applied. Added publication preflight and timings plus LOD soft budget guard. Region queue bounded by resident tiles. Verification pending.
 
 - Region fixture passed at 28aac33: 112 tiles, 35 logical instances, 34 groups; existing default LOD fixture passed. Added opt-in worker-packed mesh arrays and optional shader grain skip, preserving SurfaceTool and full visuals by default. Latest CI and real GPU measurements pending. Native C++ and GPU compression deferred until evidence.
+
+- Visibility/publication CI passed at 056a356. Added combined opt-in physical streaming regression and launcher flag/counter checks. Actual camera culling still disabled; GPU benchmarks remain open.

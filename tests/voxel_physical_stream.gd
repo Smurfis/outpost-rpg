@@ -34,6 +34,11 @@ func _run() -> void:
 		quit(1)
 		return
 	check(stream.set_actor_sections([section]),"Published section could not be retained")
+	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
+		var resident: Node3D=stream.publisher.residents[key]
+		check(resident.has_meta("physical_visibility"),"Live worker visibility metadata missing")
+	if OS.get_environment("OUTPOST_LOW_COST_TERRAIN")=="1":
+		check(is_zero_approx(float(stream.publisher.material.get_shader_parameter("grain_strength"))),"Low-cost material flag ignored")
 	check(not stream.hide_section(section),"Actor's active section was unloaded")
 	await physics_frame
 	await physics_frame
