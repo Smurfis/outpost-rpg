@@ -1,4 +1,7 @@
 extends CanvasLayer
+const UNDERGROUND_VIEW = preload("res://scripts/ui/underground_map_view.gd")
+var underground_panel: Control
+var underground_view: Control
 const RELIEF = preload("res://scripts/map/map_relief.gd")
 const MARKERS = preload("res://scripts/ui/map_marker_layer.gd")
 const UNCHARTED = preload("res://scripts/map/uncharted_island_silhouettes.gd")
@@ -178,6 +181,27 @@ func _build_ui() -> void:
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_color_override("font_color", Color("e4ce9f"))
 	footer.text = "Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom"
+	underground_panel=Control.new()
+	screen.add_child(underground_panel)
+	underground_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	underground_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	underground_view=UNDERGROUND_VIEW.new()
+	underground_panel.add_child(underground_view)
+	underground_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	underground_view.offset_bottom=-64
+	underground_view.setup(service)
+	var floor_buttons:=HBoxContainer.new()
+	underground_panel.add_child(floor_buttons)
+	floor_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	floor_buttons.offset_left=12
+	floor_buttons.offset_right=-12
+	floor_buttons.offset_top=-56
+	floor_buttons.offset_bottom=-8
+	_button(floor_buttons,"Lower",func(): underground_view.select_floor(-1))
+	_button(floor_buttons,"Higher",func(): underground_view.select_floor(1))
+	_button(floor_buttons,"Current",func(): underground_view.follow_player())
+	_button(floor_buttons,"Close",close_map)
+	underground_panel.hide()
 	screen.hide()
 
 func _resize() -> void:
@@ -239,6 +263,10 @@ func open_map() -> bool:
 	game.hud.move_vector = Vector2.ZERO
 	fingers.clear()
 	screen.show()
+	underground_panel.visible=service.underground_active()
+	if underground_panel.visible:
+		underground_view.follow_player()
+		return true
 	_resize()
 	overview()
 	focus = target_focus
@@ -282,6 +310,12 @@ func _process(delta: float) -> void:
 		return
 	game.hud.map_expand_button.visible = game.hud.minimap.visible
 	game.hud.map_expand_button.disabled = game.hero.in_combat
+	if service.underground_active():
+		if is_open() and not underground_panel.visible:
+			underground_panel.show()
+			underground_view.follow_player()
+		return
+	if underground_panel.visible: underground_panel.hide()
 	var blend: float = 1.0 - exp(-12.0 * delta)
 	var moving: bool = focus.distance_to(target_focus) > 0.01 or absf(view_span - target_span) > 0.01
 	if is_open():
