@@ -28,7 +28,7 @@ func setup(owner_game: Node) -> void:
 	biome = game.get_node_or_null("VoxelAtmosphere")
 	if biome == null:
 		return
-	world_id = "fields:%s" % str(biome.world_seed)
+	world_id = ("continental-v1:%s" if is_instance_valid(biome.get("continental_world")) else "fields:%s") % str(biome.world_seed)
 	cache = CACHE.new(biome)
 
 func in_overworld() -> bool:
