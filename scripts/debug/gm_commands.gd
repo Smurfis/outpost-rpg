@@ -26,6 +26,13 @@ static func execute(game: Node, raw: String) -> String:
 		".where", ".pos":
 			var p: Vector3 = game.hero.global_position
 			return "Position: X %.1f  Y %.1f  Z %.1f" % [p.x, p.y, p.z]
+		".mountain":
+			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+			if not is_instance_valid(mainland) or mainland.source.underground_site==null: return "Physical mountain experiment unavailable."
+			# Known entrance of the verified seed-64012 fixture. Destination
+			# remains subject to the ordinary physical publication gate.
+			if mainland.source.geography.world_seed!=64012: return "Mountain entrance not verified for this seed."
+			return "Preparing mountain gateway." if mainland.queue_teleport(Vector3(728.5,42.45,720.5)) else "Destination unavailable."
 		".home":
 			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 			if is_instance_valid(mainland):
