@@ -71,9 +71,38 @@ func _run() -> void:
 	check(mainland.stream.visible_sections.size()<=mainland.stream.MAX_VISIBLE,"Visible section budget exceeded")
 	check(await _wait_until(func(): return mainland.ecology.spawned_count>0,40.0),"Mainland ecology did not spawn on published terrain")
 	check(mainland.ecology.columns.size()<=9,"Ecology exceeded its column budget")
+	var resource: Node = null
+	for entry: Dictionary in mainland.ecology.columns.values():
+		for child in entry.root.get_children():
+			if child.active and child.hits_left>1:
+				resource = child
+				break
+		if resource!=null: break
+	check(is_instance_valid(resource),"No harvestable mainland resource")
+	var harvested_id := ""
+	var harvested_kind := ""
+	var hits_after := 0
+	var inventory_after := 0
+	if is_instance_valid(resource):
+		harvested_id = str(resource.get_meta("natural_id"))
+		harvested_kind = str(resource.harvest())
+		hits_after = int(resource.hits_left)
+		check(game.grant_item(harvested_kind,1)==1,"Harvest reward could not enter inventory")
+		inventory_after = int(game.inventory.get(harvested_kind,0))
+		game._save()
+		var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(game.save_path))
+		check(saved is Dictionary and saved.get("continental_harvest",{}).get("records",{}).get(harvested_id,{}).get("hits")==hits_after,"Live save omitted resident harvest")
 	check(GM.execute(game,".home").begins_with("Preparing"),"Return home was not queued")
 	check(await _wait_until(func(): return not mainland.pending_teleport.is_finite() and absf(hero.global_position.x)<1 and absf(hero.global_position.z)<1,60.0),"Return to starter island failed")
 	print("CONTINENTAL LIVE RESULT: %d failures | worker peak %.2f ms | publication peak %.2f ms" % [failures,mainland.stream.max_mesh_usec/1000.0,mainland.stream.max_publication_usec/1000.0])
 	game.queue_free()
 	await process_frame
+	var reopened := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(reopened)
+	var reopened_world: Variant = reopened.terrain_surface.get("continental_world")
+	check(not harvested_id.is_empty() and reopened_world.ecology.history.get(harvested_id,{}).get("hits")==hits_after,"Fresh game did not restore partial harvest")
+	check(int(reopened.inventory.get(harvested_kind,0))==inventory_after,"Fresh game did not restore matching inventory")
+	reopened.queue_free()
+	await process_frame
+	print("CONTINENTAL HARVEST RELOAD RESULT: %d failures" % failures)
 	quit(0 if failures==0 else 1)
