@@ -39,7 +39,7 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			maximum = maxi(maximum, int(sample["height"]))
 	if bottom >= maximum:
 		return {"uniform": STORE.AIR}
-	if top <= minimum - 2:
+	if top <= minimum - 3:
 		return {"uniform": 3} # Deep rock.
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
@@ -48,9 +48,10 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			var sample: Dictionary = columns[z * STORE.SIZE + x]
 			var height: int = int(sample["height"])
 			var surface_id := _surface_material(str(sample["biome"]))
-			if source.profile == DATA.OUTPOST_PROFILE:
+			if source.is_outpost_profile():
 				if sample.biome == "mountains": surface_id = 3
 				elif sample.biome == "ocean": surface_id = 4 if height >= -5 else 3
+				elif source.profile == DATA.OUTPOST_PROFILE and sample.biome in ["forest","dense_forest"]: surface_id = 6
 			for y in STORE.SIZE:
 				var global_y := bottom + y
 				if global_y < height:
