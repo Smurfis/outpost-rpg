@@ -277,6 +277,9 @@ func coast_zone_at(x: float, z: float) -> String:
 	return "inland"
 
 func map_cell_at(x: int, z: int) -> Dictionary:
+	if is_instance_valid(experimental_city):
+		var settlement: Dictionary = experimental_city.map_cell_at(x,z)
+		if not settlement.is_empty(): return settlement
 	# Map consumers use the same cell heights and material choices as the
 	# terrain mesher. An empty result means no generated terrain exists here.
 	if x < -map_half or x >= map_half or z < -map_half or z >= map_half:
