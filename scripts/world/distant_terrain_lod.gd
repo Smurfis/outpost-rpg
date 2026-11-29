@@ -10,6 +10,7 @@ const RADIUS := 5
 const FINE_RADIUS := 3
 const MAX_TILES := 112 # (2*5+1)^2 - (2*1+1)^2
 const TILE := BUILDER.TILE
+const HAZE = preload("res://scripts/world/distant_terrain_haze.gdshader")
 const CACHE_LIMIT := 32
 const SIDES := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 
@@ -25,7 +26,7 @@ var _tree_counts: Dictionary = {}
 var _builds := 0
 var _peak_build_usec := 0
 var _total_build_usec := 0
-var _material: StandardMaterial3D
+var _material: Material
 var _wanted: Dictionary = {}
 var _nodes: Dictionary = {}
 var _steps: Dictionary = {}
@@ -47,9 +48,30 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 		return false
 	_source = DATA.new(seed_value, terrain_profile)
 	_vegetation = vegetation and terrain_profile == DATA.OUTPOST_PROFILE
-	_material = StandardMaterial3D.new()
-	_material.vertex_color_use_as_albedo = true
-	_material.roughness = 1.0
+	_material = _standard_material()
+	return true
+
+static func _standard_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
+	return material
+
+## Optional proxy-only atmosphere. Keep disabled unless calibrated against
+## the actual scene environment. Reusing geometry does not require rebaking.
+func set_haze(enabled: bool,color: Color = Color("#91a6b3"),start: float = 35.0,end: float = 110.0,strength: float = 0.65) -> bool:
+	if enabled and (not is_finite(start) or not is_finite(end) or not is_finite(strength) or start<0.0 or end<=start): return false
+	if enabled:
+		var material := ShaderMaterial.new()
+		material.shader = HAZE
+		material.set_shader_parameter("haze_color",color)
+		material.set_shader_parameter("haze_start",start)
+		material.set_shader_parameter("haze_end",end)
+		material.set_shader_parameter("haze_strength",clampf(strength,0.0,1.0))
+		_material = material
+	else:
+		_material = _standard_material()
+	for node: MeshInstance3D in _nodes.values(): node.material_override = _material
 	return true
 
 static func _in_mainland(cell: Vector2i) -> bool:
