@@ -27,3 +27,5 @@ Keep each version playable. Models and coding must be original and suitable for 
 - [ ] Validate isolated animated Goblin City Lab preview and integrate real model visuals with the continuous-world owner's semantic population and physical actor admission. See [handoff](GOBLIN_CITY_POPULATION_HANDOFF.md). New branch from 29789d5; no Godot runtime verification yet. No shared city or streaming script changed.
 
 - [ ] Verify the new physical Goblin combat adapter and connect it to the mainland owner's unified actor retention and actual settlement markers. See [combat handoff](GOBLIN_CITY_COMBAT_HANDOFF.md). No live mainland integration or Godot verification yet.
+
+- [ ] Verify Bomber red AoE/fire feedback, Wolf Rider directional charge and Cyclops slam/kick/boulder attacks, and the isolated section-backed temporary crater fixture. Implemented prototype code and test fixtures on Goblin city branch; no Godot execution or live mainland temporary overlay yet. See [combat handoff](GOBLIN_CITY_COMBAT_HANDOFF.md).
