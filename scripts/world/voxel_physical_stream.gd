@@ -38,6 +38,7 @@ var journal_seed := 0
 var journal_generator_version := 1
 var journal_dirty := false
 signal edit_published(position: Vector3i, material_id: int)
+signal section_requested(section: Vector3i)
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
@@ -83,6 +84,7 @@ func show_section(section: Vector3i, priority: int = 0) -> bool:
 		priorities[key] = priority
 		return true
 	if not visible_sections.has(key) and visible_sections.size() >= MAX_VISIBLE: return false
+	section_requested.emit(section)
 	visible_sections[key] = section
 	priorities[key] = priority
 	_mark_pending(key)
