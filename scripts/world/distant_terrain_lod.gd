@@ -12,8 +12,15 @@ const MAX_TILES := 112 # (2*5+1)^2 - (2*1+1)^2
 const TILE := BUILDER.TILE
 const HAZE = preload("res://scripts/world/distant_terrain_haze.gdshader")
 const CACHE_LIMIT := 32
+const REGION = preload("res://scripts/world/distant_terrain_region.gd")
 const SIDES := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 
+var _region_enabled := false
+var _regions: Dictionary = {}
+var _region_sources: Dictionary = {}
+var _region_dirty: Dictionary = {}
+var _region_builds := 0
+var _region_peak_usec := 0
 var _source: DATA
 var _vegetation := false
 var _skirts := false
@@ -34,11 +41,14 @@ var _pending: Array[Vector2i] = []
 var _excluded: Dictionary = {}
 var _center := Vector2i(99999, 99999)
 
-func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false) -> bool:
+func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false) -> bool:
 	clear()
 	_source = null
 	_vegetation = false
 	_skirts = skirts
+	_region_enabled = region_batching
+	_region_builds = 0
+	_region_peak_usec = 0
 	_cache.clear()
 	_cache_hits = 0
 	_builds = 0
@@ -72,6 +82,7 @@ func set_haze(enabled: bool,color: Color = Color("#91a6b3"),start: float = 35.0,
 	else:
 		_material = _standard_material()
 	for node: MeshInstance3D in _nodes.values(): node.material_override = _material
+	for entry: Dictionary in _regions.values(): entry.node.material_override = _material
 	return true
 
 static func _in_mainland(cell: Vector2i) -> bool:
@@ -96,6 +107,9 @@ static func plan(center: Vector2i, excluded: Dictionary) -> Dictionary:
 	return result
 
 func _remove(cell: Vector2i) -> void:
+	if _region_enabled and _nodes.has(cell):
+		_invalidate_region(REGION.region_of(cell))
+		_region_sources.erase(cell)
 	if _nodes.has(cell):
 		var node: MeshInstance3D = _nodes[cell]
 		# Detach immediately, even if queued deletion waits for frame end.
@@ -118,6 +132,8 @@ func retire_column(cell: Vector2i) -> void:
 func clear() -> void:
 	for cell: Vector2i in _nodes.keys():
 		_remove(cell)
+	_region_dirty.clear()
+	_region_sources.clear()
 	_wanted.clear()
 	_pending.clear()
 	_excluded.clear()
@@ -207,18 +223,22 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_hidden = hidden
 		_masks = masks
 		_replan(center, excluded)
-	if not build_tile or _pending.is_empty():
+	if not build_tile: return
+	if _pending.is_empty():
+		if _region_enabled: _build_one_region()
 		return
 	var cell: Vector2i = _pending.pop_front()
 	var step: int = _wanted[cell]
 	var started := Time.get_ticks_usec()
 	var key := _cache_key(cell,step)
 	var mesh: ArrayMesh
+	var region_arrays: Array=[]
 	var trees := 0
 	var hit := _cache.has(key)
 	if hit:
 		var entry: Dictionary = _cache[key]
 		mesh = entry.mesh
+		if _region_enabled: region_arrays=entry.get("arrays",[])
 		trees = int(entry.trees)
 		_cache_store(key,entry)
 		_cache_hits += 1
@@ -230,7 +250,8 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		BUILDER.append_skirts(_source,cell,arrays,int(_masks.get(cell,0)))
 		mesh = ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-		_cache_store(key,{"mesh":mesh,"trees":trees})
+		if _region_enabled: region_arrays=arrays
+		_cache_store(key,{"mesh":mesh,"trees":trees,"arrays":region_arrays})
 	var node := MeshInstance3D.new()
 	node.name = "LOD_%d_%d" % [cell.x, cell.y]
 	node.position = Vector3(cell.x * TILE, 0, cell.y * TILE)
@@ -242,6 +263,9 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	_remove(cell)
 	add_child(node)
 	_nodes[cell] = node
+	if _region_enabled:
+		_region_sources[cell]=region_arrays
+		_invalidate_region(REGION.region_of(cell))
 	_steps[cell] = step
 	_tree_counts[cell] = trees
 	_variants[cell] = _variant(cell)
@@ -253,9 +277,11 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 
 ## Cumulative timings since configure; CPU wall-clock, not GPU/frame time.
 func stats() -> Dictionary:
+	var batched_tiles := 0
+	for entry: Dictionary in _regions.values(): batched_tiles+=entry.cells.size()
 	var tree_count := 0
 	for count: int in _tree_counts.values(): tree_count += count
-	return {"visible_tiles":_nodes.size(),"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
+	return {"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()
@@ -265,3 +291,46 @@ func pending_count() -> int:
 
 func wanted_count() -> int:
 	return _wanted.size()
+
+# Any tile retirement/replacement synchronously detaches its old region and
+# restores all remaining tiles BEFORE the caller transfers physical ownership.
+func _invalidate_region(region: Vector2i) -> void:
+	if _regions.has(region):
+		var entry: Dictionary=_regions[region]
+		for cell: Vector2i in entry.cells:
+			if _nodes.has(cell): _nodes[cell].visible=true
+		var node: MeshInstance3D=entry.node
+		remove_child(node)
+		node.queue_free()
+		_regions.erase(region)
+	_region_dirty[region]=true
+
+# Only run when all individual tile work is settled and the owner permits
+# a build. One region per tick; unsupported/missing data stays visible.
+func _build_one_region() -> void:
+	if _region_dirty.is_empty(): return
+	var region: Vector2i=_region_dirty.keys()[0]
+	_region_dirty.erase(region)
+	var sources: Dictionary={}
+	for z in 2:
+		for x in 2:
+			var cell:=region*2+Vector2i(x,z)
+			if _nodes.has(cell) and _region_sources.has(cell): sources[cell]=_region_sources[cell]
+	if sources.size()<2: return
+	var started:=Time.get_ticks_usec()
+	var arrays:=REGION.combine(region,sources)
+	if arrays.is_empty(): return
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var node:=MeshInstance3D.new()
+	node.name="LODRegion_%d_%d" % [region.x,region.y]
+	node.position=Vector3(region.x*2*TILE,0,region.y*2*TILE)
+	node.mesh=mesh
+	node.material_override=_material
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	var cells:=sources.keys()
+	for cell: Vector2i in cells: _nodes[cell].visible=false
+	_regions[region]={"node":node,"cells":cells}
+	_region_builds+=1
+	_region_peak_usec=maxi(_region_peak_usec,Time.get_ticks_usec()-started)

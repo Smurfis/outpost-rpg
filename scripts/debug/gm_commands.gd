@@ -38,6 +38,9 @@ static func execute(game: Node, raw: String) -> String:
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 			if is_instance_valid(world) and world.initialized:
 				report+=" | sections %d / pending %d" % [world.stream.visible_sections.size(),world.stream.pending_meshes.size()]
+				if world.lod_bridge!=null and world.lod_bridge.lod!=null:
+					var lod_stats: Dictionary=world.lod_bridge.lod.stats()
+					report+=" | LOD %d tiles / %d instances / %d regions" % [lod_stats.visible_tiles,lod_stats.render_instances,lod_stats.region_batches]
 				if is_instance_valid(world.encounters):
 					report+=" | NPC searches %d / peak %.2fms" % [world.encounters.route_searches,float(world.encounters.route_peak_usec)/1000.0]
 					if is_instance_valid(world.encounters.population):

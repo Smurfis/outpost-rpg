@@ -9,6 +9,8 @@ on:
     paths:
       - playtest.ps1
       - scripts/debug/**
+      - scripts/world/distant_terrain*.gd
+      - scripts/world/continental_lod_bridge.gd
       - scripts/world/city_lab_mesher.gd
       - scripts/world/voxel_section_mesher.gd
       - tests/voxel_shader_lighting.gd
@@ -48,4 +50,8 @@ jobs:
           grep -q 'VOXEL SECTION PUBLICATION RESULT: 0 failures' publication.log
           "$engine" --headless --path . -s res://tests/renderer_bench.gd 2>&1 | tee bench.log
           grep -q 'RENDERER BENCH RESULT: 0 failures' bench.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log; then exit 1; fi
+          "$engine" --headless --path . -s res://tests/renderer_region.gd 2>&1 | tee region.log
+          grep -q 'RENDERER REGION RESULT: 0 failures' region.log
+          "$engine" --headless --path . -s res://tests/distant_terrain_lod.gd 2>&1 | tee lod.log
+          grep -q 'PASS distant terrain LOD geometry' lod.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log; then exit 1; fi

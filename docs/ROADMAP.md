@@ -77,3 +77,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Added on-demand .bench frame-time capture (p50/p95/p99/max, stutter counts, bounded ring and static memory delta); test pending. No per-frame profiler work until explicitly started in GM mode.
 
 - Mesh-focused CI passed at d31383b; indexed attribute/winding/collision/lighting/publication checks passed. Corrected extra lookup in the benchmark reference before claiming speedup. Latest sampler and corrected timing need CI.
+
+- Verified sampler and corrected occupancy benchmark at 8e571bf (16.34ms to 0.83ms isolated CPU preparation). Added opt-in distant 2x2 region batching with same-tick unbatch on ownership transfer; renderer counts and lifecycle regression. Pending CI and graphics/memory comparison; default off.

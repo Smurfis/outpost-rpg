@@ -15,7 +15,7 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
 	lod.name="DistantTerrainLOD"
-	if not lod.configure(seed_value,profile,vegetation,skirts):
+	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1"):
 		lod.free()
 		lod=null
 		return false

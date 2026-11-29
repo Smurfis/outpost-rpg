@@ -4,6 +4,7 @@ param(
     [string]$Renderer = 'OpenGL',
     [ValidatePattern('^[A-Za-z0-9_-]{1,48}$')]
     [string]$SaveSlot = 'default',
+    [switch]$RegionBatching,
     [switch]$PrintCommand
 )
 $ErrorActionPreference = 'Stop'
@@ -19,7 +20,7 @@ $saveRoot = Join-Path $project '.playtest-saves'
 if ($SaveSlot -ne 'default') { $saveRoot = Join-Path (Join-Path $project '.playtest-saves-slots') $SaveSlot }
 $launchArgs = @('--path', $project) + $renderArgs + @('res://scenes/main.tscn')
 if ($PrintCommand) {
-    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer } | ConvertTo-Json -Compress
+    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer; region_batching = [bool]$RegionBatching } | ConvertTo-Json -Compress
     return
 }
 if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) {
@@ -35,6 +36,7 @@ $env:OUTPOST_DISTANT_LOD = '1'
 $env:OUTPOST_LOD_VEGETATION = '1'
 $env:OUTPOST_LOD_CURTAINS = '1'
 $env:OUTPOST_LOD_HAZE = '1'
+$env:OUTPOST_LOD_REGIONS = if ($RegionBatching) { '1' } else { '0' }
 $env:OUTPOST_PLAYABLE_WORLD = '0'
 Write-Host "Outpost requested renderer: $Renderer (verify actual API with .renderer)"
 & $godot @launchArgs
