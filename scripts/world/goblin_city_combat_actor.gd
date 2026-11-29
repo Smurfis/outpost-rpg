@@ -57,6 +57,8 @@ var bomb_effect: Callable
 var segment_ready: Callable
 var body_radius := 0.35
 var body_height := 1.65
+var burn_left := 0.0
+var burn_tick := 0.0
 var can_award := true
 var map_label := "Goblin"
 var map_disposition := "hostile"
@@ -163,6 +165,13 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(aura):
 		aura.set_physics_process(true)
 		aura.visible = true
+	if burn_left>0.0:
+		burn_tick+=minf(delta,burn_left)
+		burn_left=maxf(0.0,burn_left-delta)
+		if burn_tick>=1.0:
+			burn_tick-=1.0
+			receive_damage(3.0,false)
+			if not alive: return
 	cooldown = maxf(0.0,cooldown-delta)
 	special_cooldown = maxf(0.0,special_cooldown-delta)
 	if charge_left > 0.0:
@@ -233,9 +242,14 @@ func _face(direction: Vector3) -> void:
 func _play(clip: String) -> void:
 	if animation.current_animation != clip: animation.play(clip,0.1)
 
+func ignite(seconds: float=4.0) -> void:
+	if admitted and alive and is_finite(seconds): burn_left=maxf(burn_left,clampf(seconds,0.0,12.0))
+
 func receive_damage(amount: float, _recoil: bool = true) -> void:
 	if not admitted or not alive or not is_finite(amount) or amount <= 0.0: return
+	var dealt:=minf(hp,amount)
 	hp = maxf(0.0,hp-amount)
+	PIXEL_FEEDBACK.emit_feedback(get_parent() as Node3D,global_position+Vector3.UP*body_height*0.8,dealt,Color("#ffcd79"),hp<=0.0,hp<=0.0)
 	if hp > 0.0: return
 	alive = false
 	_cancel_attack()
