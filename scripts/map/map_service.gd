@@ -1,6 +1,8 @@
 extends Node
 ## Shared exploration/marker truth. Camera movement never reveals cells.
 signal changed
+const UNDERGROUND = preload("res://scripts/map/underground_map_data.gd")
+var underground_map := UNDERGROUND.new()
 const CACHE = preload("res://scripts/map/overworld_map_cache.gd")
 const ZONES = preload("res://scripts/world/outpost_zone_names.gd")
 const RARITY = preload("res://scripts/dungeons/dungeon_rarity.gd")
@@ -65,8 +67,17 @@ func _process(delta: float) -> void:
 		save_clock = 0.0
 		game._save()
 
+func underground_active() -> bool:
+	var world: Variant = biome.get("continental_world") if is_instance_valid(biome) else null
+	return is_instance_valid(world) and is_instance_valid(game.hero) and world.is_underground(game.hero.global_position)
+
 func observe_player() -> void:
 	var point: Vector3 = game.hero.global_position
+	if underground_active():
+		if underground_map.observe(biome.continental_world,point):
+			dirty=true
+			changed.emit()
+		return
 	if not inside(point):
 		return
 	var center := cell_at(point)
@@ -214,9 +225,10 @@ func export_state() -> Dictionary:
 	for id in scenery:
 		var entry: Dictionary = scenery[id]
 		objects.append({"id": id, "kind": entry.kind, "position": [entry.position.x, entry.position.y, entry.position.z], "size": [entry.size.x, entry.size.y, entry.size.z]})
-	return {"schema": 1, "world_id": world_id, "cells": cells, "known": pins, "scenery": objects, "preferences": preferences.duplicate()}
+	return {"schema": 1, "world_id": world_id, "cells": cells, "known": pins, "scenery": objects, "preferences": preferences.duplicate(), "underground_cells": underground_map.export_cells()}
 
 func import_state(data: Variant) -> void:
+	underground_map.import_cells([])
 	discovered.clear()
 	known.clear()
 	scenery.clear()
@@ -225,6 +237,7 @@ func import_state(data: Variant) -> void:
 		revision += 1
 		changed.emit()
 		return
+	if world_id.begins_with("underground-v1:"): underground_map.import_cells(data.get("underground_cells",[]))
 	if data.get("cells") is Array:
 		for entry in data.cells.slice(0, 65536):
 			if entry is Array and entry.size() == 2 and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float):
