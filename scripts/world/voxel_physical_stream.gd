@@ -10,6 +10,8 @@ const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
 const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
 const MAX_VISIBLE := 32
+const MAX_EDIT_CELLS := 16
+const MAX_EDIT_SECTIONS := 4
 var streamer: Node
 var publisher: Node3D
 var visible_sections: Dictionary = {}
@@ -30,6 +32,7 @@ var mesh_result: Dictionary = {}
 var mesh_busy := false
 var mesh_stopping := false
 var staged_edit: Dictionary = {}
+var edit_generation := 0
 var journal_path := ""
 var journal_seed := 0
 var journal_generator_version := 1
@@ -88,10 +91,9 @@ func show_section(section: Vector3i, priority: int = 0) -> bool:
 
 func hide_section(section: Vector3i) -> bool:
 	var key := STORE.section_key(section.x,section.y,section.z)
-	if actor_sections.has(key): return false
+	if actor_sections.has(key) or (not staged_edit.is_empty() and staged_edit.keys_set.has(key)): return false
 	if not visible_sections.has(key): return false
 	visible_sections.erase(key)
-	if not staged_edit.is_empty() and staged_edit.key == key: staged_edit.clear()
 	pending_meshes.erase(key)
 	priorities.erase(key)
 	revision_counter += 1
@@ -130,26 +132,73 @@ func is_physics_ready(section: Vector3i) -> bool:
 func cancel_pending_generation() -> void:
 	if initialized: streamer.cancel_generation()
 
-## Initial safe edit contract: one edit at a time, in an unoccupied, published
-## section, away from its boundaries. Its occupancy remains unchanged while
-## the replacement is built. Boundary edits need a multi-section transaction.
+## Conservative transaction: all affected sections must be published and
+## unoccupied, including face neighbours touched by boundary edits. The
+## old occupancy/colliders remain authoritative until the group commits.
 func request_edit(position: Vector3i, material_id: int) -> bool:
-	if not initialized or not staged_edit.is_empty() or material_id < 0 or material_id > 7: return false
-	for axis in [position.x,position.y,position.z]:
-		if (axis & 15) == 0 or (axis & 15) == 15: return false
-	var section := STORE.section_of(position)
-	var key := STORE.section_key(section.x,section.y,section.z)
-	if actor_sections.has(key) or not is_published(section): return false
-	if streamer.world.voxels.voxel_at(position) == material_id: return false
-	staged_edit = {"key":key,"position":position,"material":material_id}
-	_mark_pending(key)
+	return request_edits([{"position":position,"material":material_id}])
+
+func request_edits(changes: Array) -> bool:
+	if not initialized or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
+	var keys_set: Dictionary = {}
+	var seen: Dictionary = {}
+	var rows: Array[Dictionary] = []
+	for raw in changes:
+		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("material") is int: return false
+		var position: Vector3i = raw.position
+		var material_id: int = raw.material
+		if material_id<0 or material_id>7 or seen.has(position): return false
+		if streamer.world.voxels.voxel_at(position)==material_id: return false
+		seen[position] = true
+		rows.append({"position":position,"material":material_id})
+		var section := STORE.section_of(position)
+		keys_set[STORE.section_key(section.x,section.y,section.z)] = section
+		for d in NORMALS:
+			var adjacent := STORE.section_of(position+d)
+			if adjacent!=section: keys_set[STORE.section_key(adjacent.x,adjacent.y,adjacent.z)] = adjacent
+	if keys_set.size()>MAX_EDIT_SECTIONS: return false
+	for key: String in keys_set:
+		if actor_sections.has(key) or not is_published(keys_set[key]): return false
+	edit_generation += 1
+	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{}}
+	for key: String in keys_set: _mark_pending(key)
 	return true
+
+func _try_commit_edit() -> void:
+	if staged_edit.is_empty(): return
+	var prepared: Dictionary = staged_edit.prepared
+	var entries: Array = []
+	for key: String in staged_edit.keys_set:
+		if not prepared.has(key): return
+		if not visible_sections.has(key) or actor_sections.has(key) or int(prepared[key].revision)!=int(versions.get(key,-1)):
+			prepared.erase(key)
+			return
+		entries.append(prepared[key])
+	var started := Time.get_ticks_usec()
+	if not publisher.publish_batch(entries):
+		# No partial swap on failure; release reservations and rebuild old
+		# authoritative occupancy through the ordinary publication path.
+		staged_edit.clear()
+		return
+	var committed: Dictionary = staged_edit
+	for row: Dictionary in committed.rows:
+		var applied: bool = streamer.world.voxels.set_edit(row.position,int(row.material))
+		assert(applied)
+	for key: String in committed.keys_set:
+		streamer.world.voxels.dirty.erase(key)
+		pending_meshes.erase(key)
+		published_frames[key] = Engine.get_physics_frames()
+	journal_dirty = true
+	staged_edit = {}
+	max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
+	for row: Dictionary in committed.rows: edit_published.emit(row.position,int(row.material))
 
 func _mark_pending(key: String) -> void:
 	revision_counter += 1
 	versions[key] = revision_counter
 	pending_meshes[key] = true
 	publisher.set_revision(key,versions[key])
+	if not staged_edit.is_empty(): staged_edit.prepared.erase(key)
 
 func _update_retention() -> void:
 	var keep: Dictionary = {}
@@ -181,27 +230,21 @@ func _physics_process(_delta: float) -> void:
 		max_mesh_usec = maxi(max_mesh_usec,int(result.usec))
 		if visible_sections.has(key) and int(versions.get(key,-1)) == int(result.revision):
 			var started := Time.get_ticks_usec()
-			var edit: Dictionary = result.get("edit",{})
-			if not edit.is_empty() and (staged_edit.is_empty() or staged_edit != edit or actor_sections.has(key)):
-				pass # State changed while the worker was busy; keep the old section.
+			var transaction := int(result.get("transaction",0))
+			if transaction!=0:
+				if not staged_edit.is_empty() and transaction==int(staged_edit.id) and staged_edit.keys_set.has(key):
+					staged_edit.prepared[key] = {"data":result.data,"revision":int(result.revision)}
 			elif publisher.publish(result.data,int(result.revision)):
-				if not edit.is_empty():
-					# Material and boundary validation make this in-memory update
-					# deterministic; no actor can enter this section mid-commit.
-					var applied: bool = streamer.world.voxels.set_edit(edit.position,int(edit.material))
-					assert(applied)
-					streamer.world.voxels.dirty.erase(key)
-					journal_dirty = true
-					staged_edit.clear()
 				pending_meshes.erase(key)
 				published_frames[key] = Engine.get_physics_frames()
-				if not edit.is_empty(): edit_published.emit(edit.position,int(edit.material))
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
+	_try_commit_edit()
 	if busy: return
 	var ordered := pending_meshes.keys()
 	ordered.sort_custom(func(a,b): return int(priorities.get(a,0)) > int(priorities.get(b,0)))
 	for key: String in ordered:
 		if not visible_sections.has(key): continue
+		if not staged_edit.is_empty() and staged_edit.prepared.has(key): continue
 		var p: Vector3i = visible_sections[key]
 		var ready := true
 		var required: Array[Vector3i] = [p]
@@ -220,10 +263,16 @@ func _physics_process(_delta: float) -> void:
 			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
 			if streamer.world.voxels.edits.has(neighbour):
 				snapshot.edits[neighbour] = streamer.world.voxels.edits[neighbour].duplicate(true)
-		var edit: Dictionary = staged_edit.duplicate() if not staged_edit.is_empty() and staged_edit.key == key else {}
-		if not edit.is_empty(): snapshot.set_edit(edit.position,int(edit.material))
+		var transaction := 0
+		if not staged_edit.is_empty() and staged_edit.keys_set.has(key):
+			transaction = int(staged_edit.id)
+			for row: Dictionary in staged_edit.rows:
+				var position: Vector3i = row.position
+				var section := STORE.section_of(position)
+				if snapshot.generated.has(STORE.section_key(section.x,section.y,section.z)):
+					snapshot.set_edit(position,int(row.material))
 		mesh_mutex.lock()
-		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"edit":edit}
+		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction}
 		mesh_busy = true
 		mesh_mutex.unlock()
 		mesh_wake.post()
@@ -242,7 +291,7 @@ func _mesh_work() -> void:
 		mesh_mutex.unlock()
 		var started := Time.get_ticks_usec()
 		var data := mesher.build_data(job.store,job.section)
-		var result := {"key":job.key,"revision":job.revision,"data":data,"edit":job.edit,"usec":Time.get_ticks_usec()-started}
+		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started}
 		mesh_mutex.lock()
 		mesh_result = result
 		mesh_mutex.unlock()
