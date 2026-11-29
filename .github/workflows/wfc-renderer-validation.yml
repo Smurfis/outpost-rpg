@@ -114,4 +114,6 @@ jobs:
           fi
           timeout 180 xvfb-run -a "$engine" --path . --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://tests/renderer_compression_graphics.gd 2>&1 | tee graphics.log
           grep -q 'RENDERER COMPRESSION GRAPHICS RESULT: 0 failures' graphics.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Shader compilation failed|Shader error' import.log graphics.log; then exit 1; fi
+          timeout 180 xvfb-run -a "$engine" --path . --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://tests/renderer_gpu_lab.gd 2>&1 | tee gpu-lab.log
+          grep -q 'GPU VISIBILITY LAB RESULT: 0 failures' gpu-lab.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Shader compilation failed|Shader error' import.log graphics.log gpu-lab.log; then exit 1; fi

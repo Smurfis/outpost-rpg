@@ -220,3 +220,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Added optional conservative whole-section culling using existing global cutaway plane; capped city untouched and collision retained. CI and graphical shadow parity pending. General connectivity occlusion remains diagnostic only.
 
 - Adaptive graphics/profile CI passed at 43167c3. Added actual shadow-enabled cutaway raster comparison for both software graphics backends. Latest validation pending.
+
+- Added isolated Vulkan AABB visibility compute experiment with CPU fallback and parity/timing fixture; not integrated into live rendering or physics. Native C++ and GPU-driven submission still research gates.
