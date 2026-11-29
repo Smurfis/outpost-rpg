@@ -119,3 +119,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - First native CI exposed Windows library suffix and Android SDK availability issues; corrected platform suffix, SDK setup and upstream tag SHA verification. Rerun pending.
 
 - Clean fallback and graphics CI passed at 9448453. Android setup action obsolete package failure corrected via official checksum-pinned NDK archive; trimmed native bindings and added artifact provenance/license. New native matrix pending.
+
+- Linux native GDExtension registration, exact parity and live stream passed at 9448453 (worker peak 1.46ms). Added paired adapter/worker A/B and underground physical site verification, artifact logs. Windows/Android and latest profile matrix pending.

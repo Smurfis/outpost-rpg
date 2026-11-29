@@ -9,6 +9,7 @@ on:
       - 'scripts/world/voxel_physical_stream.gd'
       - 'tests/renderer_native*'
       - 'tests/voxel_physical_stream.gd'
+      - 'tests/physical_underground_city.gd'
       - '.github/workflows/native-mesher.yml'
   workflow_dispatch:
 jobs:
@@ -97,7 +98,25 @@ jobs:
           grep -q 'NATIVE ADAPTER RESULT: 0 failures' adapter.log
           "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
           grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Failed loading resource' import.log fixture.log adapter.log stream.log; then exit 1; fi
+          "$engine" --headless --path . -s res://tests/physical_underground_city.gd 2>&1 | tee city-native.log
+          grep -q 'PHYSICAL UNDERGROUND RESULT: 0 failures' city-native.log
+          export OUTPOST_REQUIRE_NATIVE=0 OUTPOST_NATIVE_MESHER=0 OUTPOST_REQUIRE_GDSCRIPT=1
+          "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream-baseline.log
+          grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream-baseline.log
+          "$engine" --headless --path . -s res://tests/physical_underground_city.gd 2>&1 | tee city-baseline.log
+          grep -q 'PHYSICAL UNDERGROUND RESULT: 0 failures' city-baseline.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Failed loading resource' import.log fixture.log adapter.log stream.log city-native.log stream-baseline.log city-baseline.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.platform != 'android'
+        with:
+          name: native-benchmarks-${{ matrix.platform }}
+          path: |
+            adapter.log
+            stream.log
+            stream-baseline.log
+            city-native.log
+            city-baseline.log
+          if-no-files-found: ignore
       - name: Record build provenance and bundled license
         run: |
           cp tools/native_mesher_extension/godot-cpp/LICENSE.md addons/outpost_native_mesher/GODOT_CPP_LICENSE.md

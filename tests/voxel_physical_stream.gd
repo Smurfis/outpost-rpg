@@ -35,7 +35,7 @@ func _run() -> void:
 		return
 	check(stream.set_actor_sections([section]),"Published section could not be retained")
 	if OS.get_environment("OUTPOST_REQUIRE_NATIVE")=="1": check(stream.native_jobs>0 and stream.gdscript_jobs==0,"Native worker path not used")
-	if OS.get_environment("OUTPOST_REQUIRE_FALLBACK")=="1": check(stream.native_jobs==0 and stream.gdscript_jobs>0,"No-library fallback worker path not used")
+	if OS.get_environment("OUTPOST_REQUIRE_FALLBACK")=="1" or OS.get_environment("OUTPOST_REQUIRE_GDSCRIPT")=="1": check(stream.native_jobs==0 and stream.gdscript_jobs>0,"GDScript fallback worker path not used")
 	check(stream.max_occupancy_usec>0 and stream.max_greedy_usec>0,"Worker stage timings missing")
 	if OS.get_environment("OUTPOST_PACKED_MESH")=="1": check(stream.max_array_usec>0,"Packed stage timing missing")
 	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
@@ -130,6 +130,7 @@ func _run() -> void:
 	check(stream.save_edits(),"Committed seam did not save")
 	var saved := FileAccess.get_file_as_string(save_path)
 	check(stream.hide_section(section),"Released section did not unload")
+	print("NATIVE STREAM WORKER native=%d gdscript=%d occupancy_ms=%.3f greedy_ms=%.3f arrays_ms=%.3f" % [stream.native_jobs,stream.gdscript_jobs,stream.max_occupancy_usec/1000.0,stream.max_greedy_usec/1000.0,stream.max_array_usec/1000.0])
 	print("VOXEL PHYSICAL STREAM max worker mesh ms: %.2f | main-thread publication ms: %.2f" % [stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0])
 	stream.queue_free()
 	await process_frame

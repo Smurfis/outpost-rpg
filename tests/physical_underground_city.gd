@@ -110,6 +110,11 @@ func _run() -> void:
 		var hit := root.world_3d.direct_space_state.intersect_ray(ray)
 		check(not hit.is_empty() and absf(float(hit.position.y)-at.y)<0.05,"Missing physical floor at %s" % str(p))
 		check(stream.streamer.world.voxels.voxel_at(p)==STORE.AIR,"Live worker did not carve route at %s" % str(p))
+	if OS.get_environment("OUTPOST_REQUIRE_NATIVE")=="1":
+		check(stream.native_jobs>0 and stream.gdscript_jobs==0,"Underground native worker not used")
+	if OS.get_environment("OUTPOST_REQUIRE_GDSCRIPT")=="1":
+		check(stream.native_jobs==0 and stream.gdscript_jobs>0,"Underground baseline worker not used")
+	print("NATIVE UNDERGROUND WORKER native=%d gdscript=%d peak_mesh_ms=%.3f occupancy_ms=%.3f greedy_ms=%.3f arrays_ms=%.3f publication_ms=%.3f" % [stream.native_jobs,stream.gdscript_jobs,stream.max_mesh_usec/1000.0,stream.max_occupancy_usec/1000.0,stream.max_greedy_usec/1000.0,stream.max_array_usec/1000.0,stream.max_publication_usec/1000.0])
 	print("PHYSICAL UNDERGROUND RESULT: %d failures | %d route cells | gateway %s | keep %s | %d physical probes" % [failures,route.size(),str(gate),str(keep),probes.size()])
 	stream.queue_free()
 	await process_frame

@@ -20,6 +20,7 @@ func _run() -> void:
 		return
 	check(f.get_32()==0x4f555450,"Fixture magic")
 	var count:=f.get_32()
+	var baseline:=MESHER.new()
 	for i in count:
 		var voxels:=f.get_buffer(5832)
 		var exposed:=f.get_32()
@@ -31,9 +32,18 @@ func _run() -> void:
 		var result:=m._selected_greedy(voxels)
 		check(result.quads==expected and result.exposed==exposed,"Selected mesher parity case %d"%i)
 		check(result.native_greedy==available,"Unexpected fallback")
-		var started:=Time.get_ticks_usec()
-		for trial in 20: m._selected_greedy(voxels)
-		print("NATIVE ADAPTER case=%d native=%s us=%.1f" % [i,available,float(Time.get_ticks_usec()-started)/20.0])
+		var old_samples: Array[float]=[]
+		var new_samples: Array[float]=[]
+		for repetition in 5:
+			var started:=Time.get_ticks_usec()
+			for trial in 20: baseline._selected_greedy(voxels)
+			old_samples.append(float(Time.get_ticks_usec()-started)/20.0)
+			started=Time.get_ticks_usec()
+			for trial in 20: m._selected_greedy(voxels)
+			new_samples.append(float(Time.get_ticks_usec()-started)/20.0)
+		old_samples.sort()
+		new_samples.sort()
+		print("NATIVE ADAPTER AB case=%d native=%s quads=%d gd_us=%.1f selected_us=%.1f" % [i,available,n,old_samples[2],new_samples[2]])
 	m.configure_native(false)
 	var empty:=PackedByteArray()
 	empty.resize(5832)
