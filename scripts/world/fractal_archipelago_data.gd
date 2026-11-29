@@ -12,6 +12,8 @@ var _settlement_attempted: Dictionary = {}
 const SEA_LEVEL: float = -2.82
 const BEDROCK: int = -7
 const OCEAN_PLAY_HALF: int = 384
+const FRONTIER = preload("res://scripts/world/frontier_regions.gd")
+var frontier: RefCounted
 # Exploration islands lie across real swimmable water, beyond home +/-96.
 var islands: Array[Dictionary] = [
 	{"center": Vector2i(172, 62), "radius": 36.0, "strength": 0.7,"biome":"rocky_highlands","name":"Goblin Mineshaft","sea":"rocky_shoals"},
@@ -77,6 +79,7 @@ func _init(world_seed: int = 64012) -> void:
 		skeletal_city.generate(seed,0)
 		islands.append({"center":SKELETAL_CITY.CENTER,"radius":SKELETAL_CITY.RADIUS,"strength":1.6,"biome":"dwarven_mountain","name":"Skeletal City","sea":"cold_reef"})
 		_install_skeletal_caves()
+		frontier=FRONTIER.new(seed)
 	if expanded_preview:
 		_shape_preview_coves()
 	else:
@@ -303,6 +306,7 @@ func regenerate_skeletal_city() -> bool:
 	return true
 
 func margin_at(x: float, z: float) -> float:
+	if frontier!=null and maxf(absf(x),absf(z))>=OCEAN_PLAY_HALF: return frontier.margin_at(floorf(x)+0.5,floorf(z)+0.5)
 	var key := Vector2i(floori(x), floori(z))
 	if _margin_cache.has(key):
 		return float(_margin_cache[key])
@@ -321,6 +325,7 @@ func is_land_at(x: float, z: float) -> bool:
 	return margin_at(x, z) > 0.0
 
 func height_at(x: int, z: int) -> int:
+	if frontier!=null and maxi(absi(x),absi(z))>=OCEAN_PLAY_HALF: return frontier.height_at(x,z)
 	var key := Vector2i(x, z)
 	if _cove_apron.has(key): return int(_cove_apron[key])
 	if skeletal_city!=null:
@@ -440,6 +445,7 @@ func settlement_at(x: int,z: int) -> Dictionary:
 	return plan.building_at(Vector2i(x,z)) if plan != null else {}
 
 func biome_at(x: float,z: float) -> String:
+	if frontier!=null and maxf(absf(x),absf(z))>=OCEAN_PLAY_HALF: return frontier.biome_at(x,z)
 	var best := -INF
 	var result := "open_ocean"
 	for island in islands:
@@ -464,6 +470,12 @@ func top_tile(x: int, z: int) -> int:
 		return 17 # Wet sand
 	if margin < 5.0:
 		return 16 # Dry sand
+	if frontier!=null and maxi(absi(x),absi(z))>=OCEAN_PLAY_HALF:
+		match biome_at(x+0.5,z+0.5):
+			"elderwood","pine_woodland": return 2
+			"warm_meadow": return 1
+			"alpine_ridge": return 12
+			_: return 4
 	if height_at(x, z) > 11:
 		return 4 # Bare mountain rock
 	if goblin_city!=null and goblin_city.contains(Vector2i(x,z)): return 4 if height_at(x,z)>8 else 3
@@ -478,6 +490,7 @@ func top_tile(x: int, z: int) -> int:
 func chunk_near_land(chunk_x: int, chunk_z: int, chunk_size: int) -> bool:
 	var center := Vector2(float(chunk_x) + float(chunk_size) * 0.5,
 		float(chunk_z) + float(chunk_size) * 0.5)
+	if frontier!=null and frontier.near_land(center.x,center.y,float(chunk_size)): return true
 	for island in islands:
 		var at: Vector2i = island["center"]
 		if center.distance_to(Vector2(at.x, at.y)) <= float(island["radius"]) + float(chunk_size):
@@ -485,6 +498,7 @@ func chunk_near_land(chunk_x: int, chunk_z: int, chunk_size: int) -> bool:
 	return false
 
 func near_island(point: Vector3, padding: float = 70.0) -> bool:
+	if frontier!=null and frontier.near_land(point.x,point.z,padding): return true
 	for island in islands:
 		var c: Vector2i = island["center"]
 		if Vector2(point.x - c.x, point.z - c.y).length() < float(island["radius"]) + padding:
@@ -498,3 +512,12 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 		"ground_height": float(height) if land or (goblin_city!=null and height>BEDROCK) else -5.0,
 		"ground_tile": top_tile(x, z) if land else 4,
 		"zone": "inland" if land else "water","biome":biome_at(x+0.5,z+0.5)}
+
+func world_half() -> int:
+	return FRONTIER.HALF if frontier!=null else OCEAN_PLAY_HALF
+
+func exploration_regions() -> Array[Dictionary]:
+	var result: Array[Dictionary]=islands.duplicate()
+	if frontier!=null:
+		for region in FRONTIER.REGIONS: result.append(region)
+	return result
