@@ -17,6 +17,15 @@ func ensure_section(section: Vector3i) -> void:
 func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
 	if voxels.generated.has(STORE.section_key(sx, sy, sz)):
 		return
+	publish_snapshot(sx, sy, sz, prepare_snapshot(terrain, sx, sy, sz))
+
+func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
+	if snapshot.has("uniform"):
+		voxels.set_generated_uniform_xyz(sx, sy, sz, int(snapshot["uniform"]))
+	else:
+		voxels.set_generated_dense_xyz(sx, sy, sz, snapshot["data"])
+
+static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE
 	var top := bottom + STORE.SIZE
 	var columns: Array = []
@@ -24,16 +33,14 @@ func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
 	var maximum := -9223372036854775807
 	for z in STORE.SIZE:
 		for x in STORE.SIZE:
-			var sample: Dictionary = terrain.column(sx * STORE.SIZE + x, sz * STORE.SIZE + z)
+			var sample: Dictionary = source.column(sx * STORE.SIZE + x, sz * STORE.SIZE + z)
 			columns.append(sample)
 			minimum = mini(minimum, int(sample["height"]))
 			maximum = maxi(maximum, int(sample["height"]))
 	if bottom >= maximum:
-		voxels.set_generated_uniform_xyz(sx, sy, sz, STORE.AIR)
-		return
+		return {"uniform": STORE.AIR}
 	if top <= minimum - 2:
-		voxels.set_generated_uniform_xyz(sx, sy, sz, 3) # Deep rock.
-		return
+		return {"uniform": 3} # Deep rock.
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
 	for z in STORE.SIZE:
@@ -45,9 +52,9 @@ func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
 				var global_y := bottom + y
 				if global_y < height:
 					cells[(y * STORE.SIZE + z) * STORE.SIZE + x] = surface_id if global_y == height - 1 else 2 if global_y >= height - 3 else 3
-	voxels.set_generated_dense_xyz(sx, sy, sz, cells)
+	return {"data": cells}
 
-func _surface_material(biome: String) -> int:
+static func _surface_material(biome: String) -> int:
 	if biome in ["desert", "coast"]:
 		return 4
 	if biome in ["snowy_highlands", "tundra"]:
