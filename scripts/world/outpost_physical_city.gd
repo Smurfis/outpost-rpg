@@ -14,7 +14,7 @@ var hero: CharacterBody3D
 var game: Node3D
 var thread := Thread.new()
 var started := false
-var ready := false
+var city_ready := false
 var building := false
 var failed := false
 var plan
@@ -57,7 +57,7 @@ func _physics_process(delta: float) -> void:
 				_finish()
 				break
 			_build_one()
-	if ready and inhabitants != null and save_safe:
+	if city_ready and inhabitants != null and save_safe:
 		inhabitants.update(delta)
 		save_clock += delta
 		if save_clock >= 10.0:
@@ -120,12 +120,12 @@ func _finish() -> void:
 		save_safe = inhabitants.configure(plan,stage,grid,IDENTITY,saved)
 		if not save_safe: push_warning("Prototype city inhabitant save mismatch; preserving it")
 	add_child(stage)
-	ready = true
+	city_ready = true
 	if game.hud != null: game.hud.toast("A walled settlement lies ahead.")
 	print("PHYSICAL WFC CITY READY sections=",stage.get_child_count()," peak_build_ms=",peak_build_usec/1000.0)
 
 func is_land_at(x: float,z: float) -> bool:
-	if not ready: return false
+	if not city_ready: return false
 	var local := Vector2i(floori(x)-ORIGIN.x,floori(z)-ORIGIN.z)
 	return (local.x>=0 and local.y>=0 and local.x<PLAN.SIZE and local.y<PLAN.SIZE) or ramp.has(local)
 

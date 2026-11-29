@@ -11,7 +11,9 @@
 
 ## Current development direction
 
-Immediate priority is a small playable desktop Outpost integration and smoke test, preserving the RPG rather than extending isolated demonstrations. The 29 November resume checkpoint in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md) identifies uncommitted City Lab physics changes and an **unverified** experimental real-game city connection, exact tests and safe isolated launch setup. Neither a complete integrated prototype nor Android device verification has been established. Preserve the separate Goblin faction branch and defer broad engine work until the prototype is safe.
+Immediate priority is a small playable desktop Outpost integration and smoke test, preserving the RPG rather than extending isolated demonstrations. The 29 November resume checkpoint in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md) identifies City Lab physics changes and an **unverified** experimental real-game city connection, exact tests and safe isolated launch setup. Neither a complete integrated prototype nor Android device verification has been established. Preserve the separate Goblin faction branch and defer broad engine work until the prototype is safe.
+
+The experimental changes are now preserved on `wip/playable-world-integration`. Short headless startup checks and a visually inspected GL Compatibility capture reached the real game's starting area; the distant city and actual gameplay traversal remain unverified. See the resume checkpoint for the evidence and outstanding work.
 
 - [ ] Finish the City Builder and purposeful procedural architecture, including accessible interiors, roads and semantic population markers.
   The city preview now has route-following placeholder inhabitants with separate persisted progress; physical NPC collision and full settlement simulation remain open.
