@@ -6,6 +6,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
+const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
 const SEA := -2.82
@@ -16,6 +17,9 @@ var game: Node
 var source: DATA
 var stream
 var ecology
+var encounters: ENCOUNTERS
+var player_sections: Dictionary={}
+var npc_sections: Dictionary={}
 var initialized := false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
@@ -39,6 +43,11 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
 		ecology.configure(self,game)
+		if underground and OS.get_environment("OUTPOST_GOBLIN_ENCOUNTERS")!="0":
+			encounters=ENCOUNTERS.new()
+			encounters.name="SkeletalCityEncounters"
+			add_child(encounters)
+			encounters.setup(self,game)
 	return initialized
 
 func contains(x: float,z: float) -> bool:
@@ -78,6 +87,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
+	if encounters!=null: encounters.suspend()
 	pending_teleport = at
 	motion_required.clear()
 	center = Vector2i(99999,99999)
@@ -131,9 +141,39 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 	var required := _collect(at,to)
 	motion_required = required
 	if not _request_sections(required): return false
-	var held: Array[Vector3i] = []
-	for section: Vector3i in required.values(): held.append(section)
+	return _reserve_player(required)
+
+# Only this owner calls set_actor_sections for the entire live population.
+func _reserve_union(player: Dictionary,npcs: Dictionary) -> bool:
+	var union:=player.duplicate()
+	for row: Dictionary in npcs.values(): union.merge(row)
+	if union.size()>stream.MAX_VISIBLE: return false
+	var held: Array[Vector3i]=[]
+	for section: Vector3i in union.values(): held.append(section)
 	return stream.set_actor_sections(held)
+
+func _reserve_player(required: Dictionary) -> bool:
+	if not _reserve_union(required,npc_sections): return false
+	player_sections=required
+	return true
+
+func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
+	if not initialized or not active_overworld() or pending_teleport.is_finite() or not is_instance_valid(body): return false
+	var at:=body.global_position
+	var required:=_collect(at,at+motion)
+	if required.is_empty(): return false
+	# NPCs may not expand the physical window or claim unready terrain.
+	for section: Vector3i in required.values():
+		if not stream.is_physics_ready(section): return false
+	var candidate:=npc_sections.duplicate()
+	candidate[body.get_instance_id()]=required
+	if not _reserve_union(player_sections,candidate): return false
+	npc_sections=candidate
+	return true
+
+func release_npc(body: CharacterBody3D) -> void:
+	npc_sections.erase(body.get_instance_id())
+	if initialized and is_instance_valid(stream): _reserve_union(player_sections,npc_sections)
 
 func _plan_window(at: Vector3) -> void:
 	var next_center := _column_at(at)
@@ -216,7 +256,9 @@ func _sync_water() -> void:
 		break # One water allocation per tick.
 
 func _physics_process(delta: float) -> void:
-	if not initialized or not active_overworld() or not is_instance_valid(game.hero): return
+	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
+		if encounters!=null: encounters.suspend()
+		return
 	var at: Vector3 = focus_for_stream(game.hero.global_position)
 	clock += delta
 	if center != _column_at(at) or clock >= 0.25:
@@ -231,9 +273,7 @@ func _physics_process(delta: float) -> void:
 		var target := pending_teleport
 		var required := _collect(target,target)
 		if _home_ready(target,target) and _request_sections(required):
-			var held: Array[Vector3i] = []
-			for section: Vector3i in required.values(): held.append(section)
-			if stream.set_actor_sections(held):
+			if _reserve_player(required):
 				ecology.clear()
 				game.hero.global_position = target
 				game.hero.velocity = Vector3.ZERO
@@ -241,6 +281,7 @@ func _physics_process(delta: float) -> void:
 				game.camera_focus_smooth = Vector3.ZERO
 				pending_teleport = Vector3.INF
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
+	if encounters!=null: encounters.tick()
 	save_clock += delta
 	if save_clock >= 10.0:
 		save_clock = 0.0
