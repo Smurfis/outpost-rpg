@@ -228,3 +228,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Greedy traversal CI passed at bff331a (7.73 to 4.31ms isolated greedy stage). Added opt-in desktop automatic API selection using isolated raster startup probes, timeout and GL fallback; defaults unchanged. CI pending.
 
 - Added bounded section connectivity traversal and live .visibility candidate diagnostics, with boundary/camera seeds and unknown/budget fail-open. No live graph hiding pending orthographic camera/picking/shadow evidence.
+
+- Added standalone C++17 greedy meshing lab and exact GDScript-generated parity/benchmark fixtures, no live dependency or binary committed. GDExtension integration remains a hardware/profiling gate.
