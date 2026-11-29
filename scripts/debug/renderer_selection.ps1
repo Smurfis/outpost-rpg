@@ -12,10 +12,13 @@ function Test-OutpostRenderer {
     $driver = if ($Candidate -eq 'VulkanMobile') { 'vulkan' } else { 'opengl3' }
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('outpost-renderer-' + [guid]::NewGuid().ToString('N'))
     $oldAppData = $env:APPDATA
+    $oldMarker = $env:OUTPOST_RENDERER_PROBE_MARKER
     $process = $null
     try {
         New-Item -ItemType Directory -Path $scratch | Out-Null
         $env:APPDATA = $scratch
+        $markerPath = Join-Path $scratch 'renderer-ok.txt'
+        $env:OUTPOST_RENDERER_PROBE_MARKER = $markerPath
         $stdout = Join-Path $scratch 'stdout.log'
         $stderr = Join-Path $scratch 'stderr.log'
         $argsList = @('--path', ('"' + $Project + '"'), '--rendering-method', $method, '--rendering-driver', $driver, '--audio-driver', 'Dummy', '--resolution', '320x240', '-s', 'res://scripts/debug/renderer_startup_probe.gd')
@@ -27,14 +30,15 @@ function Test-OutpostRenderer {
         }
         $process.Refresh()
         $marker = "OUTPOST_RENDERER_PROBE_OK $method $driver"
-        $lines = @(Get-Content -LiteralPath $stdout -ErrorAction SilentlyContinue)
-        return ($process.ExitCode -eq 0 -and $lines -contains $marker)
+        if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) { return $false }
+        return ($process.ExitCode -eq 0 -and (Get-Content -LiteralPath $markerPath -Raw).Trim() -ceq $marker)
     } catch {
         Write-Warning "Renderer probe failed for ${Candidate}: $_"
         return $false
     } finally {
         if ($null -ne $process) { $process.Dispose() }
         $env:APPDATA = $oldAppData
+        $env:OUTPOST_RENDERER_PROBE_MARKER = $oldMarker
         if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }

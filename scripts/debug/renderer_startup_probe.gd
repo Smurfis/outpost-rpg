@@ -35,5 +35,14 @@ func _run() -> void:
 	if pixel.r<0.5 or pixel.g>0.2 or pixel.b>0.2:
 		quit(4)
 		return
-	print("OUTPOST_RENDERER_PROBE_OK %s %s" % [method,driver])
+	var marker: String="OUTPOST_RENDERER_PROBE_OK %s %s" % [method,driver]
+	var path:=OS.get_environment("OUTPOST_RENDERER_PROBE_MARKER")
+	if not path.is_empty():
+		var file:=FileAccess.open(path,FileAccess.WRITE)
+		if file==null:
+			quit(5)
+			return
+		file.store_string(marker)
+		file.close()
+	print(marker)
 	quit(0)

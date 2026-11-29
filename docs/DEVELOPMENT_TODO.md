@@ -232,3 +232,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Added standalone C++17 greedy meshing lab and exact GDScript-generated parity/benchmark fixtures, no live dependency or binary committed. GDExtension integration remains a hardware/profiling gate.
 
 - Automatic API and section graph CI passed; added orthographic near-plane seeds to graph diagnostics and invalid-camera fallback. Live graph hiding remains disabled. Latest CI pending.
+
+- Native standalone C++ parity job passed at 4cb8b79 (7 cases, dense kernel 3.70ms vs 0.121ms). Hardened Windows API probe with isolated marker file rather than GUI stdout dependency. Latest CI pending; hardware and actual GDExtension integration remain open.
