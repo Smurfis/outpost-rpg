@@ -42,6 +42,7 @@ const FOOD_IDS: Array[String] = ["meal", "stew", "cooked_shrimp"]
 @export var chunk_streaming_enabled: bool = true # Stream finite 192x192 Fields in 12x12 cells.
 @export var diorama_map_enabled: bool = true # Disable to retain the legacy minimap fallback.
 @export var experimental_archipelago_enabled: bool = true # Feature branch: remote fractal islands and caves.
+var continuous_world_enabled := false
 const SAVE = "user://outpost_progress_v02.json"
 const KEY_BINDINGS = "user://outpost_keybindings.cfg"
 const EXPERIMENTAL_BUILDING = preload("res://scripts/interaction/experimental_building.gd")
@@ -118,6 +119,16 @@ var coop_reward_receipts: Dictionary = {}
 var last_hit_node: Node3D
 var workshop: Vector3 = Vector3(3.5, 0.0, 0.6)
 
+func _enter_tree() -> void:
+	continuous_world_enabled = OS.get_environment("OUTPOST_CONTINENTAL_WORLD") == "1" and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
+	if continuous_world_enabled:
+		# Even when a developer forgets isolated APPDATA, this mode cannot
+		# overwrite ordinary character or dungeon progress.
+		if save_path == SAVE: save_path = "user://outpost_continental_progress_v1.json"
+		var dungeon := get_node_or_null("Dungeons")
+		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
+			dungeon.save_path = "user://outpost_continental_dungeons_v1.json"
+
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
@@ -147,7 +158,7 @@ func _ready() -> void:
 	add_child(hero)
 	hero.position = Vector3(0, 0.35, 0)
 	hero.setup(self, hud, camera)
-	if OS.get_environment("OUTPOST_PLAYABLE_WORLD") == "1" and terrain_surface != null:
+	if not continuous_world_enabled and OS.get_environment("OUTPOST_PLAYABLE_WORLD") == "1" and terrain_surface != null:
 		var physical_city := PHYSICAL_CITY.new()
 		physical_city.name = "ExperimentalPhysicalCity"
 		add_child(physical_city)
@@ -453,7 +464,7 @@ func _world() -> void:
 		terrain_surface = landscape
 		# Stream the first 7x7 region across frames. Loading UI can show honest progress.
 		var loading_entry: bool = bool(get_tree().root.get_meta("outpost_defer_world_generation", false))
-		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled)
+		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled and not continuous_world_enabled, continuous_world_enabled)
 	else:
 		block(Vector3(46, 0.98, 46), Vector3(0, -0.55, 0), Color("597a4d"))
 		_terrain_path(Vector3(-18, 0, -1), Vector3(20, 0, 2), 2.05, Color("9a8464"))
@@ -537,9 +548,9 @@ func _world() -> void:
 	prop_placement.reserve(guide.position, 0.6, guide)
 	# Make the Fields truly walkable. Keep the original small camp collision
 	# underneath its centre; outside it the chunk trimeshes own collision.
-	var half_extent: float = 384.0 if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else 48.0 if voxel_art_enabled and fields_biome_enabled else 23.0
+	var half_extent: float = float(terrain_surface.map_world_half) if continuous_world_enabled else 384.0 if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else 48.0 if voxel_art_enabled and fields_biome_enabled else 23.0
 	var span: float = half_extent * 2.0
-	if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled:
+	if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled and not continuous_world_enabled:
 		# Four inexpensive offshore seabed colliders support the genuinely
 		# swimmable ocean outside the streamed terrain (+/-96). The ocean
 		# remains afloat even if a knockback or delayed tile would otherwise
@@ -556,8 +567,8 @@ func _world() -> void:
 	# infinite ocean, where swimming deactivated and gravity never stopped.
 	# Extend only the streamed-island barriers below the actual seabed.
 	var sea_border: bool = voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
-	var boundary_y: float = -7.0 if sea_border else 2.0
-	var boundary_height: float = 24.0 if sea_border else 6.0
+	var boundary_y: float = 80.0 if continuous_world_enabled else -7.0 if sea_border else 2.0
+	var boundary_height: float = 256.0 if continuous_world_enabled else 24.0 if sea_border else 6.0
 	_wall(Vector3(-half_extent, boundary_y, 0), Vector3(0.5, boundary_height, span))
 	_wall(Vector3(half_extent, boundary_y, 0), Vector3(0.5, boundary_height, span))
 	_wall(Vector3(0, boundary_y, -half_extent), Vector3(span, boundary_height, 0.5))
