@@ -24,6 +24,8 @@ var spawn_ready: Callable
 var retire_state: Callable
 var is_defeated: Callable
 var death_fn: Callable
+var terrain_impact: Callable
+var large_spawn_ready: Callable
 var active := false
 var clock := 0.0
 
@@ -62,6 +64,8 @@ func configure(faction: String, markers: Array, origin: Vector3, target: Charact
 	retire_state = hooks.retire_state
 	is_defeated = hooks.is_defeated
 	death_fn = hooks.death
+	if hooks.get("terrain_impact") is Callable: terrain_impact = hooks.terrain_impact
+	if hooks.get("large_spawn_ready") is Callable: large_spawn_ready = hooks.large_spawn_ready
 	projectiles = Node3D.new()
 	projectiles.name = "GoblinProjectiles"
 	add_child(projectiles)
@@ -95,13 +99,18 @@ func _physics_process(delta: float) -> void:
 		var feet := settlement_origin+Vector3(marker.position)+Vector3(0.5,0,0.5)
 		if hero.global_position.distance_to(feet)>SPAWN_DISTANCE: continue
 		if not bool(spawn_ready.call(feet)): continue
+		var choice := VISUAL.model_for_role(str(marker.role))
+		if choice in ["wolf-rider","siege-cyclops"]:
+			var radius := 0.9 if choice == "siege-cyclops" else 0.65
+			var height := 3.6 if choice == "siege-cyclops" else 2.0
+			if not large_spawn_ready.is_valid() or not bool(large_spawn_ready.call(feet,radius,height)): continue
 		_spawn(marker,feet)
 		break
 
 func _spawn(marker: Dictionary, feet: Vector3) -> void:
 	var id: String = marker.id
 	var actor = ACTOR.new()
-	if not actor.configure(marker,hero,admit,route_fn,_shoot,death_fn):
+	if not actor.configure(marker,hero,admit,route_fn,_shoot,death_fn,terrain_impact,segment_ready):
 		actor.free()
 		return
 	var state: Variant = restore_state.call(id)
@@ -111,16 +120,16 @@ func _spawn(marker: Dictionary, feet: Vector3) -> void:
 			actor.hp = clampf(float(raw),1.0,actor.max_hp)
 	actor.position = to_local(feet)
 	add_child(actor)
-	if not bool(register_body.call(actor,0.35,1.65)):
+	if not bool(register_body.call(actor,actor.body_radius,actor.body_height)):
 		actor.queue_free()
 		return
 	actors[id] = actor
 	actor.activate()
 
-func _shoot(shooter: CharacterBody3D,target: CharacterBody3D,kind: String,damage: float) -> void:
+func _shoot(shooter: CharacterBody3D,target: CharacterBody3D,kind: String,damage: float,aim: Vector3 = Vector3.INF,id: String = "") -> void:
 	if not active or projectiles.get_child_count()>=MAX_SHOTS: return
 	var shot = PROJECTILE.new()
-	if shot.configure(shooter,target,kind,damage,segment_ready): projectiles.add_child(shot)
+	if shot.configure(shooter,target,kind,damage,segment_ready,aim,id,terrain_impact): projectiles.add_child(shot)
 	else: shot.free()
 
 func _retire(id: String) -> void:
@@ -128,6 +137,7 @@ func _retire(id: String) -> void:
 	actors.erase(id)
 	if not is_instance_valid(actor): return
 	# A queued node can otherwise still be processed/targeted this frame.
+	actor._cancel_attack()
 	actor.admitted = false
 	actor.set_physics_process(false)
 	actor.collision_layer = 0
