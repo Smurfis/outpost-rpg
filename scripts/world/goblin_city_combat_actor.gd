@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## callback covering player and all active NPCs. No private section retention.
 ## No movement, targeting or healing before admission. Owner owns persistence.
 const VISUAL = preload("res://scripts/world/goblin_city_visual.gd")
+const STEP = preload("res://scripts/world/voxel_step.gd")
 const AURA = preload("res://scripts/world/goblin_healing_aura.gd")
 const PIXEL_FEEDBACK = preload("res://scripts/vfx/pixel_feedback.gd")
 const DEFINITIONS := {
@@ -206,9 +207,13 @@ func _physics_process(delta: float) -> void:
 	if not motion.is_zero_approx() and not bool(admission.call(self,motion)): motion = Vector3.ZERO
 	velocity.x = motion.x/maxf(delta,0.001)
 	velocity.z = motion.z/maxf(delta,0.001)
-	velocity.y = -0.1 if is_on_floor() else velocity.y-18.0*delta
+	var grounded:=is_on_floor()
+	velocity.y = -0.1 if grounded else velocity.y-18.0*delta
+	if not bool(admission.call(self,velocity*delta)): velocity=Vector3.ZERO
 	move_and_slide()
-	# Step-up intentionally left to owner-provided shared physical solver.
+	if grounded and is_on_wall() and body_radius<=0.40 and not motion.is_zero_approx():
+		if bool(admission.call(self,motion+motion.normalized()*0.48+Vector3.UP*1.11)):
+			STEP.try_step(self,motion,1.05)
 	if not motion.is_zero_approx():
 		_face(motion)
 		_play("walk")
@@ -248,6 +253,9 @@ func receive_damage(amount: float, _recoil: bool = true) -> void:
 	if can_award:
 		can_award = false
 		if defeated.is_valid(): defeated.call(spawn_id)
+
+func melee_visible() -> bool:
+	return absf(hero.global_position.y-global_position.y)<1.7 and _can_see_hero()
 
 func map_record() -> Dictionary:
 	return {"id":spawn_id,"position":global_position,"category":"creature","label":map_label,"dimension":"overworld","disposition":map_disposition,"alive":alive,"visible_on_radar":admitted and visible}
