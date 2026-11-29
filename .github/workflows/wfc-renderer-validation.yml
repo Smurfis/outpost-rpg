@@ -83,10 +83,13 @@ jobs:
           g++ -std=c++17 -O3 -Wall -Wextra -Werror tools/native_mesher_lab/greedy.cpp -o "$RUNNER_TEMP/outpost-native-greedy"
           "$RUNNER_TEMP/outpost-native-greedy" "$OUTPOST_NATIVE_FIXTURE" | tee native-lab.log
           grep -q 'NATIVE GREEDY RESULT: 0 failures' native-lab.log
-          export OUTPOST_PACKED_MESH=1 OUTPOST_SECTION_VISIBILITY=1 OUTPOST_LOW_COST_TERRAIN=1 OUTPOST_VERTEX_COMPRESSION=1
+          export OUTPOST_REQUIRE_FALLBACK=1
+          "$engine" --headless --path . -s res://tests/renderer_native_adapter.gd 2>&1 | tee native-fallback.log
+          grep -q 'NATIVE ADAPTER RESULT: 0 failures' native-fallback.log
+          export OUTPOST_NATIVE_MESHER=1 OUTPOST_PACKED_MESH=1 OUTPOST_SECTION_VISIBILITY=1 OUTPOST_LOW_COST_TERRAIN=1 OUTPOST_VERTEX_COMPRESSION=1
           timeout 180 "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
           grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log native-fixture.log stream.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log native-fixture.log native-fallback.log stream.log; then exit 1; fi
 
   graphics:
     runs-on: ubuntu-latest

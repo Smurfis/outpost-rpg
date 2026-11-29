@@ -12,6 +12,7 @@ func _run() -> void:
 	var available:=m.configure_native(true)
 	var required:=OS.get_environment("OUTPOST_REQUIRE_NATIVE")=="1"
 	check(not required or available,"Native extension required but missing")
+	if OS.get_environment("OUTPOST_REQUIRE_FALLBACK")=="1": check(not available,"No-library fallback fixture unexpectedly loaded native class")
 	var f:=FileAccess.open(OS.get_environment("OUTPOST_NATIVE_FIXTURE"),FileAccess.READ)
 	check(f!=null,"Fixture missing")
 	if f==null:
