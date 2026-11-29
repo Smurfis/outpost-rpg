@@ -41,7 +41,7 @@ func _run() -> void:
 		return
 	check(terrain.get("experimental_city")==null and terrain.get("archipelago")==null,"Competing legacy terrain is active")
 	check(game.get("save_path")=="user://outpost_continental_progress_v1.json","Normal save path was not isolated")
-	check(str(game.map_service.world_id).begins_with("continental-v1:"),"Map identity is not isolated")
+	check(str(game.map_service.world_id).begins_with("continental-v2:"),"Map identity is not isolated")
 	check(await _wait_until(func(): return terrain.initial_generation_complete(),45.0),"Home terrain did not load")
 	var hero: CharacterBody3D = game.hero
 	var start: Vector3 = hero.global_position
