@@ -40,7 +40,8 @@ func tick() -> void:
 	if not population.configure("goblin",rows,Vector3.ZERO,game.hero,{
 		"register":_register,"unregister":_unregister,"admit":_admit,
 		"route":_route,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
-		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death
+		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death,
+		"large_spawn_ready":_large_spawn_ready
 	}):
 		population.queue_free()
 		population=null
@@ -51,23 +52,35 @@ func _ready_cell(p: Vector3i) -> bool:
 	return true
 
 func _spawn_ready(at: Vector3) -> bool:
+	return _large_spawn_ready(at,0.35,1.65)
+
+func _large_spawn_ready(at: Vector3,radius: float,height: float) -> bool:
 	if game.hero.global_position.distance_to(at)<3.0: return false
-	var p:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
-	if not _ready_cell(p) or not nav.walkable(world.stream.streamer.world.voxels,p): return false
-	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP*0.5,1)
-	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return false
+	if not _footprint_ready(at,radius,height,true): return false
 	var capsule:=CapsuleShape3D.new()
-	capsule.radius=0.35
-	capsule.height=1.65
+	capsule.radius=radius
+	capsule.height=height
 	var query:=PhysicsShapeQueryParameters3D.new()
 	query.shape=capsule
-	query.transform=Transform3D(Basis.IDENTITY,at+Vector3.UP*0.85)
+	query.transform=Transform3D(Basis.IDENTITY,at+Vector3.UP*(height*0.5+0.025))
 	query.collision_mask=3
 	return get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
 
+func _footprint_ready(at: Vector3,radius: float,height: float,flat_floor: bool) -> bool:
+	var store: STORE=world.stream.streamer.world.voxels
+	var foot:=floori(at.y+0.15)
+	for z in range(floori(at.z-radius),floori(at.z+radius)+1):
+		for x in range(floori(at.x-radius),floori(at.x+radius)+1):
+			if flat_floor:
+				var below:=Vector3i(x,foot-1,z)
+				if not world.stream.is_physics_ready(STORE.section_of(below)) or store.voxel_at(below)==STORE.AIR: return false
+			for y in range(foot,ceili(float(foot)+height)):
+				var p:=Vector3i(x,y,z)
+				if not world.stream.is_physics_ready(STORE.section_of(p)) or store.voxel_at(p)!=STORE.AIR: return false
+	return true
+
 func _register(body: CharacterBody3D,radius: float,height: float) -> bool:
-	if radius>0.40 or height>1.8: return false
+	if radius>0.65 or height>2.0: return false
 	return world.admit_npc(body,Vector3.ZERO)
 
 func _unregister(body: CharacterBody3D) -> void:
@@ -79,6 +92,11 @@ func _admit(body: CharacterBody3D,motion: Vector3) -> bool:
 func _route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
 	var a:=Vector3i(floori(body.global_position.x),floori(body.global_position.y+0.15),floori(body.global_position.z))
 	var b:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
+	if float(body.get("body_radius"))>0.40:
+		# Mounted creatures only use flat wide routes; never squeeze through
+		# a narrow doorway or try the ordinary one-block climbing solver.
+		return nav.route(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
+			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true))
 	return nav.route(world.stream.streamer.world.voxels,a,b,_ready_cell)
 
 func _segment_ready(a: Vector3,b: Vector3) -> bool:
