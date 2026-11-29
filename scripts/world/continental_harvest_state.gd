@@ -8,7 +8,7 @@ const SCHEMA := 1
 
 static func valid_id(id: Variant) -> bool:
 	if not id is String or id.length()>32: return false
-	var parts := id.split(":")
+	var parts: PackedStringArray = (id as String).split(":")
 	if parts.size()!=3 or parts[0]!="natural": return false
 	for i in [1,2]:
 		if not parts[i].is_valid_int() or str(int(parts[i]))!=parts[i]: return false
