@@ -83,6 +83,9 @@ static func execute(game: Node, raw: String) -> String:
 			var limit: float = float(game.terrain_surface.map_world_half)-4.0 if is_instance_valid(mainland) else MAX_TELEPORT
 			if not is_finite(x) or not is_finite(z) or absf(x) >= limit or absf(z) >= limit:
 				return "Teleport is limited to the playable %.0fm region." % limit
+			var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
+			if is_instance_valid(city) and city.contains_candidate(x,z):
+				return "Preparing settlement destination." if city.queue_teleport(x,z) else "Settlement unavailable."
 			var y: float = 0.0
 			if words.size() == 4:
 				y = clampf(words[2].to_float(), -8.0, 100.0)
@@ -160,6 +163,8 @@ static func _move(game: Node, at: Vector3) -> void:
 		game.controls.cancel()
 	var biome: Node = game.terrain_surface
 	if biome != null:
+		var city: Variant = biome.get("experimental_city")
+		if is_instance_valid(city): city.cancel_teleport()
 		var remote: Variant = biome.get("archipelago")
 		if remote != null and remote.terrain != null and remote.terrain.near_island(at):
 			remote._queue_near(at)
