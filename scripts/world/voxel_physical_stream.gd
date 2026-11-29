@@ -39,6 +39,8 @@ var journal_generator_version := 1
 var journal_dirty := false
 signal edit_published(position: Vector3i, material_id: int)
 signal section_requested(section: Vector3i)
+signal temporary_finished(id: int,committed: bool)
+var temporary_guard: Callable
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
@@ -61,7 +63,7 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 			push_warning("Physical voxel journal rejected: %s" % str(loaded.get("reason","invalid")))
 			return false
 	publisher = PUBLISHER.new()
-	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1]: publisher.architecture = "terrain"
+	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1,DATA.UNDERGROUND_PROFILE]: publisher.architecture = "terrain"
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
 	add_child(publisher)
 	mesh_stopping = false
@@ -94,6 +96,10 @@ func show_section(section: Vector3i, priority: int = 0) -> bool:
 func hide_section(section: Vector3i) -> bool:
 	var key := STORE.section_key(section.x,section.y,section.z)
 	if actor_sections.has(key) or (not staged_edit.is_empty() and staged_edit.keys_set.has(key)): return false
+	# Keep transient crater owners and their seam neighbours resident until
+	# recovery; bounded by the impact controller, never persisted.
+	for p: Vector3i in [section,section+Vector3i.LEFT,section+Vector3i.RIGHT,section+Vector3i.UP,section+Vector3i.DOWN,section+Vector3i.FORWARD,section+Vector3i.BACK]:
+		if streamer.world.voxels.temporary_air.has(STORE.section_key(p.x,p.y,p.z)): return false
 	if not visible_sections.has(key): return false
 	visible_sections.erase(key)
 	pending_meshes.erase(key)
@@ -142,6 +148,8 @@ func request_edit(position: Vector3i, material_id: int) -> bool:
 
 func request_edits(changes: Array) -> bool:
 	if not initialized or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
+	# Permanent edits cannot race temporary support or regeneration.
+	if not streamer.world.voxels.temporary_air.is_empty(): return false
 	var keys_set: Dictionary = {}
 	var seen: Dictionary = {}
 	var rows: Array[Dictionary] = []
@@ -166,34 +174,81 @@ func request_edits(changes: Array) -> bool:
 	for key: String in keys_set: _mark_pending(key)
 	return true
 
+## Asynchronous temporary removal/restoration. Caller supplies a precise
+## actor clearance guard. Permanent journal and base occupancy are untouched.
+func request_temporary(changes: Array) -> int:
+	if not initialized or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS or not temporary_guard.is_valid(): return 0
+	var keys_set: Dictionary={}
+	var seen: Dictionary={}
+	var rows: Array[Dictionary]=[]
+	var store: STORE=streamer.world.voxels
+	for raw in changes:
+		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("remove") is bool: return 0
+		var p: Vector3i=raw.position
+		var remove: bool=raw.remove
+		if seen.has(p) or store.has_temporary(p)==remove: return 0
+		if store.base_at_xyz(p.x,p.y,p.z)==STORE.AIR or not temporary_guard.call(p,remove): return 0
+		seen[p]=true
+		rows.append({"position":p,"remove":remove})
+		var section:=STORE.section_of(p)
+		keys_set[STORE.section_key(section.x,section.y,section.z)]=section
+		for d in NORMALS:
+			var adjacent:=STORE.section_of(p+d)
+			if adjacent!=section: keys_set[STORE.section_key(adjacent.x,adjacent.y,adjacent.z)]=adjacent
+	if keys_set.size()>MAX_EDIT_SECTIONS: return 0
+	for key: String in keys_set:
+		if not is_physics_ready(keys_set[key]): return 0
+	edit_generation+=1
+	staged_edit={"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"temporary":true}
+	for key: String in keys_set: _mark_pending(key)
+	return edit_generation
+
+func _abort_temporary() -> void:
+	var aborted: Dictionary=staged_edit
+	staged_edit={}
+	# Keep old physical residents; rebuild authoritative occupancy normally.
+	for key: String in aborted.keys_set: _mark_pending(key)
+	temporary_finished.emit(int(aborted.id),false)
+
 func _try_commit_edit() -> void:
 	if staged_edit.is_empty(): return
 	var prepared: Dictionary = staged_edit.prepared
 	var entries: Array = []
 	for key: String in staged_edit.keys_set:
 		if not prepared.has(key): return
-		if not visible_sections.has(key) or actor_sections.has(key) or int(prepared[key].revision)!=int(versions.get(key,-1)):
+		if not visible_sections.has(key) or (not staged_edit.get("temporary",false) and actor_sections.has(key)) or int(prepared[key].revision)!=int(versions.get(key,-1)):
 			prepared.erase(key)
 			return
 		entries.append(prepared[key])
+	var temporary: bool=staged_edit.get("temporary",false)
+	if temporary:
+		for row: Dictionary in staged_edit.rows:
+			if not temporary_guard.is_valid() or not temporary_guard.call(row.position,row.remove):
+				_abort_temporary()
+				return
 	var started := Time.get_ticks_usec()
 	if not publisher.publish_batch(entries):
 		# No partial swap on failure; release reservations and rebuild old
 		# authoritative occupancy through the ordinary publication path.
-		staged_edit.clear()
+		if temporary: _abort_temporary()
+		else: staged_edit.clear()
 		return
 	var committed: Dictionary = staged_edit
 	for row: Dictionary in committed.rows:
-		var applied: bool = streamer.world.voxels.set_edit(row.position,int(row.material))
-		assert(applied)
+		if temporary: streamer.world.voxels.set_temporary(row.position,row.remove)
+		else:
+			var applied: bool = streamer.world.voxels.set_edit(row.position,int(row.material))
+			assert(applied)
 	for key: String in committed.keys_set:
 		streamer.world.voxels.dirty.erase(key)
 		pending_meshes.erase(key)
 		published_frames[key] = Engine.get_physics_frames()
-	journal_dirty = true
+	if not temporary: journal_dirty = true
 	staged_edit = {}
 	max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
-	for row: Dictionary in committed.rows: edit_published.emit(row.position,int(row.material))
+	if temporary: temporary_finished.emit(int(committed.id),true)
+	else:
+		for row: Dictionary in committed.rows: edit_published.emit(row.position,int(row.material))
 
 func _mark_pending(key: String) -> void:
 	revision_counter += 1
@@ -265,6 +320,8 @@ func _physics_process(_delta: float) -> void:
 			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
 			if streamer.world.voxels.edits.has(neighbour):
 				snapshot.edits[neighbour] = streamer.world.voxels.edits[neighbour].duplicate(true)
+			if streamer.world.voxels.temporary_air.has(neighbour):
+				snapshot.temporary_air[neighbour]=streamer.world.voxels.temporary_air[neighbour].duplicate(true)
 		var transaction := 0
 		if not staged_edit.is_empty() and staged_edit.keys_set.has(key):
 			transaction = int(staged_edit.id)
@@ -272,7 +329,8 @@ func _physics_process(_delta: float) -> void:
 				var position: Vector3i = row.position
 				var section := STORE.section_of(position)
 				if snapshot.generated.has(STORE.section_key(section.x,section.y,section.z)):
-					snapshot.set_edit(position,int(row.material))
+					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
+					else: snapshot.set_edit(position,int(row.material))
 		mesh_mutex.lock()
 		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction}
 		mesh_busy = true

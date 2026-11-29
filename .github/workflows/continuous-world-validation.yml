@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - feature/continuous-world-integration
+      - feature/physical-underground-city
   pull_request:
     branches:
       - wip/playable-world-integration
+      - feature/continuous-world-integration
   workflow_dispatch:
 jobs:
   validate:
@@ -44,6 +46,9 @@ jobs:
           run_test continental_ecology_plan 'CONTINENTAL ECOLOGY RESULT: 0 failures'
           run_test continental_progress 'CONTINENTAL PROGRESS RESULT: 0 failures'
           run_test outpost_continental_live 'CONTINENTAL HARVEST RELOAD RESULT: 0 failures'
+          run_test skeletal_city_mountain_plan 'SKELETAL CITY MOUNTAIN PLAN RESULT: 0 failures'
+          run_test physical_underground_city 'PHYSICAL UNDERGROUND RESULT: 0 failures'
+          run_test outpost_underground_live 'LIVE UNDERGROUND RESULT: 0 failures'
           run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
           export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=0
           run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
@@ -53,6 +58,16 @@ jobs:
           run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
           export OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=1
           run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          run_test outpost_gm_map_teleport 'GM MAP TELEPORT RESULT: 0 failures'
+          run_test outpost_goblin_encounters_live 'LIVE GOBLIN ENCOUNTER RESULT: 0 failures'
+          run_test outpost_cyclops_regeneration_live 'LIVE CYCLOPS REGENERATION RESULT: 0 failures'
+          run_test goblin_model_import 'GOBLIN IMPORT RESULT: 0 failures'
+          run_test goblin_city_visual 'GOBLIN CITY VISUAL RESULT: 0 failures'
+          run_test goblin_healing_aura 'GOBLIN HEALING AURA RESULT: 0 failures'
+          run_test goblin_city_combat 'GOBLIN CITY COMBAT RESULT: 0 failures'
+          run_test goblin_city_specials 'GOBLIN SPECIALS RESULT: 0 failures'
+          run_test goblin_temporary_terrain_impact 'GOBLIN TEMPORARY IMPACT RESULT: 0 failures'
+          run_test goblin_physical_impact_arena 'GOBLIN PHYSICAL IMPACT RESULT: 0 failures'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

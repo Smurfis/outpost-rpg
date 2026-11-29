@@ -7,16 +7,24 @@ const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
 const LOD_BRIDGE = preload("res://scripts/world/continental_lod_bridge.gd")
+const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
+const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
+const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
 const SEA := -2.82
 const JOURNAL := "user://outpost_continental_voxel_edits_v2.json"
+const UNDERGROUND_JOURNAL := "user://outpost_underground_voxel_edits_v1.json"
 var terrain: Node
 var game: Node
 var source: DATA
 var stream
 var ecology
 var lod_bridge: LOD_BRIDGE
+var encounters: ENCOUNTERS
+var craters: CRATERS
+var player_sections: Dictionary={}
+var npc_sections: Dictionary={}
 var initialized := false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
@@ -30,10 +38,11 @@ var last_ready := false
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
-	source = DATA.new(seed_value,DATA.OUTPOST_PROFILE)
+	var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
 	add_child(stream)
-	initialized = stream.configure(seed_value,JOURNAL,2,DATA.OUTPOST_PROFILE)
+	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
 		ecology = ECOLOGY.new()
 		ecology.name = "MainlandEcology"
@@ -42,6 +51,15 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		if OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
 			lod_bridge=LOD_BRIDGE.new()
 			if not lod_bridge.configure(self,seed_value,source.profile): lod_bridge=null
+		if underground and OS.get_environment("OUTPOST_GOBLIN_ENCOUNTERS")!="0":
+			craters=CRATERS.new()
+			craters.name="TemporaryCyclopsCraters"
+			add_child(craters)
+			craters.setup(self,game)
+			encounters=ENCOUNTERS.new()
+			encounters.name="SkeletalCityEncounters"
+			add_child(encounters)
+			encounters.setup(self,game)
 	return initialized
 
 func contains(x: float,z: float) -> bool:
@@ -62,11 +80,26 @@ func map_cell_at(x: int,z: int) -> Dictionary:
 	var submerged := h < SEA
 	return {"height":SEA if submerged else h,"ground_height":h,"ground_tile":0,"zone":"water" if submerged else "inland","biome":sample.biome,"map_color":source.color_at(sample)}
 
+func underground_region(at: Vector3) -> bool:
+	return source.profile==DATA.UNDERGROUND_PROFILE and DATA.UNDERGROUND.intersects(floori(at.x)>>4,floori(at.y)>>4,floori(at.z)>>4)
+
+func is_underground(at: Vector3) -> bool:
+	return initialized and active_overworld() and underground_region(at) and at.y<surface_y_at(at.x,at.z)-3.0
+
+func update_cutaway(at: Vector3) -> bool:
+	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
+	var enabled:=is_underground(at)
+	var material: ShaderMaterial=stream.publisher.material
+	material.set_shader_parameter("underground_cutaway",enabled)
+	if enabled: material.set_shader_parameter("cutaway_y",floorf(at.y+0.15)+1.45)
+	return enabled
+
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
 
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
+	if encounters!=null: encounters.suspend()
 	pending_teleport = at
 	if lod_bridge!=null: lod_bridge.clear()
 	motion_required.clear()
@@ -82,11 +115,11 @@ func _column_at(at: Vector3) -> Vector2i:
 func _key(section: Vector3i) -> String:
 	return STORE.section_key(section.x,section.y,section.z)
 
-func _collect(at: Vector3,to: Vector3) -> Dictionary:
+func _collect(at: Vector3,to: Vector3,radius: float=0.40,headroom: float=2.9) -> Dictionary:
 	var sections: Dictionary = {}
 	# Swept footprint includes headroom and a downward collision margin.
-	var lo := Vector3(minf(at.x,to.x)-0.40,minf(at.y,to.y)-1.1,minf(at.z,to.z)-0.40)
-	var hi := Vector3(maxf(at.x,to.x)+0.40,maxf(at.y,to.y)+2.9,maxf(at.z,to.z)+0.40)
+	var lo := Vector3(minf(at.x,to.x)-radius,minf(at.y,to.y)-1.1,minf(at.z,to.z)-radius)
+	var hi := Vector3(maxf(at.x,to.x)+radius,maxf(at.y,to.y)+headroom,maxf(at.z,to.z)+radius)
 	for z in range(floori(lo.z)>>4,(floori(hi.z)>>4)+1):
 		for x in range(floori(lo.x)>>4,(floori(hi.x)>>4)+1):
 			if not contains(x*16+8,z*16+8): continue
@@ -121,9 +154,39 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 	var required := _collect(at,to)
 	motion_required = required
 	if not _request_sections(required): return false
-	var held: Array[Vector3i] = []
-	for section: Vector3i in required.values(): held.append(section)
+	return _reserve_player(required)
+
+# Only this owner calls set_actor_sections for the entire live population.
+func _reserve_union(player: Dictionary,npcs: Dictionary) -> bool:
+	var union:=player.duplicate()
+	for row: Dictionary in npcs.values(): union.merge(row)
+	if union.size()>stream.MAX_VISIBLE: return false
+	var held: Array[Vector3i]=[]
+	for section: Vector3i in union.values(): held.append(section)
 	return stream.set_actor_sections(held)
+
+func _reserve_player(required: Dictionary) -> bool:
+	if not _reserve_union(required,npc_sections): return false
+	player_sections=required
+	return true
+
+func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
+	if not initialized or not active_overworld() or pending_teleport.is_finite() or not is_instance_valid(body): return false
+	var at:=body.global_position
+	var required:=_collect(at,at+motion,maxf(0.40,float(body.get("body_radius"))),maxf(2.9,float(body.get("body_height"))+1.0))
+	if required.is_empty(): return false
+	# NPCs may not expand the physical window or claim unready terrain.
+	for section: Vector3i in required.values():
+		if not stream.is_physics_ready(section): return false
+	var candidate:=npc_sections.duplicate()
+	candidate[body.get_instance_id()]=required
+	if not _reserve_union(player_sections,candidate): return false
+	npc_sections=candidate
+	return true
+
+func release_npc(body: CharacterBody3D) -> void:
+	npc_sections.erase(body.get_instance_id())
+	if initialized and is_instance_valid(stream): _reserve_union(player_sections,npc_sections)
 
 func _plan_window(at: Vector3) -> void:
 	var next_center := _column_at(at)
@@ -143,6 +206,10 @@ func _plan_window(at: Vector3) -> void:
 				var h := int(source.column(x+offset.x,z+offset.y).height)
 				low = mini(low,h)
 				high = maxi(high,h)
+			if underground_region(at) and at.y<float(low)-4.0:
+				# Follow the actor's vertical stratum, not the mountain peak.
+				low=floori(at.y)-4
+				high=floori(at.y)+6
 			# Include bordering vertical sections and the full near-surface
 			# range; admission independently requests exact actor coverage.
 			for sy in range((low-2)>>4,((high+2)>>4)+1):
@@ -204,6 +271,7 @@ func _sync_water() -> void:
 func _physics_process(delta: float) -> void:
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		if lod_bridge!=null: lod_bridge.clear()
+		if encounters!=null: encounters.suspend()
 		return
 	var at: Vector3 = focus_for_stream(game.hero.global_position)
 	clock += delta
@@ -211,14 +279,23 @@ func _physics_process(delta: float) -> void:
 		clock = 0.0
 		_plan_window(at)
 	_sync_water()
-	if not pending_teleport.is_finite(): ecology.tick(game.hero)
+	if not pending_teleport.is_finite():
+		if underground_region(game.hero.global_position) and game.hero.global_position.y<surface_y_at(game.hero.global_position.x,game.hero.global_position.z)-4.0:
+			if not ecology.columns.is_empty(): ecology.clear()
+		else: ecology.tick(game.hero)
 	if pending_teleport.is_finite():
 		var target := pending_teleport
 		var required := _collect(target,target)
 		if _home_ready(target,target) and _request_sections(required):
-			var held: Array[Vector3i] = []
-			for section: Vector3i in required.values(): held.append(section)
-			if stream.set_actor_sections(held):
+			# Underground teleport requests must resolve to an actual floor
+			# with headroom after synchronized publication, not a map pixel.
+			if is_underground(target):
+				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+				if not NAV.new().walkable(stream.streamer.world.voxels,foot):
+					pending_teleport=Vector3.INF
+					if game.hud!=null: game.hud.toast("Destination floor no longer available.")
+					return
+			if _reserve_player(required):
 				ecology.clear()
 				game.hero.global_position = target
 				game.hero.velocity = Vector3.ZERO
@@ -227,6 +304,7 @@ func _physics_process(delta: float) -> void:
 				pending_teleport = Vector3.INF
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
 	if lod_bridge!=null: lod_bridge.tick(game.hero.global_position,not pending_teleport.is_finite())
+	if encounters!=null: encounters.tick()
 	save_clock += delta
 	if save_clock >= 10.0:
 		save_clock = 0.0

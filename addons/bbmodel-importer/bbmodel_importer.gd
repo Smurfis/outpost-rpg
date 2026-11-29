@@ -64,6 +64,8 @@ class Tex:
 					mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 				"emissive":
 					mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+					mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					mat.alpha_scissor_threshold = 0.5
 					mat.emission_enabled = true
 					mat.emission = Color.WHITE
 				"additive":
@@ -199,6 +201,7 @@ func _get_import_options(path: String) -> void:
 		add_import_option("bbmodel/pixels_per_unit", 16.0)
 		add_import_option("bbmodel/nearest_filter", true)
 		add_import_option("bbmodel/animation_fps", 30.0)
+		add_import_option("bbmodel/combine_bone_meshes", false)
 		add_import_option_advanced(
 			TYPE_INT,
 			"bbmodel/embedded_image_handling",
@@ -250,12 +253,54 @@ func _import_scene(path: String, flags: int, options: Dictionary) -> Object:
 	for uuid in ctx.state.elements:
 		if not ctx.used.has(uuid):
 			_build_element(ctx, root, ctx.state.elements[uuid], Vector3.ZERO)
+	if options.get("bbmodel/combine_bone_meshes", false):
+		_combine_sibling_meshes(ctx, root)
 
 	if (flags & IMPORT_ANIMATION) != 0 and model.animations.size() > 0:
 		var fps := float(options.get("bbmodel/animation_fps", 30.0))
 		BBAnimations.attach_animations(root, ctx.nodes, model["animations"], ctx.scale, fps)
 
 	return root
+
+## Only merge visible mesh leaves sharing the same parent. Animated group nodes,
+## pivots, and non-mesh children remain untouched. Material identities are kept
+## separate, including alpha and emissive materials.
+func _combine_sibling_meshes(ctx: Ctx, parent: Node) -> void:
+	for child in parent.get_children():
+		if not child is ImporterMeshInstance3D:
+			_combine_sibling_meshes(ctx, child)
+	var eligible: Array[ImporterMeshInstance3D] = []
+	for child in parent.get_children():
+		if child is ImporterMeshInstance3D and child.visible and child.get_child_count() == 0 and child.mesh != null:
+			eligible.append(child)
+	if eligible.size() < 2: return
+	var surfaces: Dictionary = {}
+	for node in eligible:
+		var mesh := node.mesh.get_mesh()
+		if mesh == null: return
+		for surface in mesh.get_surface_count():
+			if mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES: return
+	for node in eligible:
+		var mesh := node.mesh.get_mesh()
+		for surface in mesh.get_surface_count():
+			var material := mesh.surface_get_material(surface)
+			if not surfaces.has(material):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				surfaces[material] = st
+			(surfaces[material] as SurfaceTool).append_from(mesh, surface, node.transform)
+	var combined := ArrayMesh.new()
+	for material in surfaces:
+		var st: SurfaceTool = surfaces[material]
+		st.set_material(material)
+		st.commit(combined)
+	var merged := ImporterMeshInstance3D.new()
+	merged.name = "CombinedBoneGeometry"
+	merged.mesh = ImporterMesh.from_mesh(combined)
+	_attach(ctx, parent, merged)
+	for node in eligible:
+		parent.remove_child(node)
+		node.free()
 
 # --------------------------------------------------------------------------------------
 # Textures
@@ -288,7 +333,10 @@ func _build_children(ctx: Ctx, parent: Node3D, entries: Array, parent_origin: Ve
 
 
 func _build_group(ctx: Ctx, parent: Node3D, group: Dictionary, parent_origin: Vector3) -> void:
-	var real_group = ctx.state.groups[group["uuid"]]
+	# Older Blockbench files embed group properties directly in the outliner.
+	var real_group = ctx.state.groups.get(group["uuid"])
+	if real_group == null:
+		real_group = preload("bbgroup.gd").new(group)
 	if not real_group.export:
 		return
 	var origin := _to_vector_3(real_group.origin)
@@ -455,6 +503,10 @@ func _build_cube_mesh(ctx: Ctx, el: Dictionary, origin: Vector3, mesh_name: Stri
 		if typeof(faces.get(face_name)) != TYPE_DICTIONARY:
 			continue
 		var face: Dictionary = faces[face_name]
+		# A present null texture explicitly disables this face in Blockbench;
+		# a missing texture key retains the default-material fallback.
+		if face.has("texture") and face["texture"] == null:
+			continue
 		var mat: Tex
 		var key = face.get("texture", null)
 		match key:
@@ -471,7 +523,8 @@ func _build_cube_mesh(ctx: Ctx, el: Dictionary, origin: Vector3, mesh_name: Stri
 			rect = box_rects.get(face_name, [0, 0, 0, 0])
 		var uvs := _face_uvs(rect, int(face.get("rotation", 0)), mat.uv_size)
 		var pts: Array = corners[face_name]
-		_add_quad(_get_surface(surfaces, key), pts, uvs, FACE_NORMALS[face_name], origin, ctx.scale)
+		var surface_key: int = DEFAULT_MATERIAL if key == null or key is bool else str(key).to_int()
+		_add_quad(_get_surface(surfaces, surface_key), pts, uvs, FACE_NORMALS[face_name], origin, ctx.scale)
 
 	return _commit(ctx, surfaces, mesh_name)
 
@@ -637,7 +690,7 @@ static func _commit(ctx: Ctx, surfaces: Dictionary, mesh_name: String) -> Import
 	keys.sort()
 	for key in keys:
 		var st: SurfaceTool = surfaces[key]
-		st.set_material(ctx.textures[key].material)
+		st.set_material(ctx.default_material.material if key == DEFAULT_MATERIAL else ctx.textures[key].material)
 		st.index()
 		st.commit(mesh)
 	return ImporterMesh.from_mesh(mesh)

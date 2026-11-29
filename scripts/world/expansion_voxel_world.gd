@@ -26,6 +26,13 @@ func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
 		voxels.set_generated_dense_xyz(sx, sy, sz, snapshot["data"])
 
 static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
+	var snapshot := _natural_snapshot(source,sx,sy,sz)
+	if source.underground_site != null and DATA.UNDERGROUND.intersects(sx,sy,sz):
+		if source.underground_site.build(source.geography.world_seed,func(x: int,z: int)->int: return int(source.column(x,z).height)):
+			return source.underground_site.apply(snapshot,sx,sy,sz)
+	return snapshot
+
+static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE
 	var top := bottom + STORE.SIZE
 	var columns: Array = []
@@ -39,7 +46,7 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			maximum = maxi(maximum, int(sample["height"]))
 	if bottom >= maximum:
 		return {"uniform": STORE.AIR}
-	if top <= minimum - (3 if source.profile == DATA.OUTPOST_PROFILE else 2):
+	if top <= minimum - (3 if source.has_v2_relief() else 2):
 		return {"uniform": 3} # Deep rock.
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
@@ -51,7 +58,7 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			if source.is_outpost_profile():
 				if sample.biome == "mountains": surface_id = 3
 				elif sample.biome == "ocean": surface_id = 4 if height >= -5 else 3
-				elif source.profile == DATA.OUTPOST_PROFILE and sample.biome in ["forest","dense_forest"]: surface_id = 6
+				elif source.has_v2_relief() and sample.biome in ["forest","dense_forest"]: surface_id = 6
 			for y in STORE.SIZE:
 				var global_y := bottom + y
 				if global_y < height:

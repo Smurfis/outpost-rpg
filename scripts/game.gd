@@ -125,10 +125,11 @@ func _enter_tree() -> void:
 	if continuous_world_enabled:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
 		# overwrite ordinary character or dungeon progress.
-		if save_path == SAVE: save_path = "user://outpost_continental_progress_v2.json"
+		var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+		if save_path == SAVE: save_path = "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
-			dungeon.save_path = "user://outpost_continental_dungeons_v2.json"
+			dungeon.save_path = "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
 
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
@@ -354,7 +355,10 @@ func _camera(delta: float) -> void:
 	# camera collision. Raising the framing for that ray hit displaced the
 	# hero on screen without clearing the obstruction. Only protect the
 	# actual camera position, keeping player and world collisions unchanged.
-	var required_rise: float = _camera_clearance_rise(destination)
+	var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(hero.global_position)
+	var required_rise: float = 0.0 if underground else _camera_clearance_rise(destination)
+	if underground: camera_occlusion_rise = 0.0
 	# Never ease into solid terrain; only smooth the descent after clearance.
 	camera_occlusion_rise = maxf(required_rise, lerpf(camera_occlusion_rise, required_rise, 1.0 - exp(-5.0 * t)))
 	# Old position interpolation lagged behind smoothed yaw, so look_at()
@@ -792,6 +796,7 @@ func _nearest_resource():
 func enemy_display_name(enemy: Node) -> String:
 	if enemy == null:
 		return "Enemy"
+	if enemy.is_in_group("goblin_allies"): return str(enemy.get("map_label"))
 	if enemy.is_in_group("dungeon_guardians"):
 		return str(enemy.get("display_name"))
 	if enemy.is_in_group("gm_overlords"):
@@ -2019,6 +2024,9 @@ func save_and_return_to_title() -> void:
 	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 func _save() -> void:
+	if continuous_world_enabled and is_instance_valid(terrain_surface):
+		var mainland: Variant=terrain_surface.get("continental_world")
+		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
 	var data: Dictionary = {"version": 5, "equipment": equipment, "inventory": inventory, "experience": experience, "kills": kills, "spear": spear_crafted, "day_phase": day_night.phase if day_night != null else 0.38, "night_quote_seen": night_quote_seen, "coop_reward_receipts": coop_reward_receipts, "active_quick_tool": active_quick_tool, "bag_quality": bag_quality, "best_craft_rolls": best_craft_rolls, "overflow_loot": overflow_loot, "weapon_mastery_xp": weapon_mastery_xp, "gathering_skill_xp": gathering_skill_xp, "mana": mana, "last_trained_skill": last_trained_skill, "weapon_enchants": weapon_enchants, "quick_slots": quick_slots, "opened_world_objects": opened_world_objects, "death_tombstones": death_tombstones, "next_tombstone_id": next_tombstone_id}
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters

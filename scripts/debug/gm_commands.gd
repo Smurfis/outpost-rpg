@@ -1,18 +1,21 @@
 extends RefCounted
-## Temporary Alpha GM console. Commands are LOCAL and intentionally unrestricted
-## so every tester can use them. Do not trust this as multiplayer authority.
+## Local developer console, disabled by default. This is not multiplayer authorization.
 const MAX_TELEPORT: float = 380.0
 const MAX_GIVE: int = 99
 const OVERLORD = preload("res://scripts/creatures/gm_abyssal_overlord.gd")
 
+static func enabled() -> bool:
+	return OS.get_environment("OUTPOST_GM_MODE")=="1"
+
 static func execute(game: Node, raw: String) -> String:
+	if not enabled(): return "GM mode disabled. Launch with OUTPOST_GM_MODE=1."
 	var words: PackedStringArray = raw.strip_edges().split(" ", false)
 	if words.is_empty() or not words[0].begins_with("."):
 		return "Commands begin with . — try .help"
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .home  .tp X Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .home  .mountain  .tp X Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -26,6 +29,13 @@ static func execute(game: Node, raw: String) -> String:
 		".where", ".pos":
 			var p: Vector3 = game.hero.global_position
 			return "Position: X %.1f  Y %.1f  Z %.1f" % [p.x, p.y, p.z]
+		".mountain":
+			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
+			if not is_instance_valid(mainland) or mainland.source.underground_site==null: return "Physical mountain experiment unavailable."
+			# Known entrance of the verified seed-64012 fixture. Destination
+			# remains subject to the ordinary physical publication gate.
+			if mainland.source.geography.world_seed!=64012: return "Mountain entrance not verified for this seed."
+			return "Preparing mountain gateway." if mainland.queue_teleport(Vector3(728.5,42.45,720.5)) else "Destination unavailable."
 		".home":
 			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 			if is_instance_valid(mainland):
@@ -77,6 +87,7 @@ static func execute(game: Node, raw: String) -> String:
 			for index in range(1, words.size()):
 				if not words[index].is_valid_float():
 					return "Teleport coordinates must be numbers."
+			if game.terrain_surface==null or (game.map_service!=null and not game.map_service.in_overworld()): return "Teleport unavailable here."
 			var x: float = words[1].to_float()
 			var z: float = words[2].to_float() if words.size() == 3 else words[3].to_float()
 			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null

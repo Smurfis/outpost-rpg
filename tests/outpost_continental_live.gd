@@ -21,6 +21,7 @@ func _wait_until(predicate: Callable,seconds: float) -> bool:
 	return false
 
 func _run() -> void:
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	OS.set_environment("OUTPOST_CONTINENTAL_WORLD","1")
 	OS.set_environment("OUTPOST_PLAYABLE_WORLD","0")
 	var source := DATA.new(64012,DATA.OUTPOST_PROFILE)
