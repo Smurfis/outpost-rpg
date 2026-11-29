@@ -15,7 +15,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .home  .mountain  .tp X Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -36,6 +36,8 @@ static func execute(game: Node, raw: String) -> String:
 			# remains subject to the ordinary physical publication gate.
 			if mainland.source.geography.world_seed!=64012: return "Mountain entrance not verified for this seed."
 			return "Preparing mountain gateway." if mainland.queue_teleport(Vector3(728.5,42.45,720.5)) else "Destination unavailable."
+		".city", ".goblins", ".cyclops":
+			return _site_destination(game,cmd)
 		".home":
 			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 			if is_instance_valid(mainland):
@@ -108,7 +110,9 @@ static func execute(game: Node, raw: String) -> String:
 				y = -3.60 if str(cell.get("zone", "")) == "water" else float(cell.get("ground_height", 0.0)) + 0.45
 			if is_instance_valid(mainland):
 				# Explicit Y cannot place a player inside solid generated terrain.
-				if mainland.contains(x,z): y = maxf(y,mainland.surface_y_at(x,z)+0.45)
+				if mainland.contains(x,z):
+					var explicit_floor: bool = words.size()==4 and mainland.is_underground(Vector3(x,y,z))
+					if not explicit_floor: y = maxf(y,mainland.surface_y_at(x,z)+0.45)
 				return "Preparing destination X %.1f  Z %.1f" % [x,z] if mainland.queue_teleport(Vector3(x,y,z)) else "Destination unavailable."
 			_move(game, Vector3(x, y, z))
 			return "Teleported to X %.1f  Y %.1f  Z %.1f" % [x, y, z]
@@ -168,6 +172,32 @@ static func execute(game: Node, raw: String) -> String:
 			return "__CHAT_CLEAR__"
 		_:
 			return "Unknown GM command: %s — try .help" % cmd
+
+# Choose a connected road approach, not the enemy capsule itself.
+static func _site_destination(game: Node,cmd: String) -> String:
+	var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	if not is_instance_valid(world) or world.source.underground_site==null: return "Underground city unavailable."
+	var site: Variant=world.source.underground_site
+	if not site.build(world.source.geography.world_seed,func(x: int,z: int)->int:return int(world.source.column(x,z).height)): return "City plan unavailable."
+	var route: Array=site.plan.route
+	var target:=Vector3(site.plan.keep)+Vector3(0.5,0.45,0.5)
+	if cmd!=".city":
+		target=Vector3.INF
+		var defeated: Dictionary=game.natural_cave_encounters
+		for marker: Dictionary in site.plan.encounters:
+			if cmd==".cyclops" and marker.role!="siege_encounter": continue
+			if cmd==".goblins" and marker.role not in ["gatehouse","temple","plaza","outdoor_patrol"]: continue
+			if defeated.has(marker.id) and float(defeated[marker.id])<=0.0: continue
+			var feet:=Vector3(marker.position)+Vector3(0.5,0,0.5)
+			for i in range(int(site.plan.descent_count),route.size()):
+				var p:=Vector3(route[i])+Vector3(0.5,0.45,0.5)
+				if p.distance_to(feet)>4.0 and p.distance_to(feet)<9.0:
+					target=p
+					break
+			if target.is_finite(): break
+		if not target.is_finite(): return "No undefeated encounter with a connected approach found."
+	if not world.queue_teleport(target): return "Destination unavailable."
+	return "Preparing %s: X %.2f Y %.2f Z %.2f" % [cmd.trim_prefix("."),target.x,target.y,target.z]
 
 static func _move(game: Node, at: Vector3) -> void:
 	if game.controls != null:

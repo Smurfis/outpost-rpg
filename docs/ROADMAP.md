@@ -11,6 +11,8 @@
 
 ## Consolidated desktop playtest — current checkpoint
 
+- Added direct GM `.city`, `.goblins`, `.cyclops` travel and explicit underground XYZ teleport; shortcut regression pending.
+
 - Both source branches merged at 76362be. Source underground CI at ae5d2d7 verified the Cyclops crack/drop/recovery fixture (6 removed, 6 restored), full spiral and live Goblins.
 - Combined branch a49bec6 corrects underground-profile LOD compatibility, keeps distant proxies out of the underground view, and adds an all-flags regression. Combined CI, actual desktop GL startup/playtest, terrain-aware surface settlements and Android verification remain gates. Existing broader smoke failure is not resolved.
 - Reuse the existing consolidated worktree and `playtest.ps1` with isolated saves; no additional worktree, APK or release merge needed.

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Actual main scene, generated siege post, physical Cyclops and live crater.
 ## A locked slam is triggered explicitly to make the impact deterministic.
+const GM=preload("res://scripts/debug/gm_commands.gd")
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 var failures:=0
 
@@ -20,6 +21,7 @@ func _wait(predicate: Callable,seconds: float) -> bool:
 	return false
 
 func _run() -> void:
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	OS.set_environment("OUTPOST_CONTINENTAL_WORLD","1")
 	OS.set_environment("OUTPOST_UNDERGROUND_CITY","1")
 	OS.set_environment("OUTPOST_GOBLIN_ENCOUNTERS","1")
@@ -51,7 +53,8 @@ func _run() -> void:
 	if not target.is_finite():
 		quit(1)
 		return
-	check(world.queue_teleport(target),"Siege teleport refused")
+	check(GM.execute(game,".cyclops").begins_with("Preparing"),"GM siege shortcut refused")
+	check(world.pending_teleport.is_finite(),"GM siege shortcut did not queue collision-ready destination")
 	check(await _wait(func(): return not world.pending_teleport.is_finite(),90.0),"Siege terrain failed")
 	var enc: Variant=world.encounters
 	var craters: Variant=world.craters
