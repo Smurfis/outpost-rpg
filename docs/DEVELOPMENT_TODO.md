@@ -2,6 +2,15 @@
 
 Read this register and [ROADMAP.md](ROADMAP.md) at the beginning of each development session and update them before ending. Technical baseline and measurements: [WORLD_ENGINE_CONSOLIDATION.md](WORLD_ENGINE_CONSOLIDATION.md).
 
+## 29 November 2026 — verified GM and live Goblin baseline, mounted occupation increment
+
+- [Continuous validation run 46285550247](https://github.com/Smurfis/outpost-rpg/actions/runs/46285550247) at `d2fc2ee` passed all configured focused suites. Inspected actual job logs: mainland and harvest reload, 550/550 full underground traversal, settlement map, GM map teleport, live Goblin encounter/reward/retirement and return, model imports/visual adapter, healing aura, combat, special attacks, temporary impact and isolated physical crater arena. This does not establish graphical quality, full restart of Goblin population, manual mouse/touch combat or live crater safety.
+- Added explicit occupation posts to the existing underground blueprint: Scout gatehouse, Shaman shrine, Drummer assembly post, and Wolf Rider patrol. Deterministic candidate selection checks road connectivity, support, clearance and separation; it may omit a role if no suitable cell exists. The mounted post requires a flat clear 3x3 patch. Existing building markers, city geometry and route are unchanged.
+- Added dimension-aware section reservations and physical floor, occupancy and capsule clearance before mounted spawn. Wolf Rider routing requires flat wide support; admission checks intermediate swept positions and rejects climbing/missing support. Mounted charge now includes downward probe. Existing Cyclops terrain impact remains disabled for the live population; King not implemented.
+- Retiring a population disables pending projectile processing immediately; rejected actors are detached. Combat actors now emit existing pixel damage numbers and support the normal fire enchant via bounded burn ticks. No alternate damage formula, changed reward table or shared streamer edits introduced.
+- Extended live Goblin fixture checks occupation marker existence, mounted arrival, model and retention union, rejection of vertical and unloaded moves. This and the latest damage feedback changes are committed but **new CI pending**. The earlier successful run does not certify these new features. No graphical/device tests performed here.
+- PR #163 still requires conflict reconciliation with continuous integration/LOD. Do not merge to Alpha, main or stable. Next priorities: inspect latest test logs and resolve failures; actual graphical combat walkthrough; persistent reward/reload and large actor/temporary crater integration; King encounter only after a verified clear arena and mechanics. Keep existing independently owned surface WFC work intact.
+
 ## 29 November 2026 — opt-in GM map teleport and live Goblin encounters
 
 - GM console is disabled by default; enable for a local desktop test launch with `$env:OUTPOST_GM_MODE = '1'` (set to 0 to disable). Existing chat remains available. This is a local testing switch, not network/admin authentication.
