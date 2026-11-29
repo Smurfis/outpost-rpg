@@ -152,7 +152,26 @@ func _add_preview_cavern(route: Array,index: int) -> void:
 			cells[p]=true
 			_cover_column(p,route.front(),true,false)
 	if not cells.is_empty():
-		preview_cave_chambers.append({"island":index,"anchor":Vector2i(anchor.x,anchor.z),"cells":cells})
+		var center := Vector2i(anchor.x,anchor.z)
+		var decorations: Dictionary = {}
+		var edges: Array[Vector2i] = []
+		for p: Vector2i in cells:
+			# Keep the original corridor and chamber centre unobstructed.
+			if absi(p.y-center.y)<3: continue
+			var edge := false
+			for d in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				if not caves.has_cave(p.x+d.x,p.y+d.y): edge=true
+			if edge: edges.append(p)
+		edges.sort_custom(func(a: Vector2i,b: Vector2i) -> bool:
+			return a.x<b.x if a.x!=b.x else a.y<b.y)
+		var cache := Vector2i.MAX
+		for p in edges:
+			if cache==Vector2i.MAX and p.distance_squared_to(center)>=9:
+				cache=p
+				continue
+			if posmod(p.x*37+p.y*19+seed,3)==0: continue
+			decorations[p]={"kind":"crystal" if index==2 else "fungi","height":int(caves.floors[p]),"variant":posmod(p.x*17+p.y*31+seed,3)}
+		preview_cave_chambers.append({"island":index,"anchor":center,"cells":cells,"scenery":decorations,"cache":cache})
 
 
 func _grade_preview_approach(mouth: Vector3i,index: int) -> void:
