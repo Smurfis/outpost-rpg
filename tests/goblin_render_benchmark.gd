@@ -29,6 +29,7 @@ func _run() -> void:
 	camera.look_at(Vector3(12,0,5),Vector3.UP)
 	camera.current = true
 	for count in [1,10,25,50]:
+		var memory_before := Performance.get_monitor(Performance.MEMORY_STATIC)
 		var group := Node3D.new()
 		stage.add_child(group)
 		for i in count:
@@ -44,7 +45,7 @@ func _run() -> void:
 			await RenderingServer.frame_post_draw
 			samples.append(float(Time.get_ticks_usec()-start)/1000.0)
 		samples.sort()
-		print("GOBLIN RENDER count=%d draw_calls=%d objects=%d cpu_frame_wait_p50=%.2f p95=%.2f worst=%.2f ms" % [count,RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),samples[19],samples[37],samples[39]])
+		print("GOBLIN RENDER count=%d draw_calls=%d objects=%d static_memory_delta_mib=%.2f cpu_frame_wait_p50=%.2f p95=%.2f worst=%.2f ms" % [count,RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),(Performance.get_monitor(Performance.MEMORY_STATIC)-memory_before)/1048576.0,samples[19],samples[37],samples[39]])
 		group.queue_free()
 		for i in 3: await process_frame
 	stage.queue_free()

@@ -201,6 +201,7 @@ func _get_import_options(path: String) -> void:
 		add_import_option("bbmodel/pixels_per_unit", 16.0)
 		add_import_option("bbmodel/nearest_filter", true)
 		add_import_option("bbmodel/animation_fps", 30.0)
+		add_import_option("bbmodel/combine_bone_meshes", false)
 		add_import_option_advanced(
 			TYPE_INT,
 			"bbmodel/embedded_image_handling",
@@ -252,12 +253,54 @@ func _import_scene(path: String, flags: int, options: Dictionary) -> Object:
 	for uuid in ctx.state.elements:
 		if not ctx.used.has(uuid):
 			_build_element(ctx, root, ctx.state.elements[uuid], Vector3.ZERO)
+	if options.get("bbmodel/combine_bone_meshes", false):
+		_combine_sibling_meshes(ctx, root)
 
 	if (flags & IMPORT_ANIMATION) != 0 and model.animations.size() > 0:
 		var fps := float(options.get("bbmodel/animation_fps", 30.0))
 		BBAnimations.attach_animations(root, ctx.nodes, model["animations"], ctx.scale, fps)
 
 	return root
+
+## Only merge visible mesh leaves sharing the same parent. Animated group nodes,
+## pivots, and non-mesh children remain untouched. Material identities are kept
+## separate, including alpha and emissive materials.
+func _combine_sibling_meshes(ctx: Ctx, parent: Node) -> void:
+	for child in parent.get_children():
+		if not child is ImporterMeshInstance3D:
+			_combine_sibling_meshes(ctx, child)
+	var eligible: Array[ImporterMeshInstance3D] = []
+	for child in parent.get_children():
+		if child is ImporterMeshInstance3D and child.visible and child.get_child_count() == 0 and child.mesh != null:
+			eligible.append(child)
+	if eligible.size() < 2: return
+	var surfaces: Dictionary = {}
+	for node in eligible:
+		var mesh := node.mesh.get_mesh()
+		if mesh == null: return
+		for surface in mesh.get_surface_count():
+			if mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES: return
+	for node in eligible:
+		var mesh := node.mesh.get_mesh()
+		for surface in mesh.get_surface_count():
+			var material := mesh.surface_get_material(surface)
+			if not surfaces.has(material):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				surfaces[material] = st
+			(surfaces[material] as SurfaceTool).append_from(mesh, surface, node.transform)
+	var combined := ArrayMesh.new()
+	for material in surfaces:
+		var st: SurfaceTool = surfaces[material]
+		st.set_material(material)
+		st.commit(combined)
+	var merged := ImporterMeshInstance3D.new()
+	merged.name = "CombinedBoneGeometry"
+	merged.mesh = ImporterMesh.from_mesh(combined)
+	_attach(ctx, parent, merged)
+	for node in eligible:
+		parent.remove_child(node)
+		node.free()
 
 # --------------------------------------------------------------------------------------
 # Textures

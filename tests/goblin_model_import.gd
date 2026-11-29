@@ -41,6 +41,13 @@ func _run() -> void:
 				if not player.has_animation(clip) or player.get_animation(clip).get_track_count() == 0:
 					push_error("Missing animated clip: %s/%s" % [id, clip])
 					failures += 1
+					continue
+				var animation := player.get_animation(clip)
+				for track in animation.get_track_count():
+					var track_path := animation.track_get_path(track)
+					if node.get_node_or_null(NodePath(track_path.get_concatenated_names())) == null:
+						push_error("Broken animation binding: %s/%s %s" % [id,clip,track_path])
+						failures += 1
 			print("MODEL ", id, " meshes=", found.meshes, " clips=", player.get_animation_list())
 		node.free()
 	print("GOBLIN IMPORT RESULT: %d failures" % failures)

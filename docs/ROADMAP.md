@@ -14,7 +14,7 @@
 - [ ] Consolidate the continuous voxel world engine, active section-backed rendering, collision, navigation, persistence and procedural settlements. See [world-engine status](WORLD_ENGINE_CONSOLIDATION.md).
 - [ ] Integrate the Goblin faction and Cyclops in an isolated prototype, including licensed animated models, combat, settlement encounters and real temporary one-voxel terrain destruction. Follow the dependencies and acceptance checks in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md) and [the Goblin specification](GOBLIN_FACTION_ASSET_INTEGRATION.md).
   All nine source models load with animated tracks; the showcase and Scout close view have been captured. Full animation, combat and graphical validation remain open.
-  A first desktop rendering benchmark shows 8,100 draw calls for 50 unoptimised Grunts; mesh consolidation and Android profiling remain open.
+  An optional importer optimisation combines sibling geometry by bone and material; 50 animated Grunts fell from 8,100 to 1,700 draw calls in the desktop GL Compatibility benchmark. Android device profiling and combat integration remain open.
 - [ ] Complete graphical PC verification and Android-compatible performance checks; treat physical-device validation separately.
 
 At the beginning of each development session read this roadmap and [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md); update both before ending. The Goblin milestone remains open until its graphical and gameplay acceptance checks pass.
