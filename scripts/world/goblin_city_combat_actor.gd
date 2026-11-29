@@ -39,6 +39,7 @@ var cooldown := 0.0
 var windup := -1.0
 var route: Array[Vector3i] = []
 var route_clock := 0.0
+var route_goal:=Vector3i(99999,99999,99999)
 var death_left := 0.0
 var target_point := Vector3.ZERO
 var pending_attack := ""
@@ -121,6 +122,7 @@ func configure(marker: Dictionary, target: CharacterBody3D, admit: Callable, rou
 
 func _ready() -> void:
 	home = global_position
+	route_clock=float(posmod(spawn_id.hash(),900))/1000.0
 	animation.play("idle")
 	animation.pause()
 
@@ -194,13 +196,18 @@ func _physics_process(delta: float) -> void:
 	if clear and not within: goal = hero.global_position
 	var motion := Vector3.ZERO
 	route_clock -= delta
-	if route_provider.is_valid() and route_clock <= 0.0:
-		route_clock = 0.5
-		var candidate: Variant = route_provider.call(self,goal)
+	var goal_cell:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
+	if within or global_position.distance_to(goal)<0.30:
 		route.clear()
+	elif route_provider.is_valid() and route_clock <= 0.0 and (route.is_empty() or goal_cell!=route_goal):
+		route_clock = 1.1+float(posmod(spawn_id.hash(),500))/1000.0
+		var candidate: Variant = route_provider.call(self,goal)
 		if candidate is Array:
+			route_goal=goal_cell
+			route.clear()
 			for cell in candidate:
 				if cell is Vector3i: route.append(cell)
+		else: route_clock=0.1
 		if not route.is_empty():
 			var first := route[0]
 			if Vector2(first.x+0.5-global_position.x,first.z+0.5-global_position.z).length()<0.25: route.pop_front()

@@ -12,6 +12,9 @@ var started:=false
 var rows: Array=[]
 var population: Node3D
 var nav:=NAV.new()
+var last_route_frame: int=-1
+var route_searches:=0
+var route_peak_usec:=0
 
 func setup(owner,owner_game: Node) -> void:
 	world=owner
@@ -100,15 +103,21 @@ func _admit(body: CharacterBody3D,motion: Vector3) -> bool:
 			if not _footprint_ready(at+motion*float(i)*0.5,radius,height,true): return false
 	return world.admit_npc(body,motion)
 
-func _route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
+func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
+	var frame:=Engine.get_physics_frames()
+	if frame==last_route_frame: return null # Preserve previous route; defer work.
+	last_route_frame=frame
+	var started_at:=Time.get_ticks_usec()
+	route_searches+=1
 	var a:=Vector3i(floori(body.global_position.x),floori(body.global_position.y+0.15),floori(body.global_position.z))
 	var b:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
+	var result: Array[Vector3i]=[]
 	if float(body.get("body_radius"))>0.40:
-		# Mounted creatures only use flat wide routes; never squeeze through
-		# a narrow doorway or try the ordinary one-block climbing solver.
-		return nav.route(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
-			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true))
-	return nav.route(world.stream.streamer.world.voxels,a,b,_ready_cell)
+		result=nav.route(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
+			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),384)
+	else: result=nav.route(world.stream.streamer.world.voxels,a,b,_ready_cell,768)
+	route_peak_usec=maxi(route_peak_usec,Time.get_ticks_usec()-started_at)
+	return result
 
 func _segment_ready(a: Vector3,b: Vector3) -> bool:
 	var count:=maxi(1,ceili(a.distance_to(b)*2.0))

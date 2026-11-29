@@ -13,14 +13,14 @@ func walkable(store: STORE, p: Vector3i) -> bool:
 	var head := p+Vector3i.UP
 	return loaded(store,below) and loaded(store,p) and loaded(store,head) and store.voxel_at(below) != STORE.AIR and store.voxel_at(p) == STORE.AIR and store.voxel_at(head) == STORE.AIR
 
-func route(store: STORE, start: Vector3i, goal: Vector3i, accept: Callable = Callable()) -> Array[Vector3i]:
+func route(store: STORE, start: Vector3i, goal: Vector3i, accept: Callable = Callable(), search_limit: int=MAX_SEARCH) -> Array[Vector3i]:
 	var empty: Array[Vector3i] = []
 	if not walkable(store,start) or not walkable(store,goal): return empty
 	if accept.is_valid() and (not accept.call(start) or not accept.call(goal)): return empty
 	var visited: Dictionary = {start:start}
 	var queue: Array[Vector3i] = [start]
 	var index := 0
-	while index < queue.size() and index < MAX_SEARCH:
+	while index < queue.size() and index < clampi(search_limit,1,MAX_SEARCH):
 		var p := queue[index]
 		index += 1
 		if p == goal:
