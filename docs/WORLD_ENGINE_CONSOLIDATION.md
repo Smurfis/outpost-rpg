@@ -8,6 +8,7 @@ Integration branch: `feature/world-engine-consolidation`, starting from world ex
 - Section keys use signed 64-bit integer coordinates encoded as strings. The `*_xyz` APIs preserve far coordinates; `Vector3i` wrappers are only for nearby/local cells because Godot's `Vector3i` components are 32-bit.
 - `voxel_section_mesher.gd` reads true 3D occupancy, culls faces across all six section boundaries, and greedily merges faces by material. Mesh data preparation is separate from main-thread `ArrayMesh` and collision-shape publication.
 - `expansion_voxel_world.gd` derives immutable 3D geology from the existing deterministic macro geography, then applies sparse edits. It preserves the existing column height as the top of the highest solid voxel. Carved cavities expose real rock, roof and floor faces, including at section seams.
+- `voxel_edit_journal.gd` writes only sparse edits with string-encoded exact addresses, seed and generator-version checks, a checksum and a previous-good backup. A crash between moving the old record and publishing the new one recovers the old whole record; corrupt or mismatched records are rejected without overwriting them.
 - Headless tests cover deterministic geography, city WFC architecture, cross-section meshing and collision, negative/far addresses, sparse edit replay and a roofed carved cavity.
 
 ## Current integration boundary
@@ -18,7 +19,7 @@ The newer Goblin village behaviour described in the 28 November development chat
 
 ## Next implementation gates
 
-1. Version and journal sparse edit saves with exact integer addresses, then reject corrupt and mismatched generator records.
+1. Connect the edit journal to the playable world after the 3D renderer becomes active. The save file format is tested independently and must not be silently applied to old Alpha saves.
 2. Add a bounded generation queue and main-thread mesh/collision publication gate with revision and cancellation tokens.
 3. Connect 3D sections to the world-preview renderer and physical movement behind a development flag, retaining the working surface path as fallback until graphical traversal passes.
 4. Add multi-level navigation, underground visibility, settlements and NPC simulation on that shared occupancy source.
