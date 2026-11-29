@@ -19,13 +19,16 @@ func _run() -> void:
 	for z in range(1,7):
 		for x in range(1,7): store.set_edit(Vector3i(x,0,z),1)
 	for z in range(1,6):
+		if z == 2: continue
 		store.set_edit(Vector3i(3,1,z),3)
 		store.set_edit(Vector3i(3,2,z),3)
 	var nav := NAV.new()
 	var start := Vector3i(2,1,2)
 	var end := Vector3i(4,1,2)
 	var path := nav.route(store,start,end)
-	check(not path.is_empty() and path.has(Vector3i(3,1,6)),"Path must route around the solid wall")
+	check(not path.is_empty() and path.has(Vector3i(3,1,2)),"Path should use the nearby opening")
+	var alternate := nav.route(store,start,end,func(cell: Vector3i) -> bool: return cell != Vector3i(3,1,2))
+	check(not alternate.is_empty() and alternate.has(Vector3i(3,1,6)),"Constrained route must find the wider alternative")
 	check(not nav.walkable(store,Vector3i(16,1,2)),"Unloaded sections must not be walkable")
 	var publisher := PUBLISH.new()
 	root.add_child(publisher)

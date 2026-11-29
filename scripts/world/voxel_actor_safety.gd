@@ -63,15 +63,16 @@ func plan_route(body: CharacterBody3D, goal: Vector3i) -> Array[Vector3i]:
 	if stream == null or not stream.initialized or not is_instance_valid(body) or not agents.has(body.get_instance_id()): return empty
 	var p := body.global_position
 	var start := Vector3i(floori(p.x),floori(p.y+0.05),floori(p.z))
-	var path := nav.route(stream.streamer.world.voxels,start,goal)
 	var radius: float = float(agents[body.get_instance_id()].radius)
-	for cell in path:
-		for offset in [Vector2(-radius,-radius),Vector2(radius,-radius),Vector2(-radius,radius),Vector2(radius,radius)]:
-			var foot := Vector3i(floori(cell.x+0.5+offset.x),cell.y,floori(cell.z+0.5+offset.y))
-			if not nav.walkable(stream.streamer.world.voxels,foot): return empty
-			for voxel in [foot+Vector3i.DOWN,foot,foot+Vector3i.UP]:
-				if not stream.is_published(STORE.section_of(voxel)): return empty
-	return path
+	return nav.route(stream.streamer.world.voxels,start,goal,_route_cell_ready.bind(radius))
+
+func _route_cell_ready(cell: Vector3i, radius: float) -> bool:
+	for offset in [Vector2(-radius,-radius),Vector2(radius,-radius),Vector2(-radius,radius),Vector2(radius,radius)]:
+		var foot := Vector3i(floori(cell.x+0.5+offset.x),cell.y,floori(cell.z+0.5+offset.y))
+		if not nav.walkable(stream.streamer.world.voxels,foot): return false
+		for voxel in [foot+Vector3i.DOWN,foot,foot+Vector3i.UP]:
+			if not stream.is_published(STORE.section_of(voxel)): return false
+	return true
 
 func plan_flat_route(body: CharacterBody3D, goal: Vector3i) -> Array[Vector3i]:
 	var path := plan_route(body,goal)
