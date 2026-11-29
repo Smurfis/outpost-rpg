@@ -116,6 +116,13 @@ func _remove(cell: Vector2i) -> void:
 		remove_child(node)
 		node.queue_free()
 		_nodes.erase(cell)
+		if _region_enabled:
+			var region:=REGION.region_of(cell)
+			var remaining:=false
+			for z in 2:
+				for x in 2:
+					if _nodes.has(region*2+Vector2i(x,z)): remaining=true
+			if not remaining: _region_dirty.erase(region)
 	_steps.erase(cell)
 	_tree_counts.erase(cell)
 	_variants.erase(cell)

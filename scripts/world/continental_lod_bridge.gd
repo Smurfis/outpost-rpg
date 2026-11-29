@@ -134,4 +134,6 @@ func tick(focus: Vector3,active: bool) -> void:
 	var natural: Array[Vector2i]=[]
 	if skirts: natural=_ready_natural(focus)
 	# Physical generation/publication gets first refusal on CPU time.
-	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty(),hidden,natural)
+	var publisher: Node=world.stream.publisher
+	var recent_expensive: bool=Engine.get_physics_frames()-int(publisher.last_publish_frame)<=1 and int(publisher.last_publish_usec)>4000
+	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty() and not recent_expensive,hidden,natural)

@@ -11,6 +11,12 @@ var material: Material
 var architecture := ""
 var city_view_active:=false
 var city_material: Material
+var last_publish_frame := -100
+var last_publish_usec := 0
+var peak_publish_usec := 0
+var publish_groups := 0
+var published_sections := 0
+var rejected_groups := 0
 
 func set_city_view(enabled: bool) -> void:
 	if city_view_active==enabled: return
@@ -39,7 +45,36 @@ func publish(data: Dictionary, revision: int, origin: Vector3i = Vector3i.ZERO) 
 ## Validate and allocate every replacement before changing any resident.
 ## An invalid or stale member leaves the entire previous group untouched.
 func publish_batch(entries: Array, origin: Vector3i = Vector3i.ZERO) -> bool:
+	var started:=Time.get_ticks_usec()
+	if not _preflight(entries):
+		rejected_groups+=1
+		return false
+	var ok:=_publish_validated(entries,origin)
+	last_publish_frame=Engine.get_physics_frames()
+	last_publish_usec=Time.get_ticks_usec()-started
+	peak_publish_usec=maxi(peak_publish_usec,last_publish_usec)
+	if ok:
+		publish_groups+=1
+		published_sections+=entries.size()
+	else: rejected_groups+=1
+	return ok
+
+# Reject a stale/duplicate member before allocating ANY mesh or collider.
+func _preflight(entries: Array) -> bool:
 	if entries.is_empty(): return false
+	var seen: Dictionary={}
+	for entry: Dictionary in entries:
+		if not entry.has("data") or not entry.has("revision"): return false
+		var data: Dictionary=entry.data
+		if not data.has("section") or not data.has("quads"): return false
+		var coords: Array=data.section
+		if coords.size()!=3: return false
+		var key:=STORE.section_key(int(coords[0]),int(coords[1]),int(coords[2]))
+		if seen.has(key) or int(revisions.get(key,-1))!=int(entry.revision): return false
+		seen[key]=true
+	return true
+
+func _publish_validated(entries: Array,origin: Vector3i) -> bool:
 	var prepared: Dictionary = {}
 	for entry in entries:
 		var data: Dictionary = entry.data
@@ -77,6 +112,8 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if mesh != null and shape == null: return {}
 	var replacement := Node3D.new()
 	replacement.name = "Section_%s" % key.replace(":","_")
+	if data.has("visibility"): replacement.set_meta("physical_visibility",data.visibility)
+	if data.has("city_view") and data.city_view.has("visibility"): replacement.set_meta("city_visibility",data.city_view.visibility)
 	replacement.position = Vector3(int(section[0])*STORE.SIZE-origin.x,int(section[1])*STORE.SIZE-origin.y,int(section[2])*STORE.SIZE-origin.z)
 	if mesh != null:
 		var visual := MeshInstance3D.new()

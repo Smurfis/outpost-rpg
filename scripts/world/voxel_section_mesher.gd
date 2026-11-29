@@ -4,6 +4,7 @@ extends RefCounted
 const Store = preload("res://scripts/world/voxel_section_store.gd")
 const CITY_MESHER = preload("res://scripts/world/city_lab_mesher.gd")
 const NORMALS: Array[Vector3i] = CITY_MESHER.NORMALS
+const VISIBILITY = preload("res://scripts/world/voxel_section_visibility.gd")
 const PAD := 18
 const PLANE := PAD*PAD
 
@@ -96,7 +97,10 @@ func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=fals
 							mask[(v + dv) * Store.SIZE + u + du] = Store.AIR
 					# Existing city mesher uses zero-based material palette IDs.
 					quads.append([Vector3i(face, plane, material_id - 1), u, v, width, height])
-	return {"quads": quads, "exposed": exposed, "section": [sx, sy, sz]}
+	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz]}
+	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
+		result["visibility"]=VISIBILITY.analyze(voxels,store.generated.has(Store.section_key(sx,sy,sz)))
+	return result
 
 func publish_mesh(data: Dictionary, architecture: String = "") -> ArrayMesh:
 	if (data["quads"] as Array).is_empty():

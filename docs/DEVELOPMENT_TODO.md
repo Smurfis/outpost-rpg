@@ -202,3 +202,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Mesh-focused CI passed at d31383b; indexed attribute/winding/collision/lighting/publication checks passed. Corrected extra lookup in the benchmark reference before claiming speedup. Latest sampler and corrected timing need CI.
 
 - Verified sampler and corrected occupancy benchmark at 8e571bf (16.34ms to 0.83ms isolated CPU preparation). Added opt-in distant 2x2 region batching with same-tick unbatch on ownership transfer; renderer counts and lifecycle regression. Pending CI and graphics/memory comparison; default off.
+
+- Added opt-in section air-connectivity diagnostics for physical/capped mesh, bounded flood fill and fail-open behavior; no actual occlusion applied. Added publication preflight and timings plus LOD soft budget guard. Region queue bounded by resident tiles. Verification pending.

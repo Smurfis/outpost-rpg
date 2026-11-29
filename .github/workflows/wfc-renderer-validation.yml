@@ -13,6 +13,8 @@ on:
       - scripts/world/continental_lod_bridge.gd
       - scripts/world/city_lab_mesher.gd
       - scripts/world/voxel_section_mesher.gd
+      - scripts/world/voxel_section_publication.gd
+      - scripts/world/voxel_section_visibility.gd
       - tests/voxel_shader_lighting.gd
       - tests/renderer*
       - .github/workflows/wfc-renderer-validation.yml
@@ -54,4 +56,6 @@ jobs:
           grep -q 'RENDERER REGION RESULT: 0 failures' region.log
           "$engine" --headless --path . -s res://tests/distant_terrain_lod.gd 2>&1 | tee lod.log
           grep -q 'PASS distant terrain LOD geometry' lod.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log; then exit 1; fi
+          "$engine" --headless --path . -s res://tests/renderer_visibility.gd 2>&1 | tee visibility.log
+          grep -q 'RENDERER VISIBILITY RESULT: 0 failures' visibility.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log; then exit 1; fi

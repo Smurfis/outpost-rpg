@@ -17,7 +17,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .renderer  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .visibility  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -30,6 +30,8 @@ static func execute(game: Node, raw: String) -> String:
 			return "Checking mine."
 		".bench":
 			return _bench(game,words)
+		".visibility":
+			return _visibility_report(game)
 		".renderer":
 			return RENDERER_PROBE.describe()
 		".perf":
@@ -38,6 +40,8 @@ static func execute(game: Node, raw: String) -> String:
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 			if is_instance_valid(world) and world.initialized:
 				report+=" | sections %d / pending %d" % [world.stream.visible_sections.size(),world.stream.pending_meshes.size()]
+				var publisher: Variant=world.stream.publisher
+				report+=" | mesh peak %.2fms / publish last %.2f peak %.2fms / rejected %d" % [world.stream.max_mesh_usec/1000.0,publisher.last_publish_usec/1000.0,publisher.peak_publish_usec/1000.0,publisher.rejected_groups]
 				if world.lod_bridge!=null and world.lod_bridge.lod!=null:
 					var lod_stats: Dictionary=world.lod_bridge.lod.stats()
 					report+=" | LOD %d tiles / %d instances / %d regions" % [lod_stats.visible_tiles,lod_stats.render_instances,lod_stats.region_batches]
@@ -242,3 +246,29 @@ static func _bench(game: Node,words: PackedStringArray) -> String:
 	var report: String = sampler.report()+" | "+RENDERER_PROBE.identity()
 	print(report)
 	return report
+
+static func _visibility_report(game: Node) -> String:
+	if not is_instance_valid(game) or not is_instance_valid(game.terrain_surface): return "No active world."
+	var world: Variant=game.terrain_surface.get("continental_world")
+	if not is_instance_valid(world) or not world.initialized: return "No continental world."
+	var publisher: Variant=world.stream.publisher
+	var complete:=0
+	var open:=0
+	var limited:=0
+	var unknown:=0
+	for node: Node3D in publisher.residents.values():
+		var key: String="city_visibility" if publisher.city_view_active and node.has_meta("has_city_view") else "physical_visibility"
+		if not node.has_meta(key):
+			unknown+=1
+			continue
+		var data: Dictionary=node.get_meta(key)
+		if not data.complete:
+			unknown+=1
+			continue
+		complete+=1
+		var all_open:=true
+		for row: int in data.rows:
+			if row!=63: all_open=false
+		if all_open: open+=1
+		else: limited+=1
+	return "Visibility diagnostic only | complete %d | fully open %d | limited %d | unknown %d | no culling applied" % [complete,open,limited,unknown]
