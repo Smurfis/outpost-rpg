@@ -110,7 +110,9 @@ func _interior(plan,lot: Vector2i,style: String) -> void:
 	# Deterministic residential/workshop/storage roles; the central cross stays clear.
 	var digest := ("%d:%d:%d:%d:%d:purpose" % [plan.region.seed_value,plan.region.region_x,plan.region.region_z,lot.x,lot.y]).sha256_buffer()
 	var role: int = int(digest[0])%3
-	var positions: Array[Vector2i] = [Vector2i(2,2),Vector2i(5,5)] if role != 1 else [Vector2i(2,5),Vector2i(5,5)]
+	var positions: Array[Vector2i] = [Vector2i(2,2),Vector2i(5,5)]
+	if role == 1:
+		positions[0] = Vector2i(2,5)
 	for local: Vector2i in positions:
 		var p := origin+local
 		var y: int = plan.height_at(p)
