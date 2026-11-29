@@ -1242,6 +1242,8 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 			members.append(decoration)
 	_install_cave_ore(key,game,members)
 	if terrain.expanded_preview: _install_cavern_dressing(key,game,members)
+	if terrain.frontier!=null and terrain.frontier.near_land(key.x+CHUNK/2.0,key.y+CHUNK/2.0,float(CHUNK)):
+		_install_frontier_resources(key,game,members)
 	_loaded[key] = members
 	if natural_population != null:
 		natural_population.populate(self,game,key,members)
@@ -1564,3 +1566,22 @@ func _install_cavern_dressing(key: Vector2i,game: Node,members: Array) -> void:
 		var loot: Dictionary={"herbs":4,"fiber":5,"coal":2} if int(chamber["island"])==1 else {"stone":5,"iron":3,"coal":2}
 		if game.opened_world_objects.get(id,loot).is_empty(): continue
 		_spawn_village_chest(game,id,"Forgotten cavern cache",at,loot,"",members)
+
+func _install_frontier_resources(key: Vector2i,game: Node,members: Array) -> void:
+	if game==null or not game.has_method("gather"): return
+	for spec in terrain.frontier.resources_for_chunk(terrain,key,CHUNK):
+		var cell: Vector2i=spec["cell"]
+		var at:=Vector3(cell.x+0.5,float(spec["height"])+0.055,cell.y+0.5)
+		var kind: String=spec["kind"]
+		var tree: Dictionary={}
+		if kind=="wood":
+			tree=preload("res://scripts/voxel/procedural_rooted_tree.gd").describe(terrain,cell)
+			if spec["habitat"]=="pine_woodland": tree["species"]=3
+		var resource:=REGIONAL_RESOURCE.new()
+		add_child(resource)
+		resource.global_position=at
+		resource.setup(kind,1,tree)
+		if not resource.rooted_tree.is_empty(): regional_trees.append(resource)
+		resource.configure_regional("%d:frontier:%s:%d:%d" % [terrain.seed,kind,cell.x,cell.y],int(spec["tier"]),str(spec["habitat"]),game)
+		game.prop_placement.reserve(at,RESOURCE_PLACEMENT.radius_for(kind),resource)
+		members.append(resource)
