@@ -66,7 +66,7 @@ func _run() -> void:
 			player.advance(0.25)
 			batch.sync_pose()
 			for i in batch.parts.size():
-				var expected:=node.global_transform.affine_inverse()*batch.parts[i].global_transform
+				var expected: Transform3D=node.global_transform.affine_inverse()*batch.parts[i].global_transform
 				if batch.parts[i].layers!=0 or not batch.skeleton.get_bone_pose(i).origin.is_equal_approx(expected.origin):
 					push_error("Animated pose mismatch "+id)
 					failures+=1

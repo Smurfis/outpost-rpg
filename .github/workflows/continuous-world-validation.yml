@@ -42,6 +42,7 @@ jobs:
           mkdir -p "$XDG_DATA_HOME"
           timeout 100 "$engine" --headless --path . res://scenes/main.tscn --quit-after 60 2>&1 | tee logs/ordinary-startup.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' logs/ordinary-startup.log; then exit 1; fi
+          run_test goblin_model_import 'GOBLIN IMPORT RESULT: 0 failures'
           run_test world_geography 'WORLD GEOGRAPHY RESULT: 0 failures'
           run_test terrain_city_lab_plan 'CITY LAB RESULT: 0 failures'
           run_test voxel_physical_stream 'VOXEL PHYSICAL STREAM RESULT: 0 failures'
@@ -66,7 +67,6 @@ jobs:
           run_test outpost_gm_map_teleport 'GM MAP TELEPORT RESULT: 0 failures'
           run_test outpost_goblin_encounters_live 'LIVE GOBLIN ENCOUNTER RESULT: 0 failures'
           run_test outpost_cyclops_regeneration_live 'LIVE CYCLOPS REGENERATION RESULT: 0 failures'
-          run_test goblin_model_import 'GOBLIN IMPORT RESULT: 0 failures'
           run_test goblin_city_visual 'GOBLIN CITY VISUAL RESULT: 0 failures'
           run_test goblin_healing_aura 'GOBLIN HEALING AURA RESULT: 0 failures'
           run_test goblin_city_combat 'GOBLIN CITY COMBAT RESULT: 0 failures'
