@@ -1,0 +1,50 @@
+# Outpost development TODO
+
+Updated: 29 November 2026. Read alongside [ROADMAP.md](ROADMAP.md), [World Engine Consolidation](WORLD_ENGINE_CONSOLIDATION.md), and the complete [Goblin specification](GOBLIN_FACTION_ASSET_INTEGRATION.md). Check repository state at the start of every session and update this register before ending it.
+
+## Dependency order and current state
+
+The Goblin specification branch starts at `8634458`, based on consolidation commit `1adfeca`. The separate world-engine branch has since advanced to `d9eb86b` with shader and AO work. Integrate it deliberately on this feature branch, after inspecting both trees; do not interrupt or modify the world-engine worktree. The expansion prototype's 3D sections and journal are foundations; its active world preview still uses sampled-height movement. The section-backed impact arena needs coordinated mesh, collision, picker and navigation publication before physical destruction is accepted.
+
+The 17-building village and reported NPC mechanics are requirements, not verified source code. Existing live Alpha/main saves and release channels must remain isolated. The Goblin King is an import/animation preview only; advanced encounter mechanics are deferred.
+
+## 1. Asset integration
+
+- [ ] Verify license and authorized download for all nine exact model listings, retain original files when permitted, and record source, revision and SHA-256.
+- [ ] Attribute each creator and license in bundled and in-game credits, including modifications.
+- [ ] Import eight goblins and Oneeye Cyclops through the existing Blockbench importer; preserve rigs, textures, animation timing, proportions and equipment.
+- [ ] Inspect each model and its clips in actual Godot graphical sessions, with captures and missing-asset fallback tests.
+
+## 2. Goblin combat
+
+- [ ] Configure Grunt and Scout melee and patrol through existing combat and AI.
+- [ ] Add Archer arrows and Shaman magic projectiles through existing hit authority; test obstruction, release and single damage.
+- [ ] Implement Drummer periodic allied healing with a green ground indicator, vertical-layer filtering, no resurrection, no self-heal and non-stacking overlapping pulses; test cleanup on death.
+- [ ] Add Bomber telegraph/attack and supported Wolf Rider combat and patrol.
+- [ ] Implement bounded individual line-of-sight aggression; blocked and distant goblins must not gain omniscient aggro.
+
+## 3. Voxel destruction
+
+- [ ] Create a bounded temporary voxel overlay separate from permanent edits, storing original material/revision and expiry. Reject protected terrain and restore safely around actors.
+- [ ] Build a section-backed arena with synchronized occupancy, mesh, collision, picking and navigation publication and section boundary invalidation.
+- [ ] Connect Cyclops club contact and boulder impact to the shared terrain impact service; each attack damages terrain once, at most one original surface voxel deep.
+- [ ] Test overlapping impacts, refresh, restoration, unload/reload, permanent edit conflicts, actor occupancy and protected construction. Never generate resource rewards from impacts.
+- [ ] Capture before, impact and restoration views; measure section rebuild and Android-compatible rendering costs.
+
+## 4. World integration
+
+- [ ] Reuse faction relations and ally the Cyclops with goblins; respect LOS and leash.
+- [ ] Create stable seeded spawn identities and semantic building markers for settlements; support streaming without duplicated enemies.
+- [ ] Add appropriate building placements, patrols and mixed encounters behind a development flag until world navigation and publication are ready.
+- [ ] Preserve or implement the reported village gatherers, guards, caches and renewable stockpiles with persistent progression.
+
+## 5. Prototype verification
+
+- [ ] Run graphical PC combat and terrain walkthroughs and inspect screenshots; include save, streaming, picking and navigation regressions.
+- [ ] Profile actor count, draw calls, animation, terrain update spikes and memory; verify Android-compatible renderer and report device testing separately.
+- [ ] Commit tested increments to the Goblin feature branch and push; leave Alpha/main/stable untouched.
+
+## Session notes
+
+- 29 November 2026: fetched `origin/feature/goblin-faction-asset-integration` at `8634458`, read its full specification, and created `.worktrees/goblin-faction` on `feature/goblin-faction-prototype`. The existing Blockbench importer and its fixture are present. No model has yet been downloaded, imported or tested in this worktree; no combat or terrain-destruction acceptance gate has passed.
+- Source listings for the King, Grunt, Bomber, Shaman, Wolf Rider, Drummer and Cyclops display CC BY 4.0; independently verify Scout and Archer, confirm actual download access, and retain exact notices before importing. Listing claims of ownership are not independently verified. Source manifest links are in the specification.

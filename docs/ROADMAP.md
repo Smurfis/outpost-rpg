@@ -9,4 +9,12 @@
 - [ ] v0.6 equipment tiers, drops on ground, NPC traders, quest journal, multiple zones and a cleaner town hub
 - [ ] Later: authoritative dedicated multiplayer, persistent economies, player trading and PvP
 
+## Current prototype milestones
+
+- [ ] Consolidate the continuous voxel world engine, active section-backed rendering, collision, navigation, persistence and procedural settlements. See [world-engine status](WORLD_ENGINE_CONSOLIDATION.md).
+- [ ] Integrate the Goblin faction and Cyclops in an isolated prototype, including licensed animated models, combat, settlement encounters and real temporary one-voxel terrain destruction. Follow the dependencies and acceptance checks in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md) and [the Goblin specification](GOBLIN_FACTION_ASSET_INTEGRATION.md).
+- [ ] Complete graphical PC verification and Android-compatible performance checks; treat physical-device validation separately.
+
+At the beginning of each development session read this roadmap and [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md); update both before ending. The Goblin milestone remains open until its graphical and gameplay acceptance checks pass.
+
 Keep each version playable. Models and coding must be original and suitable for Android hardware.
