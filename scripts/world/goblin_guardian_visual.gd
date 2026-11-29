@@ -33,5 +33,6 @@ func play_event(event: String) -> void:
 		event_left=animation.get_animation("hit").length
 
 func _process(delta: float) -> void:
+	if not is_instance_valid(animation): return
 	event_left=maxf(0.0,event_left-delta)
 	if event_left==0.0: play_motion(1.0 if moving else 0.0)
