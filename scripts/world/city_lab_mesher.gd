@@ -4,6 +4,33 @@ const SECTION := 16
 const NORMALS: Array[Vector3i] = [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.UP,Vector3i.DOWN,Vector3i.BACK,Vector3i.FORWARD]
 const PALETTE: Array[Color] = [Color("#71855c"),Color("#a99b82"),Color("#777d83"),Color("#4d5158"),Color("#997452"),Color("#4c754c"),Color("#8e3c3e")]
 
+var palette: Array[Color] = PALETTE.duplicate()
+
+func set_architecture(style: String) -> void:
+	palette = PALETTE.duplicate()
+	match style:
+		"woodland":
+			palette[2] = Color("#896b48")
+			palette[3] = Color("#554736")
+			palette[5] = Color("#345d39")
+		"sandstone":
+			palette[0] = Color("#d3b87e")
+			palette[1] = Color("#bf9a66")
+			palette[2] = Color("#deb47e")
+			palette[3] = Color("#a77a50")
+		"northern":
+			palette[0] = Color("#d4dedf")
+			palette[2] = Color("#83939b")
+		"dwarven":
+			palette[0] = Color("#777573")
+			palette[1] = Color("#8a8175")
+			palette[2] = Color("#686e76")
+			palette[3] = Color("#424953")
+			palette[6] = Color("#c29343")
+		"coastal":
+			palette[0] = Color("#b4ab7a")
+			palette[4] = Color("#aa8968")
+
 func section_of(p: Vector3i) -> Vector3i:
 	# Local bounded coordinates only; floor division handles negative Y.
 	return Vector3i(floori(p.x/16.0),floori(p.y/16.0),floori(p.z/16.0))
@@ -85,6 +112,6 @@ func build_mesh(result: Dictionary) -> ArrayMesh:
 			order = [0,2,1,0,3,2]
 		for index in order:
 			surface.set_normal(normal)
-			surface.set_color(PALETTE[group.z])
+			surface.set_color(palette[group.z])
 			surface.add_vertex(points[index])
 	return surface.commit()
