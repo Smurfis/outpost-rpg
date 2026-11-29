@@ -97,6 +97,32 @@ func _lifecycle(cell: Vector2i) -> void:
 	_check(not lod.stats().vegetation_enabled and lod.stats().builds==0,"v1 tree mode or telemetry reset wrong")
 	lod.queue_free()
 
+func _harvest(source: DATA,cell: Vector2i) -> void:
+	var arrays := TERRAIN.build(source,cell,TERRAIN.FINE)
+	var selected := TREES.select(source,cell,arrays[Mesh.ARRAY_VERTEX])
+	if selected.is_empty():
+		_check(false,"Harvest fixture has no tree")
+		return
+	var id := str(selected[0].id)
+	var hidden := PackedStringArray([id])
+	_check(TREES.append_trees(source,cell,arrays,hidden)==selected.size()-1,"Harvest did not suppress exactly one ranked tree")
+	var lod := LOD.new()
+	root.add_child(lod)
+	lod.configure(64012,DATA.OUTPOST_PROFILE,true)
+	var at := Vector3(cell.x*16+0.5,10,(cell.y+2)*16+0.5)
+	var excluded: Array[Vector2i] = []
+	lod.tick(at,excluded)
+	var before: int = lod.stats().visible_trees
+	_check(before>0,"No initial trees")
+	var snapshot := {cell:hidden}
+	lod.tick(at,excluded,true,false,snapshot)
+	_check(lod.stats().visible_trees==0 and lod.stats().visible_tiles==0,"Stale harvested tree remains when allocation paused")
+	lod.tick(at,excluded,true,true,snapshot)
+	_check(lod.stats().visible_trees==before-1 and lod.stats().builds==2,"Harvest variant not built")
+	lod.tick(at,excluded)
+	_check(lod.stats().visible_trees==before and lod.stats().cache_hits==1,"Regrowth did not restore cached variant")
+	lod.queue_free()
+
 func _run() -> void:
 	_height_fixture()
 	var source := DATA.new(64012,DATA.OUTPOST_PROFILE)
@@ -105,5 +131,6 @@ func _run() -> void:
 	if cell!=Vector2i(9999,9999):
 		_geometry(source,cell)
 		_lifecycle(cell)
+		_harvest(source,cell)
 	if failures==0: print("PASS distant vegetation grounding, geometry, budgets and lifecycle")
 	quit(0 if failures==0 else 1)
