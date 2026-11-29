@@ -6,6 +6,7 @@ var follows_player:=true
 var plot_origin:=Vector2.ZERO
 var plot_min:=Vector2.ZERO
 var plot_scale:=0.0
+var redraw_clock:=0.0
 
 func setup(map_service: Node) -> void:
 	service=map_service
@@ -28,8 +29,11 @@ func follow_player() -> void:
 	selected_band=current_band()
 	queue_redraw()
 
-func _process(_delta: float) -> void:
-	if not visible or service==null: return
+func _process(delta: float) -> void:
+	if not is_visible_in_tree() or service==null: return
+	redraw_clock+=delta
+	if redraw_clock<0.1: return
+	redraw_clock=0.0
 	if follows_player: selected_band=current_band()
 	queue_redraw()
 

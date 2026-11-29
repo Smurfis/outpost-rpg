@@ -40,6 +40,7 @@ var windup := -1.0
 var route: Array[Vector3i] = []
 var route_clock := 0.0
 var route_goal:=Vector3i(99999,99999,99999)
+var route_age:=0.0
 var death_left := 0.0
 var target_point := Vector3.ZERO
 var pending_attack := ""
@@ -196,14 +197,16 @@ func _physics_process(delta: float) -> void:
 	if clear and not within: goal = hero.global_position
 	var motion := Vector3.ZERO
 	route_clock -= delta
+	route_age+=delta
 	var goal_cell:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
 	if within or global_position.distance_to(goal)<0.30:
 		route.clear()
-	elif route_provider.is_valid() and route_clock <= 0.0 and (route.is_empty() or goal_cell!=route_goal):
+	elif route_provider.is_valid() and route_clock <= 0.0 and (route.is_empty() or goal_cell!=route_goal or route_age>=3.0):
 		route_clock = 1.1+float(posmod(spawn_id.hash(),500))/1000.0
 		var candidate: Variant = route_provider.call(self,goal)
 		if candidate is Array:
 			route_goal=goal_cell
+			route_age=0.0
 			route.clear()
 			for cell in candidate:
 				if cell is Vector3i: route.append(cell)

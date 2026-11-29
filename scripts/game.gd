@@ -447,6 +447,13 @@ func _update_shadow_budget() -> void:
 	if day_night == null or day_night.sunlight == null or hero == null or hero.torch_light == null:
 		return
 	var budget: int = clampi(shadow_light_budget, 0, 2)
+	# A sliced mountain should not darken the entire interior with its roof
+	# shadow. Avoid the extra directional shadow pass on the test laptop.
+	var mainland: Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	if is_instance_valid(mainland) and mainland.is_underground(hero.global_position) and OS.get_environment("OUTPOST_UNDERGROUND_SHADOWS")!="1":
+		day_night.sunlight.shadow_enabled=false
+		hero.torch_light.shadow_enabled=false
+		return
 	var torch_equipped: bool = str(equipment.get("offhand", "")) == "torch"
 	# With one shadow light, favour the torch indoors and the sun outdoors.
 	var torch_priority: bool = torch_equipped and day_night.interior_blend > 0.5

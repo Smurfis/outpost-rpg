@@ -11,6 +11,8 @@
 
 ## Consolidated desktop playtest — current checkpoint
 
+- Desktop feedback: severe lag and underground camera occlusion. Targeted CPU, map, shadow and camera/picking fixes committed; `.perf` diagnostic and four-yaw checks added. Previous combined CI passed at bdfed03; newest code needs headless and actual desktop graphical verification.
+
 - Added direct GM `.city`, `.goblins`, `.cyclops` travel and explicit underground XYZ teleport; shortcut regression pending.
 
 - Both source branches merged at 76362be. Source underground CI at ae5d2d7 verified the Cyclops crack/drop/recovery fixture (6 removed, 6 restored), full spiral and live Goblins.
