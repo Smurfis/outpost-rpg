@@ -11,6 +11,7 @@ signal section_ready(sx: int, sy: int, sz: int)
 
 var world: WORLD
 var seed_value := 64012
+var terrain_profile := ""
 var epoch := 0
 var pending: Array[Dictionary] = []
 var prepared: Array[Dictionary] = []
@@ -27,10 +28,11 @@ var resident_limit := DEFAULT_RESIDENT_LIMIT
 var recent: Array[String] = []
 var retained: Dictionary = {}
 
-func configure(seed: int) -> void:
+func configure(seed: int, profile: String = "") -> void:
 	stop()
 	seed_value = seed
-	world = WORLD.new(seed)
+	terrain_profile = profile
+	world = WORLD.new(seed,profile)
 	epoch = 0
 	completed_count = 0
 	discarded_count = 0
@@ -134,7 +136,7 @@ func _evict() -> void:
 		world.voxels.remove_generated_xyz(int(coordinates[0]), int(coordinates[1]), int(coordinates[2]))
 
 func _work() -> void:
-	var source := DATA.new(seed_value) # Thread-private deterministic generator.
+	var source := DATA.new(seed_value,terrain_profile) # Thread-private deterministic generator.
 	while true:
 		wake.wait()
 		mutex.lock()
