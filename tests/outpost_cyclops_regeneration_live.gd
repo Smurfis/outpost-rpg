@@ -90,9 +90,11 @@ func _run() -> void:
 	actor._resolve_attack(true)
 	check(not craters.pending.is_empty(),"Actual Cyclops slam did not queue temporary crater")
 	check(store.voxel_at(chosen)==original,"Crater became authoritative before publication")
+	check(craters.crack_visuals.has(chosen) and craters.pickups.is_empty() and int(craters.pending.get("token",-1))==0,"Missing crack-only phase")
 	check(await _wait(func(): return craters.active.has(chosen),20.0),"Crater did not commit")
 	check(store.voxel_at(chosen)==STORE.AIR and store.base_at_xyz(chosen.x,chosen.y,chosen.z)==original,"Crater modified base or failed to remove floor")
 	check(store.serialise_edits()==journal,"Crater leaked into permanent journal")
+	check(craters.crack_visuals.is_empty() and craters.pickups.has(chosen),"Committed break did not replace crack with pickup")
 	check(map_data.display_cells().has(chosen) and map_data.cells.has(chosen+Vector3i.UP),"Map did not preserve base discovery and project crater")
 	await physics_frame
 	await physics_frame
@@ -106,6 +108,13 @@ func _run() -> void:
 	check(world.queue_teleport(Vector3(chosen)+Vector3(0.5,0.45,0.5)),"Crater destination refused")
 	check(await _wait(func(): return not world.pending_teleport.is_finite(),30.0),"Crater teleport timed out")
 	check(Vector2(game.hero.global_position.x-center.x,game.hero.global_position.z-center.z).length()<0.1,"Player did not arrive in crater")
+	check(await _wait(func(): return game.opened_world_objects.has(craters._receipt(chosen)),5.0),"Player did not collect block pickup")
+	check(not craters.pickups.has(chosen) and craters.collected_count>0,"Collected pickup was not retired")
+	var inventory_after: int=game.inventory.get("stone",0)
+	craters._spawn_pickup(chosen,original)
+	check(not craters.pickups.has(chosen) and int(game.inventory.get("stone",0))==inventory_after,"Repeated break generated duplicate salvage")
+	var checkpoint: Variant=JSON.parse_string(FileAccess.get_file_as_string(game.save_path))
+	check(checkpoint is Dictionary and checkpoint.get("opened_world_objects",{}).has(craters._receipt(chosen)),"Salvage claim missing from player checkpoint")
 	craters.now+=21.0
 	await create_timer(0.6).timeout
 	check(craters.active.has(chosen) and store.voxel_at(chosen)==STORE.AIR,"Regeneration intersected player")
@@ -113,6 +122,7 @@ func _run() -> void:
 	check(await _wait(func(): return not world.pending_teleport.is_finite(),60.0),"Home arrival failed")
 	check(await _wait(func(): return craters.active.is_empty() and craters.pending.is_empty(),40.0),"Crater did not regenerate after departure")
 	check(store.temporary_air.is_empty() and store.serialise_edits()==journal,"Recovery left temporary or permanent damage")
+	check(craters.pickups.is_empty() and craters.crack_visuals.is_empty(),"Recovery left uncollected rubble or cracks")
 	check(map_data.temporary_floors.is_empty() and map_data.cells.has(chosen+Vector3i.UP),"Map did not restore floor")
 	print("LIVE CYCLOPS REGENERATION RESULT: %d failures | %d removed | %d restored" % [failures,craters.removed_count,craters.restored_count])
 	game.queue_free()
