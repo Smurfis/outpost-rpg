@@ -21,7 +21,8 @@ func setup(biome: Node) -> void:
 	if source == null or source.terrain == null:
 		return
 	var data = source.terrain
-	island_count = data.islands.size()
+	var regions: Array= data.exploration_regions()
+	island_count=regions.size()
 	var map_half: int = int(biome.get("map_world_half"))
 	# A single ocean quad provides readable contrast against the blacked-out
 	# islands while keeping the map's deep-water colour muted.
@@ -33,22 +34,24 @@ func setup(biome: Node) -> void:
 	# Only sample the three island bounds, not every tile of the 768x768 sea.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for island in data.islands:
+	for island in regions:
+		# Coarse frontier silhouettes keep the world-map mesh bounded.
+		var stride: int=8 if island.has("profile") else GRID
 		var centre: Vector2i = island["center"]
-		var radius: int = ceili(float(island["radius"]) + 5.0)
-		var left: int = floori(float(centre.x - radius) / GRID) * GRID
-		var right: int = ceili(float(centre.x + radius) / GRID) * GRID
-		var top: int = floori(float(centre.y - radius) / GRID) * GRID
-		var bottom: int = ceili(float(centre.y + radius) / GRID) * GRID
-		for x in range(left, right, GRID):
-			for z in range(top, bottom, GRID):
-				var coast: float = data.margin_at(float(x) + GRID * 0.5,
-					float(z) + GRID * 0.5)
+		var radius: int = ceili(float(island["radius"]) + (30.0 if island.has("profile") else 5.0))
+		var left: int = floori(float(centre.x - radius) / stride) * stride
+		var right: int = ceili(float(centre.x + radius) / stride) * stride
+		var top: int = floori(float(centre.y - radius) / stride) * stride
+		var bottom: int = ceili(float(centre.y + radius) / stride) * stride
+		for x in range(left, right, stride):
+			for z in range(top, bottom, stride):
+				var coast: float = data.margin_at(float(x) + stride * 0.5,
+					float(z) + stride * 0.5)
 				if coast <= 0.0:
 					continue
 				var tint: Color = COAST_TINT if coast <= 2.8 else LAND_TINT
-				_add_quad(st, float(x), float(x + GRID), float(z),
-					float(z + GRID), LAND_Y, tint)
+				_add_quad(st, float(x), float(x + stride), float(z),
+					float(z + stride), LAND_Y, tint)
 				land_cells += 1
 	if land_cells > 0:
 		island_mesh = _make_mesh(st, "UnchartedIslandShadows")
