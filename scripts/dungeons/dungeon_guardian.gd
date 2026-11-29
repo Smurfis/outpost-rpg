@@ -2,6 +2,7 @@ extends CharacterBody3D
 const VOXEL_STEP = preload("res://scripts/world/voxel_step.gd")
 ## Lightweight dungeon guardian; compatible with Outpost's existing melee targeting.
 const RARITY = preload("res://scripts/dungeons/dungeon_rarity.gd")
+const GOBLIN_VISUAL = preload("res://scripts/world/goblin_guardian_visual.gd")
 const CUBE_VISUAL = preload("res://scripts/creatures/cube_world_visual.gd")
 const ATTACK_TELEGRAPH = preload("res://scripts/vfx/attack_telegraph.gd")
 const CRUMBLE = preload("res://scripts/vfx/voxel_death_crumble.gd")
@@ -59,6 +60,17 @@ func setup(player: CharacterBody3D, instance: Node3D, tier: int, at: Vector3, cr
 	add_child(collider)
 	visual = Node3D.new()
 	add_child(visual)
+	if creature_kind=="goblin":
+		var imported_goblin:=GOBLIN_VISUAL.new()
+		visual.add_child(imported_goblin)
+		if imported_goblin.configure():
+			avatar=imported_goblin
+			appearance="goblin"
+			display_name="Crypt Goblin"
+			add_to_group("enemies")
+			add_to_group("dungeon_guardians")
+			return
+		imported_goblin.queue_free()
 	# Only Common, Uncommon and Rare use the imported Skeleton / Goblin art.
 	# Keep the original higher-tier guardian until those variants are designed.
 	if quality <= RARITY.RARE and creature_kind in ["skeleton", "goblin"]:
