@@ -41,9 +41,9 @@ func _ready() -> void:
 	_button(row,"E",func(): _pan(1,0))
 	_button(row,"N",func(): _pan(0,-1))
 	_button(row,"S",func(): _pan(0,1))
-	_button(row,"Zoom +",func(): stride = maxi(16,stride >> 1); _refresh())
-	_button(row,"Zoom -",func(): stride = mini(2048,stride*2); _refresh())
-	_button(row,"Travel here",func(): destination.emit(cx,cz); queue_free())
+	_button(row,"Zoom +",_zoom_in)
+	_button(row,"Zoom -",_zoom_out)
+	_button(row,"Travel here",_travel)
 	_refresh()
 
 func _button(parent: HBoxContainer,label_text: String,action: Callable) -> void:
@@ -72,3 +72,15 @@ func _refresh() -> void:
 	picture.texture = ImageTexture.create_from_image(img)
 	var center := data.column(cx,cz)
 	info.text = "Seed %d | %d blocks across | X %d Z %d | %s" % [data.geography.world_seed,PIXELS*stride,cx,cz,center["biome"]]
+
+func _zoom_in() -> void:
+	stride = maxi(16,stride >> 1)
+	_refresh()
+
+func _zoom_out() -> void:
+	stride = mini(2048,stride*2)
+	_refresh()
+
+func _travel() -> void:
+	destination.emit(cx,cz)
+	queue_free()
