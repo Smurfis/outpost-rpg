@@ -103,11 +103,11 @@ func _column_at(at: Vector3) -> Vector2i:
 func _key(section: Vector3i) -> String:
 	return STORE.section_key(section.x,section.y,section.z)
 
-func _collect(at: Vector3,to: Vector3) -> Dictionary:
+func _collect(at: Vector3,to: Vector3,radius: float=0.40,headroom: float=2.9) -> Dictionary:
 	var sections: Dictionary = {}
 	# Swept footprint includes headroom and a downward collision margin.
-	var lo := Vector3(minf(at.x,to.x)-0.40,minf(at.y,to.y)-1.1,minf(at.z,to.z)-0.40)
-	var hi := Vector3(maxf(at.x,to.x)+0.40,maxf(at.y,to.y)+2.9,maxf(at.z,to.z)+0.40)
+	var lo := Vector3(minf(at.x,to.x)-radius,minf(at.y,to.y)-1.1,minf(at.z,to.z)-radius)
+	var hi := Vector3(maxf(at.x,to.x)+radius,maxf(at.y,to.y)+headroom,maxf(at.z,to.z)+radius)
 	for z in range(floori(lo.z)>>4,(floori(hi.z)>>4)+1):
 		for x in range(floori(lo.x)>>4,(floori(hi.x)>>4)+1):
 			if not contains(x*16+8,z*16+8): continue
@@ -161,7 +161,7 @@ func _reserve_player(required: Dictionary) -> bool:
 func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
 	if not initialized or not active_overworld() or pending_teleport.is_finite() or not is_instance_valid(body): return false
 	var at:=body.global_position
-	var required:=_collect(at,at+motion)
+	var required:=_collect(at,at+motion,maxf(0.40,float(body.get("body_radius"))),maxf(2.9,float(body.get("body_height"))+1.0))
 	if required.is_empty(): return false
 	# NPCs may not expand the physical window or claim unready terrain.
 	for section: Vector3i in required.values():
