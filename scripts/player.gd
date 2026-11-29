@@ -595,6 +595,10 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(mainland) and not mainland.admit_motion(motion_from,motion_from+velocity*delta):
 		velocity = Vector3.ZERO
 		return
+	var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
+	if is_instance_valid(city) and not city.admits_motion(motion_from,motion_from+velocity*delta):
+		velocity = Vector3.ZERO
+		return
 	move_and_slide()
 	if auto_step_enabled and not modal_open and ((grounded_before_motion and velocity.y <= 0.0) or swimming) and is_on_wall() and direction.length_squared() > 0.02:
 		_try_auto_step(direction * speed * delta)
@@ -723,6 +727,8 @@ func _try_auto_step(horizontal_motion: Vector3) -> bool:
 	var candidate: Vector3 = original.origin + probe_motion
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 	if is_instance_valid(mainland) and not mainland.admit_motion(original.origin,candidate+up): return false
+	var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
+	if is_instance_valid(city) and not city.admits_motion(original.origin,candidate+up): return false
 	var start: Vector3 = candidate + Vector3.UP * (step_limit + 0.28)
 	var end: Vector3 = candidate - Vector3.UP * 0.25
 	var query := PhysicsRayQueryParameters3D.create(start, end, collision_mask, [get_rid()])
