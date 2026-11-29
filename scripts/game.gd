@@ -796,6 +796,7 @@ func _nearest_resource():
 func enemy_display_name(enemy: Node) -> String:
 	if enemy == null:
 		return "Enemy"
+	if enemy.is_in_group("goblin_allies"): return str(enemy.get("map_label"))
 	if enemy.is_in_group("dungeon_guardians"):
 		return str(enemy.get("display_name"))
 	if enemy.is_in_group("gm_overlords"):
@@ -2023,6 +2024,9 @@ func save_and_return_to_title() -> void:
 	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 func _save() -> void:
+	if continuous_world_enabled and is_instance_valid(terrain_surface):
+		var mainland: Variant=terrain_surface.get("continental_world")
+		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
 	var data: Dictionary = {"version": 5, "equipment": equipment, "inventory": inventory, "experience": experience, "kills": kills, "spear": spear_crafted, "day_phase": day_night.phase if day_night != null else 0.38, "night_quote_seen": night_quote_seen, "coop_reward_receipts": coop_reward_receipts, "active_quick_tool": active_quick_tool, "bag_quality": bag_quality, "best_craft_rolls": best_craft_rolls, "overflow_loot": overflow_loot, "weapon_mastery_xp": weapon_mastery_xp, "gathering_skill_xp": gathering_skill_xp, "mana": mana, "last_trained_skill": last_trained_skill, "weapon_enchants": weapon_enchants, "quick_slots": quick_slots, "opened_world_objects": opened_world_objects, "death_tombstones": death_tombstones, "next_tombstone_id": next_tombstone_id}
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
