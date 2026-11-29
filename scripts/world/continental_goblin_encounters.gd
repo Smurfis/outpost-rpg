@@ -102,6 +102,12 @@ func _death(id: String) -> void:
 	game.natural_cave_encounters[id]=0.0
 	game.on_enemy_killed("goblin")
 
+func snapshot_health() -> void:
+	if not is_instance_valid(population): return
+	for id: String in population.actors:
+		var actor: Variant=population.actors[id]
+		if is_instance_valid(actor) and actor.alive and not _defeated(id): game.natural_cave_encounters[id]=actor.hp
+
 func suspend() -> void:
 	if is_instance_valid(population):
 		population.shutdown()
