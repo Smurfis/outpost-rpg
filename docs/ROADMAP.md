@@ -91,3 +91,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Added actual raster comparison fixture and software-driver GL/Vulkan CI matrix for compressed vs original full/capped adjacent section geometry across four camera yaws. Hardware FPS remains unverified.
 
 - Compression headless and live stream CI passed at f5a9013: 37.2% smaller format payload, exact collision and decoded attribute tests. Added direct CPU-array upload and exact collision from original indices to avoid duplicate render allocation; new CI and graphical parity pending.
+
+- Direct compressed upload and software raster matrix passed at 821d86a. Added optional automatic/manual graphics quality profiles and hysteretic visual-only adaptive distance (3–5 tile radius); legacy default preserved. CI and hardware measurements pending.

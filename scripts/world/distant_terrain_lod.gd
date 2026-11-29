@@ -15,6 +15,8 @@ const CACHE_LIMIT := 32
 const REGION = preload("res://scripts/world/distant_terrain_region.gd")
 const SIDES := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 
+var _radius := RADIUS
+var _planned_radius := -1
 var _region_enabled := false
 var _regions: Dictionary = {}
 var _region_sources: Dictionary = {}
@@ -46,6 +48,7 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	_source = null
 	_vegetation = false
 	_skirts = skirts
+	_radius = RADIUS
 	_region_enabled = region_batching
 	_region_builds = 0
 	_region_peak_usec = 0
@@ -93,17 +96,18 @@ static func _in_mainland(cell: Vector2i) -> bool:
 	# HOME_HALF and HALF are exact multiples of TILE.
 	return x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF
 
-static func plan(center: Vector2i, excluded: Dictionary) -> Dictionary:
+static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS) -> Dictionary:
 	var result := {}
-	for dz in range(-RADIUS, RADIUS + 1):
-		for dx in range(-RADIUS, RADIUS + 1):
+	radius=clampi(radius,3,RADIUS)
+	for dz in range(-radius, radius + 1):
+		for dx in range(-radius, radius + 1):
 			var distance := maxi(absi(dx), absi(dz))
 			if distance <= NEAR:
 				continue
 			var cell := center + Vector2i(dx, dz)
 			if not _in_mainland(cell) or excluded.has(cell):
 				continue
-			result[cell] = BUILDER.FINE if distance <= FINE_RADIUS else BUILDER.COARSE
+			result[cell] = BUILDER.FINE if distance <= mini(FINE_RADIUS,radius-1) else BUILDER.COARSE
 	return result
 
 func _remove(cell: Vector2i) -> void:
@@ -148,6 +152,13 @@ func clear() -> void:
 	_masks.clear()
 	_cache.clear()
 	_center = Vector2i(99999, 99999)
+	_planned_radius=-1
+
+func set_visual_radius(radius: int) -> void:
+	_radius=clampi(radius,3,RADIUS)
+
+func visual_radius() -> int:
+	return _radius
 
 # Canonical, bounded per-column suppression; ignore unrelated IDs.
 static func _hidden_for(cell: Vector2i, supplied: Dictionary) -> PackedStringArray:
@@ -176,7 +187,8 @@ func _cache_store(key: String,entry: Dictionary) -> void:
 func _replan(center: Vector2i, excluded: Dictionary) -> void:
 	_center = center
 	_excluded = excluded
-	_wanted = plan(center, excluded)
+	_planned_radius=_radius
+	_wanted = plan(center, excluded,_radius)
 	for cell: Vector2i in _nodes.keys():
 		if not _wanted.has(cell) or _variants.get(cell,"") != _variant(cell):
 			_remove(cell)
@@ -217,7 +229,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		for cell: Vector2i in natural_ready:
 			if excluded.has(cell): ready[cell]=true
 	if _vegetation or _skirts:
-		for cell: Vector2i in plan(center,excluded):
+		for cell: Vector2i in plan(center,excluded,_radius):
 			if _vegetation:
 				var ids := _hidden_for(cell,hidden_trees)
 				if not ids.is_empty(): hidden[cell]=ids
@@ -226,7 +238,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 				for side in range(SIDES.size()):
 					if ready.has(cell+SIDES[side]): mask |= 1 << side
 				if mask!=0: masks[cell]=mask
-	if center != _center or excluded != _excluded or hidden != _hidden or masks != _masks:
+	if _planned_radius!=_radius or center != _center or excluded != _excluded or hidden != _hidden or masks != _masks:
 		_hidden = hidden
 		_masks = masks
 		_replan(center, excluded)
@@ -288,7 +300,7 @@ func stats() -> Dictionary:
 	for entry: Dictionary in _regions.values(): batched_tiles+=entry.cells.size()
 	var tree_count := 0
 	for count: int in _tree_counts.values(): tree_count += count
-	return {"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
+	return {"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()

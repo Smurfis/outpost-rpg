@@ -4,6 +4,11 @@ param(
     [string]$Renderer = 'OpenGL',
     [ValidatePattern('^[A-Za-z0-9_-]{1,48}$')]
     [string]$SaveSlot = 'default',
+    [ValidateSet('Legacy','Performance','Balanced','Quality','Automatic')]
+    [string]$GraphicsProfile = 'Legacy',
+    [ValidateSet(30,60,120)]
+    [int]$TargetFps = 30,
+    [switch]$AdaptiveDistance,
     [switch]$RegionBatching,
     [switch]$PackedMesh,
     [switch]$LowCostTerrain,
@@ -15,6 +20,18 @@ $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
 $godot = Join-Path (Split-Path -Parent $project) 'godot-runtime\Godot_v4.7.2-stable_win64.exe'
 if ($GodotPath) { $godot = $GodotPath }
+# Profiles are explicit quality policies, not GPU capability guesses.
+# Explicit switch values (including -Switch:$false) override presets.
+$profileDefaults = @{
+    Legacy = @{}
+    Performance = @{ PackedMesh = $true; VertexCompression = $true; LowCostTerrain = $true; AdaptiveDistance = $true }
+    Balanced = @{ PackedMesh = $true; VertexCompression = $true; AdaptiveDistance = $true }
+    Quality = @{ PackedMesh = $true; VertexCompression = $true }
+    Automatic = @{ PackedMesh = $true; VertexCompression = $true; AdaptiveDistance = $true }
+}
+foreach ($key in $profileDefaults[$GraphicsProfile].Keys) {
+    if (-not $PSBoundParameters.ContainsKey($key)) { Set-Variable -Name $key -Value $profileDefaults[$GraphicsProfile][$key] }
+}
 $renderArgs = switch ($Renderer) {
     'OpenGL' { @('--rendering-method','gl_compatibility','--rendering-driver','opengl3') }
     'VulkanMobile' { @('--rendering-method','mobile','--rendering-driver','vulkan') }
@@ -24,7 +41,7 @@ $saveRoot = Join-Path $project '.playtest-saves'
 if ($SaveSlot -ne 'default') { $saveRoot = Join-Path (Join-Path $project '.playtest-saves-slots') $SaveSlot }
 $launchArgs = @('--path', $project) + $renderArgs + @('res://scenes/main.tscn')
 if ($PrintCommand) {
-    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer; region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression } | ConvertTo-Json -Compress
+    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer; region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps } | ConvertTo-Json -Compress
     return
 }
 if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) {
@@ -45,6 +62,9 @@ $env:OUTPOST_PACKED_MESH = if ($PackedMesh) { '1' } else { '0' }
 $env:OUTPOST_LOW_COST_TERRAIN = if ($LowCostTerrain) { '1' } else { '0' }
 $env:OUTPOST_SECTION_VISIBILITY = if ($SectionVisibility) { '1' } else { '0' }
 $env:OUTPOST_VERTEX_COMPRESSION = if ($VertexCompression) { '1' } else { '0' }
+$env:OUTPOST_GRAPHICS_PROFILE = $GraphicsProfile.ToLowerInvariant()
+$env:OUTPOST_ADAPTIVE_DISTANCE = if ($AdaptiveDistance) { '1' } else { '0' }
+$env:OUTPOST_TARGET_FPS = [string]$TargetFps
 $env:OUTPOST_PLAYABLE_WORLD = '0'
 Write-Host "Outpost requested renderer: $Renderer (verify actual API with .renderer)"
 & $godot @launchArgs

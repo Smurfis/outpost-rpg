@@ -1,6 +1,7 @@
 extends RefCounted
 ## Visual-only ownership adapter. Never publishes physical state or map data.
 const LOD = preload("res://scripts/world/distant_terrain_lod.gd")
+const ADAPTIVE = preload("res://scripts/world/renderer_adaptive_distance.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 var world
 var lod: LOD
@@ -8,9 +9,14 @@ var site_columns: Dictionary = {}
 var surface_sections: Dictionary = {}
 var vegetation := false
 var skirts := false
+var adaptive: ADAPTIVE
+var profile_name := "legacy"
+var last_focus := Vector2i(99999,99999)
 
 func configure(owner,seed_value: int,profile: String) -> bool:
 	world=owner
+	profile_name=OS.get_environment("OUTPOST_GRAPHICS_PROFILE")
+	if profile_name.is_empty(): profile_name="legacy"
 	vegetation=OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
@@ -19,6 +25,12 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 		lod.free()
 		lod=null
 		return false
+	var initial:=3 if profile_name=="performance" else 4 if profile_name=="balanced" else 5
+	lod.set_visual_radius(initial)
+	if OS.get_environment("OUTPOST_ADAPTIVE_DISTANCE")=="1":
+		adaptive=ADAPTIVE.new()
+		var target:=int(OS.get_environment("OUTPOST_TARGET_FPS"))
+		adaptive.configure(target if target>0 else 30,initial)
 	world.add_child(lod)
 	world.stream.section_requested.connect(_on_section_requested)
 	if OS.get_environment("OUTPOST_LOD_HAZE")=="1": lod.set_haze(true)
@@ -124,12 +136,20 @@ func _ready_natural(focus: Vector3) -> Array[Vector2i]:
 func clear() -> void:
 	if lod!=null: lod.clear()
 	surface_sections.clear()
+	last_focus=Vector2i(99999,99999)
+	if adaptive!=null: adaptive.reset_window()
 
 func tick(focus: Vector3,active: bool) -> void:
 	if lod==null: return
 	if not active:
 		clear()
 		return
+	var cell:=Vector2i(floori(focus.x)>>4,floori(focus.z)>>4)
+	if adaptive!=null:
+		var jumped: bool=last_focus!=Vector2i(99999,99999) and (cell-last_focus).length_squared()>4
+		var eligible: bool=not jumped and world.stream.pending_meshes.is_empty() and lod.pending_count()==0 and DisplayServer.get_name()!="headless"
+		if adaptive.sample(Time.get_ticks_msec(),float(Engine.get_frames_per_second()),eligible): lod.set_visual_radius(adaptive.radius)
+	last_focus=cell
 	var hidden:=_hidden_trees() if vegetation else {}
 	var natural: Array[Vector2i]=[]
 	if skirts: natural=_ready_natural(focus)
