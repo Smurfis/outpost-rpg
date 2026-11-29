@@ -16,7 +16,7 @@
 - [ ] Connect section-backed terrain rendering, physical collision, picking and navigation, then persistent world modification.
   A tested mesh/collider publication boundary and unloaded-space-safe voxel path search exist; neither is connected to the playable streamer or actor controllers yet.
   An asynchronous physical-stream coordinator passes a 16-section headless stress run with 32 staged interior edits. Multi-section edits, physical actor integration and persistence remain required before it is safe for gameplay.
-  A conservative admission gate supports registered player/NPC bodies and flat path queries; focused physics tests cover two bodies and a one-block ascent/descent. It is not connected to gameplay controls or city NPCs.
+  A conservative admission gate supports registered player/NPC bodies and step-aware path queries; focused physics tests cover two bodies, a one-block ascent/descent and a taller wall. It is not connected to gameplay controls or city NPCs.
   Explicit isolated journal checkpoints reconstruct staged edits and collision on reload; normal game save integration is still open.
 - [ ] Integrate the preserved Goblin faction work once settlement and voxel foundations are ready.
 - [ ] Deliver an isolated playable Outpost world prototype and validate it graphically; see [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md).

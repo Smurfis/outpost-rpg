@@ -55,18 +55,30 @@ func try_step(body: CharacterBody3D, horizontal_motion: Vector3) -> bool:
 	if not reserve_motion(entries): return false
 	return STEP.try_step(body,horizontal_motion,1.05) > 0.0
 
-## Shared path planning over the same voxel data. Until the physical step
-## solver is integrated, only flat routes with published collision are issued.
-func plan_flat_route(body: CharacterBody3D, goal: Vector3i) -> Array[Vector3i]:
+## Shared path planning over the same occupancy as collision. Every capsule
+## footprint must have support/headroom and its section must be published.
+## Callers still reserve each movement and invoke try_step for ascents.
+func plan_route(body: CharacterBody3D, goal: Vector3i) -> Array[Vector3i]:
 	var empty: Array[Vector3i] = []
 	if stream == null or not stream.initialized or not is_instance_valid(body) or not agents.has(body.get_instance_id()): return empty
 	var p := body.global_position
 	var start := Vector3i(floori(p.x),floori(p.y+0.05),floori(p.z))
 	var path := nav.route(stream.streamer.world.voxels,start,goal)
+	var radius: float = float(agents[body.get_instance_id()].radius)
 	for cell in path:
-		if cell.y != start.y: return empty
-		for voxel in [cell+Vector3i.DOWN,cell,cell+Vector3i.UP]:
-			if not stream.is_published(STORE.section_of(voxel)): return empty
+		for offset in [Vector2(-radius,-radius),Vector2(radius,-radius),Vector2(-radius,radius),Vector2(radius,radius)]:
+			var foot := Vector3i(floori(cell.x+0.5+offset.x),cell.y,floori(cell.z+0.5+offset.y))
+			if not nav.walkable(stream.streamer.world.voxels,foot): return empty
+			for voxel in [foot+Vector3i.DOWN,foot,foot+Vector3i.UP]:
+				if not stream.is_published(STORE.section_of(voxel)): return empty
+	return path
+
+func plan_flat_route(body: CharacterBody3D, goal: Vector3i) -> Array[Vector3i]:
+	var path := plan_route(body,goal)
+	for cell in path:
+		if cell.y != goal.y:
+			var empty: Array[Vector3i] = []
+			return empty
 	return path
 
 ## Each entry: {body: CharacterBody3D, motion: horizontal displacement,

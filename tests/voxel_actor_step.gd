@@ -73,6 +73,9 @@ func _run() -> void:
 		body.velocity = Vector3(0,-1,0)
 		body.move_and_slide()
 	check(body.is_on_floor(),"Actor did not settle on the physical floor")
+	var uphill := gate.plan_route(body,Vector3i(x+1,h+1,z))
+	check(not uphill.is_empty() and uphill.back()==Vector3i(x+1,h+1,z),"Shared navigation could not plan the ascent")
+	check(gate.plan_flat_route(body,Vector3i(x+1,h+1,z)).is_empty(),"Flat-only navigation accepted an ascent")
 	var climbed := false
 	for i in 120:
 		if gate.try_step(body,Vector3(0.10,0,0)):
@@ -80,6 +83,8 @@ func _run() -> void:
 			break
 		await create_timer(0.05).timeout
 	check(climbed and body.position.y > h+0.9 and body.position.x > x+1.0,"Actor could not physically climb the one-block step")
+	var downhill := gate.plan_route(body,Vector3i(x,h,z))
+	check(not downhill.is_empty() and downhill.back()==Vector3i(x,h,z),"Shared navigation could not plan the return")
 	check(not stream.hide_section(section),"Occupied step section was unloaded")
 	var descended := false
 	for i in 180:
