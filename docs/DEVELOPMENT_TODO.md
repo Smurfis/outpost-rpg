@@ -208,3 +208,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Region fixture passed at 28aac33: 112 tiles, 35 logical instances, 34 groups; existing default LOD fixture passed. Added opt-in worker-packed mesh arrays and optional shader grain skip, preserving SurfaceTool and full visuals by default. Latest CI and real GPU measurements pending. Native C++ and GPU compression deferred until evidence.
 
 - Visibility/publication CI passed at 056a356. Added combined opt-in physical streaming regression and launcher flag/counter checks. Actual camera culling still disabled; GPU benchmarks remain open.
+
+- Previous combined stream CI passed at e4a8ebe. Added opt-in Godot GPU attribute compression for physical/capped voxel meshes with integer grid reconstruction, exact original collision, payload diagnostics and regression tests. Default off; CI and graphical verification pending.

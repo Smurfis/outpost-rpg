@@ -13,6 +13,8 @@ uniform vec3 warm_tint : source_color = vec3(1.0, 0.965, 0.88);
 uniform vec3 cool_tint : source_color = vec3(0.83, 0.91, 1.0);
 uniform int debug_view : hint_range(0, 3) = 0;
 
+// Only the physical section publisher enables this for integer local meshes.
+uniform bool section_grid_snap = false;
 uniform bool underground_cutaway = false;
 uniform float cutaway_y = 0.0;
 uniform vec2 cutaway_focus = vec2(0.0);
@@ -23,6 +25,12 @@ varying vec3 voxel_normal;
 varying float voxel_material;
 
 void vertex() {
+	if (section_grid_snap) {
+		VERTEX = round(VERTEX);
+		NORMAL = round(NORMAL);
+		UV = round(UV);
+		UV2 = round(UV2);
+	}
 	world_voxel_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	voxel_color = COLOR;
 	voxel_normal = NORMAL;

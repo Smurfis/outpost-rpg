@@ -65,6 +65,8 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 	publisher = PUBLISHER.new()
 	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1,DATA.UNDERGROUND_PROFILE]: publisher.architecture = "terrain"
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
+	publisher.compress_visuals=OS.get_environment("OUTPOST_VERTEX_COMPRESSION")=="1"
+	if publisher.compress_visuals: publisher.material.set_shader_parameter("section_grid_snap",true)
 	add_child(publisher)
 	mesh_stopping = false
 	mesh_thread.start(_mesh_work)

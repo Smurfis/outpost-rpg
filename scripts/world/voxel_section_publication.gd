@@ -2,6 +2,7 @@ extends Node3D
 ## Main-thread publication boundary for section visuals and physical collision.
 ## Callers retain the old revision until the full replacement is prepared.
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const COMPRESSION = preload("res://scripts/world/voxel_visual_compression.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 var mesher := MESHER.new()
 var revisions: Dictionary = {}
@@ -11,6 +12,7 @@ var material: Material
 var architecture := ""
 var city_view_active:=false
 var city_material: Material
+var compress_visuals := false
 var last_publish_frame := -100
 var last_publish_usec := 0
 var peak_publish_usec := 0
@@ -118,7 +120,8 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if mesh != null:
 		var visual := MeshInstance3D.new()
 		visual.name="PhysicalVisual"
-		visual.mesh = mesh
+		# Collision was already constructed from the exact original mesh.
+		visual.mesh = COMPRESSION.compress(mesh) if compress_visuals else mesh
 		visual.material_override = material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
@@ -139,7 +142,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 				if city_material is ShaderMaterial: city_material.set_shader_parameter("underground_cutaway",false)
 			var sliced:=MeshInstance3D.new()
 			sliced.name="CityVisual"
-			sliced.mesh=sliced_mesh
+			sliced.mesh=COMPRESSION.compress(sliced_mesh) if compress_visuals else sliced_mesh
 			sliced.material_override=city_material
 			sliced.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			replacement.add_child(sliced)
@@ -155,3 +158,18 @@ func unload(key: String) -> bool:
 	remove_child(old)
 	old.queue_free()
 	return true
+
+## Bounded on-demand accounting of both retained physical/capped visuals.
+func compression_stats() -> Dictionary:
+	var compressed:=0
+	var surfaces:=0
+	var bytes:=0
+	for node: Node3D in residents.values():
+		for child_name: String in ["PhysicalVisual","CityVisual"]:
+			var visual:=node.get_node_or_null(child_name) as MeshInstance3D
+			if visual==null or not visual.mesh is ArrayMesh: continue
+			var mesh:=visual.mesh as ArrayMesh
+			surfaces+=1
+			if COMPRESSION.is_compressed(mesh): compressed+=1
+			bytes+=COMPRESSION.payload_bytes(mesh)
+	return {"compressed":compressed,"surfaces":surfaces,"payload_bytes":bytes}
