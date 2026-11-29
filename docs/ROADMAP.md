@@ -131,3 +131,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Added same-process median direct versus nested-native plus GDScript array preparation benchmark; exact packed buffer path verification retained. Latest CI pending.
 
 - Native v2 Windows/Linux and Android build matrix passed at f5179fd; complete native buffer prep benchmark verified. Added opt-in live camera-space coverage proof for shadowless capped city visuals, bounded work and fail-open restoration; graphical parity and real city usefulness pending. General graph-only hiding remains disabled.
+
+- Screen culling fixture passed exact raster parity on OpenGL and Vulkan at 29cfe38. Added actual main-scene graphical city benchmark (gateway, encounters, camera rotations, keep via queued teleport), seven screenshot/JSON phases per backend; CI pending. Not a full on-foot traversal or hardware benchmark.
