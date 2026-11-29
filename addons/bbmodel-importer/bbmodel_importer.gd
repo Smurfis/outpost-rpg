@@ -64,6 +64,8 @@ class Tex:
 					mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 				"emissive":
 					mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+					mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					mat.alpha_scissor_threshold = 0.5
 					mat.emission_enabled = true
 					mat.emission = Color.WHITE
 				"additive":
@@ -288,7 +290,10 @@ func _build_children(ctx: Ctx, parent: Node3D, entries: Array, parent_origin: Ve
 
 
 func _build_group(ctx: Ctx, parent: Node3D, group: Dictionary, parent_origin: Vector3) -> void:
-	var real_group = ctx.state.groups[group["uuid"]]
+	# Older Blockbench files embed group properties directly in the outliner.
+	var real_group = ctx.state.groups.get(group["uuid"])
+	if real_group == null:
+		real_group = preload("bbgroup.gd").new(group)
 	if not real_group.export:
 		return
 	var origin := _to_vector_3(real_group.origin)
@@ -455,6 +460,10 @@ func _build_cube_mesh(ctx: Ctx, el: Dictionary, origin: Vector3, mesh_name: Stri
 		if typeof(faces.get(face_name)) != TYPE_DICTIONARY:
 			continue
 		var face: Dictionary = faces[face_name]
+		# A present null texture explicitly disables this face in Blockbench;
+		# a missing texture key retains the default-material fallback.
+		if face.has("texture") and face["texture"] == null:
+			continue
 		var mat: Tex
 		var key = face.get("texture", null)
 		match key:
@@ -471,7 +480,8 @@ func _build_cube_mesh(ctx: Ctx, el: Dictionary, origin: Vector3, mesh_name: Stri
 			rect = box_rects.get(face_name, [0, 0, 0, 0])
 		var uvs := _face_uvs(rect, int(face.get("rotation", 0)), mat.uv_size)
 		var pts: Array = corners[face_name]
-		_add_quad(_get_surface(surfaces, key), pts, uvs, FACE_NORMALS[face_name], origin, ctx.scale)
+		var surface_key: int = DEFAULT_MATERIAL if key == null or key is bool else str(key).to_int()
+		_add_quad(_get_surface(surfaces, surface_key), pts, uvs, FACE_NORMALS[face_name], origin, ctx.scale)
 
 	return _commit(ctx, surfaces, mesh_name)
 
@@ -637,7 +647,7 @@ static func _commit(ctx: Ctx, surfaces: Dictionary, mesh_name: String) -> Import
 	keys.sort()
 	for key in keys:
 		var st: SurfaceTool = surfaces[key]
-		st.set_material(ctx.textures[key].material)
+		st.set_material(ctx.default_material.material if key == DEFAULT_MATERIAL else ctx.textures[key].material)
 		st.index()
 		st.commit(mesh)
 	return ImporterMesh.from_mesh(mesh)
