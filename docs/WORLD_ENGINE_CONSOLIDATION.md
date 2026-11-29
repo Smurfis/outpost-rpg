@@ -18,6 +18,12 @@ The playable expansion preview still uses its established 2D surface mesh and sa
 
 The newer Goblin village behaviour described in the 28 November development chat was not present in the verified source branch. The reported 17 buildings, 11 guards, two gatherers, seven loot caches and two stockpiles remain implementation requirements, not verified existing code.
 
+## Measured graphical baseline
+
+`tests/world_lab_capture.gd` rendered the existing Goblin city and a deterministic forest site at seed 64012, global X -7172 / Z -8228 with Godot 4.7.2 GL Compatibility. During a 49-chunk graphical load, the opt-in `OUTPOST_WORLD_PERF=1` panel observed frame intervals of 20.0 ms p50, 111.8 ms p95 and 148.5 ms worst; chunk mesh construction averaged 45.5 ms with a 61.1 ms maximum. The snapshot showed 53 draw calls and 4.5 MiB estimated terrain vertex data. These are **load-and-capture figures**, not a steady-state gameplay or Android benchmark. The synchronous surface preview remains the major measured hitch source. The graphical capture is a baseline; the new 3D sections are not yet displayed there.
+
+The preview at X 0 / Z 0 still starts over ocean. The original protected Outpost Island has not yet been mapped into the expansion generator. Do not claim starter-region preservation from this branch.
+
 ## Next implementation gates
 
 1. Connect the edit journal to the playable world after the 3D renderer becomes active. The save file format is tested independently and must not be silently applied to old Alpha saves.

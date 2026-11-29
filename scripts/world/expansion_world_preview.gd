@@ -3,6 +3,7 @@ extends Node3D
 const Data = preload("res://scripts/world/expansion_terrain_data.gd")
 const Builder = preload("res://scripts/world/expansion_chunk_mesh.gd")
 const Atlas = preload("res://scripts/world/expansion_atlas.gd")
+const Profiler = preload("res://scripts/world/world_lab_profiler.gd")
 const META := "expansion_world_context"
 const CITY_META := "expansion_city_context"
 const SCENE := "res://scenes/expansion_world_preview.tscn"
@@ -27,9 +28,15 @@ var target_site: Dictionary = {}
 var enter_button: Button
 var ready_printed := false
 var site_timer := 0.0
+var metrics_timer := 0.0
+var metrics: Label
+var metrics_enabled := false
+var profiler := Profiler.new()
+var chunk_memory_bytes := 0
 
 func _ready() -> void:
 	if OS.has_feature("android") or OS.get_cmdline_user_args().has("--lab-mobile"): radius = 2
+	metrics_enabled = OS.get_environment("OUTPOST_WORLD_PERF") == "1" or OS.get_cmdline_user_args().has("--world-perf")
 	if get_tree().has_meta(META):
 		var context: Dictionary = get_tree().get_meta(META)
 		get_tree().remove_meta(META)
@@ -87,6 +94,7 @@ func _schedule() -> void:
 	for key in chunks.keys():
 		if not wanted.has(key):
 			var instance: MeshInstance3D = chunks[key]["node"]
+			chunk_memory_bytes -= int(chunks[key].get("bytes", 0))
 			chunk_root.remove_child(instance)
 			instance.queue_free()
 			chunks.erase(key)
@@ -97,15 +105,19 @@ func _schedule() -> void:
 
 func _load_one() -> void:
 	if pending.is_empty(): return
+	var started := Time.get_ticks_usec()
 	var address: Array = pending.pop_front()
 	var cx: int = address[0]
 	var cz: int = address[1]
 	var instance := MeshInstance3D.new()
 	instance.mesh = builder.build(data,cx,cz)
+	profiler.chunk_built(Time.get_ticks_usec() - started)
 	instance.material_override = material
 	chunk_root.add_child(instance)
 	instance.position = Vector3(cx*Data.SIZE-origin_x,0,cz*Data.SIZE-origin_z)
-	chunks[data.chunk_key(cx,cz)] = {"node":instance,"cx":cx,"cz":cz}
+	var bytes: int = instance.mesh.surface_get_array_len(0) * 40
+	chunk_memory_bytes += bytes
+	chunks[data.chunk_key(cx,cz)] = {"node":instance,"cx":cx,"cz":cz,"bytes":bytes}
 	if not ready_printed:
 		ready_printed = true
 		print("EXPANSION WORLD READY")
@@ -116,6 +128,7 @@ func _rebase() -> void:
 	if absi(dx)<64 and absi(dz)<64: return
 	origin_x += dx
 	origin_z += dz
+	profiler.origin_shifts += 1
 	local_position -= Vector2(dx,dz)
 	for entry in chunks.values():
 		var node: MeshInstance3D = entry["node"]
@@ -127,6 +140,8 @@ func _jump(x: int,z: int) -> void:
 		chunk_root.remove_child(instance)
 		instance.queue_free()
 	chunks.clear()
+	chunk_memory_bytes = 0
+	profiler.teleports += 1
 	origin_x = clampi(x,-SAFE,SAFE)
 	origin_z = clampi(z,-SAFE,SAFE)
 	local_position = Vector2(0.5,0.5)
@@ -147,6 +162,7 @@ func _update_position() -> void:
 	status.text = "X %d  Z %d | %s | %s | chunks %d/%d\nSite: %s (%d blocks; atlas jump available)" % [world_x(),world_z(),sample["biome"],"sailing" if int(sample["height"])<Data.SEA else "exploring",chunks.size(),(radius*2+1)*(radius*2+1),target_site["architecture"] if target_site["available"] else "none",roundi(distance)]
 
 func _process(delta: float) -> void:
+	profiler.frame(delta)
 	_load_one()
 	var direction := held
 	if Input.is_physical_key_pressed(KEY_W): direction.y -= 1
@@ -167,6 +183,11 @@ func _process(delta: float) -> void:
 	if site_timer >= 0.1:
 		site_timer = 0.0
 		_update_position()
+	metrics_timer += delta
+	if metrics != null and metrics_timer >= 0.5:
+		metrics_timer = 0.0
+		var draw_calls := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		metrics.text = profiler.label(chunks.size(), pending.size(), chunk_memory_bytes, 0, draw_calls)
 
 func _button(parent: HBoxContainer,label_text: String,action: Callable) -> Button:
 	var button := Button.new()
@@ -206,6 +227,11 @@ func _ui() -> void:
 	_direction(movement,"A",Vector2(-1,0))
 	_direction(movement,"S",Vector2(0,1))
 	_direction(movement,"D",Vector2(1,0))
+	if metrics_enabled:
+		metrics = Label.new()
+		metrics.custom_minimum_size.x = 650.0
+		metrics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(metrics)
 
 func _open_atlas() -> void:
 	held = Vector2.ZERO
