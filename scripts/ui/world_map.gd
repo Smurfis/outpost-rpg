@@ -432,6 +432,24 @@ func _minimap_hit(point: Vector2) -> bool:
 	return point.distance_to(rect.get_center()) < minf(rect.size.x, rect.size.y) * 0.5 - 11.0
 
 func _minimap_destination(point: Vector2) -> Vector3:
+	if service.underground_active():
+		# Match the actual underground minimap's 14-unit radius and yaw.
+		var rect: Rect2=game.hud.minimap.get_global_rect()
+		var radius:=minf(rect.size.x,rect.size.y)*0.5-15.0
+		if radius<=0.0: return Vector3.INF
+		var delta: Vector2=(point-rect.get_center())*14.0/radius
+		var at: Vector3=game.hero.global_position
+		var offset:=delta.rotated(-game.camera_angle)
+		var xz:=Vector2(at.x,at.z)+offset
+		var best:=Vector3.INF
+		var score:=2.25
+		for p: Vector3i in service.underground_map.cells:
+			if service.underground_map.band(p.y)!=service.underground_map.band(floori(at.y+0.15)): continue
+			var distance:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
+			if distance<score:
+				score=distance
+				best=Vector3(p)+Vector3(0.5,0.0,0.5)
+		return best
 	# The same real orthographic viewport drives both the circular relief
 	# pixels and click-to-move coordinates: no flat-world approximation.
 	var mini: Control = game.hud.minimap
