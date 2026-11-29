@@ -102,6 +102,7 @@ func _physics_process(delta: float) -> void:
 		if hero.global_position.distance_to(feet)>SPAWN_DISTANCE: continue
 		if not bool(spawn_ready.call(feet)): continue
 		var choice := VISUAL.model_for_role(str(marker.role))
+		if choice == "siege-cyclops" and not terrain_impact.is_valid(): continue
 		if choice in ["wolf-rider","siege-cyclops"]:
 			var radius := 0.9 if choice == "siege-cyclops" else 0.65
 			var height := 3.6 if choice == "siege-cyclops" else 2.0
