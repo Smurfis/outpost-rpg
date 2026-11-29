@@ -45,6 +45,14 @@ jobs:
           run_test continental_progress 'CONTINENTAL PROGRESS RESULT: 0 failures'
           run_test outpost_continental_live 'CONTINENTAL HARVEST RELOAD RESULT: 0 failures'
           run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
+          export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=0
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          export OUTPOST_LOD_VEGETATION=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          export OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
