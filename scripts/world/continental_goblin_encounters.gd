@@ -1,0 +1,112 @@
+extends Node3D
+## Owns the Skeletal City occupation encounter. Uses only published
+## physical sections, one shared retention union, and existing RPG rewards.
+const POP=preload("res://scripts/world/goblin_city_combat_population.gd")
+const DATA=preload("res://scripts/world/expansion_terrain_data.gd")
+const STORE=preload("res://scripts/world/voxel_section_store.gd")
+const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
+var world
+var game: Node
+var thread:=Thread.new()
+var started:=false
+var rows: Array=[]
+var population: Node3D
+var nav:=NAV.new()
+
+func setup(owner,owner_game: Node) -> void:
+	world=owner
+	game=owner_game
+
+func _prepare(seed_value: int) -> Array:
+	var source:=DATA.new(seed_value,DATA.UNDERGROUND_PROFILE)
+	if not source.underground_site.build(seed_value,func(x: int,z: int)->int:return int(source.column(x,z).height)): return []
+	return source.underground_site.plan.encounters
+
+func tick() -> void:
+	if not world.active_overworld() or world.pending_teleport.is_finite() or not is_instance_valid(game.hero):
+		suspend()
+		return
+	var at: Vector3=game.hero.global_position
+	if not world.is_underground(at):
+		suspend()
+		return
+	if not started:
+		started=true
+		if thread.start(_prepare.bind(world.source.geography.world_seed))!=OK: return
+	if thread.is_started() and not thread.is_alive(): rows=thread.wait_to_finish()
+	if rows.is_empty() or is_instance_valid(population): return
+	population=POP.new()
+	add_child(population)
+	if not population.configure("goblin",rows,Vector3.ZERO,game.hero,{
+		"register":_register,"unregister":_unregister,"admit":_admit,
+		"route":_route,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
+		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death
+	}):
+		population.queue_free()
+		population=null
+
+func _ready_cell(p: Vector3i) -> bool:
+	for q in [p+Vector3i.DOWN,p,p+Vector3i.UP]:
+		if not world.stream.is_physics_ready(STORE.section_of(q)): return false
+	return true
+
+func _spawn_ready(at: Vector3) -> bool:
+	if game.hero.global_position.distance_to(at)<3.0: return false
+	var p:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+	if not _ready_cell(p) or not nav.walkable(world.stream.streamer.world.voxels,p): return false
+	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP*0.5,1)
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return false
+	var capsule:=CapsuleShape3D.new()
+	capsule.radius=0.35
+	capsule.height=1.65
+	var query:=PhysicsShapeQueryParameters3D.new()
+	query.shape=capsule
+	query.transform=Transform3D(Basis.IDENTITY,at+Vector3.UP*0.85)
+	query.collision_mask=3
+	return get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func _register(body: CharacterBody3D,radius: float,height: float) -> bool:
+	if radius>0.40 or height>1.8: return false
+	return world.admit_npc(body,Vector3.ZERO)
+
+func _unregister(body: CharacterBody3D) -> void:
+	world.release_npc(body)
+
+func _admit(body: CharacterBody3D,motion: Vector3) -> bool:
+	return world.admit_npc(body,motion)
+
+func _route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
+	var a:=Vector3i(floori(body.global_position.x),floori(body.global_position.y+0.15),floori(body.global_position.z))
+	var b:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
+	return nav.route(world.stream.streamer.world.voxels,a,b,_ready_cell)
+
+func _segment_ready(a: Vector3,b: Vector3) -> bool:
+	var count:=maxi(1,ceili(a.distance_to(b)*2.0))
+	for i in range(count+1):
+		var at:=a.lerp(b,float(i)/count)
+		if not world.stream.is_physics_ready(STORE.section_of(Vector3i(at.floor()))): return false
+	return true
+
+func _restore(id: String) -> Dictionary:
+	return {"hp":game.natural_cave_encounters.get(id,32.0)} if game.natural_cave_encounters.has(id) else {}
+
+func _defeated(id: String) -> bool:
+	return game.natural_cave_encounters.has(id) and float(game.natural_cave_encounters[id])<=0.0
+
+func _retire(id: String,state: Dictionary) -> void:
+	if not _defeated(id): game.natural_cave_encounters[id]=maxf(0.0,float(state.hp))
+
+func _death(id: String) -> void:
+	if _defeated(id): return
+	game.natural_cave_encounters[id]=0.0
+	game.on_enemy_killed("goblin")
+
+func suspend() -> void:
+	if is_instance_valid(population):
+		population.shutdown()
+		population.queue_free()
+		population=null
+
+func _exit_tree() -> void:
+	if thread.is_started(): thread.wait_to_finish()
