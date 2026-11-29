@@ -6,6 +6,7 @@ const WORLD = preload("res://scripts/world/expansion_voxel_world.gd")
 const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
+const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
 const SITE = preload("res://scripts/world/continental_mountain_site.gd")
 var failures := 0
 
@@ -24,6 +25,27 @@ func _ready_section(stream: Node,section: Vector3i) -> bool:
 	return false
 
 func _run() -> void:
+	# Solid interior rock has no physical internal top face, but the
+	# presentation slice must generate one without altering its occupancy.
+	var cap_store:=STORE.new()
+	cap_store.set_generated_uniform(Vector3i.ZERO,3)
+	cap_store.set_generated_uniform(Vector3i.UP,3)
+	var floors:=PackedInt32Array()
+	floors.resize(256)
+	for z in 16:
+		for x in 16: floors[z*16+x]=2 if x<8 else 5
+	cap_store.city_floors["0:0:0"]=floors
+	var cap_data:=MESHER.new().build_data_xyz(cap_store,0,0,0,true)
+	var physical_data:=MESHER.new().build_data_xyz(cap_store,0,0,0)
+	var low:=false
+	var high:=false
+	for quad in cap_data.quads:
+		if quad[0].x==2 and quad[0].y==3: low=true
+		if quad[0].x==2 and quad[0].y==6: high=true
+	check(low and high,"Capped visual did not expose both local floor elevations")
+	for quad in physical_data.quads:
+		check(quad[0].x!=2,"Physical mesh acquired a false cut face")
+	check(cap_store.voxel_at(Vector3i(4,7,4))==3,"Visual cap modified physical occupancy")
 	var world := WORLD.new(64012,DATA.UNDERGROUND_PROFILE)
 	var source := world.terrain
 	var old := DATA.new(64012,DATA.OUTPOST_PROFILE)

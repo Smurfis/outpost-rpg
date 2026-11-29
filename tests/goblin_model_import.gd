@@ -1,5 +1,6 @@
 extends SceneTree
 
+const BATCH=preload("res://scripts/world/goblin_rigid_skin_batch.gd")
 const EXPECTED := {
 	"goblin-king": ["idle", "walk", "run", "attack", "command", "hurt", "death"],
 	"goblin-grunt": ["idle", "walk", "run", "attack", "taunt", "hurt", "death"],
@@ -49,6 +50,27 @@ func _run() -> void:
 						push_error("Broken animation binding: %s/%s %s" % [id,clip,track_path])
 						failures += 1
 			print("MODEL ", id, " meshes=", found.meshes, " clips=", player.get_animation_list())
+		root.add_child(node)
+		var batch:=BATCH.new()
+		if not batch.configure(node,id):
+			push_error("Rigid render batch rejected "+id)
+			failures+=1
+			batch.free()
+		else:
+			var count:=batch.output.mesh.get_surface_count()
+			if count>=found.meshes or batch.parts.size()!=found.meshes:
+				push_error("No real draw reduction or missing parts "+id)
+				failures+=1
+			var player: AnimationPlayer=found.players[0]
+			player.play("walk")
+			player.advance(0.25)
+			batch.sync_pose()
+			for i in batch.parts.size():
+				var expected:=node.global_transform.affine_inverse()*batch.parts[i].global_transform
+				if batch.parts[i].layers!=0 or not batch.skeleton.get_bone_pose(i).origin.is_equal_approx(expected.origin):
+					push_error("Animated pose mismatch "+id)
+					failures+=1
+			print("GOBLIN RENDER BATCH ",id," ",found.meshes," parts -> ",count," surfaces")
 		node.free()
 	print("GOBLIN IMPORT RESULT: %d failures" % failures)
 	quit(0 if failures == 0 else 1)

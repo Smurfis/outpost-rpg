@@ -2,6 +2,7 @@ extends CharacterBody3D
 ## Physical Goblin actor. The world owner must supply one shared admission
 ## callback covering player and all active NPCs. No private section retention.
 ## No movement, targeting or healing before admission. Owner owns persistence.
+const RENDER_BATCH=preload("res://scripts/world/goblin_rigid_skin_batch.gd")
 const VISUAL = preload("res://scripts/world/goblin_city_visual.gd")
 const STEP = preload("res://scripts/world/voxel_step.gd")
 const AURA = preload("res://scripts/world/goblin_healing_aura.gd")
@@ -34,6 +35,7 @@ var melee_damage := 8.0
 var attack_kind := "melee"
 var visual: Node3D
 var animation: AnimationPlayer
+var render_batch: RENDER_BATCH
 var aura: Node3D
 var cooldown := 0.0
 var windup := -1.0
@@ -140,6 +142,10 @@ func activate() -> bool:
 	add_to_group("goblin_allies")
 	add_to_group("map_creatures")
 	animation.play("idle")
+	if OS.get_environment("OUTPOST_GOBLIN_BATCH")!="0":
+		var candidate:=RENDER_BATCH.new()
+		if candidate.configure(visual,model_id): render_batch=candidate
+		else: candidate.free()
 	if model_id == "goblin-drummer":
 		aura = AURA.new()
 		aura.setup(self)

@@ -33,6 +33,15 @@ static func execute(game: Node, raw: String) -> String:
 				report+=" | sections %d / pending %d" % [world.stream.visible_sections.size(),world.stream.pending_meshes.size()]
 				if is_instance_valid(world.encounters):
 					report+=" | NPC searches %d / peak %.2fms" % [world.encounters.route_searches,float(world.encounters.route_peak_usec)/1000.0]
+					if is_instance_valid(world.encounters.population):
+						var actors: Dictionary=world.encounters.population.actors
+						var batched:=0
+						var surfaces:=0
+						for actor in actors.values():
+							if is_instance_valid(actor.render_batch):
+								batched+=1
+								surfaces+=actor.render_batch.output.mesh.get_surface_count()
+						report+=" | actors %d / batched %d / surfaces %d" % [actors.size(),batched,surfaces]
 			return report
 		".where", ".pos":
 			var p: Vector3 = game.hero.global_position
