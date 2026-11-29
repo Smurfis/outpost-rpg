@@ -38,6 +38,7 @@ var _surface_cache: Dictionary={}
 var _cutaway_floor:=0.0
 var _cutaway_focus:=Vector2.ZERO
 var _cutaway_direction:=Vector2(0,1)
+var city_view_active:=false
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
@@ -94,9 +95,22 @@ func underground_region(at: Vector3) -> bool:
 func is_underground(at: Vector3) -> bool:
 	return initialized and active_overworld() and underground_region(at) and at.y<surface_y_at(at.x,at.z)-3.0
 
+func city_floor_at(at: Vector3) -> float:
+	var store: STORE=stream.streamer.world.voxels
+	var x:=floori(at.x)
+	var z:=floori(at.z)
+	var sy:=floori(at.y)>>4
+	for y in [sy,sy-1,sy+1]:
+		var floors: PackedInt32Array=store.city_floors.get(STORE.section_key(x>>4,y,z>>4),PackedInt32Array())
+		if not floors.is_empty(): return float(floors[(z&15)*16+(x&15)])
+	return INF
+
 func update_cutaway(at: Vector3) -> bool:
 	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
 	var enabled:=is_underground(at)
+	var floor_height:=city_floor_at(at) if enabled else INF
+	city_view_active=enabled and is_finite(floor_height) and at.y>=floor_height-1.5 and at.y<=floor_height+3.0
+	stream.publisher.set_city_view(city_view_active)
 	var material: ShaderMaterial=stream.publisher.material
 	material.set_shader_parameter("underground_cutaway",enabled)
 	if enabled:
@@ -109,8 +123,11 @@ func update_cutaway(at: Vector3) -> bool:
 	return enabled
 
 ## Match shader visibility; keep physical collision independent.
-func cutaway_hides_hit(point: Vector3) -> bool:
+func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
 	if not is_underground(game.hero.global_position): return false
+	if city_view_active:
+		var floor_height:=city_floor_at(point-normal*0.025)
+		if is_finite(floor_height): return point.y>floor_height+2.001
 	if point.y>_cutaway_floor+1.45: return true
 	var offset:=Vector2(point.x,point.z)-_cutaway_focus
 	var ahead:=offset.dot(_cutaway_direction)

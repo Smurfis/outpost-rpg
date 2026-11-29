@@ -324,6 +324,7 @@ func _physics_process(_delta: float) -> void:
 		for q in required:
 			var neighbour := STORE.section_key(q.x,q.y,q.z)
 			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
+			if streamer.world.voxels.city_floors.has(neighbour): snapshot.city_floors[neighbour]=streamer.world.voxels.city_floors[neighbour]
 			if streamer.world.voxels.edits.has(neighbour):
 				snapshot.edits[neighbour] = streamer.world.voxels.edits[neighbour].duplicate(true)
 			if streamer.world.voxels.temporary_air.has(neighbour):
@@ -357,6 +358,9 @@ func _mesh_work() -> void:
 		mesh_mutex.unlock()
 		var started := Time.get_ticks_usec()
 		var data := mesher.build_data(job.store,job.section)
+		var section: Vector3i=job.section
+		if job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
+			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true)
 		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started}
 		mesh_mutex.lock()
 		mesh_result = result

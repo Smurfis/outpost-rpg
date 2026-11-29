@@ -9,6 +9,20 @@ var residents: Dictionary = {}
 var retained: Dictionary = {}
 var material: Material
 var architecture := ""
+var city_view_active:=false
+var city_material: Material
+
+func set_city_view(enabled: bool) -> void:
+	if city_view_active==enabled: return
+	city_view_active=enabled
+	for node: Node3D in residents.values(): _apply_view(node)
+
+func _apply_view(node: Node3D) -> void:
+	if not node.has_meta("has_city_view"): return
+	var ordinary:=node.get_node_or_null("PhysicalVisual") as MeshInstance3D
+	var sliced:=node.get_node_or_null("CityVisual") as MeshInstance3D
+	if ordinary!=null: ordinary.visible=not city_view_active
+	if sliced!=null: sliced.visible=city_view_active
 
 func set_revision(key: String, revision: int) -> void:
 	revisions[key] = revision
@@ -66,6 +80,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	replacement.position = Vector3(int(section[0])*STORE.SIZE-origin.x,int(section[1])*STORE.SIZE-origin.y,int(section[2])*STORE.SIZE-origin.z)
 	if mesh != null:
 		var visual := MeshInstance3D.new()
+		visual.name="PhysicalVisual"
 		visual.mesh = mesh
 		visual.material_override = material
 		replacement.add_child(visual)
@@ -77,6 +92,21 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 		collider.shape = shape
 		body.add_child(collider)
 		replacement.add_child(body)
+	if data.has("city_view"):
+		replacement.set_meta("has_city_view",true)
+		var sliced_mesh: ArrayMesh=mesher.publish_mesh(data.city_view,architecture)
+		if sliced_mesh!=null:
+			if city_material==null:
+				# No global-Y fragment clip on the capped city mesh.
+				city_material=material.duplicate()
+				if city_material is ShaderMaterial: city_material.set_shader_parameter("underground_cutaway",false)
+			var sliced:=MeshInstance3D.new()
+			sliced.name="CityVisual"
+			sliced.mesh=sliced_mesh
+			sliced.material_override=city_material
+			sliced.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			replacement.add_child(sliced)
+		_apply_view(replacement)
 	return {"key":key,"revision":revision,"node":replacement}
 
 ## An occupied section is retained until its owner explicitly releases it.

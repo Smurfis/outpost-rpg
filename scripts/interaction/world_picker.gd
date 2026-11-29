@@ -128,7 +128,7 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 		# A hidden foreground dungeon wall remains solid for movement; only
 		# the viewing ray may continue through that specific wall body.
 		var hit_body: Variant = hit.get("collider")
-		if sliced and hit_body is CollisionObject3D and hit_body.get_meta("physical_voxel_section",false) and mainland.cutaway_hides_hit(Vector3(hit.position)):
+		if sliced and hit_body is CollisionObject3D and hit_body.get_meta("physical_voxel_section",false) and mainland.cutaway_hides_hit(Vector3(hit.position),Vector3(hit.normal)):
 			origin=Vector3(hit.position)+direction*0.025
 			continue
 		if hit_body is CollisionObject3D and (hit_body.get_meta("dungeon_cutaway_hidden", false) or hit_body.get_meta("building_cutaway_hidden", false)):
