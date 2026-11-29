@@ -7,6 +7,8 @@ const Edits = preload("res://scripts/world/city_lab_edits.gd")
 const Dungeon = preload("res://scripts/world/city_lab_dungeon_connectors.gd")
 const Pack = preload("res://scripts/world/city_lab_dungeon_pack.gd")
 const Site = preload("res://scripts/world/city_lab_site.gd")
+const Inhabitants = preload("res://scripts/world/city_inhabitants.gd")
+const PopulationMarkers = preload("res://scripts/world/city_population_markers.gd")
 var pack_codec := Pack.new()
 var module_name: LineEdit
 var loop_density: SpinBox
@@ -40,6 +42,11 @@ var angle := 0.75
 var zoom := 44.0
 var material := preload("res://scripts/world/voxel_block_material.gd").create()
 var city_ready := false
+var inhabitants: RefCounted
+var inhabitant_root: Node3D
+var inhabitant_save_path := ""
+var inhabitant_save_safe := false
+var inhabitant_save_timer := 0.0
 var mobile_preview := false
 var build_started_ms: int = 0
 
@@ -311,6 +318,7 @@ func _enter_keep_dungeon() -> void:
 		edit_status.text = "Walk to the keep, then select Enter keep dungeon again"
 		return
 	if unsaved and not _save(): return
+	if inhabitant_save_safe and not _save_inhabitants(): return
 	var context := Site.new().context(seed_value,region_x,region_z)
 	context["architecture"] = regional_architecture
 	get_tree().set_meta(Site.META,context)
@@ -318,6 +326,7 @@ func _enter_keep_dungeon() -> void:
 
 func _open_dungeon() -> void:
 	if unsaved and not _save(): return
+	if inhabitant_save_safe and not _save_inhabitants(): return
 	get_tree().change_scene_to_file("res://scenes/city_lab_dungeon_preview.tscn")
 
 func _tool(parent: HBoxContainer, label: String, action: Callable) -> void:
@@ -402,12 +411,14 @@ func _refresh_after_edit(patch: Dictionary) -> void:
 					if plan.blocks.has(p): cells.append(p)
 		_render_section(key,cells)
 	_rebuild_grid()
+	_refresh_inhabitants()
 	edit_status.text = "Edit applied: %d overlay blocks, %d dirty sections; save world" % [edits.changes.size(),dirty.size()]
 
 func _save() -> bool:
 	if not city_ready: return false
 	var ok := edits.write_json(edits.filename(seed_value,region_x,region_z),edits.encode(seed_value,region_x,region_z))
 	if ok: unsaved = false
+	if ok and inhabitants != null: ok = _save_inhabitants()
 	edit_status.text = "City edits saved" if ok else "Save failed; edits remain in memory"
 	return ok
 
@@ -446,6 +457,7 @@ func _reload() -> void:
 	_build()
 
 func _build() -> void:
+	if city_ready and inhabitants != null: _save_inhabitants()
 	build_started_ms = Time.get_ticks_msec()
 	city_ready = false
 	unsaved = false
@@ -475,14 +487,45 @@ func _build() -> void:
 		face_count += int(result["exposed"])
 		quad_count += result["quads"].size()
 	_rebuild_grid()
+	inhabitant_save_path = edits.filename(seed_value,region_x,region_z).trim_suffix(".json")+"_inhabitants.json"
+	_spawn_inhabitants()
 	player.position = _standing(plan.start)
 	_update_camera()
-	status.text = "%s CITY LAB | %d | Region %d,%d | %d lots | %d BSP rooms | %d meshes | %d/%d quads" % [regional_architecture.capitalize(),seed_value,region_x,region_z,plan.districts.size(),plan.rooms.size(),city.get_child_count(),quad_count,face_count]
+	status.text = "%s CITY LAB | %d | Region %d,%d | %d lots | %d BSP rooms | %d meshes | %d/%d quads" % [regional_architecture.capitalize(),seed_value,region_x,region_z,plan.districts.size(),plan.rooms.size(),meshes.size(),quad_count,face_count]
 
 	city_ready = true
 	if mobile_preview:
-		status.text = "%s CITY LAB | Seed %d | %d meshes | %d ms build" % [regional_architecture.capitalize(),seed_value,city.get_child_count(),Time.get_ticks_msec()-build_started_ms]
+		status.text = "%s CITY LAB | Seed %d | %d meshes | %d ms build" % [regional_architecture.capitalize(),seed_value,meshes.size(),Time.get_ticks_msec()-build_started_ms]
 	print("CITY LAB READY: ",status.text)
+
+func _spawn_inhabitants(saved: Variant = null) -> void:
+	if is_instance_valid(inhabitant_root):
+		inhabitant_root.queue_free()
+	inhabitant_root = Node3D.new()
+	inhabitant_root.name = "Inhabitants"
+	city.add_child(inhabitant_root)
+	inhabitants = Inhabitants.new()
+	var identity := edits._identity(seed_value,region_x,region_z)
+	if saved == null and FileAccess.file_exists(inhabitant_save_path):
+		saved = edits.read_json(inhabitant_save_path)
+		if saved == null:
+			inhabitant_save_safe = false
+			push_warning("Invalid inhabitant save; preserved without overwrite")
+			return
+	inhabitant_save_safe = inhabitants.configure(plan,inhabitant_root,grid,identity,saved)
+	if not inhabitant_save_safe:
+		push_warning("Inhabitant save does not match city; preserved without overwrite")
+
+func _refresh_inhabitants() -> void:
+	# Edits may change reachable positions; stop using stale paths. Preserve the
+	# previous saved record if the new marker set no longer matches it.
+	var saved: Variant = inhabitants.encode() if inhabitants != null and inhabitant_save_safe else null
+	plan.population_markers = PopulationMarkers.new().build(plan)
+	_spawn_inhabitants(saved)
+
+func _save_inhabitants() -> bool:
+	if not inhabitant_save_safe or inhabitants == null: return false
+	return edits.write_json(inhabitant_save_path,inhabitants.encode())
 
 func _render_section(key: Vector3i, cells: Array) -> Dictionary:
 	if meshes.has(key):
@@ -570,6 +613,12 @@ func _update_camera() -> void:
 
 func _process(delta: float) -> void:
 	if player == null or camera == null: return
+	if city_ready and inhabitants != null and inhabitant_save_safe:
+		inhabitants.update(delta)
+		inhabitant_save_timer += delta
+		if inhabitant_save_timer >= 10.0:
+			inhabitant_save_timer = 0.0
+			if not _save_inhabitants(): push_warning("Could not save city inhabitants")
 	if city_ready and not path.is_empty():
 		var target := _standing(path[0])
 		player.position = player.position.move_toward(target,8.0*delta)
@@ -580,12 +629,15 @@ func _process(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if city_ready and inhabitant_save_safe: _save_inhabitants()
 		if not unsaved or _save(): get_tree().quit()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		if city_ready and inhabitant_save_safe: _save_inhabitants()
 		if unsaved: _save()
 
 func _open_expansion_world() -> void:
 	if unsaved and not _save(): return
+	if inhabitant_save_safe and not _save_inhabitants(): return
 	if not get_tree().has_meta("expansion_world_context"):
 		get_tree().set_meta("expansion_world_context",{"seed":seed_value,"x":region_x*88+44,"z":region_z*88+44})
 	get_tree().change_scene_to_file("res://scenes/expansion_world_preview.tscn")
