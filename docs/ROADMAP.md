@@ -14,6 +14,7 @@
 - [ ] Finish the City Builder and purposeful procedural architecture, including accessible interiors, roads and semantic population markers.
   The city preview now has route-following placeholder inhabitants with separate persisted progress; physical NPC collision and full settlement simulation remain open.
 - [ ] Connect section-backed terrain rendering, physical collision, picking and navigation, then persistent world modification.
+  A tested mesh/collider publication boundary and unloaded-space-safe voxel path search exist; neither is connected to the playable streamer or actor controllers yet.
 - [ ] Integrate the preserved Goblin faction work once settlement and voxel foundations are ready.
 - [ ] Deliver an isolated playable Outpost world prototype and validate it graphically; see [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md).
 
