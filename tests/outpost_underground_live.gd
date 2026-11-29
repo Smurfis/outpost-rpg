@@ -20,8 +20,10 @@ func _wait(predicate: Callable,seconds: float) -> bool:
 	return false
 
 func _run() -> void:
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	OS.set_environment("OUTPOST_CONTINENTAL_WORLD","1")
 	OS.set_environment("OUTPOST_UNDERGROUND_CITY","1")
+	OS.set_environment("OUTPOST_GOBLIN_ENCOUNTERS","0")
 	OS.set_environment("OUTPOST_PLAYABLE_WORLD","0")
 	var game: Node=(load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(game)
