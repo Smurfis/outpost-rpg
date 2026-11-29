@@ -1,5 +1,11 @@
 # World development TODO
 
+## 29 November 2026 — LOD continuity and cache increment
+
+- Isolated LOD branch adds 32-entry mesh LRU, caller-supplied harvested-tree suppression snapshot, optional natural physical edge curtains, depth-tinted opaque water and opt-in proxy haze shader. Added continuity/harvest fixtures and a standalone CPU profiling workload. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md) for exact contract and bounds.
+- Independent Python winding/LRU/budget checks passed; Godot executable absent, direct git DNS unavailable, so all Godot tests, shader compilation, actual profiling and desktop/Android acceptance remain open. No shared scripts changed. Integration owner must connect authoritative ecology history/ready columns and calibrate visuals; no merges.
+
+
 ## 29 November 2026 — LOD woodland and profiling increment
 
 - Added optional v2 distant tree silhouettes from the existing ecology plan; stable candidate ranking, exact X/Z, species and size, rendered-height grounding, bounded geometry (eight trees/tile) and one terrain surface per tile. Added controller CPU build telemetry and `tests/distant_terrain_lod_trees.gd`. Default is terrain-only. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md).
