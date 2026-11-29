@@ -490,7 +490,7 @@ func _minimap_destination(point: Vector2) -> Vector3:
 		var xz:=Vector2(at.x,at.z)+offset
 		var best:=Vector3.INF
 		var score:=2.25
-		for p: Vector3i in service.underground_map.cells:
+		for p: Vector3i in service.underground_map.display_cells():
 			if service.underground_map.band(p.y)!=service.underground_map.band(floori(at.y+0.15)): continue
 			var distance:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
 			if distance<score:
