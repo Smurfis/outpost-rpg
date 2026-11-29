@@ -10,7 +10,7 @@ const DEFINITIONS := {
 	"goblin-archer": [26.0, 1.8, 9.0, 7.0, "arrow"],
 	"goblin-shaman": [28.0, 1.6, 8.0, 8.0, "magic"],
 	"goblin-drummer": [34.0, 1.5, 1.7, 5.0, "melee"],
-	"goblin-bomber": [26.0, 1.8, 1.7, 6.0, "melee"],
+	"goblin-bomber": [26.0, 1.8, 1.7, 6.0, "melee"], # temporary basic attack, bomb deferred
 }
 var spawn_id := ""
 var model_id := ""
@@ -120,10 +120,16 @@ func _physics_process(delta: float) -> void:
 	# No independent actor retention. If the owner cannot guarantee readiness,
 	# pause all movement and combat (including an in-flight windup).
 	if not bool(admission.call(self,Vector3.ZERO)):
+		if is_instance_valid(aura):
+			aura.set_physics_process(false)
+			aura.visible = false
 		velocity = Vector3.ZERO
 		windup = -1.0
 		_play("idle")
 		return
+	if is_instance_valid(aura):
+		aura.set_physics_process(true)
+		aura.visible = true
 	cooldown = maxf(0.0,cooldown-delta)
 	var offset := hero.global_position-global_position
 	var distance := Vector2(offset.x,offset.z).length()
@@ -156,7 +162,9 @@ func _physics_process(delta: float) -> void:
 		if candidate is Array:
 			for cell in candidate:
 				if cell is Vector3i: route.append(cell)
-		if not route.is_empty(): route.pop_front()
+		if not route.is_empty():
+			var first := route[0]
+			if Vector2(first.x+0.5-global_position.x,first.z+0.5-global_position.z).length()<0.25: route.pop_front()
 	if not within and not route.is_empty():
 		var cell := route[0]
 		var next := Vector3(cell.x+0.5,cell.y,cell.z+0.5)
