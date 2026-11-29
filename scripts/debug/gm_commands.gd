@@ -15,7 +15,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -26,6 +26,14 @@ static func execute(game: Node, raw: String) -> String:
 				return island.mine_auto.status(island, game)
 			island.call_deferred("run_mine_command", words[1])
 			return "Checking mine."
+		".perf":
+			var report: String="FPS %d | process %.2fms | physics %.2fms | draw calls %d" % [Engine.get_frames_per_second(),Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
+			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+			if is_instance_valid(world) and world.initialized:
+				report+=" | sections %d / pending %d" % [world.stream.visible_sections.size(),world.stream.pending_meshes.size()]
+				if is_instance_valid(world.encounters):
+					report+=" | NPC searches %d / peak %.2fms" % [world.encounters.route_searches,float(world.encounters.route_peak_usec)/1000.0]
+			return report
 		".where", ".pos":
 			var p: Vector3 = game.hero.global_position
 			return "Position: X %.1f  Y %.1f  Z %.1f" % [p.x, p.y, p.z]

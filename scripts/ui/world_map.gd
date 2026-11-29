@@ -330,6 +330,8 @@ func _process(delta: float) -> void:
 	game.hud.map_expand_button.visible = game.hud.minimap.visible
 	game.hud.map_expand_button.disabled = game.hero.in_combat
 	if service.underground_active():
+		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		if is_open() and not underground_panel.visible:
 			underground_panel.show()
 			underground_view.follow_player()

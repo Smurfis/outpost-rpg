@@ -44,6 +44,13 @@ func _process(delta: float) -> void:
 		_sample_angle = float(game.get("camera_angle"))
 		queue_redraw()
 		return
+	if is_instance_valid(game.map_service) and game.map_service.underground_active():
+		_clock+=delta
+		if _clock>=0.1:
+			_clock=0.0
+			_sample_angle=float(game.camera_angle)
+			queue_redraw()
+		return
 	if bool(game.get("diorama_map_enabled")) and game.world_map != null:
 		_sample_angle = game.camera_angle
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

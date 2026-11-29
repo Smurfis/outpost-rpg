@@ -65,6 +65,19 @@ func _run() -> void:
 	check(lowest<5.0,"Player did not descend into city")
 	check(world.update_cutaway(hero.global_position),"Underground cutaway not enabled")
 	check(bool(world.stream.publisher.material.get_shader_parameter("underground_cutaway")),"Visual shader cutaway disabled")
+	var previous_yaw: float=game.camera_angle
+	var foot:=floorf(hero.global_position.y+0.15)
+	var origin:=Vector3(hero.global_position.x,foot,hero.global_position.z)
+	for angle: float in [0.0,PI*0.5,PI,PI*1.5]:
+		game.camera_angle=angle
+		world.update_cutaway(hero.global_position)
+		var direction:=Vector3(sin(angle),0,cos(angle))
+		check(world.cutaway_hides_hit(origin+direction+Vector3.UP*0.8),"Foreground wall not clipped at yaw "+str(angle))
+		check(not world.cutaway_hides_hit(origin-direction+Vector3.UP*0.8),"Rear wall lost at yaw "+str(angle))
+		check(not world.cutaway_hides_hit(origin+direction),"Walkable floor hidden")
+		check(world.cutaway_hides_hit(origin+Vector3.UP*4.0),"Roof not clipped")
+	game.camera_angle=previous_yaw
+	world.update_cutaway(hero.global_position)
 	game.map_service.observe_player()
 	var data: Variant=game.map_service.underground_map
 	check(data.floors().size()>=4,"Walkthrough did not discover independent floors")
