@@ -7,6 +7,7 @@ const VOLUME := SIZE * SIZE * SIZE
 const AIR := 0
 
 var generated: Dictionary = {} # Exact "sx:sy:sz" -> uniform or PackedByteArray.
+var temporary_air: Dictionary = {} # Section -> sparse removed indices; never serialized.
 var edits: Dictionary = {} # Exact section key -> sparse linear-index palette IDs.
 var dirty: Dictionary = {} # Exact section keys needing mesh/collision refresh.
 
@@ -73,9 +74,28 @@ func voxel_at(block: Vector3i) -> int:
 func voxel_at_xyz(x: int, y: int, z: int) -> int:
 	var key := section_key_at(x, y, z)
 	var index := local_index_xyz(x, y, z)
+	if temporary_air.has(key) and temporary_air[key].has(index): return AIR
+	return base_at_xyz(x,y,z)
+
+func base_at_xyz(x: int,y: int,z: int) -> int:
+	var key := section_key_at(x,y,z)
+	var index := local_index_xyz(x,y,z)
 	if edits.has(key) and (edits[key] as Dictionary).has(index):
 		return int((edits[key] as Dictionary)[index])
 	return generated_at_xyz(x, y, z)
+
+func has_temporary(block: Vector3i) -> bool:
+	return temporary_air.get(section_key_at(block.x,block.y,block.z),{}).has(local_index(block))
+
+func set_temporary(block: Vector3i,remove: bool) -> void:
+	var key:=section_key_at(block.x,block.y,block.z)
+	var index:=local_index(block)
+	var row: Dictionary=temporary_air.get(key,{})
+	if remove: row[index]=true
+	else: row.erase(index)
+	if row.is_empty(): temporary_air.erase(key)
+	else: temporary_air[key]=row
+	_mark_block_and_boundary(block.x,block.y,block.z)
 
 func set_edit(block: Vector3i, material_id: int) -> bool:
 	return set_edit_xyz(block.x, block.y, block.z, material_id)
