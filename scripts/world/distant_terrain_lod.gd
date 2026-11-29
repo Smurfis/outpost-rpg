@@ -92,8 +92,9 @@ func _replan(center: Vector2i, excluded: Dictionary) -> void:
 ## column that must not contain a base-terrain proxy. X/Z section coordinates,
 ## not world positions. No dependency on the shared streamer implementation.
 ## A single tile may be built/replaced per call; no background jobs survive
-## a teleport, reseed or inactive overworld.
-func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true) -> void:
+## a teleport, reseed or inactive overworld. Set build_tile=false during
+## expensive physical publication: exclusions still take effect immediately.
+func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true) -> void:
 	if not active or _source == null or not focus.is_finite() or focus.x < -HALF or focus.x >= HALF or focus.z < -HALF or focus.z >= HALF:
 		clear()
 		return
@@ -104,7 +105,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 			excluded[cell] = true
 	if center != _center or excluded != _excluded:
 		_replan(center, excluded)
-	if _pending.is_empty():
+	if not build_tile or _pending.is_empty():
 		return
 	var cell: Vector2i = _pending.pop_front()
 	var step: int = _wanted[cell]
