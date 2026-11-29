@@ -7,6 +7,7 @@ const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
 const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
+const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
@@ -19,6 +20,7 @@ var source: DATA
 var stream
 var ecology
 var encounters: ENCOUNTERS
+var craters: CRATERS
 var player_sections: Dictionary={}
 var npc_sections: Dictionary={}
 var initialized := false
@@ -45,6 +47,10 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		add_child(ecology)
 		ecology.configure(self,game)
 		if underground and OS.get_environment("OUTPOST_GOBLIN_ENCOUNTERS")!="0":
+			craters=CRATERS.new()
+			craters.name="TemporaryCyclopsCraters"
+			add_child(craters)
+			craters.setup(self,game)
 			encounters=ENCOUNTERS.new()
 			encounters.name="SkeletalCityEncounters"
 			add_child(encounters)
