@@ -89,6 +89,7 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			archipelago = ARCHIPELAGO.new()
 			add_child(archipelago)
 			archipelago.setup(world_seed)
+			map_world_half=archipelago.terrain.world_half()
 			_configure_island_ocean_mask()
 	else:
 		_make_cliff_rim()
@@ -702,6 +703,14 @@ func _configure_island_ocean_mask() -> void:
 			for z in range(maxi(-half, center.y - radius), mini(half, center.y + radius + 1)):
 				if archipelago.terrain.height_at(x, z) > SEA_LEVEL:
 					mask.set_pixel(x + half, z + half, Color.WHITE)
+	var frontier = archipelago.terrain.frontier
+	if frontier!=null:
+		for region in frontier.REGIONS:
+			var c: Vector2i=region["center"]
+			var radius: int=ceili(float(region["radius"])+30.0)
+			for x in range(maxi(-half,c.x-radius),mini(half,c.x+radius+1)):
+				for z in range(maxi(-half,c.y-radius),mini(half,c.y+radius+1)):
+					if frontier.dry_mask_at(x,z): mask.set_pixel(x+half,z+half,Color.WHITE)
 	_island_ocean_mask = ImageTexture.create_from_image(mask)
 	var water := _water_material()
 	water.set_shader_parameter("island_land_mask", _island_ocean_mask)
@@ -816,7 +825,7 @@ func _update_water_horizon(point: Vector3) -> void:
 	# Only switch on near the true procedural coastline or out at sea.
 	# Camp begins around 90m inland; its distant invisible chunks stay dry.
 	# Private dungeons are outside the swimmable extent and remain isolated.
-	var in_ocean_world: bool = absf(point.x) < OCEAN_SWIM_HALF and absf(point.z) < OCEAN_SWIM_HALF
+	var in_ocean_world: bool = absf(point.x) < float(map_world_half) and absf(point.z) < float(map_world_half)
 	_distant_ocean.visible = in_ocean_world and _coast_margin(point.x, point.z) < OCEAN_HORIZON_MARGIN
 
 func _make_cliff_rim() -> void:
