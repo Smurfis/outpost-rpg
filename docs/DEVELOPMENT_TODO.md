@@ -1,5 +1,23 @@
 # World development TODO
 
+## 29 November 2026 — LOD continuity and cache increment
+
+- Isolated LOD branch adds 32-entry mesh LRU, caller-supplied harvested-tree suppression snapshot, optional natural physical edge curtains, depth-tinted opaque water and opt-in proxy haze shader. Added continuity/harvest fixtures and a standalone CPU profiling workload. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md) for exact contract and bounds.
+- Independent Python winding/LRU/budget checks passed; Godot executable absent, direct git DNS unavailable, so all Godot tests, shader compilation, actual profiling and desktop/Android acceptance remain open. No shared scripts changed. Integration owner must connect authoritative ecology history/ready columns and calibrate visuals; no merges.
+
+
+## 29 November 2026 — LOD woodland and profiling increment
+
+- Added optional v2 distant tree silhouettes from the existing ecology plan; stable candidate ranking, exact X/Z, species and size, rendered-height grounding, bounded geometry (eight trees/tile) and one terrain surface per tile. Added controller CPU build telemetry and `tests/distant_terrain_lod_trees.gd`. Default is terrain-only. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md).
+- Python mathematical geometry and budget checks passed. Godot runtime, visual continuity, desktop/Android profiling and harvested-tree visual history remain unverified/open. No shared gameplay or physical streamer changes; integration owner must opt in and preserve exclusions. No merges.
+
+
+## 29 November 2026 — isolated distant terrain LOD candidate
+
+- Parallel workstream: `feature/distant-terrain-lod`, based on `1bade34df8b564a9ca44628830aa1abec8879db9`. Added deterministic fine/coarse visual mesh tiles, bounded explicit-tick controller, physical column exclusions and allocation pause, plus `tests/distant_terrain_lod.gd`. No shared game, player, terrain generation, streaming or publication scripts changed. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md) for the integration contract and verification command.
+- Independent topology/planning cross-check passed; Godot parse, regression fixture, live integration, captures and performance remain unverified because the remote environment has no Godot installation. Integration owner must wire the controller behind an opt-in flag, preserve physical ownership, and inspect physical-to-proxy seams and Android cost. No release or integration merge performed.
+
+
 Read this register and [ROADMAP.md](ROADMAP.md) at the beginning of each development session and update them before ending. Technical baseline and measurements: [WORLD_ENGINE_CONSOLIDATION.md](WORLD_ENGINE_CONSOLIDATION.md).
 
 ## 29 November 2026 — bounded cross-section edit transactions
