@@ -277,6 +277,7 @@ static func _visibility_report(game: Node) -> String:
 		if all_open: open+=1
 		else: limited+=1
 	var records: Dictionary={}
+	var section_bounds: Dictionary={}
 	for key: String in publisher.residents:
 		var parts:=key.split(":")
 		if parts.size()!=3: continue
@@ -290,11 +291,21 @@ static func _visibility_report(game: Node) -> String:
 		elif not world.is_underground(game.hero.global_position) and not world.stream.pending_meshes.has(key):
 			record=node.get_meta("physical_visibility",{})
 		records[section]=record
+		section_bounds[section]=node.global_transform*AABB(Vector3.ZERO,Vector3(16,16,16))
 	var seeds: Array[Vector3i]=[]
 	var camera:=game.get_viewport().get_camera_3d()
 	if camera!=null:
 		var p:=camera.global_position
 		seeds.append(Vector3i(floori(p.x)>>4,floori(p.y)>>4,floori(p.z)>>4))
+		var extent:=game.get_viewport().get_visible_rect().size
+		var first:=camera.project_position(Vector2.ZERO,camera.near)
+		var near_bounds:=AABB(first,Vector3.ZERO)
+		for corner: Vector2 in [Vector2(extent.x,0),extent,Vector2(0,extent.y)]:
+			near_bounds=near_bounds.expand(camera.project_position(corner,camera.near))
+		for section: Vector3i in SECTION_GRAPH.seed_near_bounds(section_bounds,near_bounds):
+			if not seeds.has(section): seeds.append(section)
+	else:
+		for section: Vector3i in records: seeds.append(section)
 	var started:=Time.get_ticks_usec()
 	var graph:=SECTION_GRAPH.traverse(records,seeds)
 	var elapsed:=Time.get_ticks_usec()-started

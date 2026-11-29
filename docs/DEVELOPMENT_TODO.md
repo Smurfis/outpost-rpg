@@ -230,3 +230,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Added bounded section connectivity traversal and live .visibility candidate diagnostics, with boundary/camera seeds and unknown/budget fail-open. No live graph hiding pending orthographic camera/picking/shadow evidence.
 
 - Added standalone C++17 greedy meshing lab and exact GDScript-generated parity/benchmark fixtures, no live dependency or binary committed. GDExtension integration remains a hardware/profiling gate.
+
+- Automatic API and section graph CI passed; added orthographic near-plane seeds to graph diagnostics and invalid-camera fallback. Live graph hiding remains disabled. Latest CI pending.

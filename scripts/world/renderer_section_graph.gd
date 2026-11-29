@@ -58,3 +58,16 @@ static func _enqueue(p: Vector3i,face: int,queue: Array[Vector4i],seen: Dictiona
 	if seen.has(state): return
 	seen[state]=true
 	queue.append(state)
+
+## The near-plane AABB is deliberately larger than the actual rectangle.
+## Orthographic rays may begin in sections other than the camera's own.
+static func seed_near_bounds(section_bounds: Dictionary,near_bounds: AABB) -> Array[Vector3i]:
+	var result: Array[Vector3i]=[]
+	if not near_bounds.position.is_finite() or not near_bounds.size.is_finite():
+		for section: Vector3i in section_bounds: result.append(section)
+		return result
+	var padded:=near_bounds.grow(0.01)
+	for section: Vector3i in section_bounds:
+		var bounds: AABB=section_bounds[section]
+		if not bounds.position.is_finite() or not bounds.size.is_finite() or padded.intersects(bounds): result.append(section)
+	return result

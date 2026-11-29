@@ -34,5 +34,9 @@ func _run() -> void:
 	check(G.traverse(records,seeds,0).visible.size()==records.size(),"Budget fail open")
 	var malformed: Dictionary={"complete":true,"rows":PackedInt32Array([1,3,0,0,0,0])}
 	check(G.rows_for(malformed)==V.open_rows(),"Asymmetric mask fail open")
+	var bounds: Dictionary={Vector3i.ZERO:AABB(Vector3.ZERO,Vector3(16,16,16)),Vector3i.RIGHT:AABB(Vector3(16,0,0),Vector3(16,16,16)),Vector3i.LEFT:AABB(Vector3(-16,0,0),Vector3(16,16,16))}
+	var near:=G.seed_near_bounds(bounds,AABB(Vector3(8,4,4),Vector3(16,0,8)))
+	check(near.has(Vector3i.ZERO) and near.has(Vector3i.RIGHT) and not near.has(Vector3i.LEFT),"Orthographic near rectangle crosses sections")
+	check(G.seed_near_bounds(bounds,AABB(Vector3.INF,Vector3.ZERO)).size()==3,"Invalid near bounds fail open")
 	print("RENDERER GRAPH RESULT: %d failures" % failures)
 	quit(1 if failures else 0)
