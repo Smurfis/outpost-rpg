@@ -494,14 +494,14 @@ func _plan_quest_anchors(source) -> void:
 			var chunk := Vector2i(floori(float(best.x)/12.0),floori(float(best.y)/12.0))
 			var current := approach
 			var used: Dictionary = {best:true,approach:true}
-			if Vector2i(floori(float(approach.x)/12.0),floori(float(approach.y)/12.0))==chunk:
+			if Vector2i(floori(float(approach.x)/12.0),floori(float(approach.y)/12.0))==chunk and int(_heights[approach])==int(_heights[best]):
 				patrol.append(Vector3(best.x+0.5,float(_heights[best])+0.04,best.y+0.5))
 				patrol.append(Vector3(approach.x+0.5,float(_heights[approach])+0.04,approach.y+0.5))
 				for n in range(4):
 					var next := Vector2i.MAX
 					for d in DIRS:
 						var q := current+d
-						if used.has(q) or not roads.has(q) or absi(int(_heights[current])-int(_heights[q]))>1: continue
+						if used.has(q) or not roads.has(q) or int(_heights[current])!=int(_heights[q]): continue
 						if Vector2i(floori(float(q.x)/12.0),floori(float(q.y)/12.0))!=chunk: continue
 						next=q
 						break
