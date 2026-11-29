@@ -41,16 +41,22 @@ jobs:
           python -m pip install scons==4.8.1
           git clone --depth 1 --branch godot-4.3-stable https://github.com/godotengine/godot-cpp.git tools/native_mesher_extension/godot-cpp
           test "$(git -C tools/native_mesher_extension/godot-cpp rev-parse HEAD)" = fbbf9ec4efd8f1055d00edb8d926eef8ba4c2cce
-      - uses: android-actions/setup-android@v3
-        if: matrix.platform == 'android'
-      - name: Android NDK
+      - name: Install pinned standalone Android NDK
         if: matrix.platform == 'android'
         run: |
-          sdkmanager "ndk;28.2.13676358"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          set -euo pipefail
+          archive="$RUNNER_TEMP/android-ndk-r28c-linux.zip"
+          curl --fail --location --retry 3 -o "$archive" https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          echo "a7b54a5de87fecd125a17d54f73c446199e72a64  $archive" | sha1sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          rm "$archive"
+          ndk="$RUNNER_TEMP/android-ndk-r28c"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          grep -F '28.2.13676358' "$ndk/source.properties"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
       - name: Compile optional extension
         run: |
-          scons -C tools/native_mesher_extension platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release -j2
+          scons -C tools/native_mesher_extension platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release build_profile=build_profile.json -j2
           python tools/native_mesher_extension/install_descriptor.py
       - name: Verify Android binary
         if: matrix.platform == 'android'
@@ -92,6 +98,11 @@ jobs:
           "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
           grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Failed loading resource' import.log fixture.log adapter.log stream.log; then exit 1; fi
+      - name: Record build provenance and bundled license
+        run: |
+          cp tools/native_mesher_extension/godot-cpp/LICENSE.md addons/outpost_native_mesher/GODOT_CPP_LICENSE.md
+          printf 'source_commit=%s\ngodot_cpp_commit=fbbf9ec4efd8f1055d00edb8d926eef8ba4c2cce\nplatform=%s\narch=%s\n' "$GITHUB_SHA" "${{ matrix.platform }}" "${{ matrix.arch }}" > addons/outpost_native_mesher/BUILD_INFO.txt
+          python -c "import pathlib,hashlib; p=pathlib.Path('addons/outpost_native_mesher'); (p/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.relative_to(p).as_posix()+'\n' for f in sorted((p/'bin').iterdir()) if f.suffix in ('.dll','.so')), encoding='utf-8')"
       - uses: actions/upload-artifact@v4
         with:
           name: native-mesher-${{ matrix.platform }}-${{ matrix.arch }}

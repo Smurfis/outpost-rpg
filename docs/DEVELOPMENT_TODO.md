@@ -240,3 +240,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Added mandatory no-library fallback test to ordinary renderer CI, including opt-in native request on physical worker; dedicated native CI requires actual native usage. Validation pending.
 
 - First native CI exposed Windows library suffix and Android SDK availability issues; corrected platform suffix, SDK setup and upstream tag SHA verification. Rerun pending.
+
+- Clean fallback and graphics CI passed at 9448453. Android setup action obsolete package failure corrected via official checksum-pinned NDK archive; trimmed native bindings and added artifact provenance/license. New native matrix pending.
