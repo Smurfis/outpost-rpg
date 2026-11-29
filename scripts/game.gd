@@ -42,6 +42,7 @@ const FOOD_IDS: Array[String] = ["meal", "stew", "cooked_shrimp"]
 @export var chunk_streaming_enabled: bool = true # Stream finite 192x192 Fields in 12x12 cells.
 @export var diorama_map_enabled: bool = true # Disable to retain the legacy minimap fallback.
 @export var experimental_archipelago_enabled: bool = true # Feature branch: remote fractal islands and caves.
+const CONTINENTAL_PROGRESS = preload("res://scripts/world/continental_progress.gd")
 var continuous_world_enabled := false
 const SAVE = "user://outpost_progress_v02.json"
 const KEY_BINDINGS = "user://outpost_keybindings.cfg"
@@ -2019,12 +2020,21 @@ func save_and_return_to_title() -> void:
 
 func _save() -> void:
 	var data: Dictionary = {"version": 5, "equipment": equipment, "inventory": inventory, "experience": experience, "kills": kills, "spear": spear_crafted, "day_phase": day_night.phase if day_night != null else 0.38, "night_quote_seen": night_quote_seen, "coop_reward_receipts": coop_reward_receipts, "active_quick_tool": active_quick_tool, "bag_quality": bag_quality, "best_craft_rolls": best_craft_rolls, "overflow_loot": overflow_loot, "weapon_mastery_xp": weapon_mastery_xp, "gathering_skill_xp": gathering_skill_xp, "mana": mana, "last_trained_skill": last_trained_skill, "weapon_enchants": weapon_enchants, "quick_slots": quick_slots, "opened_world_objects": opened_world_objects, "death_tombstones": death_tombstones, "next_tombstone_id": next_tombstone_id}
-	var f: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
 	if map_service != null:
 		data["map_state"] = map_service.export_state()
+	if continuous_world_enabled:
+		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		if not is_instance_valid(mainland) or not mainland.initialized: return
+		data["continental_harvest"] = mainland.ecology.export_state()
+		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
+			if map_service != null: map_service.dirty = false
+		else:
+			push_warning("Continental progress checkpoint failed; existing save preserved.")
+		return
+	var f: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(data))
 		f.close()
@@ -2032,14 +2042,19 @@ func _save() -> void:
 			map_service.dirty = false
 
 func _load() -> void:
-	if not FileAccess.file_exists(save_path):
+	if not FileAccess.file_exists(save_path) and not (continuous_world_enabled and FileAccess.file_exists(save_path+".bak")):
 		return
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var data: Variant = CONTINENTAL_PROGRESS.load_progress(save_path) if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
 	if not (data is Dictionary):
 		return
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	if continuous_world_enabled and data.has("continental_harvest"):
+		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		if is_instance_valid(mainland) and mainland.initialized:
+			if not mainland.ecology.import_state(data["continental_harvest"]):
+				push_warning("Continental harvest state rejected; resource state starts fresh.")
 	# The renewal must account for every persisted construction before carving.
 	# Older saves without a construction list still load normally.
 	var saved_constructions: Variant = data.get("placed_blocks")
