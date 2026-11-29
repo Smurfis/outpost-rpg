@@ -127,3 +127,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Native Windows/Linux runtime and Android cross-build passed at 8049eb2; paired physical WFC probes passed. Added native contract v2 direct packed geometry buffers (flat records, exact attribute/palette parity tests) to avoid nested Variant arrays in packed worker path. Latest CI pending.
 
 - Hardened packed geometry publication and alternate-palette reconstruction; added direct native worker counters and strict runtime integration assertions. CI pending.
+
+- Added same-process median direct versus nested-native plus GDScript array preparation benchmark; exact packed buffer path verification retained. Latest CI pending.

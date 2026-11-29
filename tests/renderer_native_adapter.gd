@@ -43,9 +43,23 @@ func _run() -> void:
 				check(direct.packed_arrays==city.packed_arrays({"quads":expected}),"Exact packed attributes/index parity case %d"%i)
 				city.set_architecture("goblin")
 				check(m.section_arrays(direct,"goblin")==city.packed_arrays({"quads":expected}),"Palette fallback parity")
-				var direct_start:=Time.get_ticks_usec()
-				for trial in 20: m._native_packed(voxels,"terrain")
-				print("NATIVE DIRECT case=%d quads=%d us=%.1f" % [i,n,float(Time.get_ticks_usec()-direct_start)/20.0])
+				check(m.section_arrays(direct,"terrain")==direct.packed_arrays,"Direct publication arrays")
+				# Matched complete CPU geometry preparation: old native nested
+				# quads + Godot packed array construction vs direct native buffers.
+				var nested_samples: Array[float]=[]
+				var direct_samples: Array[float]=[]
+				for repetition in 5:
+					var start:=Time.get_ticks_usec()
+					for trial in 5:
+						var legacy:=m._selected_greedy(voxels)
+						m.prepare_render_arrays(legacy,"terrain")
+					nested_samples.append(float(Time.get_ticks_usec()-start)/5.0)
+					start=Time.get_ticks_usec()
+					for trial in 5: m._native_packed(voxels,"terrain")
+					direct_samples.append(float(Time.get_ticks_usec()-start)/5.0)
+				nested_samples.sort()
+				direct_samples.sort()
+				print("NATIVE DIRECT AB case=%d quads=%d nested_us=%.1f direct_us=%.1f" % [i,n,nested_samples[2],direct_samples[2]])
 		var old_samples: Array[float]=[]
 		var new_samples: Array[float]=[]
 		for repetition in 5:
