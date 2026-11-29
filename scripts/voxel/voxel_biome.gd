@@ -825,7 +825,8 @@ func _update_water_horizon(point: Vector3) -> void:
 	# Only switch on near the true procedural coastline or out at sea.
 	# Camp begins around 90m inland; its distant invisible chunks stay dry.
 	# Private dungeons are outside the swimmable extent and remain isolated.
-	var in_ocean_world: bool = absf(point.x) < float(map_world_half) and absf(point.z) < float(map_world_half)
+	var half: float=maxf(OCEAN_SWIM_HALF,float(map_world_half))
+	var in_ocean_world: bool = absf(point.x)<half and absf(point.z)<half
 	_distant_ocean.visible = in_ocean_world and _coast_margin(point.x, point.z) < OCEAN_HORIZON_MARGIN
 
 func _make_cliff_rim() -> void:
