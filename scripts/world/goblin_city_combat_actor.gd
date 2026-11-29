@@ -47,6 +47,9 @@ var special_cooldown := 0.0
 var slam_next := true
 var attack_serial := 0
 var warning: MeshInstance3D
+var attack_origin := Vector3.ZERO
+var attack_direction := Vector3.ZERO
+var attack_length := 0.0
 var terrain_impact: Callable
 var segment_ready: Callable
 var body_radius := 0.35
@@ -141,7 +144,9 @@ func _physics_process(delta: float) -> void:
 		death_left -= delta
 		if death_left <= 0.0: visible = false
 		return
-	if not is_instance_valid(hero): return
+	if not is_instance_valid(hero):
+		_cancel_attack()
+		return
 	# No independent actor retention. If the owner cannot guarantee readiness,
 	# pause all movement and combat (including an in-flight windup).
 	if not bool(admission.call(self,Vector3.ZERO)):
@@ -287,6 +292,9 @@ func _begin_attack(offset: Vector3, distance: float, within: bool) -> bool:
 		if not _show_warning(global_position+forward*distance*0.5,0.14,maxf(distance,0.25),forward): return false
 	_face(offset)
 	pending_attack = kind
+	attack_origin = global_position
+	attack_direction = forward
+	attack_length = maxf(distance,0.25)
 	target_point = center
 	attack_serial += 1
 	animation.play(clip)
@@ -354,9 +362,10 @@ func _resolve_attack(within: bool) -> void:
 			special_cooldown = 6.0
 			_play("run" if animation.has_animation("run") else "walk")
 		"melee","kick":
-			if within: hero.take_hit(melee_damage,global_position)
+			if within and _in_warned_line(): hero.take_hit(melee_damage,global_position)
 		"arrow","magic":
-			if within: release_shot.call(self,hero,kind,melee_damage)
+			if segment_ready.is_valid() and not bool(segment_ready.call(global_position+Vector3.UP*0.9,target_point+Vector3.UP*0.8)): return
+			release_shot.call(self,hero,kind,melee_damage,target_point)
 
 func _impact_id() -> String:
 	return "%s:%d:%d" % [spawn_id,get_instance_id(),attack_serial]
@@ -383,7 +392,7 @@ func _tick_charge(delta: float) -> void:
 	move_and_slide()
 	var moved := global_position-before
 	var offset := hero.global_position-global_position
-	if not charge_hit and absf(offset.y)<=1.0 and Vector2(offset.x,offset.z).length()<=body_radius+0.65 and _can_see_hero():
+	if not charge_hit and absf(offset.y)<=1.0 and Vector2(offset.x,offset.z).length()<=body_radius+0.65 and _in_charge_corridor() and _can_see_hero():
 		charge_hit = true
 		hero.take_hit(melee_damage,global_position)
 	charge_left = maxf(0.0,charge_left-motion.length())
@@ -402,4 +411,21 @@ func _fire_effect(at: Vector3) -> void:
 	effect.top_level = true
 	effect.global_position = at+Vector3.UP*0.2
 	var timer := get_tree().create_timer(0.7)
-	timer.timeout.connect(func(): if is_instance_valid(effect): effect.queue_free())
+	timer.timeout.connect(func():
+		if is_instance_valid(effect): effect.queue_free()
+	)
+
+func _in_warned_line() -> bool:
+	var offset := hero.global_position-attack_origin
+	offset.y = 0.0
+	var along := offset.dot(attack_direction)
+	var lateral := (offset-attack_direction*along).length()
+	# A narrow center line denotes the attack direction, with player capsule
+	# allowance. Do not turn a locked windup to chase a sidestep.
+	return along >= -0.3 and along <= attack_length+0.35 and lateral <= 0.55
+
+func _in_charge_corridor() -> bool:
+	var offset := hero.global_position-attack_origin
+	offset.y = 0.0
+	var along := offset.dot(charge_direction)
+	return along >= -0.35 and along <= 6.35 and (offset-charge_direction*along).length() <= 1.15
