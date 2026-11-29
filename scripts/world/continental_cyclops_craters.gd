@@ -3,7 +3,10 @@ extends Node3D
 ## asynchronous streamer. Craters are memory-only overlays on base voxels.
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const RULES=preload("res://scripts/world/goblin_temporary_terrain_impact.gd")
+const VISUAL=preload("res://scripts/world/continental_voxel_break_visual.gd")
 const MAX_ACTIVE:=16
+const CRACK_TIME:=0.25
+const PICKUP_RADIUS:=1.35
 const RECEIPT_LIFETIME:=120.0
 var world
 var game: Node
@@ -12,6 +15,9 @@ var active: Dictionary={}
 var receipts: Dictionary={}
 var pending: Dictionary={}
 var now:=0.0
+var crack_visuals: Dictionary={}
+var pickups: Dictionary={}
+var collected_count:=0
 var restored_count:=0
 var rejected_count:=0
 var removed_count:=0
@@ -91,15 +97,90 @@ func impact(id: String,at: Vector3,radius: float,depth: int,recovery: float) -> 
 		for p in refresh: active[p]=maxf(float(active[p]),now+recovery)
 		receipts[id]=now+RECEIPT_LIFETIME
 		return true
-	var token: int=world.stream.request_temporary(rows)
-	if token==0: return false
-	pending={"token":token,"rows":rows,"refresh":refresh,"recovery":recovery,"receipt":id}
+	# A single visible crack stage, before any occupancy or collider changes.
+	pending={"token":0,"rows":rows,"refresh":refresh,"recovery":recovery,"receipt":id,"break_at":now+CRACK_TIME}
+	for row: Dictionary in rows:
+		var p: Vector3i=row.position
+		var visual:=VISUAL.crack(p)
+		add_child(visual)
+		crack_visuals[p]=visual
 	return true
+
+func _clear_cracks() -> void:
+	for visual in crack_visuals.values():
+		if is_instance_valid(visual):
+			visual.hide()
+			visual.queue_free()
+	crack_visuals.clear()
+
+func _submit_cracked() -> void:
+	if pending.is_empty() or int(pending.token)!=0: return
+	if not world.active_overworld() or world.pending_teleport.is_finite():
+		pending={}
+		_clear_cracks()
+		return
+	if now<float(pending.break_at): return
+	var rows: Array= pending.rows
+	var token: int=world.stream.request_temporary(rows)
+	if token==0:
+		pending={}
+		_clear_cracks()
+		rejected_count+=1
+		return
+	pending.token=token
+
+func _receipt(p: Vector3i) -> String:
+	return "cyclops_salvage:%d:%d:%d:%d" % [world.source.geography.world_seed,p.x,p.y,p.z]
+
+func _spawn_pickup(p: Vector3i,material_id: int) -> void:
+	VISUAL.fragments(self,p,material_id)
+	if game.opened_world_objects.has(_receipt(p)) or pickups.has(p): return
+	var cube:=VISUAL.cube(material_id,0.28)
+	cube.name="CollectibleStoneBlock"
+	add_child(cube)
+	cube.position=Vector3(p)+Vector3(0.5,0.32,0.5)
+	pickups[p]={"node":cube,"born":now}
+
+func _retire_pickup(p: Vector3i) -> void:
+	if not pickups.has(p): return
+	var cube: Node3D=pickups[p].node
+	if is_instance_valid(cube):
+		cube.hide()
+		cube.queue_free()
+	pickups.erase(p)
+
+func _collect_pickups() -> void:
+	if not world.active_overworld() or world.pending_teleport.is_finite() or not is_instance_valid(game.hero): return
+	var at: Vector3=game.hero.global_position
+	for p: Vector3i in pickups.keys():
+		var cube: Node3D=pickups[p].node
+		if not is_instance_valid(cube) or not active.has(p):
+			_retire_pickup(p)
+			continue
+		var age:=now-float(pickups[p].born)
+		cube.rotation.y=age*2.2
+		cube.position.y=float(p.y)+0.32+sin(age*4.0)*0.08
+		if age<0.30 or at.distance_to(cube.global_position)>PICKUP_RADIUS: continue
+		if not world.stream.is_physics_ready(STORE.section_of(p)): continue
+		var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.6,cube.global_position,1,[game.hero.get_rid()])
+		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): continue
+		var id:=_receipt(p)
+		if game.opened_world_objects.has(id):
+			_retire_pickup(p)
+			continue
+		if game.grant_item("stone",1)!=1: continue
+		# Same RPG checkpoint as inventory; no extra reward on regeneration.
+		game.opened_world_objects[id]=true
+		collected_count+=1
+		_retire_pickup(p)
+		game._show_gather_pickup(at,"stone",1)
+		game._save()
 
 func _completed(token: int,committed: bool) -> void:
 	if pending.is_empty() or int(pending.token)!=token: return
 	var batch:=pending
 	pending={}
+	_clear_cracks()
 	if not committed:
 		rejected_count+=1
 		return
@@ -108,9 +189,12 @@ func _completed(token: int,committed: bool) -> void:
 		if row.remove:
 			active[p]=now+float(batch.recovery)
 			removed_count+=1
+			var store: STORE=world.stream.streamer.world.voxels
+			_spawn_pickup(p,store.base_at_xyz(p.x,p.y,p.z))
 		else:
 			active.erase(p)
 			restored_count+=1
+			_retire_pickup(p)
 		# Keep already explored floor geometry aligned with current occupancy.
 		if is_instance_valid(game.map_service):
 			var map_data: Variant=game.map_service.underground_map
@@ -125,6 +209,8 @@ func _completed(token: int,committed: bool) -> void:
 
 func _physics_process(delta: float) -> void:
 	now+=delta
+	_submit_cracked()
+	_collect_pickups()
 	for id: String in receipts.keys():
 		if float(receipts[id])<=now: receipts.erase(id)
 	if not pending.is_empty() or active.is_empty(): return
