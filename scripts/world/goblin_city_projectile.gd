@@ -1,4 +1,5 @@
 extends Node3D
+const PIXEL_FEEDBACK = preload("res://scripts/vfx/pixel_feedback.gd")
 ## Prototype swept projectile; calls the player's existing damage authority.
 ## Owner supplies a segment-readiness callback; absent terrain cancels shots.
 ## Never changes terrain or reserves sections. No homing, no multi-hit.
@@ -93,7 +94,7 @@ func _physics_process(delta: float) -> void:
 	if not hit.is_empty():
 		# A wall or any other layer-1 body intercepts; never damage through it.
 		if rock:
-			_rock_impact(hit.position,hero,shooter)
+			_rock_impact(hit.position,hero,shooter,hit.normal.y>0.5 or hit.get("collider")==hero)
 		elif hit.get("collider") == hero: hero.take_hit(damage,shooter.global_position)
 		_finish()
 		return
@@ -103,7 +104,7 @@ func _physics_process(delta: float) -> void:
 		var floor_query := PhysicsRayQueryParameters3D.create(to+Vector3.UP*0.15,to-Vector3.UP*0.4,1,[shooter.get_rid(),hero.get_rid()])
 		if bool(ready_segment.call(to+Vector3.UP*0.15,to-Vector3.UP*0.4)):
 			var floor_hit := get_world_3d().direct_space_state.intersect_ray(floor_query)
-			if not floor_hit.is_empty() and floor_hit.normal.y > 0.5: _rock_impact(floor_hit.position,hero,shooter)
+			if not floor_hit.is_empty() and floor_hit.normal.y > 0.5: _rock_impact(floor_hit.position,hero,shooter,true)
 		_finish()
 
 func _finish() -> void:
@@ -111,7 +112,7 @@ func _finish() -> void:
 	set_physics_process(false)
 	queue_free()
 
-func _rock_impact(at: Vector3, hero: CharacterBody3D, shooter: CharacterBody3D) -> void:
+func _rock_impact(at: Vector3, hero: CharacterBody3D, shooter: CharacterBody3D, ground_candidate: bool) -> void:
 	# Resolve at actual collision, not the original target. Ground destruction
 	# authority checks eligible top surfaces; wall impacts cannot dig walls.
 	var offset := hero.global_position-at
@@ -122,4 +123,13 @@ func _rock_impact(at: Vector3, hero: CharacterBody3D, shooter: CharacterBody3D) 
 			var query := PhysicsRayQueryParameters3D.create(from,to,1,[shooter.get_rid()])
 			var hit := get_world_3d().direct_space_state.intersect_ray(query)
 			if hit.is_empty() or hit.get("collider")==hero: hero.take_hit(damage,at)
-	if terrain_impact.is_valid(): terrain_impact.call(impact_id,at,3.0,1,20.0)
+	PIXEL_FEEDBACK.emit_feedback(get_parent() as Node3D,at,0.0,Color("#ac896b"),false)
+	if not ground_candidate or not terrain_impact.is_valid(): return
+	# A body hit can excavate its supporting floor, never a wall or mid-air point.
+	var from := at+Vector3.UP*0.15
+	var to := at-Vector3.UP*2.0
+	if not bool(ready_segment.call(from,to)): return
+	var floor_ray := PhysicsRayQueryParameters3D.create(from,to,1,[shooter.get_rid(),hero.get_rid()])
+	var floor_hit := get_world_3d().direct_space_state.intersect_ray(floor_ray)
+	if not floor_hit.is_empty() and floor_hit.normal.y>0.5:
+		terrain_impact.call(impact_id,floor_hit.position,3.0,1,20.0)
