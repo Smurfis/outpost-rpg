@@ -550,6 +550,8 @@ func _world() -> void:
 	# Make the Fields truly walkable. Keep the original small camp collision
 	# underneath its centre; outside it the chunk trimeshes own collision.
 	var half_extent: float = 384.0 if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else 48.0 if voxel_art_enabled and fields_biome_enabled else 23.0
+	if terrain_surface!=null and terrain_surface.get("archipelago")!=null:
+		half_extent=float(terrain_surface.map_world_half)
 	var span: float = half_extent * 2.0
 	if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled:
 		# Four inexpensive offshore seabed colliders support the genuinely
@@ -569,7 +571,7 @@ func _world() -> void:
 	# Extend only the streamed-island barriers below the actual seabed.
 	var sea_border: bool = voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
 	var boundary_y: float = -7.0 if sea_border else 2.0
-	var boundary_height: float = 24.0 if sea_border else 6.0
+	var boundary_height: float = 120.0 if sea_border and half_extent>384.0 else 24.0 if sea_border else 6.0
 	_wall(Vector3(-half_extent, boundary_y, 0), Vector3(0.5, boundary_height, span))
 	_wall(Vector3(half_extent, boundary_y, 0), Vector3(0.5, boundary_height, span))
 	_wall(Vector3(0, boundary_y, -half_extent), Vector3(span, boundary_height, 0.5))
