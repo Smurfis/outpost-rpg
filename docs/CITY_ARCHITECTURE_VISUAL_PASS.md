@@ -8,3 +8,6 @@ Built on the WFC-derived infinite-world lab. The standalone City Lab defaults to
 - Styled edit overlays have separate identities, preserving existing unstyled saves. Old saves are not automatically migrated. Existing seven material IDs remain valid.
 - New automated checks cover style determinism, unchanged WFC sockets, reachability and overlay isolation. CI and physical Android visual/performance checks remain required.
 - No full roofs, animated occupants, functional shops, complete architecture grammar, global terrain carving, or live RPG integration in this pass.
+
+## Next visual milestone
+See [Codex voxel shader handover](OUTPOST_VOXEL_SHADER_HANDOVER.md) for the advanced gradient/AO and biome palette overhaul, including the known furnishing runtime error and verification gates.

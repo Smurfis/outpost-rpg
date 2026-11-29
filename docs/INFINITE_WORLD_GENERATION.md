@@ -28,3 +28,6 @@ The branch-specific workflow exports a debug APK artifact under a separate appli
 
 ## Integration gates (not represented as finished)
 This is an isolated playable visual exploration prototype, not the live RPG terrain replacement. Movement follows sampled heights without gameplay collision, boat physics or freeform cave navigation. No global persistent voxel edits, collision meshes, packed vertical section storage, asynchronous meshing, true cave carving through world chunks, integrated starting Outpost Island, intercity roads, architecture-specific prefab geometry, configurable world topology, or multiplayer replication yet. Atlas and chunk preview are not proof of frame rate or Android capability. Preserve live RPG saves and the existing starter island before any integration; do not merge this lab's project settings into Alpha or main.
+
+## Next visual milestone
+See [Codex voxel shader handover](OUTPOST_VOXEL_SHADER_HANDOVER.md) for the complete Cube World / Trove research brief, current validation blocker, art direction, implementation and acceptance criteria.
