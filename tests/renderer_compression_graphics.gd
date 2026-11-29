@@ -4,6 +4,7 @@ extends SceneTree
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
 const COMP=preload("res://scripts/world/voxel_visual_compression.gd")
+const PUB=preload("res://scripts/world/voxel_section_publication.gd")
 const MATERIAL=preload("res://scripts/world/voxel_block_material.gd")
 var failures:=0
 var viewport: SubViewport
@@ -139,6 +140,36 @@ func _run() -> void:
 				nodes[i].material_override=compressed_material
 			var candidate:=await capture()
 			compare(baseline,candidate,"cut=%s yaw=%d" % [cut,yaw])
+	# Actual publisher: compare shader-discard-only against whole mesh cull,
+	# with shadows enabled. A tall roof above the discard plane must not
+	# change the visible floor or the shadow image when removed.
+	for node in nodes:
+		viewport.remove_child(node)
+		node.queue_free()
+	nodes.clear()
+	light.shadow_enabled=true
+	var pub:=PUB.new()
+	pub.material=MATERIAL.create()
+	pub.cutaway_culling=true
+	viewport.add_child(pub)
+	for sy in 2:
+		var data: Dictionary={"section":[0,sy,0],"quads":[[Vector3i(2,0,2),0,0,16,16],[Vector3i(3,0,2),0,0,16,16]]}
+		pub.set_revision("0:%d:0"%sy,1)
+		check(pub.publish(data,1),"Cutaway raster publication")
+	pub.material.set_shader_parameter("underground_cutaway",true)
+	pub.material.set_shader_parameter("cutaway_y",4.0)
+	for yaw in 4:
+		var angle:=float(yaw)*PI*0.5+0.55
+		var center:=Vector3(8,1,8)
+		camera.position=center+Vector3(cos(angle)*22,24,sin(angle)*22)
+		camera.look_at(center)
+		pub.sync_cutaway_culling(false,0.0)
+		var baseline:=await capture()
+		pub.sync_cutaway_culling(true,4.0)
+		check(pub.cutaway_culled_count()==1,"Expected roof visual culled")
+		var candidate:=await capture()
+		compare(baseline,candidate,"whole-section shadow yaw=%d"%yaw)
+	pub.sync_cutaway_culling(false,0.0)
 	viewport.queue_free()
 	await process_frame
 	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)
