@@ -1,0 +1,125 @@
+extends Node3D
+## Real gatherable mainland scenery. Only published terrain can own props.
+## One plan or one resource allocation per tick; a small near-player window
+## keeps existing RPG pick geometry, physics and harvest logic bounded.
+const PLAN = preload("res://scripts/world/continental_ecology_plan.gd")
+const RESOURCE = preload("res://scripts/resource_node.gd")
+const STORE = preload("res://scripts/world/voxel_section_store.gd")
+const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
+const MAX_HISTORY := 2048
+const RADIUS := 1
+var mainland
+var game: Node
+var columns: Dictionary = {}
+var history: Dictionary = {}
+var spawned_count := 0
+var peak_tick_usec := 0
+
+func configure(world,owner_game: Node) -> void:
+	mainland = world
+	game = owner_game
+
+func _remember(node: Node) -> void:
+	if not node.has_meta("natural_id"): return
+	var id := str(node.get_meta("natural_id"))
+	if node.active and node.hits_left == node.max_hits:
+		history.erase(id)
+		return
+	history[id] = {"hits":int(node.hits_left),"active":bool(node.active),"until":Time.get_ticks_msec()+int(maxf(0.0,float(node.cooldown))*1000.0)}
+	while history.size()>MAX_HISTORY: history.erase(history.keys()[0])
+
+func _retire(key: Vector2i) -> void:
+	var entry: Dictionary = columns[key]
+	var parent: Node3D = entry.root
+	for node in parent.get_children(): _remember(node)
+	remove_child(parent)
+	parent.queue_free()
+	columns.erase(key)
+
+func _restore(node: Node,id: String) -> void:
+	if not history.has(id): return
+	var state: Dictionary = history[id]
+	history.erase(id)
+	if bool(state.active):
+		node.hits_left = clampi(int(state.hits),1,node.max_hits)
+		return
+	var remaining := float(int(state.until)-Time.get_ticks_msec())/1000.0
+	if remaining <= 0.0: return
+	node.active = false
+	node.visible = false
+	node.hits_left = 0
+	node.cooldown = remaining
+	if node.resource_body != null: node.resource_body.collision_layer = 0
+
+func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
+	var at: Vector3 = candidate.position
+	var id := str(candidate.id)
+	var kind := str(candidate.kind)
+	var node := RESOURCE.new()
+	node.environment_size = float(candidate.size)
+	node.environment_tree_species = int(candidate.species)
+	node.set_meta("natural_id",id)
+	var parent: Node3D = entry.root
+	parent.add_child(node)
+	node.global_position = at + Vector3.UP*0.02
+	node.setup(kind,1)
+	_restore(node,id)
+	game.prop_placement.reserve(node.global_position,PLACEMENT.radius_for(kind),node)
+	spawned_count += 1
+
+func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
+	# 0 wait, 1 spawn, -1 unsuitable. Do not trust unloaded cells as air.
+	var at: Vector3 = candidate.position
+	var feet := Vector3i(floori(at.x),roundi(at.y),floori(at.z))
+	var stream = mainland.stream
+	for p: Vector3i in [feet+Vector3i.DOWN,feet,feet+Vector3i.UP]:
+		if not stream.is_physics_ready(STORE.section_of(p)): return 0
+	var voxels = stream.streamer.world.voxels
+	if voxels.voxel_at(feet+Vector3i.DOWN)==STORE.AIR or voxels.voxel_at(feet)!=STORE.AIR or voxels.voxel_at(feet+Vector3i.UP)!=STORE.AIR: return -1
+	# Never materialize a trunk or rock around the player's capsule.
+	if Vector2(hero.global_position.x-at.x,hero.global_position.z-at.z).length()<2.4: return 0
+	var query := PhysicsRayQueryParameters3D.create(at+Vector3.UP*1.5,at-Vector3.UP*0.8,1,[hero.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return -1
+	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
+	return 1
+
+func tick(hero: CharacterBody3D) -> void:
+	var started := Time.get_ticks_usec()
+	var at := hero.global_position
+	var center := Vector2i(floori(at.x)>>4,floori(at.z)>>4)
+	var wanted: Dictionary = {}
+	var ordered: Array[Vector2i] = []
+	for dz in range(-RADIUS,RADIUS+1):
+		for dx in range(-RADIUS,RADIUS+1):
+			var key := center+Vector2i(dx,dz)
+			if not mainland.contains(key.x*16+8,key.y*16+8): continue
+			wanted[key] = true
+			ordered.append(key)
+	for key: Vector2i in columns.keys():
+		if not wanted.has(key): _retire(key)
+	ordered.sort_custom(func(a: Vector2i,b: Vector2i)->bool: return a.distance_squared_to(center)<b.distance_squared_to(center))
+	# Build candidates once per column; next ticks allocate real resources.
+	for key: Vector2i in ordered:
+		if columns.has(key): continue
+		var root := Node3D.new()
+		root.name = "Natural_%d_%d" % [key.x,key.y]
+		add_child(root)
+		columns[key] = {"root":root,"pending":PLAN.plan(mainland.source,key.x,key.y)}
+		peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
+		return
+	for key: Vector2i in ordered:
+		var entry: Dictionary = columns[key]
+		var pending: Array = entry.pending
+		for index in range(pending.size()-1,-1,-1):
+			var candidate: Dictionary = pending[index]
+			var state := _candidate_state(candidate,hero)
+			if state==0: continue
+			pending.remove_at(index)
+			if state>0: _spawn(entry,candidate)
+			peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
+			return
+	peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
+
+func clear() -> void:
+	for key: Vector2i in columns.keys(): _retire(key)
