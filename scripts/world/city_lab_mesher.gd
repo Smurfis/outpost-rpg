@@ -9,6 +9,10 @@ var palette: Array[Color] = PALETTE.duplicate()
 func set_architecture(style: String) -> void:
 	palette = PALETTE.duplicate()
 	match style:
+		"goblin":
+			palette.assign([Color("#667451"),Color("#9b8866"),Color("#77796b"),Color("#494139"),Color("#896343"),Color("#526a43"),Color("#863d31")])
+		"skeletal":
+			palette.assign([Color("#66655d"),Color("#a39a84"),Color("#929087"),Color("#43454a"),Color("#c0b29b"),Color("#596a63"),Color("#62617e")])
 		"woodland":
 			palette[2] = Color("#896b48")
 			palette[3] = Color("#554736")
@@ -27,6 +31,8 @@ func set_architecture(style: String) -> void:
 			palette[2] = Color("#686e76")
 			palette[3] = Color("#424953")
 			palette[6] = Color("#c29343")
+			palette[4] = Color("#ad9270")
+			palette[5] = Color("#53676b")
 		"coastal":
 			palette[0] = Color("#b4ab7a")
 			palette[4] = Color("#aa8968")

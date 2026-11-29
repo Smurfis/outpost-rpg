@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pure, local city blueprint. No scene nodes, global floats or save mutations.
 const Region = preload("res://scripts/world/city_lab_region.gd")
+const Architecture = preload("res://scripts/world/city_lab_architecture.gd")
 const PREFABS = "res://data/city_lab/prefabs.json"
 const LOT: int = 8
 const LOTS: int = 11
@@ -211,7 +212,7 @@ func _open(p: Vector2i) -> void:
 		blocks.erase(Vector3i(p.x,y,p.y))
 	blocked.erase(p)
 
-func generate(seed_value: int, region_x: int = 0, region_z: int = 0) -> bool:
+func generate(seed_value: int, region_x: int = 0, region_z: int = 0, style: String = "temperate") -> bool:
 	if not _load_prefabs(): return false
 	region.configure(seed_value,region_x,region_z)
 	entrances.clear()
@@ -270,7 +271,14 @@ func generate(seed_value: int, region_x: int = 0, region_z: int = 0) -> bool:
 			_open(p)
 			p.x += signi(44-p.x)
 		_open(p)
-	return validate()
+	if not validate(): return false
+	if style in Architecture.STYLES:
+		var baseline := blocks.duplicate()
+		Architecture.new().apply(self,style)
+		if not validate():
+			blocks = baseline
+			push_warning("Architecture detail rejected: route validation failed")
+	return true
 
 func walkable(p: Vector2i) -> bool:
 	if not _inside(p): return false

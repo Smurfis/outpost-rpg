@@ -59,6 +59,7 @@ func _initialize() -> void:
 	check(exposed == 10,"Cross-section internal face was emitted")
 	check(mesher.section_of(Vector3i(-1,-1,-1)) == Vector3i(-1,-1,-1),"Negative section addressing")
 	_test_creator()
+	_test_architecture()
 	print("CITY LAB RESULT: %d failures" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -114,3 +115,24 @@ func _test_creator() -> void:
 	check(prefab.decode({"schema_version":1,"size":[2,2,2],"voxels":[[0,0,0,2],[0,0,0,3]]}).is_empty(),"Duplicate prefab positions accepted")
 	check(prefab.selection(Vector3i.ZERO,Vector3i(24,0,0)).is_empty(),"Oversized selection accepted")
 	check(prefab.stamp(captured,Vector3i(87,20,87),1).is_empty(),"Out-of-bounds stamp accepted")
+
+func _test_architecture() -> void:
+	var baseline := Plan.new()
+	check(baseline.generate(64012),"Architecture baseline invalid")
+	for style in ["goblin","dwarven","skeletal"]:
+		var a := Plan.new()
+		var b := Plan.new()
+		check(a.generate(64012,0,0,style) and b.generate(64012,0,0,style),"Styled city invalid: "+style)
+		check(a.blocks == b.blocks,"Styled city nondeterministic: "+style)
+		check(a.districts == baseline.districts and a.entrances == baseline.entrances,"Detail changed WFC sockets")
+		check(a.blocks != baseline.blocks,"Style did not change geometry: "+style)
+		check(a.validate(),"Style blocked public route")
+		for door in a.entrances.values():
+			check(a.walkable(door),"Style blocked entrance")
+		var edits := Edits.new()
+		var old := edits.filename(64012,0,0)
+		edits.architecture = style
+		check(edits.filename(64012,0,0)!=old,"Styled overlays alias legacy")
+		var mesher := Mesher.new()
+		mesher.set_architecture(style)
+		check(mesher.palette.size()==7 and mesher.palette!=Mesher.PALETTE,"Style palette missing")

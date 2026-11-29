@@ -8,7 +8,11 @@ on:
       - 'scripts/world/expansion_*.gd'
       - 'scripts/world/world_geography.gd'
       - 'scenes/expansion_*.tscn'
-      - 'scripts/world/terrain_city_lab.gd'
+      - 'scripts/world/terrain_city_lab*.gd'
+      - 'scripts/world/city_lab_*.gd'
+      - 'scripts/world/voxel_block_*'
+      - 'tests/terrain_city_lab_plan.gd'
+      - 'tests/expansion_world_preview.gd'
 
 permissions:
   contents: read

@@ -15,7 +15,7 @@ var module_weight: SpinBox
 var prefab := Prefab.new()
 var edits := Edits.new()
 var mesher := Mesher.new()
-var regional_architecture := "temperate"
+var regional_architecture := "goblin"
 var meshes: Dictionary = {}
 var selection: Array[Vector3i] = []
 var copied: Dictionary = {}
@@ -38,7 +38,7 @@ var region_x: int = 0
 var region_z: int = 0
 var angle := 0.75
 var zoom := 44.0
-var material := StandardMaterial3D.new()
+var material := preload("res://scripts/world/voxel_block_material.gd").create()
 var city_ready := false
 var mobile_preview := false
 var build_started_ms: int = 0
@@ -46,9 +46,6 @@ var build_started_ms: int = 0
 func _ready() -> void:
 	mobile_preview = OS.has_feature("android") or OS.has_feature("city_lab_mobile") or OS.get_cmdline_user_args().has("--lab-mobile")
 	get_tree().auto_accept_quit = false
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_BACK
-	material.roughness = 1.0
 	var environment := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -97,6 +94,7 @@ func _ready() -> void:
 		regional_architecture = str(context.get("architecture","temperate"))
 		get_tree().remove_meta("expansion_city_context")
 	mesher.set_architecture(regional_architecture)
+	edits.architecture = regional_architecture
 	_build()
 	if returning and city_ready:
 		player.position = _standing(plan.goal)
@@ -459,7 +457,7 @@ func _build() -> void:
 		city.queue_free()
 	city = Node3D.new()
 	add_child(city)
-	if not plan.generate(seed_value,region_x,region_z):
+	if not plan.generate(seed_value,region_x,region_z,regional_architecture):
 		status.text = "City validation failed for seed %d — choose New seed" % seed_value
 		return
 	edits.reset(plan.blocks)
@@ -479,11 +477,11 @@ func _build() -> void:
 	_rebuild_grid()
 	player.position = _standing(plan.start)
 	_update_camera()
-	status.text = "CITY LAB | %d | Region %d,%d | %d lots | %d BSP rooms | %d meshes | %d/%d quads" % [seed_value,region_x,region_z,plan.districts.size(),plan.rooms.size(),city.get_child_count(),quad_count,face_count]
+	status.text = "%s CITY LAB | %d | Region %d,%d | %d lots | %d BSP rooms | %d meshes | %d/%d quads" % [regional_architecture.capitalize(),seed_value,region_x,region_z,plan.districts.size(),plan.rooms.size(),city.get_child_count(),quad_count,face_count]
 
 	city_ready = true
 	if mobile_preview:
-		status.text = "CITY LAB | Seed %d | %d meshes | %d ms build" % [seed_value,city.get_child_count(),Time.get_ticks_msec()-build_started_ms]
+		status.text = "%s CITY LAB | Seed %d | %d meshes | %d ms build" % [regional_architecture.capitalize(),seed_value,city.get_child_count(),Time.get_ticks_msec()-build_started_ms]
 	print("CITY LAB READY: ",status.text)
 
 func _render_section(key: Vector3i, cells: Array) -> Dictionary:

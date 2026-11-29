@@ -46,8 +46,30 @@ func site_at(x: int,z: int) -> Dictionary:
 	var sz := rz*88+44
 	var data := column(sx,sz)
 	var allowed: bool = data["biome"] != "ocean" and int(data["height"]) > SEA+2
-	return {"rx":rx,"rz":rz,"x":sx,"z":sz,"available":allowed,"architecture":data["architecture"],"height":data["height"]}
+	var architecture: String = data["architecture"]
+	var digest := ("%d:%d:%d:city-style" % [geography.world_seed,rx,rz]).sha256_buffer()
+	if allowed and architecture != "dwarven":
+		if data["biome"] in ["desert","tundra"] and int(digest[0])%4==0:
+			architecture = "skeletal"
+		elif data["biome"] in ["grassland","forest","dense_forest","coast"] and int(digest[0])%3==0:
+			architecture = "goblin"
+	return {"rx":rx,"rz":rz,"x":sx,"z":sz,"available":allowed,"architecture":architecture,"height":data["height"]}
 
 func color_at(data: Dictionary) -> Color:
 	var base: Color = COLORS[data["biome"]]
+	var moisture: float = clampf(float(data["moisture"]),0.0,1.0)
+	var temperature: float = clampf(float(data["temperature"]),0.0,1.0)
+	match str(data["biome"]):
+		"grassland","forest","dense_forest":
+			return base.lerp(Color("#b2a367"),(1.0-moisture)*0.23).lerp(Color("#385c44"),moisture*0.13)
+		"desert": return base.lerp(Color("#b88048"),temperature*0.24)
+		"mountains": return base.lerp(Color("#626d78"),clampf(float(data["height"])/80.0,0.0,1.0)*0.32)
+		"tundra","snowy_highlands": return base.lerp(Color("#c7dae0"),(1.0-temperature)*0.25)
 	return base
+
+func side_color(data: Dictionary) -> Color:
+	match str(data["biome"]):
+		"desert","coast": return color_at(data).darkened(0.17)
+		"mountains","snowy_highlands","tundra": return Color("#73747b")
+		"ocean": return Color("#52616b")
+	return Color("#796044").lerp(Color("#544638"),clampf(float(data["moisture"]),0.0,1.0))

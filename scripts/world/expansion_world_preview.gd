@@ -20,7 +20,7 @@ var radius := 3
 var chunk_root: Node3D
 var player: MeshInstance3D
 var camera: Camera3D
-var material := StandardMaterial3D.new()
+var material := preload("res://scripts/world/voxel_block_material.gd").create(0.13)
 var status: Label
 var held := Vector2.ZERO
 var target_site: Dictionary = {}
@@ -37,9 +37,6 @@ func _ready() -> void:
 		origin_x = context["x"]
 		origin_z = context["z"]
 	data = Data.new(seed_value)
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.roughness = 1.0
 	var environment := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR

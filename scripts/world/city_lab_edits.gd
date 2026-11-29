@@ -6,6 +6,7 @@ const MAX_EDITS := 50000
 const MAX_FILE_BYTES := 4000000
 const SCHEMA := 1
 const GENERATOR := "city-lab-v2"
+var architecture := "temperate"
 var prefab := Prefab.new()
 var mesher := Mesher.new()
 var baseline: Dictionary = {}
@@ -77,7 +78,10 @@ func dirty_sections(patch: Dictionary) -> Dictionary:
 
 func _identity(seed_value: int, rx: int, rz: int) -> String:
 	# JSON never carries the large address as a floating-point number.
-	return "%d:%d:%d:%s" % [seed_value,rx,rz,GENERATOR]
+	var generator := GENERATOR
+	if architecture in ["goblin","dwarven","skeletal"]:
+		generator += ":"+architecture+":detail-v1"
+	return "%d:%d:%d:%s" % [seed_value,rx,rz,generator]
 
 func filename(seed_value: int, rx: int, rz: int) -> String:
 	return "user://city_lab_%s.json" % _identity(seed_value,rx,rz).sha256_text()

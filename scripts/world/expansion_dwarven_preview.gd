@@ -42,7 +42,7 @@ func _ready() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for support: Vector3i in plan["supports"]:
-		builder._box(st,Vector3(support),Vector3.ONE,Color("#776e66"))
+		builder._box(st,Vector3(support),Vector3.ONE,Color("#81838a"))
 	# Cutaway shell on the far sides of the carved air volume. Leave
 	# roofs and camera-facing walls absent so stacked routes remain visible.
 	var shell: Dictionary = {}
@@ -51,16 +51,14 @@ func _ready() -> void:
 			var wall: Vector3i = air+d
 			if not plan["air"].has(wall) and not plan["supports"].has(wall): shell[wall] = true
 	for wall: Vector3i in shell:
-		builder._box(st,Vector3(wall),Vector3.ONE,Color("#524e4c"))
+		builder._box(st,Vector3(wall),Vector3.ONE,Color("#454d58"))
 	# Pillars mark the multi-level descent; no roofs hide the path.
 	for i in range(0,route.size(),12):
 		var p := Vector3(route[i])
-		builder._box(st,p+Vector3(-0.45,0,-0.45),Vector3(0.3,3.0,0.3),Color("#a69c83"))
+		builder._box(st,p+Vector3(-0.45,0,-0.45),Vector3(0.3,3.0,0.3),Color("#ad9162"))
 	var instance := MeshInstance3D.new()
 	instance.mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := preload("res://scripts/world/voxel_block_material.gd").create(0.14)
 	instance.material_override = mat
 	add_child(instance)
 	descent_length = route.size()
@@ -127,9 +125,9 @@ func _step() -> void:
 	moving = false
 	index = mini(index+1,route.size()-1)
 
-func _link_city(context: Dictionary,mat: StandardMaterial3D) -> void:
+func _link_city(context: Dictionary,mat: Material) -> void:
 	var blueprint := CityPlan.new()
-	if not blueprint.generate(context["seed"],context["rx"],context["rz"]):
+	if not blueprint.generate(context["seed"],context["rx"],context["rz"],"dwarven"):
 		push_warning("Dwarven city blueprint validation failed")
 		return
 	var gate := Vector2i(44,CityPlan.SIZE-1)

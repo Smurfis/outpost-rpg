@@ -36,6 +36,7 @@ func _run() -> void:
 	check(mesher.palette!=baseline,"regional palette not applied")
 	mesher.set_architecture("temperate")
 	check(mesher.palette==baseline,"base city palette changed")
+	check(data.side_color({"biome":"desert","temperature":0.8,"moisture":0.1}) != data.side_color({"biome":"forest","temperature":0.5,"moisture":0.7}),"Biome cliff palettes identical")
 	var world := World.new()
 	root.add_child(world)
 	world.set_process(false)

@@ -46,7 +46,7 @@ func build(data: Data,cx: int,cz: int) -> ArrayMesh:
 					if d.y == 1:
 						lo += Vector3.BACK
 						hi += Vector3.BACK
-				_quad(st,lo,hi,hi+edge,lo+edge,col.darkened(0.22),Vector3(d.x,0,d.y))
+				_quad(st,lo,hi,hi+edge,lo+edge,data.side_color(sample),Vector3(d.x,0,d.y))
 			if h < Data.SEA:
 				var water := Vector3(x,Data.SEA,z)
 				_quad(st,water,water+Vector3.RIGHT,water+Vector3(1,0,1),water+Vector3.BACK,Color("#326d98"),Vector3.UP)
