@@ -6,6 +6,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
+const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
@@ -273,6 +274,14 @@ func _physics_process(delta: float) -> void:
 		var target := pending_teleport
 		var required := _collect(target,target)
 		if _home_ready(target,target) and _request_sections(required):
+			# Underground teleport requests must resolve to an actual floor
+			# with headroom after synchronized publication, not a map pixel.
+			if is_underground(target):
+				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+				if not NAV.new().walkable(stream.streamer.world.voxels,foot):
+					pending_teleport=Vector3.INF
+					if game.hud!=null: game.hud.toast("Destination floor no longer available.")
+					return
 			if _reserve_player(required):
 				ecology.clear()
 				game.hero.global_position = target
