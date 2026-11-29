@@ -2,6 +2,14 @@
 
 Read this register and [ROADMAP.md](ROADMAP.md) at the beginning of each development session and update them before ending. Technical baseline and measurements: [WORLD_ENGINE_CONSOLIDATION.md](WORLD_ENGINE_CONSOLIDATION.md).
 
+## 29 November 2026 — cracked voxel destruction and collectible rubble
+
+- Cyclops impacts now have one 0.25-second branching crack stage over the exposed top faces, before submitting the asynchronous temporary terrain transaction. Original occupancy/collision remains intact until successful publication. Refused or cancelled impacts clear the crack visuals without spawning loot. Cracks persist if the worker needs longer than the minimum stage.
+- A successful physical break emits five small material-coloured voxel fragments per cell and a rotating/bobbing collectible cube. Pickups are proximity-based (1.35 units, terrain line-of-sight, published section and normal inventory capacity required). For now eligible road rubble grants the existing stone item, not a new placeable block type.
+- One salvage claim per exact seed/world voxel is saved in the existing opened-world-objects checkpoint alongside inventory. Subsequent breaks still show debris but cannot grant the same block again. Unclaimed cubes disappear on safe regeneration; the 20-second recovery timer starts only after the break commits. No loot or transient damage is written to the terrain journal. This is a conservative anti-farming decision, not a multiplayer reward transaction.
+- Earlier live siege CI failed with "No usable siege arena" at 305f8a0 and bffc4f5. Replaced the keep-proximity placement with a deterministic search for a wide, tall, connected post and nearby eligible road cells; preserved existing ordinary occupation post locations. New validation is required; do not claim the corrected arena or live crater passed until the latest suite completes.
+- Extended actual-main-scene regression to require crack-only phase, committed pickup, proximity collection, duplicate claim rejection, persisted receipt and cleanup after restoration. Graphical crack/fragment appearance, real-time AI attack and Android performance remain unverified. No release merges.
+
 ## 29 November 2026 — live Cyclops siege and temporary terrain recovery
 
 - Prior mounted patrol/occupation and damage feedback baseline passed focused CI at `471b68f` ([46286345535](https://github.com/Smurfis/outpost-rpg/actions/runs/46286345535)).
