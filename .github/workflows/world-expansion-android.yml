@@ -2,7 +2,7 @@ name: World expansion Android preview
 on:
   workflow_dispatch:
   push:
-    branches: [feature/infinite-world-generation]
+    branches: [feature/infinite-world-generation, feature/world-engine-consolidation]
     paths:
       - '.github/workflows/world-expansion-android.yml'
       - 'scripts/world/expansion_*.gd'
@@ -13,12 +13,17 @@ on:
       - 'scripts/world/voxel_block_*'
       - 'tests/terrain_city_lab_plan.gd'
       - 'tests/expansion_world_preview.gd'
+      - 'scripts/world/voxel_section_*.gd'
+      - 'scripts/world/voxel_edit_journal.gd'
+      - 'tests/voxel_section_*.gd'
+      - 'tests/voxel_edit_journal.gd'
+      - 'tests/expansion_voxel_world.gd'
 
 permissions:
   contents: read
 
 concurrency:
-  group: expansion-android-preview
+  group: expansion-android-preview-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -106,6 +111,9 @@ jobs:
         run: |
           set -euo pipefail
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --quit
+          for script in terrain_city_lab_plan world_geography expansion_world_preview city_lab_dungeon_connectors city_lab_dungeon_sector skeletal_city_mountain_plan voxel_section_store expansion_voxel_world voxel_edit_journal voxel_section_streamer; do
+            ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tests/$script.gd"
+          done
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-debug "Android World Lab" build/Outpost-World-Lab.apk
           test -s build/Outpost-World-Lab.apk
           unzip -t build/Outpost-World-Lab.apk >/dev/null
