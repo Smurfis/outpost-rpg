@@ -87,6 +87,20 @@ func _run() -> void:
 	var old_shape := old.create_trimesh_shape()
 	var new_shape := indexed.create_trimesh_shape()
 	check(old_shape!=null and new_shape!=null and old_shape.get_faces()==new_shape.get_faces(),"Collision triangles changed")
+	var packed_data: Dictionary={"quads":quads}
+	mesher.prepare_render_arrays(packed_data,"terrain")
+	var direct:=mesher.publish_mesh(packed_data,"terrain")
+	check(direct!=null,"Direct ArrayMesh missing")
+	if direct!=null:
+		var c:=direct.surface_get_arrays(0)
+		for channel: int in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_TEX_UV2,Mesh.ARRAY_INDEX]:
+			check(b[channel]==c[channel],"Packed arrays mismatch channel %d" % channel)
+		check(indexed.get_faces()==direct.get_faces(),"Packed mesh triangles changed")
+		check(indexed.create_trimesh_shape().get_faces()==direct.create_trimesh_shape().get_faces(),"Packed collision changed")
+	var fallback:=mesher.publish_mesh(packed_data,"goblin")
+	city.set_architecture("goblin")
+	var expected:=city.build_mesh({"quads":quads})
+	check(fallback.surface_get_arrays(0)==expected.surface_get_arrays(0),"Architecture mismatch fallback")
 	print("INDEXED BENCHMARK quads=%d old_vertices=%d new_vertices=%d indices=%d" % [quads.size(),a[Mesh.ARRAY_VERTEX].size(),b[Mesh.ARRAY_VERTEX].size(),indices.size()])
 	print("RENDERER MESH RESULT: %d failures" % failures)
 	quit(1 if failures else 0)

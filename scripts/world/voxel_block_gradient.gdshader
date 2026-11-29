@@ -63,8 +63,10 @@ void fragment() {
 	}
 	if (visual_mode != 0) {
 		color *= mix(vec3(1.0), light_tint * (0.92 + sun * 0.12), lighting_strength);
-		float grain = fract(sin(dot(vec3(floor(UV * 12.0), 0.0) + voxel_color.rgb * 8.0, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5;
-		color += grain * grain_strength;
+		if (grain_strength > 0.0) {
+			float grain = fract(sin(dot(vec3(floor(UV * 12.0), 0.0) + voxel_color.rgb * 8.0, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5;
+			color += grain * grain_strength;
+		}
 	}
 	if (debug_view == 1) color = vec3(ao);
 	if (debug_view == 2) color = n * 0.5 + 0.5;

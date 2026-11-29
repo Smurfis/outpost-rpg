@@ -142,3 +142,59 @@ func build_mesh(result: Dictionary, indexed: bool = true) -> ArrayMesh:
 				surface.add_index(vertex_base + int(index))
 			vertex_base += 4
 	return surface.commit()
+
+## Pure CPU arrays: safe for a private mesher on the worker. No SurfaceTool,
+## ArrayMesh, scene tree or GPU resources are touched here.
+func packed_arrays(result: Dictionary) -> Array:
+	var quads: Array=result.quads
+	if quads.is_empty(): return []
+	var vertices:=PackedVector3Array()
+	var normals:=PackedVector3Array()
+	var colors:=PackedColorArray()
+	var uv:=PackedVector2Array()
+	var uv2:=PackedVector2Array()
+	var indices:=PackedInt32Array()
+	var count:=quads.size()*4
+	vertices.resize(count)
+	normals.resize(count)
+	colors.resize(count)
+	uv.resize(count)
+	uv2.resize(count)
+	indices.resize(quads.size()*6)
+	var base:=0
+	var write:=0
+	for quad in quads:
+		var group: Vector3i=quad[0]
+		var u: int=quad[1]
+		var v: int=quad[2]
+		var w: int=quad[3]
+		var h: int=quad[4]
+		var lighting: int=quad[5] if quad.size()>5 else 255
+		var points: Array[Vector3]=[_point(group.x,group.y,u,v),_point(group.x,group.y,u+w,v),_point(group.x,group.y,u+w,v+h),_point(group.x,group.y,u,v+h)]
+		var normal:=Vector3(NORMALS[group.x])
+		var flip: bool=LIGHTING.unpack(lighting,0)+LIGHTING.unpack(lighting,2)>LIGHTING.unpack(lighting,1)+LIGHTING.unpack(lighting,3)
+		var order: Array=[0,1,2,0,2,3] if not flip else [0,1,3,1,2,3]
+		if (points[1]-points[0]).cross(points[2]-points[0]).dot(normal)>0:
+			order=[0,2,1,0,3,2] if not flip else [0,3,1,1,3,2]
+		var profile: int=[8,9,11,10,12,13,9][group.z] if terrain_profiles else group.z
+		for i in 4:
+			var color: Color=palette[group.z]
+			color.a=float(LIGHTING.unpack(lighting,i))/3.0
+			vertices[base+i]=points[i]
+			normals[base+i]=normal
+			colors[base+i]=color
+			uv[base+i]=[Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN][i]
+			uv2[base+i]=Vector2(float(profile),0.0)
+		for i: int in order:
+			indices[write]=base+i
+			write+=1
+		base+=4
+	var arrays: Array=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=vertices
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_COLOR]=colors
+	arrays[Mesh.ARRAY_TEX_UV]=uv
+	arrays[Mesh.ARRAY_TEX_UV2]=uv2
+	arrays[Mesh.ARRAY_INDEX]=indices
+	return arrays

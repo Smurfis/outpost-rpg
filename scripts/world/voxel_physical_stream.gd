@@ -339,7 +339,7 @@ func _physics_process(_delta: float) -> void:
 					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
 					else: snapshot.set_edit(position,int(row.material))
 		mesh_mutex.lock()
-		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction}
+		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction,"architecture":publisher.architecture,"packed":OS.get_environment("OUTPOST_PACKED_MESH")=="1"}
 		mesh_busy = true
 		mesh_mutex.unlock()
 		mesh_wake.post()
@@ -361,6 +361,9 @@ func _mesh_work() -> void:
 		var section: Vector3i=job.section
 		if job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
 			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true)
+		if job.get("packed",false):
+			mesher.prepare_render_arrays(data,str(job.architecture))
+			if data.has("city_view"): mesher.prepare_render_arrays(data.city_view,str(job.architecture))
 		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started}
 		mesh_mutex.lock()
 		mesh_result = result

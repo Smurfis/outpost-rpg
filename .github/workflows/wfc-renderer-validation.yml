@@ -15,6 +15,9 @@ on:
       - scripts/world/voxel_section_mesher.gd
       - scripts/world/voxel_section_publication.gd
       - scripts/world/voxel_section_visibility.gd
+      - scripts/world/voxel_physical_stream.gd
+      - scripts/world/voxel_block_gradient.gdshader
+      - scripts/world/voxel_block_material.gd
       - tests/voxel_shader_lighting.gd
       - tests/renderer*
       - .github/workflows/wfc-renderer-validation.yml

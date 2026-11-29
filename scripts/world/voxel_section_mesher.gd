@@ -112,7 +112,24 @@ func publish_mesh(data: Dictionary, architecture: String = "") -> ArrayMesh:
 		var palette_index: int = (quad[0] as Vector3i).z
 		if palette_index < 0 or palette_index >= mesher.palette.size():
 			return null
+	if data.get("packed_architecture",null)==architecture and data.has("packed_arrays"):
+		var arrays: Array=data.packed_arrays
+		if not arrays.is_empty():
+			var mesh:=ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			return mesh
 	return mesher.build_mesh(data)
 
 func publish_collision(mesh: ArrayMesh) -> ConcavePolygonShape3D:
 	return mesh.create_trimesh_shape() if mesh != null else null
+
+## Optional preparation on the existing revisioned worker snapshot. The
+## publisher still validates palette and owns GPU/collision allocation.
+func prepare_render_arrays(data: Dictionary,architecture: String) -> void:
+	var mesher:=CITY_MESHER.new()
+	if architecture!="": mesher.set_architecture(architecture)
+	for quad in data.quads:
+		var palette_index: int=(quad[0] as Vector3i).z
+		if palette_index<0 or palette_index>=mesher.palette.size(): return
+	data["packed_arrays"]=mesher.packed_arrays(data)
+	data["packed_architecture"]=architecture

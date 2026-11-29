@@ -204,3 +204,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Verified sampler and corrected occupancy benchmark at 8e571bf (16.34ms to 0.83ms isolated CPU preparation). Added opt-in distant 2x2 region batching with same-tick unbatch on ownership transfer; renderer counts and lifecycle regression. Pending CI and graphics/memory comparison; default off.
 
 - Added opt-in section air-connectivity diagnostics for physical/capped mesh, bounded flood fill and fail-open behavior; no actual occlusion applied. Added publication preflight and timings plus LOD soft budget guard. Region queue bounded by resident tiles. Verification pending.
+
+- Region fixture passed at 28aac33: 112 tiles, 35 logical instances, 34 groups; existing default LOD fixture passed. Added opt-in worker-packed mesh arrays and optional shader grain skip, preserving SurfaceTool and full visuals by default. Latest CI and real GPU measurements pending. Native C++ and GPU compression deferred until evidence.
