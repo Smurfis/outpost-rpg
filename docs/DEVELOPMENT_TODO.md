@@ -234,3 +234,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Automatic API and section graph CI passed; added orthographic near-plane seeds to graph diagnostics and invalid-camera fallback. Live graph hiding remains disabled. Latest CI pending.
 
 - Native standalone C++ parity job passed at 4cb8b79 (7 cases, dense kernel 3.70ms vs 0.121ms). Hardened Windows API probe with isolated marker file rather than GUI stdout dependency. Latest CI pending; hardware and actual GDExtension integration remain open.
+
+- Added optional native GDExtension adapter and Linux/Windows/Android build matrix, shared exact kernel, runtime ClassDB contract/fallback and worker job diagnostics. No binary/descriptor committed; desktop ABI/stream tests and Android cross-build pending; device/export pending.

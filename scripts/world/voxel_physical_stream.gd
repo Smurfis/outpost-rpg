@@ -26,6 +26,8 @@ var max_mesh_usec := 0
 var max_occupancy_usec := 0
 var max_greedy_usec := 0
 var max_array_usec := 0
+var native_jobs := 0
+var gdscript_jobs := 0
 var max_publication_usec := 0
 var mesh_mutex := Mutex.new()
 var mesh_wake := Semaphore.new()
@@ -300,6 +302,8 @@ func _physics_process(_delta: float) -> void:
 		max_occupancy_usec=maxi(max_occupancy_usec,int(result.get("occupancy_usec",0)))
 		max_greedy_usec=maxi(max_greedy_usec,int(result.get("greedy_usec",0)))
 		max_array_usec=maxi(max_array_usec,int(result.get("array_usec",0)))
+		if result.get("native",false): native_jobs+=1
+		else: gdscript_jobs+=1
 		if visible_sections.has(key) and int(versions.get(key,-1)) == int(result.revision):
 			var started := Time.get_ticks_usec()
 			var transaction := int(result.get("transaction",0))
@@ -356,6 +360,7 @@ func _physics_process(_delta: float) -> void:
 
 func _mesh_work() -> void:
 	var mesher := MESHER.new()
+	mesher.configure_native(OS.get_environment("OUTPOST_NATIVE_MESHER")=="1")
 	while true:
 		mesh_wake.wait()
 		mesh_mutex.lock()
@@ -379,7 +384,7 @@ func _mesh_work() -> void:
 		if job.get("packed",false):
 			mesher.prepare_render_arrays(data,str(job.architecture))
 			if data.has("city_view"): mesher.prepare_render_arrays(data.city_view,str(job.architecture))
-		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started,"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec,"array_usec":Time.get_ticks_usec()-array_started if job.get("packed",false) else 0}
+		var result := {"key":job.key,"revision":job.revision,"data":data,"transaction":job.transaction,"usec":Time.get_ticks_usec()-started,"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec,"array_usec":Time.get_ticks_usec()-array_started if job.get("packed",false) else 0,"native":data.native_greedy and (not data.has("city_view") or data.city_view.native_greedy)}
 		mesh_mutex.lock()
 		mesh_result = result
 		mesh_mutex.unlock()

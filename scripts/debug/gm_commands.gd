@@ -44,6 +44,7 @@ static func execute(game: Node, raw: String) -> String:
 				var publisher: Variant=world.stream.publisher
 				report+=" | mesh peak %.2fms / publish last %.2f peak %.2fms / rejected %d" % [world.stream.max_mesh_usec/1000.0,publisher.last_publish_usec/1000.0,publisher.peak_publish_usec/1000.0,publisher.rejected_groups]
 				report+=" | worker peaks occupancy %.2f / greedy %.2f / arrays %.2fms" % [world.stream.max_occupancy_usec/1000.0,world.stream.max_greedy_usec/1000.0,world.stream.max_array_usec/1000.0]
+				report+=" | native jobs %d / GDScript %d" % [world.stream.native_jobs,world.stream.gdscript_jobs]
 				var compression: Dictionary=publisher.compression_stats()
 				report+=" | compressed %d/%d / mesh payload %.2f MiB" % [compression.compressed,compression.surfaces,compression.payload_bytes/1048576.0]
 				report+=" | cutaway culled %d" % publisher.cutaway_culled_count()

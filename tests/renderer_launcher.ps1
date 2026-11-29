@@ -29,4 +29,7 @@ if ((Resolve-OutpostRenderer { param($c) $c -eq 'OpenGL' }) -ne 'OpenGL') { thro
 $rejected = $false
 try { Resolve-OutpostRenderer { param($c) $false } | Out-Null } catch { $rejected = $true }
 if (-not $rejected) { throw 'Both failed must not start game' }
+if ($default.native_mesher) { throw 'Native must remain opt-in' }
+$native = & $launcher -NativeMesher -PrintCommand | ConvertFrom-Json
+if (-not $native.native_mesher) { throw 'Native flag missing' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

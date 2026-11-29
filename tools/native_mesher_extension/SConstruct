@@ -1,0 +1,16 @@
+# Invoked from this directory. Dependencies are not vendored.
+from pathlib import Path
+env = SConscript("godot-cpp/SConstruct")
+platform = env["platform"]
+arch = env["arch"]
+suffixes = {"windows": ".dll", "linux": ".so", "android": ".so"}
+if platform not in suffixes:
+    Exit("Unsupported native mesher platform")
+if platform == "android":
+    env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384"])
+out = Path("../../addons/outpost_native_mesher/bin").resolve()
+out.mkdir(parents=True, exist_ok=True)
+prefix = "" if platform == "windows" else "lib"
+name = prefix + "outpost_mesher." + platform + "." + arch + suffixes[platform]
+library = env.SharedLibrary(str(out / name), ["src/register.cpp"], SHLIBPREFIX="", SHLIBSUFFIX="")
+Default(library)

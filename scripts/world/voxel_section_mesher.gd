@@ -7,6 +7,28 @@ const NORMALS: Array[Vector3i] = CITY_MESHER.NORMALS
 const VISIBILITY = preload("res://scripts/world/voxel_section_visibility.gd")
 const PAD := 18
 const PLANE := PAD*PAD
+var _native: RefCounted
+
+## Explicit opt-in; no extension resource or class reference when absent.
+## Instance belongs exclusively to the existing worker thread.
+func configure_native(requested: bool) -> bool:
+	_native=null
+	if not requested or not ClassDB.class_exists("OutpostNativeMesher"): return false
+	var candidate:=ClassDB.instantiate("OutpostNativeMesher") as RefCounted
+	if candidate==null or not candidate.has_method("contract_version") or not candidate.has_method("build_greedy"): return false
+	if int(candidate.call("contract_version"))!=1: return false
+	_native=candidate
+	return true
+
+func _selected_greedy(voxels: PackedByteArray) -> Dictionary:
+	if _native!=null and voxels.size()==5832:
+		var result: Variant=_native.call("build_greedy",voxels)
+		if result is Dictionary and result.get("quads") is Array and result.get("exposed") is int:
+			result["native_greedy"]=true
+			return result
+	var fallback:=_greedy(voxels)
+	fallback["native_greedy"]=false
+	return fallback
 
 # Copy the center and its six face slabs. Resolve section dictionaries
 # once per slab instead of constructing global string keys per voxel.
@@ -60,11 +82,11 @@ func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=fals
 	var voxels:=_padded(store,sx,sy,sz,city_view)
 	var occupancy_usec:=Time.get_ticks_usec()-occupancy_started
 	var greedy_started:=Time.get_ticks_usec()
-	var geometry:=_greedy(voxels)
+	var geometry:=_selected_greedy(voxels)
 	var quads: Array=geometry.quads
 	var exposed: int=geometry.exposed
 	var greedy_usec:=Time.get_ticks_usec()-greedy_started
-	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz],"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec}
+	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz],"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec,"native_greedy":geometry.native_greedy}
 	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
 		result["visibility"]=VISIBILITY.analyze(voxels,store.generated.has(Store.section_key(sx,sy,sz)))
 	return result
