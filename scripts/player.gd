@@ -411,7 +411,7 @@ func _detect_surface_swimming() -> bool:
 	var terrain: Node = game.get_node_or_null("VoxelAtmosphere")
 	if terrain == null or not bool(terrain.get("stream_enabled")):
 		return false
-	var half: float = float(terrain.get("map_world_half"))
+	var half: float = maxf(384.0,float(terrain.get("map_world_half")))
 	if absf(global_position.x)>=half or absf(global_position.z)>=half: return false
 	# Never switch buoyancy off just because the player was pushed below the
 	# expected five-metre water band. That produced infinite falling if a
