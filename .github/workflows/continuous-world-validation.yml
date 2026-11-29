@@ -52,6 +52,7 @@ jobs:
           run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
           run_test outpost_gm_map_teleport 'GM MAP TELEPORT RESULT: 0 failures'
           run_test outpost_goblin_encounters_live 'LIVE GOBLIN ENCOUNTER RESULT: 0 failures'
+          run_test outpost_cyclops_regeneration_live 'LIVE CYCLOPS REGENERATION RESULT: 0 failures'
           run_test goblin_model_import 'GOBLIN IMPORT RESULT: 0 failures'
           run_test goblin_city_visual 'GOBLIN CITY VISUAL RESULT: 0 failures'
           run_test goblin_healing_aura 'GOBLIN HEALING AURA RESULT: 0 failures'
