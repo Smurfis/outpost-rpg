@@ -2,6 +2,8 @@
 
 ## Parallel candidate — distant terrain LOD
 
+- [ ] Validate bounded mesh cache, natural-edge curtains, harvested-tree suppression and optional haze/depth-tinted water; focused regression and CPU profiling scripts committed. Integrate caller-owned ecology snapshot and physical readiness, confirm near/far visual seams, then measure desktop and Android. No runtime evidence yet.
+
 - [ ] Validate optional v2 distant woodland proxies and CPU build telemetry. The isolated branch reuses ecology candidates with bounded tree geometry and rendered-ground alignment, and includes a regression fixture. Godot execution, visual transitions, harvest-history consistency and measured mobile cost remain open. Keep disabled by default until review.
 
 - [ ] Review and integrate the isolated `feature/distant-terrain-lod` visual-only candidate. The mesh builder and bounded controller are implemented with a focused regression fixture; mathematical topology/planning checks passed, but Godot runtime, visual and performance verification remain open. See [DISTANT_TERRAIN_LOD.md](DISTANT_TERRAIN_LOD.md). No physical terrain or shared integration scripts were altered.
