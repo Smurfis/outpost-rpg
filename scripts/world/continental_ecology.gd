@@ -6,7 +6,8 @@ const PLAN = preload("res://scripts/world/continental_ecology_plan.gd")
 const RESOURCE = preload("res://scripts/resource_node.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
-const MAX_HISTORY := 2048
+const STATE = preload("res://scripts/world/continental_harvest_state.gd")
+const MAX_HISTORY := STATE.LIMIT
 const RADIUS := 1
 var mainland
 var game: Node
@@ -140,6 +141,28 @@ func tick(hero: CharacterBody3D) -> void:
 			peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
 			return
 	peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
+
+func export_state() -> Dictionary:
+	var snapshot := history.duplicate(true)
+	var now := Time.get_ticks_msec()
+	for entry: Dictionary in columns.values():
+		var parent: Node3D = entry.root
+		for node in parent.get_children():
+			if not node.has_meta("natural_id"): continue
+			var id := str(node.get_meta("natural_id"))
+			snapshot.erase(id)
+			if node.active and node.hits_left == node.max_hits: continue
+			snapshot[id] = {"hits":int(node.hits_left),"active":bool(node.active),"until":now+int(maxf(0.0,float(node.cooldown))*1000.0)}
+	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0))
+
+func import_state(raw: Variant) -> bool:
+	# Only at startup, before any resource is allocated. Never partially
+	# replace a live population or restore an incompatible world profile.
+	if not columns.is_empty(): return false
+	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0))
+	if not bool(decoded.get("ok",false)): return false
+	history = decoded.history
+	return true
 
 func clear() -> void:
 	for key: Vector2i in columns.keys(): _retire(key)
