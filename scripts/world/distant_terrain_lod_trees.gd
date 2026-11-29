@@ -69,13 +69,17 @@ static func _box(vertices: PackedVector3Array,normals: PackedVector3Array,colors
 
 ## Append to the existing terrain surface (no extra material or draw surface).
 ## Return a count for telemetry; the original arrays contain the terrain first.
-static func append_trees(source: DATA,cell: Vector2i,arrays: Array) -> int:
+static func append_trees(source: DATA,cell: Vector2i,arrays: Array, hidden_ids: PackedStringArray = PackedStringArray()) -> int:
 	if arrays.is_empty(): return 0
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	var trees := select(source,cell,vertices)
+	var emitted := 0
 	for tree: Dictionary in trees:
+		# Filter after ranking/capping: harvesting must not promote another tree.
+		if hidden_ids.has(str(tree.id)): continue
+		emitted += 1
 		var at: Vector3 = tree.position
 		var s := float(tree.size)
 		var species := int(tree.species)
@@ -95,4 +99,4 @@ static func append_trees(source: DATA,cell: Vector2i,arrays: Array) -> int:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
-	return trees.size()
+	return emitted
