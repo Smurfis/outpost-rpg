@@ -21,10 +21,13 @@ func reference(store: STORE,s: Vector3i,cut: bool) -> PackedByteArray:
 			for x in range(-1,17):
 				var outside := int(x<0 or x>=16)+int(y<0 or y>=16)+int(z<0 or z>=16)
 				if outside>1: continue
-				var p := s*16+Vector3i(x,y,z)
-				var floors: PackedInt32Array = store.city_floors.get(STORE.section_key_at(p.x,p.y,p.z),PackedInt32Array())
-				if cut and not floors.is_empty() and p.y>=floors[(p.z&15)*16+(p.x&15)]+2: continue
-				out[(y+1)*324+(z+1)*18+x+1]=store.voxel_at(p)
+				var gx:=s.x*16+x
+				var gy:=s.y*16+y
+				var gz:=s.z*16+z
+				if cut:
+					var floors: PackedInt32Array=store.city_floors.get(STORE.section_key_at(gx,gy,gz),PackedInt32Array())
+					if not floors.is_empty() and gy>=floors[(gz&15)*16+(gx&15)]+2: continue
+				out[(y+1)*324+(z+1)*18+x+1]=store.voxel_at_xyz(gx,gy,gz)
 	return out
 
 func _run() -> void:

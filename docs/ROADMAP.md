@@ -75,3 +75,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - [ ] Verify new CI, full streaming/underground traversal, graphical parity and actual performance; implement rolling profiler and conservative visibility/region batching after measured bottlenecks. No release merges.
 
 - Added on-demand .bench frame-time capture (p50/p95/p99/max, stutter counts, bounded ring and static memory delta); test pending. No per-frame profiler work until explicitly started in GM mode.
+
+- Mesh-focused CI passed at d31383b; indexed attribute/winding/collision/lighting/publication checks passed. Corrected extra lookup in the benchmark reference before claiming speedup. Latest sampler and corrected timing need CI.
