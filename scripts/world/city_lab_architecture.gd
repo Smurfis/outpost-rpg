@@ -7,6 +7,7 @@ const SIZE := 88
 
 func apply(plan, style: String) -> void:
 	if not style in STYLES: return
+	_paint_roads(plan)
 	for lot: Vector2i in plan.districts:
 		var kind: String = plan.districts[lot]
 		if kind == "house" or kind == "tower" or kind == "ruin":
@@ -27,6 +28,30 @@ func _pave(plan,p: Vector2i,material: int) -> void:
 	if plan.walkable(p):
 		plan.blocks[Vector3i(p.x,plan.height_at(p),p.y)] = material
 
+func _paint_roads(plan) -> void:
+	# Keep reserved road lots walkable but paint a narrower connected street.
+	# Gate approaches are wider; unused shoulders retain the local ground palette.
+	for lot: Vector2i in plan.region.road_lots:
+		var wide := lot.x == 5 or lot.y == 5
+		var radius := 2 if wide else 1
+		for z in range(LOT):
+			for x in range(LOT):
+				var local := Vector2i(x,z)
+				var center := Vector2i(4,4)
+				var delta := local-center
+				var street := absi(delta.x)<=radius and absi(delta.y)<=radius
+				for d: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+					var next := lot+d
+					var linked: bool = plan.region.road_lots.has(next)
+					if lot in [Vector2i(5,3),Vector2i(5,7),Vector2i(3,5),Vector2i(7,5)] and plan.region.is_keep(next):
+						linked = true
+					if (next.x<0 or next.y<0 or next.x>=11 or next.y>=11) and wide:
+						linked = true
+					if not linked: continue
+					if d.x!=0 and delta.x*d.x>=0 and absi(delta.y)<=radius: street = true
+					if d.y!=0 and delta.y*d.y>=0 and absi(delta.x)<=radius: street = true
+				_pave(plan,lot*LOT+local,1 if street else 0)
+
 func _approach(plan,lot: Vector2i) -> void:
 	var door: Vector2i = plan.entrances[lot]
 	var origin := lot*LOT
@@ -37,7 +62,7 @@ func _approach(plan,lot: Vector2i) -> void:
 	elif local.y == 1: d = Vector2i.UP
 	elif local.y == 6: d = Vector2i.DOWN
 	if d == Vector2i.ZERO: return
-	for i in range(4):
+	for i in range(8):
 		_pave(plan,door+d*i,1)
 	_pave(plan,door-d,1)
 
@@ -72,6 +97,8 @@ func _facade(plan,lot: Vector2i,kind: String,style: String) -> void:
 					plan.blocks.erase(Vector3i(p.x,y+h,p.y))
 				else:
 					plan.blocks[Vector3i(p.x,y+h+1,p.y)] = 6 if style == "goblin" else 3
+			if kind == "house" and corner and style == "goblin" and (x+z)%3==0:
+				plan.blocks[Vector3i(p.x,y+h+2,p.y)] = 4
 			if kind == "tower" and corner:
 				plan.blocks[Vector3i(p.x,y+h+2,p.y)] = 6
 

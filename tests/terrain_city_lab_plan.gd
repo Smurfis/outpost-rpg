@@ -127,8 +127,14 @@ func _test_architecture() -> void:
 		check(a.districts == baseline.districts and a.entrances == baseline.entrances,"Detail changed WFC sockets")
 		check(a.blocks != baseline.blocks,"Style did not change geometry: "+style)
 		check(a.validate(),"Style blocked public route")
-		for door in a.entrances.values():
+		for door: Vector2i in a.entrances.values():
 			check(a.walkable(door),"Style blocked entrance")
+			check(a.blocks.get(Vector3i(door.x,a.height_at(door),door.y),-1)==1,"Entrance missing paved approach")
+		var shoulders := 0
+		for road: Vector2i in a.roads:
+			if a.walkable(road) and a.blocks.get(Vector3i(road.x,a.height_at(road),road.y),-1)==0:
+				shoulders += 1
+		check(shoulders>0,"Roads still occupy entire lots")
 		var edits := Edits.new()
 		var old := edits.filename(64012,0,0)
 		edits.architecture = style
