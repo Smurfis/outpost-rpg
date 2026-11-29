@@ -73,7 +73,7 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	col.add_child(row)
 	_button(row,"Descend / stop",func(): moving = not moving)
-	_button(row,"Step",func(): moving = false; index = mini(index+1,route.size()-1))
+	_button(row,"Step",_step)
 	city_button = _button(row,"Enter dwarven city",_enter_city)
 	_button(row,"Return to world",_return_world)
 	_update()
@@ -107,3 +107,7 @@ func _enter_city() -> void:
 func _return_world() -> void:
 	get_tree().remove_meta(CITY_META)
 	get_tree().change_scene_to_file("res://scenes/expansion_world_preview.tscn")
+
+func _step() -> void:
+	moving = false
+	index = mini(index+1,route.size()-1)
