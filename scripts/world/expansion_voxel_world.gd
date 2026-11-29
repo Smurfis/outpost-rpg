@@ -39,7 +39,7 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			maximum = maxi(maximum, int(sample["height"]))
 	if bottom >= maximum:
 		return {"uniform": STORE.AIR}
-	if top <= minimum - 3:
+	if top <= minimum - (3 if source.profile == DATA.OUTPOST_PROFILE else 2):
 		return {"uniform": 3} # Deep rock.
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
