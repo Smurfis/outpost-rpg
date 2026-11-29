@@ -57,6 +57,9 @@ func _spawn_ready(at: Vector3) -> bool:
 func _large_spawn_ready(at: Vector3,radius: float,height: float) -> bool:
 	if game.hero.global_position.distance_to(at)<3.0: return false
 	if not _footprint_ready(at,radius,height,true): return false
+	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP*0.5,1)
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return false
 	var capsule:=CapsuleShape3D.new()
 	capsule.radius=radius
 	capsule.height=height
@@ -87,6 +90,13 @@ func _unregister(body: CharacterBody3D) -> void:
 	world.release_npc(body)
 
 func _admit(body: CharacterBody3D,motion: Vector3) -> bool:
+	var radius:=float(body.get("body_radius"))
+	var height:=float(body.get("body_height"))
+	if radius>0.40:
+		var at:=body.global_position
+		if absf(motion.y)>0.2: return false
+		for i in range(3):
+			if not _footprint_ready(at+motion*float(i)*0.5,radius,height,true): return false
 	return world.admit_npc(body,motion)
 
 func _route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
