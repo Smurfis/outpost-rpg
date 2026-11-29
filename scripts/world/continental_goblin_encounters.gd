@@ -7,8 +7,6 @@ const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
 var world
 var game: Node
-var thread:=Thread.new()
-var started:=false
 var rows: Array=[]
 var population: Node3D
 var nav:=NAV.new()
@@ -20,11 +18,6 @@ func setup(owner,owner_game: Node) -> void:
 	world=owner
 	game=owner_game
 
-func _prepare(seed_value: int) -> Array:
-	var source:=DATA.new(seed_value,DATA.UNDERGROUND_PROFILE)
-	if not source.underground_site.build(seed_value,func(x: int,z: int)->int:return int(source.column(x,z).height)): return []
-	return source.underground_site.plan.encounters
-
 func tick() -> void:
 	if not world.active_overworld() or world.pending_teleport.is_finite() or not is_instance_valid(game.hero):
 		suspend()
@@ -33,10 +26,7 @@ func tick() -> void:
 	if not world.is_underground(at):
 		suspend()
 		return
-	if not started:
-		started=true
-		if thread.start(_prepare.bind(world.source.geography.world_seed))!=OK: return
-	if thread.is_started() and not thread.is_alive(): rows=thread.wait_to_finish()
+	if rows.is_empty() and not world.source.underground_site.plan.is_empty(): rows=world.source.underground_site.plan.encounters
 	if rows.is_empty() or is_instance_valid(population): return
 	if world.craters!=null: world.craters.set_posts(rows)
 	population=POP.new()
@@ -155,5 +145,3 @@ func suspend() -> void:
 		population.queue_free()
 		population=null
 
-func _exit_tree() -> void:
-	if thread.is_started(): thread.wait_to_finish()

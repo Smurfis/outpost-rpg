@@ -184,28 +184,8 @@ static func execute(game: Node, raw: String) -> String:
 # Choose a connected road approach, not the enemy capsule itself.
 static func _site_destination(game: Node,cmd: String) -> String:
 	var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
-	if not is_instance_valid(world) or world.source.underground_site==null: return "Underground city unavailable."
-	var site: Variant=world.source.underground_site
-	if not site.build(world.source.geography.world_seed,func(x: int,z: int)->int:return int(world.source.column(x,z).height)): return "City plan unavailable."
-	var route: Array=site.plan.route
-	var target:=Vector3(site.plan.keep)+Vector3(0.5,0.45,0.5)
-	if cmd!=".city":
-		target=Vector3.INF
-		var defeated: Dictionary=game.natural_cave_encounters
-		for marker: Dictionary in site.plan.encounters:
-			if cmd==".cyclops" and marker.role!="siege_encounter": continue
-			if cmd==".goblins" and marker.role not in ["gatehouse","temple","plaza","outdoor_patrol"]: continue
-			if defeated.has(marker.id) and float(defeated[marker.id])<=0.0: continue
-			var feet:=Vector3(marker.position)+Vector3(0.5,0,0.5)
-			for i in range(int(site.plan.descent_count),route.size()):
-				var p:=Vector3(route[i])+Vector3(0.5,0.45,0.5)
-				if p.distance_to(feet)>4.0 and p.distance_to(feet)<9.0:
-					target=p
-					break
-			if target.is_finite(): break
-		if not target.is_finite(): return "No undefeated encounter with a connected approach found."
-	if not world.queue_teleport(target): return "Destination unavailable."
-	return "Preparing %s: X %.2f Y %.2f Z %.2f" % [cmd.trim_prefix("."),target.x,target.y,target.z]
+	if not is_instance_valid(world): return "Underground city unavailable."
+	return world.request_site_destination(cmd)
 
 static func _move(game: Node, at: Vector3) -> void:
 	if game.controls != null:

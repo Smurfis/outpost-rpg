@@ -39,6 +39,9 @@ var _cutaway_floor:=0.0
 var _cutaway_focus:=Vector2.ZERO
 var _cutaway_direction:=Vector2(0,1)
 var city_view_active:=false
+var site_thread:=Thread.new()
+var site_preparation_failed:=false
+var queued_site_command:=""
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
@@ -49,6 +52,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	add_child(stream)
 	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
+		if underground and site_thread.start(_prepare_site.bind(seed_value))!=OK: site_preparation_failed=true
 		ecology = ECOLOGY.new()
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
@@ -66,6 +70,56 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 			add_child(encounters)
 			encounters.setup(self,game)
 	return initialized
+
+# One main-world plan prepared off-thread and shared by GM and encounters.
+# Generation worker still owns a separate deterministic voxel snapshot source.
+func _prepare_site(seed_value: int) -> Variant:
+	var private_source:=DATA.new(seed_value,DATA.UNDERGROUND_PROFILE)
+	if not private_source.underground_site.build(seed_value,func(x: int,z: int)->int:return int(private_source.column(x,z).height)): return null
+	return private_source.underground_site
+
+func _poll_site() -> void:
+	if not site_thread.is_started() or site_thread.is_alive(): return
+	var prepared: Variant=site_thread.wait_to_finish()
+	if prepared==null:
+		site_preparation_failed=true
+	else:
+		if source.underground_site.plan.is_empty(): source.underground_site=prepared
+	if not queued_site_command.is_empty():
+		var command:=queued_site_command
+		queued_site_command=""
+		var message:=request_site_destination(command)
+		if is_instance_valid(game.hud): game.hud.toast(message)
+
+func request_site_destination(cmd: String) -> String:
+	if not initialized or not active_overworld() or source.underground_site==null: return "Underground city unavailable."
+	var site: Variant=source.underground_site
+	if site.plan.is_empty():
+		if site_preparation_failed: return "City plan unavailable."
+		queued_site_command=cmd
+		return "Preparing city layout; destination will load automatically."
+	var route: Array=site.plan.route
+	var target:=Vector3(site.plan.keep)+Vector3(0.5,0.45,0.5)
+	if cmd!=".city":
+		target=Vector3.INF
+		var defeated: Dictionary=game.natural_cave_encounters
+		for marker: Dictionary in site.plan.encounters:
+			if cmd==".cyclops" and marker.role!="siege_encounter": continue
+			if cmd==".goblins" and marker.role not in ["gatehouse","temple","plaza","outdoor_patrol"]: continue
+			if defeated.has(marker.id) and float(defeated[marker.id])<=0.0: continue
+			var feet:=Vector3(marker.position)+Vector3(0.5,0,0.5)
+			for i in range(int(site.plan.descent_count),route.size()):
+				var p:=Vector3(route[i])+Vector3(0.5,0.45,0.5)
+				if p.distance_to(feet)>4.0 and p.distance_to(feet)<9.0:
+					target=p
+					break
+			if target.is_finite(): break
+		if not target.is_finite(): return "No undefeated encounter with a connected approach found."
+	if not queue_teleport(target): return "Destination unavailable."
+	return "Preparing %s: X %.2f Y %.2f Z %.2f" % [cmd.trim_prefix("."),target.x,target.y,target.z]
+
+func _exit_tree() -> void:
+	if site_thread.is_started(): site_thread.wait_to_finish()
 
 func contains(x: float,z: float) -> bool:
 	return (x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF) and x >= -HALF and x < HALF and z >= -HALF and z < HALF
@@ -139,6 +193,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
+	queued_site_command=""
 	if encounters!=null: encounters.suspend()
 	pending_teleport = at
 	if lod_bridge!=null: lod_bridge.clear()
@@ -311,6 +366,7 @@ func _sync_water() -> void:
 		break # One water allocation per tick.
 
 func _physics_process(delta: float) -> void:
+	_poll_site()
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
