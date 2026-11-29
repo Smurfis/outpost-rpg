@@ -3,6 +3,7 @@ extends Node3D
 ## Attach under an identity-transform world node, never under a moving actor.
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const BUILDER = preload("res://scripts/world/distant_terrain_lod_mesh.gd")
+const TREES = preload("res://scripts/world/distant_terrain_lod_trees.gd")
 const HALF := 1024
 const NEAR := 1
 const RADIUS := 5
@@ -11,6 +12,11 @@ const MAX_TILES := 112 # (2*5+1)^2 - (2*1+1)^2
 const TILE := BUILDER.TILE
 
 var _source: DATA
+var _vegetation := false
+var _tree_counts: Dictionary = {}
+var _builds := 0
+var _peak_build_usec := 0
+var _total_build_usec := 0
 var _material: StandardMaterial3D
 var _wanted: Dictionary = {}
 var _nodes: Dictionary = {}
@@ -19,12 +25,17 @@ var _pending: Array[Vector2i] = []
 var _excluded: Dictionary = {}
 var _center := Vector2i(99999, 99999)
 
-func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE) -> bool:
+func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false) -> bool:
 	clear()
 	_source = null
+	_vegetation = false
+	_builds = 0
+	_peak_build_usec = 0
+	_total_build_usec = 0
 	if terrain_profile not in [DATA.OUTPOST_PROFILE, DATA.OUTPOST_PROFILE_V1]:
 		return false
 	_source = DATA.new(seed_value, terrain_profile)
+	_vegetation = vegetation and terrain_profile == DATA.OUTPOST_PROFILE
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
 	_material.roughness = 1.0
@@ -59,6 +70,7 @@ func _remove(cell: Vector2i) -> void:
 		node.queue_free()
 		_nodes.erase(cell)
 	_steps.erase(cell)
+	_tree_counts.erase(cell)
 
 func clear() -> void:
 	for cell: Vector2i in _nodes.keys():
@@ -109,9 +121,11 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		return
 	var cell: Vector2i = _pending.pop_front()
 	var step: int = _wanted[cell]
+	var started := Time.get_ticks_usec()
 	var arrays := BUILDER.build(_source, cell, step)
 	if arrays.is_empty():
 		return
+	var trees := TREES.append_trees(_source, cell, arrays) if _vegetation else 0
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var node := MeshInstance3D.new()
@@ -126,6 +140,17 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	add_child(node)
 	_nodes[cell] = node
 	_steps[cell] = step
+	_tree_counts[cell] = trees
+	var elapsed := Time.get_ticks_usec()-started
+	_builds += 1
+	_total_build_usec += elapsed
+	_peak_build_usec = maxi(_peak_build_usec,elapsed)
+
+## Cumulative timings since configure; CPU wall-clock, not GPU/frame time.
+func stats() -> Dictionary:
+	var tree_count := 0
+	for count: int in _tree_counts.values(): tree_count += count
+	return {"visible_tiles":_nodes.size(),"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()
