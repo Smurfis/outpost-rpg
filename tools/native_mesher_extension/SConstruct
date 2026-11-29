@@ -7,7 +7,7 @@ suffixes = {"windows": ".dll", "linux": ".so", "android": ".so"}
 if platform not in suffixes:
     Exit("Unsupported native mesher platform")
 if platform == "android":
-    env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384"])
+    env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384", "-static-libstdc++"])
 out = Path("../../addons/outpost_native_mesher/bin").resolve()
 out.mkdir(parents=True, exist_ok=True)
 prefix = "" if platform == "windows" else "lib"

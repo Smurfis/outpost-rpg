@@ -16,3 +16,5 @@ Use platform=windows arch=x86_64 with MSVC, or platform=android arch=arm64 with 
 CI artifacts contain the generated add-on for each platform only. No build is automatically downloaded or installed. Native library loading is not a security sandbox; only use trusted builds of this repository. 
 
 Artifacts contain BUILD_INFO.txt, SHA256SUMS.txt and GODOT_CPP_LICENSE.md. Use the artifact from the same commit or a verified compatible revision. Keep the build profile in sync with any future native API classes.
+
+For the pinned standalone Android NDK, pass `ANDROID_HOME= android_api_level=21` to SCons (as two arguments). Godot-cpp 4.3 otherwise prefers a hard-coded SDK NDK version over ANDROID_NDK_ROOT. The native extension uses an internal static C++ runtime; no C++ STL objects cross its Godot ABI boundary. CI rejects an unexpected libc++_shared dependency and verifies ELF alignment.

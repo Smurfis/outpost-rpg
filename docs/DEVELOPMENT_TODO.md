@@ -244,3 +244,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Clean fallback and graphics CI passed at 9448453. Android setup action obsolete package failure corrected via official checksum-pinned NDK archive; trimmed native bindings and added artifact provenance/license. New native matrix pending.
 
 - Linux native GDExtension registration, exact parity and live stream passed at 9448453 (worker peak 1.46ms). Added paired adapter/worker A/B and underground physical site verification, artifact logs. Windows/Android and latest profile matrix pending.
+
+- Reduced-binding Linux build passed. Corrected Android NDK precedence by explicitly clearing ANDROID_HOME for the standalone NDK and checking runtime linkage. Cross-build pending.

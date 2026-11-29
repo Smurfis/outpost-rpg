@@ -57,7 +57,14 @@ jobs:
           echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
       - name: Compile optional extension
         run: |
-          scons -C tools/native_mesher_extension platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release build_profile=build_profile.json -j2
+          extra=()
+          if [ "${{ matrix.platform }}" = android ]; then
+            # Godot-cpp 4.3 prefers ANDROID_HOME over ANDROID_NDK_ROOT.
+            # Explicitly clear the SDK option so the pinned r28c is used.
+            extra+=("ANDROID_HOME=" "android_api_level=21")
+            test -x "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          fi
+          scons -C tools/native_mesher_extension platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release build_profile=build_profile.json -j2 "${extra[@]}"
           python tools/native_mesher_extension/install_descriptor.py
       - name: Verify Android binary
         if: matrix.platform == 'android'
@@ -66,6 +73,8 @@ jobs:
           test -s "$so"
           readelf -h "$so" | grep AArch64
           readelf -Ws "$so" | grep outpost_mesher_init
+          readelf -d "$so" | tee android-dependencies.log
+          if grep -F "libc++_shared.so" android-dependencies.log; then echo "Unexpected shared C++ runtime dependency"; exit 1; fi
           readelf -lW "$so" | awk '$1=="LOAD" {n++; if ($NF != "0x4000" && $NF != "0x10000") bad=1} END {exit (n==0 || bad)}'
       - name: Install matching desktop Godot
         if: matrix.platform != 'android'
