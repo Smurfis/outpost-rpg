@@ -91,8 +91,9 @@ func _lifecycle() -> void:
 	var first: Vector2i = lod.visible_cells().keys()[0]
 	_check(first == Vector2i(-9, 30), "Negative floor division or deterministic priority")
 	excluded.append(first)
-	lod.tick(at, excluded)
+	lod.tick(at, excluded, true, false)
 	_check(not lod.visible_cells().has(first), "Ownership must retire proxy in same tick")
+	_check(lod.visible_cells().is_empty(), "Budget pause must not allocate a replacement")
 	for i in range(LOD.MAX_TILES):
 		lod.tick(at, excluded)
 	_check(lod.pending_count() == 0 and lod.visible_cells().size() == LOD.MAX_TILES - 1, "Ring failed to settle")
