@@ -8,7 +8,7 @@ const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
 const RADIUS := 1
 const SEA := -2.82
-const JOURNAL := "user://outpost_continental_voxel_edits_v1.json"
+const JOURNAL := "user://outpost_continental_voxel_edits_v2.json"
 var terrain: Node
 var game: Node
 var source: DATA
@@ -29,7 +29,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	source = DATA.new(seed_value,DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
 	add_child(stream)
-	initialized = stream.configure(seed_value,JOURNAL,1,DATA.OUTPOST_PROFILE)
+	initialized = stream.configure(seed_value,JOURNAL,2,DATA.OUTPOST_PROFILE)
 	return initialized
 
 func contains(x: float,z: float) -> bool:
