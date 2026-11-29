@@ -2,6 +2,7 @@ extends Node3D
 ## Main-thread publication boundary for section visuals and physical collision.
 ## Callers retain the old revision until the full replacement is prepared.
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const CUTAWAY_CULL = preload("res://scripts/world/renderer_cutaway_cull.gd")
 const COMPRESSION = preload("res://scripts/world/voxel_visual_compression.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 var mesher := MESHER.new()
@@ -13,6 +14,9 @@ var architecture := ""
 var city_view_active:=false
 var city_material: Material
 var compress_visuals := false
+var cutaway_culling := false
+var _cutaway_active := false
+var _cutaway_plane := INF
 var last_publish_frame := -100
 var last_publish_usec := 0
 var peak_publish_usec := 0
@@ -26,11 +30,34 @@ func set_city_view(enabled: bool) -> void:
 	for node: Node3D in residents.values(): _apply_view(node)
 
 func _apply_view(node: Node3D) -> void:
-	if not node.has_meta("has_city_view"): return
+	var has_city:=node.has_meta("has_city_view")
 	var ordinary:=node.get_node_or_null("PhysicalVisual") as MeshInstance3D
 	var sliced:=node.get_node_or_null("CityVisual") as MeshInstance3D
-	if ordinary!=null: ordinary.visible=not city_view_active
+	if ordinary!=null:
+		var hidden:=false
+		if cutaway_culling and _cutaway_active and ordinary.is_inside_tree() and ordinary.mesh!=null and ordinary.material_override==material and material is ShaderMaterial:
+			if material.shader==preload("res://scripts/world/voxel_block_gradient.gdshader") and bool(material.get_shader_parameter("underground_cutaway")):
+				hidden=CUTAWAY_CULL.fully_above(ordinary.mesh.get_aabb(),ordinary.global_transform,_cutaway_plane)
+		ordinary.set_meta("cutaway_culled",hidden)
+		ordinary.visible=not (has_city and city_view_active) and not hidden
 	if sliced!=null: sliced.visible=city_view_active
+
+## Called after shader uniforms are updated. No physics, navigation, retention
+## or actor changes. Capped city visuals are intentionally never culled.
+func sync_cutaway_culling(active: bool,plane: float) -> void:
+	if not cutaway_culling: return
+	var enabled:=active and is_finite(plane)
+	if _cutaway_active==enabled and (not enabled or _cutaway_plane==plane): return
+	_cutaway_active=enabled
+	_cutaway_plane=plane if enabled else INF
+	for node: Node3D in residents.values(): _apply_view(node)
+
+func cutaway_culled_count() -> int:
+	var count:=0
+	for node: Node3D in residents.values():
+		var ordinary:=node.get_node_or_null("PhysicalVisual") as MeshInstance3D
+		if ordinary!=null and bool(ordinary.get_meta("cutaway_culled",false)) and not (city_view_active and node.has_meta("has_city_view")): count+=1
+	return count
 
 func set_revision(key: String, revision: int) -> void:
 	revisions[key] = revision
@@ -97,6 +124,7 @@ func _publish_validated(entries: Array,origin: Vector3i) -> bool:
 		var old: Node3D = residents.get(key)
 		add_child(replacement)
 		residents[key] = replacement
+		if cutaway_culling: _apply_view(replacement)
 		if is_instance_valid(old):
 			remove_child(old)
 			old.queue_free()

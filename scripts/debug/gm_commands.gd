@@ -44,6 +44,7 @@ static func execute(game: Node, raw: String) -> String:
 				report+=" | mesh peak %.2fms / publish last %.2f peak %.2fms / rejected %d" % [world.stream.max_mesh_usec/1000.0,publisher.last_publish_usec/1000.0,publisher.peak_publish_usec/1000.0,publisher.rejected_groups]
 				var compression: Dictionary=publisher.compression_stats()
 				report+=" | compressed %d/%d / mesh payload %.2f MiB" % [compression.compressed,compression.surfaces,compression.payload_bytes/1048576.0]
+				report+=" | cutaway culled %d" % publisher.cutaway_culled_count()
 				if world.lod_bridge!=null and world.lod_bridge.lod!=null:
 					var lod_stats: Dictionary=world.lod_bridge.lod.stats()
 					report+=" | LOD r%d / %d tiles / %d instances / %d regions" % [lod_stats.visual_radius,lod_stats.visible_tiles,lod_stats.render_instances,lod_stats.region_batches]

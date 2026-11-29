@@ -216,3 +216,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Compression headless and live stream CI passed at f5a9013: 37.2% smaller format payload, exact collision and decoded attribute tests. Added direct CPU-array upload and exact collision from original indices to avoid duplicate render allocation; new CI and graphical parity pending.
 
 - Direct compressed upload and software raster matrix passed at 821d86a. Added optional automatic/manual graphics quality profiles and hysteretic visual-only adaptive distance (3–5 tile radius); legacy default preserved. CI and hardware measurements pending.
+
+- Added optional conservative whole-section culling using existing global cutaway plane; capped city untouched and collision retained. CI and graphical shadow parity pending. General connectivity occlusion remains diagnostic only.

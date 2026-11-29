@@ -9,6 +9,7 @@ param(
     [ValidateSet(30,60,120)]
     [int]$TargetFps = 30,
     [switch]$AdaptiveDistance,
+    [switch]$CutawayCulling,
     [switch]$RegionBatching,
     [switch]$PackedMesh,
     [switch]$LowCostTerrain,
@@ -41,7 +42,7 @@ $saveRoot = Join-Path $project '.playtest-saves'
 if ($SaveSlot -ne 'default') { $saveRoot = Join-Path (Join-Path $project '.playtest-saves-slots') $SaveSlot }
 $launchArgs = @('--path', $project) + $renderArgs + @('res://scenes/main.tscn')
 if ($PrintCommand) {
-    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer; region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps } | ConvertTo-Json -Compress
+    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $Renderer; region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling } | ConvertTo-Json -Compress
     return
 }
 if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) {
@@ -64,6 +65,7 @@ $env:OUTPOST_SECTION_VISIBILITY = if ($SectionVisibility) { '1' } else { '0' }
 $env:OUTPOST_VERTEX_COMPRESSION = if ($VertexCompression) { '1' } else { '0' }
 $env:OUTPOST_GRAPHICS_PROFILE = $GraphicsProfile.ToLowerInvariant()
 $env:OUTPOST_ADAPTIVE_DISTANCE = if ($AdaptiveDistance) { '1' } else { '0' }
+$env:OUTPOST_CUTAWAY_CULLING = if ($CutawayCulling) { '1' } else { '0' }
 $env:OUTPOST_TARGET_FPS = [string]$TargetFps
 $env:OUTPOST_PLAYABLE_WORLD = '0'
 Write-Host "Outpost requested renderer: $Renderer (verify actual API with .renderer)"

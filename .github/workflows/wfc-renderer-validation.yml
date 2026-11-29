@@ -12,6 +12,8 @@ on:
       - scripts/world/distant_terrain*.gd
       - scripts/world/continental_lod_bridge.gd
       - scripts/world/renderer_adaptive_distance.gd
+      - scripts/world/renderer_cutaway_cull.gd
+      - scripts/world/outpost_continental_world.gd
       - scripts/world/city_lab_mesher.gd
       - scripts/world/voxel_section_mesher.gd
       - scripts/world/voxel_section_publication.gd
@@ -69,10 +71,12 @@ jobs:
           grep -q 'RENDERER COMPRESSION RESULT: 0 failures' compression.log
           "$engine" --headless --path . -s res://tests/renderer_adaptive.gd 2>&1 | tee adaptive.log
           grep -q 'RENDERER ADAPTIVE RESULT: 0 failures' adaptive.log
+          "$engine" --headless --path . -s res://tests/renderer_cutaway.gd 2>&1 | tee cutaway.log
+          grep -q 'RENDERER CUTAWAY RESULT: 0 failures' cutaway.log
           export OUTPOST_PACKED_MESH=1 OUTPOST_SECTION_VISIBILITY=1 OUTPOST_LOW_COST_TERRAIN=1 OUTPOST_VERTEX_COMPRESSION=1
           timeout 180 "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
           grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log stream.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log stream.log; then exit 1; fi
 
   graphics:
     runs-on: ubuntu-latest

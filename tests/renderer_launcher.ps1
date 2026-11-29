@@ -16,9 +16,9 @@ if ($default.requested_renderer -ne 'OpenGL' -or (Split-Path -Leaf $default.save
 if ($default.region_batching -or $default.packed_mesh -or $default.low_cost_terrain -or $default.section_visibility -or $default.vertex_compression) { throw 'Experimental profile changed defaults' }
 $opt = & $launcher -Renderer VulkanMobile -RegionBatching -PackedMesh -LowCostTerrain -SectionVisibility -VertexCompression -PrintCommand | ConvertFrom-Json
 if (-not ($opt.region_batching -and $opt.packed_mesh -and $opt.low_cost_terrain -and $opt.section_visibility -and $opt.vertex_compression)) { throw 'Missing experimental flag' }
-if ($default.graphics_profile -ne 'Legacy' -or $default.adaptive_distance) { throw 'Legacy quality default changed' }
+if ($default.graphics_profile -ne 'Legacy' -or $default.adaptive_distance -or $default.cutaway_culling) { throw 'Legacy quality default changed' }
 $auto = & $launcher -GraphicsProfile Automatic -TargetFps 60 -PrintCommand | ConvertFrom-Json
 if ($auto.requested_renderer -ne 'OpenGL' -or -not $auto.adaptive_distance -or -not $auto.packed_mesh -or -not $auto.vertex_compression -or $auto.low_cost_terrain -or $auto.target_fps -ne 60) { throw 'Automatic profile wrong' }
-$perf = & $launcher -GraphicsProfile Performance -VertexCompression:$false -PrintCommand | ConvertFrom-Json
-if (-not $perf.low_cost_terrain -or $perf.vertex_compression -or -not $perf.adaptive_distance) { throw 'Explicit override failed' }
+$perf = & $launcher -GraphicsProfile Performance -VertexCompression:$false -CutawayCulling -PrintCommand | ConvertFrom-Json
+if (-not $perf.low_cost_terrain -or $perf.vertex_compression -or -not $perf.adaptive_distance -or -not $perf.cutaway_culling) { throw 'Explicit override failed' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

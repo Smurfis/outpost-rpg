@@ -174,6 +174,7 @@ func update_cutaway(at: Vector3) -> bool:
 		material.set_shader_parameter("cutaway_y",_cutaway_floor+1.45)
 		material.set_shader_parameter("cutaway_focus",_cutaway_focus)
 		material.set_shader_parameter("cutaway_direction",_cutaway_direction)
+	stream.publisher.sync_cutaway_culling(enabled,_cutaway_floor+1.45)
 	return enabled
 
 ## Match shader visibility; keep physical collision independent.
