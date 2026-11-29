@@ -23,6 +23,7 @@ func _run() -> void:
 		var data := DATA.new(seed_value)
 		_test_skeletal(data)
 		_test_town_and_coves(data)
+		_test_frontier(data)
 		var city = data.goblin_city
 		check(data.islands.size()==5 and city!=null,"Preview island set missing")
 		if city==null: continue
@@ -128,6 +129,7 @@ func _run() -> void:
 	await _test_live_skeletal(game)
 	await _test_rivals(game)
 	await _test_nameplates(game)
+	await _test_live_frontier(game)
 	game.queue_free()
 	await process_frame
 	print("WORLD PREVIEW RESULT: %d failures" % failures)
@@ -426,3 +428,73 @@ func _test_town_and_coves(data) -> void:
 				check(data.is_solid(p.x,data.caves.ceiling_at(p.x,p.y,y)+1,p.y),"Interior cavern roof missing")
 				check(not PATH._branch_path(data.caves,anchor,p,Vector3(p.x+0.5,y+0.1,p.y+0.5)).is_empty(),"Interior cavern disconnected")
 		print("COVE PLAN: island %d, widened roofed entrance and preserved %d route cells" % [index,route.size()])
+
+func _test_frontier(data) -> void:
+	var frontier=data.frontier
+	check(frontier!=null and data.world_half()==1024 and data.exploration_regions().size()==7,"Missing larger world envelope")
+	if frontier==null: return
+	var before: int=data._height_cache.size()
+	var repeat=DATA.new(data.seed)
+	var biomes: Dictionary={}
+	var resources: Dictionary={}
+	var highest:=0
+	for region in frontier.REGIONS:
+		var c: Vector2i=region["center"]
+		check(data.is_land_at(c.x+0.5,c.y+0.5),"Frontier centre is not land")
+		check(data.near_island(Vector3(c.x,0,c.y)) and data.chunk_near_land(c.x,c.y,12),"Frontier omitted by streamer")
+		for z in range(c.y-144,c.y+145,24):
+			for x in range(c.x-144,c.x+145,24):
+				var y: int=data.height_at(x,z)
+				highest=maxi(highest,y)
+				check(y==repeat.height_at(x,z),"Frontier generation not repeatable")
+				check(frontier.dry_mask_at(x,z)==(y>DATA.SEA_LEVEL),"Ocean mask disagrees with frontier terrain")
+				check(y-DATA.BEDROCK<63,"Frontier exceeds column occupancy bit budget")
+				if y<0: continue
+				biomes[data.biome_at(x+0.5,z+0.5)]=true
+				var key:=Vector2i(floori(x/12.0)*12,floori(z/12.0)*12)
+				var nodes: Array=frontier.resources_for_chunk(data,key,12)
+				check(nodes==repeat.frontier.resources_for_chunk(repeat,key,12),"Frontier resource placement order dependent")
+				for spec in nodes:
+					var cell: Vector2i=spec["cell"]
+					check(Rect2i(key,Vector2i(12,12)).has_point(cell) and data.height_at(cell.x,cell.y)==spec["height"],"Invalid frontier resource position")
+					resources[spec["kind"]]=true
+	check(highest>=27 and biomes.has("elderwood") and resources.has("wood") and resources.has("stone"),"Missing woodland or mountain profile")
+	check(data._height_cache.size()==before,"Frontier retained unbounded cell height cache")
+	check(not data.near_island(Vector3(1800,0,1800)),"Private dungeon space overlaps frontier")
+	print("FRONTIER PLAN: %d biomes, peak Y=%d, %d resource kinds" % [biomes.size(),highest,resources.size()])
+
+func _test_live_frontier(game) -> void:
+	var remote=game.terrain_surface.archipelago
+	var data=remote.terrain
+	if data.frontier==null:
+		check(false,"Live frontier missing")
+		return
+	var previous: Vector3=game.hero.global_position
+	var was_physics: bool=game.hero.is_physics_processing()
+	game.hero.set_physics_process(false)
+	game.hero.global_position=Vector3(-395,-3.6,200)
+	check(game.hero._detect_surface_swimming(),"Expanded ocean lost buoyancy outside old boundary")
+	var mask: Image=game.terrain_surface._island_ocean_mask.get_image()
+	check(mask.get_width()==2048 and mask.get_height()==2048,"Expanded ocean mask has wrong dimensions")
+	for region in data.frontier.REGIONS:
+		var c: Vector2i=region["center"]
+		var at:=Vector3(c.x+0.5,data.height_at(c.x,c.y)+0.08,c.y+0.5)
+		check(mask.get_pixel(c.x+1024,c.y+1024).r>0.5,"Frontier centre not masked against ocean")
+		check(game.map_service.inside(at) and not game.terrain_surface.map_cell_at(c.x,c.y).is_empty(),"Map omitted frontier")
+		remote._clear_stream()
+		await process_frame
+		game.hero.global_position=at
+		remote._queue_near(at)
+		# Build just the central physical chunk; remaining queued work uses
+		# the normal per-frame budget during real gameplay.
+		var key: Vector2i=remote._cell_at(at)
+		if not remote._loaded.has(key): remote._build_chunk(key)
+		await physics_frame
+		await physics_frame
+		var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP,1,[game.hero.get_rid()])
+		var hit: Dictionary=game.hero.get_world_3d().direct_space_state.intersect_ray(ray)
+		check(not hit.is_empty(),"Frontier streamed terrain lacks physical ground")
+		check(remote._loaded.has(key),"Frontier centre did not stream")
+	game.hero.global_position=previous
+	game.hero.set_physics_process(was_physics)
+	print("FRONTIER LIVE: expanded ocean, map, mask and physical terrain checked")
