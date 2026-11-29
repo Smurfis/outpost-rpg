@@ -50,6 +50,8 @@ jobs:
           run_test physical_underground_city 'PHYSICAL UNDERGROUND RESULT: 0 failures'
           run_test outpost_underground_live 'LIVE UNDERGROUND RESULT: 0 failures'
           run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
+          run_test outpost_gm_map_teleport 'GM MAP TELEPORT RESULT: 0 failures'
+          run_test outpost_goblin_encounters_live 'LIVE GOBLIN ENCOUNTER RESULT: 0 failures'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
