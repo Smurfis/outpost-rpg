@@ -123,3 +123,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Linux native GDExtension registration, exact parity and live stream passed at 9448453 (worker peak 1.46ms). Added paired adapter/worker A/B and underground physical site verification, artifact logs. Windows/Android and latest profile matrix pending.
 
 - Reduced-binding Linux build passed. Corrected Android NDK precedence by explicitly clearing ANDROID_HOME for the standalone NDK and checking runtime linkage. Cross-build pending.
+
+- Native Windows/Linux runtime and Android cross-build passed at 8049eb2; paired physical WFC probes passed. Added native contract v2 direct packed geometry buffers (flat records, exact attribute/palette parity tests) to avoid nested Variant arrays in packed worker path. Latest CI pending.

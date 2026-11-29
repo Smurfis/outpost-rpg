@@ -1,4 +1,5 @@
 extends SceneTree
+const CITY=preload("res://scripts/world/city_lab_mesher.gd")
 const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
 var failures:=0
 func _initialize() -> void:
@@ -32,6 +33,19 @@ func _run() -> void:
 		var result:=m._selected_greedy(voxels)
 		check(result.quads==expected and result.exposed==exposed,"Selected mesher parity case %d"%i)
 		check(result.native_greedy==available,"Unexpected fallback")
+		if available:
+			var direct:=m._native_packed(voxels,"terrain")
+			check(not direct.is_empty(),"Native v2 packed path missing")
+			if not direct.is_empty():
+				check(MESHER.unpack_quads(direct.quads)==expected and direct.exposed==exposed,"Packed record parity")
+				var city:=CITY.new()
+				city.set_architecture("terrain")
+				check(direct.packed_arrays==city.packed_arrays({"quads":expected}),"Exact packed attributes/index parity case %d"%i)
+				city.set_architecture("goblin")
+				check(m.section_arrays(direct,"goblin")==city.packed_arrays({"quads":expected}),"Palette fallback parity")
+				var direct_start:=Time.get_ticks_usec()
+				for trial in 20: m._native_packed(voxels,"terrain")
+				print("NATIVE DIRECT case=%d quads=%d us=%.1f" % [i,n,float(Time.get_ticks_usec()-direct_start)/20.0])
 		var old_samples: Array[float]=[]
 		var new_samples: Array[float]=[]
 		for repetition in 5:

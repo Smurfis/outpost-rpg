@@ -371,10 +371,11 @@ func _mesh_work() -> void:
 		mesh_job = {}
 		mesh_mutex.unlock()
 		var started := Time.get_ticks_usec()
-		var data := mesher.build_data(job.store,job.section)
 		var section: Vector3i=job.section
+		var direct: bool=job.get("packed",false)
+		var data := mesher.build_data_xyz(job.store,section.x,section.y,section.z,false,direct,str(job.architecture))
 		if job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
-			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true)
+			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true,direct,str(job.architecture))
 		var occupancy_usec: int=data.occupancy_usec
 		var greedy_usec: int=data.greedy_usec
 		if data.has("city_view"):

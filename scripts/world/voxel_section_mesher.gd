@@ -16,7 +16,7 @@ func configure_native(requested: bool) -> bool:
 	if not requested or not ClassDB.class_exists("OutpostNativeMesher"): return false
 	var candidate:=ClassDB.instantiate("OutpostNativeMesher") as RefCounted
 	if candidate==null or not candidate.has_method("contract_version") or not candidate.has_method("build_greedy"): return false
-	if int(candidate.call("contract_version"))!=1: return false
+	if int(candidate.call("contract_version")) not in [1,2]: return false
 	_native=candidate
 	return true
 
@@ -29,6 +29,41 @@ func _selected_greedy(voxels: PackedByteArray) -> Dictionary:
 	var fallback:=_greedy(voxels)
 	fallback["native_greedy"]=false
 	return fallback
+
+## Optional contract v2: one packed 7-int record per physical quad plus
+## pre-sized render buffers. Keep v1 support for installed older artifacts.
+func _native_packed(voxels: PackedByteArray,architecture: String) -> Dictionary:
+	if _native==null or not _native.has_method("build_packed"): return {}
+	var city:=CITY_MESHER.new()
+	if architecture!="": city.set_architecture(architecture)
+	var profiles:=PackedInt32Array()
+	for i in city.palette.size(): profiles.append([8,9,11,10,12,13,9][i] if city.terrain_profiles else i)
+	var result: Variant=_native.call("build_packed",voxels,PackedColorArray(city.palette),profiles)
+	if not result is Dictionary or not result.get("records") is PackedInt32Array or not result.get("exposed") is int: return {}
+	var records: PackedInt32Array=result.records
+	if records.size()%7!=0 or records.size()>24576*7: return {}
+	var count:=records.size()/7
+	if not (result.get("vertices") is PackedVector3Array and result.get("normals") is PackedVector3Array and result.get("colors") is PackedColorArray and result.get("uv") is PackedVector2Array and result.get("uv2") is PackedVector2Array and result.get("indices") is PackedInt32Array): return {}
+	if result.vertices.size()!=count*4 or result.normals.size()!=count*4 or result.colors.size()!=count*4 or result.uv.size()!=count*4 or result.uv2.size()!=count*4 or result.indices.size()!=count*6: return {}
+	var arrays: Array=[]
+	if count>0:
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=result.vertices
+		arrays[Mesh.ARRAY_NORMAL]=result.normals
+		arrays[Mesh.ARRAY_COLOR]=result.colors
+		arrays[Mesh.ARRAY_TEX_UV]=result.uv
+		arrays[Mesh.ARRAY_TEX_UV2]=result.uv2
+		arrays[Mesh.ARRAY_INDEX]=result.indices
+	return {"quads":records,"exposed":result.exposed,"native_greedy":true,"native_packed":true,"packed_arrays":arrays,"packed_architecture":architecture}
+
+## Decode only if the publisher needs a different palette or the caller
+## explicitly asks for legacy quad objects. Reject malformed records.
+static func unpack_quads(records: PackedInt32Array) -> Array:
+	var rows: Array=[]
+	if records.size()%7!=0: return rows
+	for i in range(0,records.size(),7):
+		rows.append([Vector3i(records[i],records[i+1],records[i+2]),records[i+3],records[i+4],records[i+5],records[i+6]])
+	return rows
 
 # Copy the center and its six face slabs. Resolve section dictionaries
 # once per slab instead of constructing global string keys per voxel.
@@ -77,16 +112,21 @@ static func _local(face: int, plane: int, u: int, v: int) -> Vector3i:
 func build_data(store: Store, section: Vector3i) -> Dictionary:
 	return build_data_xyz(store, section.x, section.y, section.z)
 
-func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=false) -> Dictionary:
+func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=false,native_packed: bool=false,architecture: String="") -> Dictionary:
 	var occupancy_started:=Time.get_ticks_usec()
 	var voxels:=_padded(store,sx,sy,sz,city_view)
 	var occupancy_usec:=Time.get_ticks_usec()-occupancy_started
 	var greedy_started:=Time.get_ticks_usec()
-	var geometry:=_selected_greedy(voxels)
-	var quads: Array=geometry.quads
+	var geometry:=_native_packed(voxels,architecture) if native_packed else {}
+	if geometry.is_empty(): geometry=_selected_greedy(voxels)
+	var quads: Variant=geometry.quads
 	var exposed: int=geometry.exposed
 	var greedy_usec:=Time.get_ticks_usec()-greedy_started
 	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz],"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec,"native_greedy":geometry.native_greedy}
+	if geometry.get("native_packed",false):
+		result["native_packed"]=true
+		result["packed_arrays"]=geometry.packed_arrays
+		result["packed_architecture"]=architecture
 	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
 		result["visibility"]=VISIBILITY.analyze(voxels,store.generated.has(Store.section_key(sx,sy,sz)))
 	return result
@@ -144,8 +184,14 @@ func _greedy(voxels: PackedByteArray) -> Dictionary:
 	return {"quads":quads,"exposed":exposed}
 
 func publish_mesh(data: Dictionary, architecture: String = "") -> ArrayMesh:
-	if (data["quads"] as Array).is_empty():
+	if data["quads"].is_empty():
 		return null
+	if data.quads is PackedInt32Array:
+		var arrays:=section_arrays(data,architecture)
+		if arrays.is_empty(): return null
+		var mesh:=ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		return mesh
 	var mesher := CITY_MESHER.new()
 	if architecture != "":
 		mesher.set_architecture(architecture)
@@ -167,6 +213,7 @@ func publish_collision(mesh: ArrayMesh) -> ConcavePolygonShape3D:
 ## Optional preparation on the existing revisioned worker snapshot. The
 ## publisher still validates palette and owns GPU/collision allocation.
 func prepare_render_arrays(data: Dictionary,architecture: String) -> void:
+	if data.get("native_packed",false) and data.get("packed_architecture")==architecture: return
 	var mesher:=CITY_MESHER.new()
 	if architecture!="": mesher.set_architecture(architecture)
 	for quad in data.quads:
