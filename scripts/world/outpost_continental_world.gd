@@ -34,6 +34,10 @@ var center := Vector2i(99999,99999)
 var clock := 0.0
 var save_clock := 0.0
 var last_ready := false
+var _surface_cache: Dictionary={}
+var _cutaway_floor:=0.0
+var _cutaway_focus:=Vector2.ZERO
+var _cutaway_direction:=Vector2(0,1)
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
@@ -71,7 +75,11 @@ func active_overworld() -> bool:
 	return dungeon == null or dungeon.get("active_instance") == null
 
 func surface_y_at(x: float,z: float) -> float:
-	return float(source.column(floori(x),floori(z)).height)
+	var cell:=Vector2i(floori(x),floori(z))
+	if not _surface_cache.has(cell):
+		if _surface_cache.size()>=4096: _surface_cache.clear()
+		_surface_cache[cell]=float(source.column(cell.x,cell.y).height)
+	return float(_surface_cache[cell])
 
 func map_cell_at(x: int,z: int) -> Dictionary:
 	if not contains(x,z): return {}
@@ -91,8 +99,23 @@ func update_cutaway(at: Vector3) -> bool:
 	var enabled:=is_underground(at)
 	var material: ShaderMaterial=stream.publisher.material
 	material.set_shader_parameter("underground_cutaway",enabled)
-	if enabled: material.set_shader_parameter("cutaway_y",floorf(at.y+0.15)+1.45)
+	if enabled:
+		_cutaway_floor=floorf(at.y+0.15)
+		_cutaway_focus=Vector2(at.x,at.z)
+		_cutaway_direction=Vector2(sin(float(game.camera_angle)),cos(float(game.camera_angle)))
+		material.set_shader_parameter("cutaway_y",_cutaway_floor+1.45)
+		material.set_shader_parameter("cutaway_focus",_cutaway_focus)
+		material.set_shader_parameter("cutaway_direction",_cutaway_direction)
 	return enabled
+
+## Match shader visibility; keep physical collision independent.
+func cutaway_hides_hit(point: Vector3) -> bool:
+	if not is_underground(game.hero.global_position): return false
+	if point.y>_cutaway_floor+1.45: return true
+	var offset:=Vector2(point.x,point.z)-_cutaway_focus
+	var ahead:=offset.dot(_cutaway_direction)
+	var lateral:=absf(offset.cross(_cutaway_direction))
+	return point.y>_cutaway_floor+0.08 and ahead>=-0.18 and ahead<9.0 and lateral<2.25
 
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
@@ -166,6 +189,7 @@ func _reserve_union(player: Dictionary,npcs: Dictionary) -> bool:
 	return stream.set_actor_sections(held)
 
 func _reserve_player(required: Dictionary) -> bool:
+	if required==player_sections: return true
 	if not _reserve_union(required,npc_sections): return false
 	player_sections=required
 	return true
@@ -178,6 +202,7 @@ func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
 	# NPCs may not expand the physical window or claim unready terrain.
 	for section: Vector3i in required.values():
 		if not stream.is_physics_ready(section): return false
+	if npc_sections.get(body.get_instance_id(),{})==required: return true
 	var candidate:=npc_sections.duplicate()
 	candidate[body.get_instance_id()]=required
 	if not _reserve_union(player_sections,candidate): return false
@@ -203,7 +228,7 @@ func _plan_window(at: Vector3) -> void:
 			var low := 10000
 			var high := -10000
 			for offset: Vector2i in [Vector2i(0,0),Vector2i(15,0),Vector2i(0,15),Vector2i(15,15),Vector2i(8,8)]:
-				var h := int(source.column(x+offset.x,z+offset.y).height)
+				var h := int(surface_y_at(x+offset.x,z+offset.y))
 				low = mini(low,h)
 				high = maxi(high,h)
 			if underground_region(at) and at.y<float(low)-4.0:

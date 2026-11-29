@@ -119,10 +119,16 @@ func set_actor_sections(sections: Array[Vector3i]) -> bool:
 	for section in sections:
 		var key := STORE.section_key(section.x,section.y,section.z)
 		if not visible_sections.has(key) or not is_published(section): return false
-	actor_sections.clear()
+	var next: Dictionary={}
 	for section in sections:
-		actor_sections[STORE.section_key(section.x,section.y,section.z)] = true
-	_update_retention()
+		next[STORE.section_key(section.x,section.y,section.z)] = true
+	if next==actor_sections: return true
+	actor_sections=next
+	# All occupied sections are already visible. Only publisher occupancy
+	# changes, not the retained generated halo.
+	var occupied: Array[String]=[]
+	for key: String in actor_sections: occupied.append(key)
+	publisher.set_retained(occupied)
 	return true
 
 func is_published(section: Vector3i) -> bool:
