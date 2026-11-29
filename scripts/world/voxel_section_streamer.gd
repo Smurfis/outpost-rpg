@@ -6,6 +6,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const MAX_PENDING := 32
 const MAX_READY := 8
+const DEFAULT_RESIDENT_LIMIT := 96
 signal section_ready(sx: int, sy: int, sz: int)
 
 var world: WORLD
@@ -22,6 +23,9 @@ var completed_count := 0
 var discarded_count := 0
 var longest_generation_usec := 0
 var longest_publication_usec := 0
+var resident_limit := DEFAULT_RESIDENT_LIMIT
+var recent: Array[String] = []
+var retained: Dictionary = {}
 
 func configure(seed: int) -> void:
 	stop()
@@ -32,6 +36,8 @@ func configure(seed: int) -> void:
 	discarded_count = 0
 	longest_generation_usec = 0
 	longest_publication_usec = 0
+	recent.clear()
+	retained.clear()
 	stopping = false
 	worker.start(_work)
 
@@ -86,6 +92,7 @@ func publish_ready(max_sections: int = 2, budget_usec: int = 4000) -> int:
 		# Publication of occupancy and dirtiness stays on the main thread.
 		var publication_started := Time.get_ticks_usec()
 		world.publish_snapshot(int(result["sx"]), int(result["sy"]), int(result["sz"]), result["snapshot"])
+		_remember(result["key"])
 		longest_publication_usec = maxi(longest_publication_usec, Time.get_ticks_usec() - publication_started)
 		completed_count += 1
 		published += 1
@@ -94,9 +101,33 @@ func publish_ready(max_sections: int = 2, budget_usec: int = 4000) -> int:
 
 func counts() -> Dictionary:
 	mutex.lock()
-	var result := {"pending": pending.size(), "ready": prepared.size(), "scheduled": scheduled.size(), "epoch": epoch, "published": completed_count, "discarded": discarded_count, "longest_generation_usec": longest_generation_usec, "longest_publication_usec": longest_publication_usec}
+	var result := {"pending": pending.size(), "ready": prepared.size(), "scheduled": scheduled.size(), "epoch": epoch, "published": completed_count, "discarded": discarded_count, "resident": recent.size(), "estimated_bytes": world.voxels.estimated_bytes() if world != null else 0, "longest_generation_usec": longest_generation_usec, "longest_publication_usec": longest_publication_usec}
 	mutex.unlock()
 	return result
+
+func set_retained_sections(keys: Array[String]) -> void:
+	retained.clear()
+	for key in keys:
+		retained[key] = true
+	_evict()
+
+func _remember(key: String) -> void:
+	recent.erase(key)
+	recent.append(key)
+	_evict()
+
+func _evict() -> void:
+	while recent.size() > resident_limit:
+		var victim := ""
+		for key in recent:
+			if not retained.has(key):
+				victim = key
+				break
+		if victim.is_empty():
+			return # Never evict an active visual/collision owner.
+		recent.erase(victim)
+		var coordinates := victim.split(":")
+		world.voxels.remove_generated_xyz(int(coordinates[0]), int(coordinates[1]), int(coordinates[2]))
 
 func _work() -> void:
 	var source := DATA.new(seed_value) # Thread-private deterministic generator.
