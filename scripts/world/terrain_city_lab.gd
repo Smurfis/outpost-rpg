@@ -9,6 +9,7 @@ const Pack = preload("res://scripts/world/city_lab_dungeon_pack.gd")
 const Site = preload("res://scripts/world/city_lab_site.gd")
 const Inhabitants = preload("res://scripts/world/city_inhabitants.gd")
 const PopulationMarkers = preload("res://scripts/world/city_population_markers.gd")
+const VoxelStep = preload("res://scripts/world/voxel_step.gd")
 var pack_codec := Pack.new()
 var module_name: LineEdit
 var loop_density: SpinBox
@@ -30,7 +31,7 @@ var marker: MeshInstance3D
 var unsaved := false
 var plan := Plan.new()
 var city: Node3D
-var player: Node3D
+var player: CharacterBody3D
 var camera: Camera3D
 var status: Label
 var grid := AStarGrid2D.new()
@@ -79,7 +80,16 @@ func _ready() -> void:
 	highlight.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	marker.material_override = highlight
 	add_child(marker)
-	player = Node3D.new()
+	player = CharacterBody3D.new()
+	player.collision_layer = 2
+	player.collision_mask = 1
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.3
+	capsule.height = 1.5
+	var player_shape := CollisionShape3D.new()
+	player_shape.shape = capsule
+	player_shape.position.y = 0.75
+	player.add_child(player_shape)
 	add_child(player)
 	_box(player,Vector3(0,0.43,0),Vector3(0.62,0.85,0.62),Color("#d2a650"))
 	_box(player,Vector3(0,1.07,0),Vector3(0.66,0.55,0.66),Color("#f1d5a2"))
@@ -381,6 +391,9 @@ func _stamp() -> void:
 	_apply(prefab.stamp(copied,selection[0],turns))
 
 func _apply(patch: Dictionary) -> void:
+	if inhabitants != null and inhabitant_save_safe and not inhabitants.allows_patch(patch):
+		edit_status.text = "Edit rejected: an inhabitant uses this floor or passage"
+		return
 	if not city_ready or not edits.apply(plan,patch,_player_cell()):
 		edit_status.text = "Edit rejected: empty, too large, or blocks required navigation"
 		return
@@ -389,6 +402,9 @@ func _apply(patch: Dictionary) -> void:
 
 func _undo() -> void:
 	if not city_ready: return
+	if inhabitants != null and inhabitant_save_safe and not edits.undo_stack.is_empty() and not inhabitants.allows_patch(edits.undo_stack.back()):
+		edit_status.text = "Undo rejected: an inhabitant uses this floor or passage"
+		return
 	var patch := edits.undo(plan,_player_cell())
 	if patch.is_empty():
 		edit_status.text = "Nothing safe to undo"
@@ -538,6 +554,13 @@ func _render_section(key: Vector3i, cells: Array) -> Dictionary:
 		var instance := MeshInstance3D.new()
 		instance.mesh = mesher.build_mesh(result)
 		instance.material_override = material
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape := CollisionShape3D.new()
+		shape.shape = instance.mesh.create_trimesh_shape()
+		body.add_child(shape)
+		instance.add_child(body)
 		city.add_child(instance)
 		instance.position = Vector3(key*Mesher.SECTION)
 		meshes[key] = instance
@@ -611,7 +634,7 @@ func _update_camera() -> void:
 	camera.look_at(target,Vector3.UP)
 	camera.size = zoom
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if player == null or camera == null: return
 	if city_ready and inhabitants != null and inhabitant_save_safe:
 		inhabitants.update(delta)
@@ -619,12 +642,22 @@ func _process(delta: float) -> void:
 		if inhabitant_save_timer >= 10.0:
 			inhabitant_save_timer = 0.0
 			if not _save_inhabitants(): push_warning("Could not save city inhabitants")
-	if city_ready and not path.is_empty():
+	if not city_ready: return
+	var direction := Vector3.ZERO
+	if not path.is_empty():
 		var target := _standing(path[0])
-		player.position = player.position.move_toward(target,8.0*delta)
-		if player.position.distance_to(target) < 0.03:
-			player.position = target
+		var horizontal := Vector3(target.x-player.position.x,0,target.z-player.position.z)
+		if horizontal.length() < 0.12 and absf(player.position.y-target.y)<0.18:
 			path.pop_front()
+		elif horizontal.length_squared()>0.0001:
+			direction = horizontal.normalized()
+	var grounded := player.is_on_floor()
+	player.velocity.x = direction.x*4.0
+	player.velocity.z = direction.z*4.0
+	player.velocity.y = -0.1 if grounded else player.velocity.y-18.0*delta
+	player.move_and_slide()
+	if grounded and player.is_on_wall() and direction.length_squared()>0.01:
+		VoxelStep.try_step(player,direction*4.0*delta,1.05)
 	_update_camera()
 
 func _notification(what: int) -> void:

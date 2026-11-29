@@ -37,6 +37,7 @@ const TILE_COAST_SOIL: int = 19
 var map_half: int = MAP_HALF
 var map_world_half: int = MAP_HALF # Map can see remote islands while home terrain stays +/-96.
 var archipelago
+var experimental_city
 var fields_enabled: bool = false
 var world_seed: int = 64012
 var _noise: FastNoiseLite
@@ -254,7 +255,7 @@ func _coast_margin(x: float, z: float) -> float:
 		minf(float(map_half) - 1.0 - absf(x), float(map_half) - 1.0 - absf(z)))
 
 func is_land_at(x: float, z: float) -> bool:
-	return _coast_margin(x, z) > 0.0 or (archipelago != null and archipelago.is_land_at(x, z))
+	return _coast_margin(x, z) > 0.0 or (archipelago != null and archipelago.is_land_at(x, z)) or (is_instance_valid(experimental_city) and experimental_city.is_land_at(x,z))
 
 func _land_cell(x: int, z: int) -> bool:
 	return _coast_margin(float(x) + 0.5, float(z) + 0.5) > 0.0

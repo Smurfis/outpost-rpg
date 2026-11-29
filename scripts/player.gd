@@ -405,6 +405,9 @@ func _detect_surface_swimming() -> bool:
 	# streamed collision tile arrived late, or a knockback crossed the band.
 	var land: bool = bool(terrain.is_land_at(global_position.x, global_position.z))
 	if land:
+		var city: Variant = terrain.get("experimental_city")
+		if is_instance_valid(city) and city.is_land_at(global_position.x,global_position.z):
+			return city.surface_y_at(global_position.x,global_position.z) < WATER_SURFACE_Y and global_position.y < WATER_SURFACE_Y + 0.6
 		# The first island beach voxel is submerged at Y=-3. Keep buoyancy
 		# through that shallow landing tile until the swimmer has climbed up
 		# to the dry one-block shoreline. Otherwise buoyancy cuts out while
@@ -426,10 +429,16 @@ func _remote_shore_float_target(direction: Vector3) -> float:
 	var terrain: Node = game.get_node_or_null("VoxelAtmosphere")
 	if terrain == null:
 		return default_depth
+	var ahead: Vector3 = global_position + direction.normalized() * 1.25
+	var city: Variant = terrain.get("experimental_city")
+	if is_instance_valid(city) and city.is_land_at(ahead.x,ahead.z):
+		var city_y: float = city.surface_y_at(ahead.x,ahead.z)
+		var city_rise := city_y-global_position.y
+		if city_rise >= -0.30 and city_rise <= max_auto_step_height+0.30:
+			return maxf(default_depth,city_y+0.16)
 	var remote: Variant = terrain.get("archipelago")
 	if remote == null or remote.terrain == null:
 		return default_depth
-	var ahead: Vector3 = global_position + direction.normalized() * 1.25
 	if not remote.is_land_at(ahead.x, ahead.z):
 		return default_depth
 	var target_y: float = remote.height_at(floori(ahead.x), floori(ahead.z))

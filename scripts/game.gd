@@ -23,6 +23,7 @@ const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const WORLD_OBJECT = preload("res://scripts/interaction/world_object.gd")
 const MAP_SERVICE = preload("res://scripts/map/map_service.gd")
 const WORLD_MAP = preload("res://scripts/ui/world_map.gd")
+const PHYSICAL_CITY = preload("res://scripts/world/outpost_physical_city.gd")
 const PC_CHAT = preload("res://scripts/ui/outpost_pc_chat.gd")
 var map_service: Node
 var world_map: CanvasLayer
@@ -146,6 +147,12 @@ func _ready() -> void:
 	add_child(hero)
 	hero.position = Vector3(0, 0.35, 0)
 	hero.setup(self, hud, camera)
+	if OS.get_environment("OUTPOST_PLAYABLE_WORLD") == "1" and terrain_surface != null:
+		var physical_city := PHYSICAL_CITY.new()
+		physical_city.name = "ExperimentalPhysicalCity"
+		add_child(physical_city)
+		physical_city.setup(self,hero)
+		terrain_surface.experimental_city = physical_city
 	_resources()
 	_enemies()
 	map_service = MAP_SERVICE.new()
