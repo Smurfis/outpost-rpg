@@ -24,6 +24,7 @@ var stage: Node3D
 var pending: Array = []
 var map_columns: Dictionary = {}
 var publication_ticks := 0
+var pending_teleport := Vector2.INF
 var worker_usec := 0
 var ramp: Dictionary = {}
 var grid := AStarGrid2D.new()
@@ -69,7 +70,7 @@ func _generate() -> Dictionary:
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(hero) or failed: return
-	if not started and Vector2(hero.global_position.x-(ORIGIN.x+44),hero.global_position.z-(ORIGIN.z+44)).length()<200.0:
+	if not started and (pending_teleport.is_finite() or Vector2(hero.global_position.x-(ORIGIN.x+44),hero.global_position.z-(ORIGIN.z+44)).length()<200.0):
 		started = true
 		if thread.start(_generate) != OK:
 			failed = true
@@ -101,6 +102,8 @@ func _physics_process(delta: float) -> void:
 			_finish()
 		else:
 			_build_one()
+	if city_ready and pending_teleport.is_finite():
+		_complete_teleport()
 	if city_ready and inhabitants != null and save_safe:
 		inhabitants.update(delta)
 		save_clock += delta
@@ -160,8 +163,62 @@ func _finish() -> void:
 func map_bounds() -> Rect2i:
 	var bounds := Rect2i(Vector2i(ORIGIN.x,ORIGIN.z),Vector2i(PLAN.SIZE,PLAN.SIZE))
 	for cell: Vector2i in ramp:
-		bounds = bounds.expand(Vector2i(ORIGIN.x+cell.x,ORIGIN.z+cell.y))
+		bounds = bounds.merge(Rect2i(Vector2i(ORIGIN.x+cell.x,ORIGIN.z+cell.y),Vector2i.ONE))
 	return bounds
+
+# The old city remains an opt-in experiment. Do not let a GM jump or
+# movement reach its unregistered colliders while generation is pending.
+func contains_candidate(x: float,z: float) -> bool:
+	var local := Vector2(x-ORIGIN.x,z-ORIGIN.z)
+	return Rect2(0,0,PLAN.SIZE,PLAN.SIZE).has_point(local) or Rect2(42,87,5,32).has_point(local)
+
+func queue_teleport(x: float,z: float) -> bool:
+	if failed or not contains_candidate(x,z): return false
+	pending_teleport = Vector2(x,z)
+	if game.controls != null: game.controls.cancel()
+	hero.stop_interaction_move()
+	hero.velocity = Vector3.ZERO
+	hero.knockback_velocity = Vector3.ZERO
+	return true
+
+func cancel_teleport() -> void:
+	pending_teleport = Vector2.INF
+
+func admits_motion(at: Vector3,to: Vector3) -> bool:
+	if pending_teleport.is_finite(): return false
+	if city_ready or failed: return true
+	if contains_candidate(at.x,at.z):
+		queue_teleport(at.x,at.z)
+		return false
+	for d: Vector2 in [Vector2(-0.4,-0.4),Vector2(0.4,-0.4),Vector2(-0.4,0.4),Vector2(0.4,0.4)]:
+		if contains_candidate(to.x+d.x,to.z+d.y): return false
+	return true
+
+func _complete_teleport() -> void:
+	var requested := Vector2i(floori(pending_teleport.x)-ORIGIN.x,floori(pending_teleport.y)-ORIGIN.z)
+	var best := Vector2i(-1,-1)
+	var best_distance := INF
+	if ramp.has(requested):
+		best = requested
+	else:
+		for z in PLAN.SIZE:
+			for x in PLAN.SIZE:
+				var cell := Vector2i(x,z)
+				if not plan.walkable(cell): continue
+				var distance := float(cell.distance_squared_to(requested))
+				if distance < best_distance:
+					best_distance = distance
+					best = cell
+	pending_teleport = Vector2.INF
+	if best.x < 0: return
+	var x := ORIGIN.x+best.x+0.5
+	var z := ORIGIN.z+best.y+0.5
+	var y := maxf(surface_y_at(x,z)+0.45,-3.60)
+	hero.global_position = Vector3(x,y,z)
+	hero.velocity = Vector3.ZERO
+	hero.knockback_velocity = Vector3.ZERO
+	game.camera_focus_smooth = Vector3.ZERO
+	if game.hud != null: game.hud.toast("Settlement destination ready.")
 
 func map_cell_at(x: int,z: int) -> Dictionary:
 	if not city_ready: return {}
