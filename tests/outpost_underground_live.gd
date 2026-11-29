@@ -42,17 +42,39 @@ func _run() -> void:
 		quit(1)
 		return
 	var route: Array=site.plan.route
-	var waypoints:=PackedVector3Array()
-	for i in range(1,mini(18,route.size())):
-		waypoints.append(Vector3(route[i])+Vector3(0.5,0,0.5))
-	var target: Vector3=waypoints[-1]
-	game.hero.move_along_station_path(waypoints)
-	check(await _wait(func(): return game.hero.global_position.distance_to(target)<0.7,25.0),"Real player did not enter mountain tunnel")
-	# Probe deeper layers with the same collision-ready teleport gate;
-	# this is not a claim that the entire spiral has been walked.
+	# The normal movement controller must visit every route cell in order.
+	# No mid-route teleport, direct transform write or collision bypass.
+	var hero: CharacterBody3D=game.hero
+	hero.gm_speed_multiplier=1.7
+	var walked:=1
+	var lowest:=hero.global_position.y
+	for i in range(1,route.size()):
+		var target:=Vector3(route[i])+Vector3(0.5,0,0.5)
+		hero.move_along_station_path(PackedVector3Array([target]))
+		var reached:=await _wait(func(): return Vector2(hero.global_position.x-target.x,hero.global_position.z-target.z).length()<0.37 and absf(hero.global_position.y-target.y)<0.65,5.0)
+		if not reached:
+			check(false,"Walkthrough stalled at cell %d: actual %s target %s" % [i,str(hero.global_position),str(target)])
+			break
+		walked+=1
+		lowest=minf(lowest,hero.global_position.y)
+		if i%80==0: print("UNDERGROUND WALK CHECKPOINT: ",i," / ",route.size()," at ",hero.global_position)
+	check(walked==route.size(),"Full entrance-to-keep traversal incomplete")
 	var keep:=Vector3(site.plan.keep)+Vector3(0.5,0,0.5)
-	check(world.queue_teleport(keep+Vector3.UP*0.45),"Keep probe teleport refused")
-	check(await _wait(func(): return not world.pending_teleport.is_finite(),90.0),"Keep terrain did not publish")
+	check(lowest<5.0,"Player did not descend into city")
+	check(world.update_cutaway(hero.global_position),"Underground cutaway not enabled")
+	check(bool(world.stream.publisher.material.get_shader_parameter("underground_cutaway")),"Visual shader cutaway disabled")
+	game.map_service.observe_player()
+	var data: Variant=game.map_service.underground_map
+	check(data.floors().size()>=4,"Walkthrough did not discover independent floors")
+	var restored:=preload("res://scripts/map/underground_map_data.gd").new()
+	restored.import_cells(data.export_cells())
+	check(restored.cells==data.cells,"Underground floor save roundtrip lost cells")
+	check(game.world_map.open_map(),"Underground full map refused")
+	check(game.world_map.underground_panel.visible,"Underground floor UI missing")
+	var current: int=game.world_map.underground_view.selected_band
+	game.world_map.underground_view.select_floor(1)
+	check(game.world_map.underground_view.selected_band!=current,"Higher explored floor not selectable")
+	game.world_map.close_map()
 	await physics_frame
 	await physics_frame
 	var hit:=root.world_3d.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(keep+Vector3.UP*1.5,keep-Vector3.UP*0.8,1,[game.hero.get_rid()]))
@@ -61,7 +83,8 @@ func _run() -> void:
 	check(world.stream.visible_sections.size()<=world.stream.MAX_VISIBLE,"Underground section budget exceeded")
 	check(GM.execute(game,".home").begins_with("Preparing"),"Return home refused")
 	check(await _wait(func(): return not world.pending_teleport.is_finite(),60.0),"Return home failed")
-	print("LIVE UNDERGROUND RESULT: %d failures" % failures)
+	check(not world.update_cutaway(game.hero.global_position),"Cutaway remained enabled after exit")
+	print("LIVE UNDERGROUND RESULT: %d failures | walked %d/%d route cells" % [failures,walked,route.size()])
 	game.queue_free()
 	await process_frame
 	quit(0 if failures==0 else 1)
