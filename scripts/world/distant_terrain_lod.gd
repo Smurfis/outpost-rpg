@@ -106,6 +106,15 @@ func _remove(cell: Vector2i) -> void:
 	_tree_counts.erase(cell)
 	_variants.erase(cell)
 
+## Synchronous ownership transfer before a physical request is admitted.
+## Does not build a tile or advance the explicit tick.
+func retire_column(cell: Vector2i) -> void:
+	_remove(cell)
+	_wanted.erase(cell)
+	_pending.erase(cell)
+	# Force next tick to replan even if the requested exclusion set is unchanged.
+	_center = Vector2i(99999,99999)
+
 func clear() -> void:
 	for cell: Vector2i in _nodes.keys():
 		_remove(cell)
