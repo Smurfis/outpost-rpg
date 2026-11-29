@@ -7,7 +7,8 @@ const COLORS := {"ocean":Color("#526b73"),"coast":Color("#cabb88"),"grassland":C
 # The live Outpost profile places the protected starter island beside a
 # mainland coast instead of the seed's deep-ocean origin. The preview's
 # original global addresses remain unchanged.
-const OUTPOST_PROFILE := "outpost_coastal_v1"
+const OUTPOST_PROFILE_V1 := "outpost_coastal_v1"
+const OUTPOST_PROFILE := "outpost_coastal_v2"
 const OUTPOST_OFFSET := Vector2i(6528,-2944)
 const HOME_HALF := 96
 var geography := Geography.new()
@@ -23,9 +24,12 @@ func chunk_at(x: int,z: int) -> Array[int]:
 func chunk_key(cx: int,cz: int) -> String:
 	return "%d:%d" % [cx,cz]
 
+func is_outpost_profile() -> bool:
+	return profile == OUTPOST_PROFILE or profile == OUTPOST_PROFILE_V1
+
 func column(x: int,z: int) -> Dictionary:
-	var gx := x + (OUTPOST_OFFSET.x if profile == OUTPOST_PROFILE else 0)
-	var gz := z + (OUTPOST_OFFSET.y if profile == OUTPOST_PROFILE else 0)
+	var gx := x + (OUTPOST_OFFSET.x if is_outpost_profile() else 0)
+	var gz := z + (OUTPOST_OFFSET.y if is_outpost_profile() else 0)
 	var data: Dictionary = geography.sample(gx,gz)
 	var h: int = data["height"]
 	var local_detail := 0.5
@@ -37,7 +41,25 @@ func column(x: int,z: int) -> Dictionary:
 		if data["biome"] == "desert":
 			var wave := geography.field(gx,gz,12,"dune_detail")
 			h += roundi(wave*float(data["dunes"])*4.0)
-	if profile == OUTPOST_PROFILE:
+	if profile == OUTPOST_PROFILE and data.biome != "ocean":
+		# Regional relief is continuous across voxel and chunk boundaries.
+		# Coast remains low; inland has rolling hills, cut valleys, and
+		# stronger ridges in highland regions rather than noisy spike walls.
+		var inland := smoothstep(0.505,0.69,float(data.land_signal))
+		var hills := geography.field(gx,gz,112,"landscape_hills")
+		var valley := absf(2.0*geography.field(gx,gz,224,"landscape_valleys")-1.0)
+		var ridge := pow(1.0-absf(2.0*geography.field(gx,gz,144,"landscape_ridges")-1.0),3.0)
+		var highlands := smoothstep(0.45,0.78,geography.field(gx,gz,768,"mountains"))
+		if data.biome == "desert":
+			var crest := 1.0-absf(2.0*geography.field(gx,gz,48,"dune_crests")-1.0)
+			h += roundi(inland*(hills*7.0+crest*8.0))
+		else:
+			h += roundi(inland*(hills*17.0-valley*7.0+highlands*ridge*25.0))
+		if h >= 43:
+			data.biome = "snowy_highlands" if float(data.temperature)-maxf(float(h)-18.0,0.0)*0.004<0.30 else "mountains"
+			data.architecture = "dwarven"
+			data.canopy = 0.12
+	if is_outpost_profile():
 		# Taper the ocean shelf to the old island's submerged boundary. The
 		# blending ring is terrain, not a separate platform or solid wall.
 		if data.biome == "ocean":
