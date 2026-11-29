@@ -8,6 +8,11 @@ static func resolve(position: Vector3, biome: Node, in_dungeon: bool = false) ->
 		return "OUTPOST CLEARING"
 	var x: float = position.x
 	var z: float = position.z
+	var remote = biome.get("archipelago")
+	if remote!=null and remote.terrain!=null and remote.terrain.frontier!=null:
+		var frontier = remote.terrain.frontier
+		if frontier.margin_at(x,z)>0.0:
+			return str(frontier.region_at(x,z)["name"]).to_upper()
 	var kind: String = str(biome.coast_zone_at(x, z))
 	match kind:
 		"water":
