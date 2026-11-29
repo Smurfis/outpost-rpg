@@ -11,6 +11,8 @@
 
 ## Consolidated desktop playtest — current checkpoint
 
+- Second desktop feedback: 3–12 FPS and excessive city clipping. Capped per-column visual meshes, interior lighting, time-budgeted NPC navigation and async GM layout passed combined headless CI at 424e603. Cached rigid animated Goblin mesh batching (12–49 source parts per model), HUD cadence and added diagnostics are new; verify actual rendered appearance and laptop FPS. One later intermediate run stalled on spiral step 174; keep traversal regression open.
+
 - Desktop feedback: severe lag and underground camera occlusion. Targeted CPU, map, shadow and camera/picking fixes committed; `.perf` diagnostic and four-yaw checks added. Previous combined CI passed at bdfed03; newest code needs headless and actual desktop graphical verification.
 
 - Added direct GM `.city`, `.goblins`, `.cyclops` travel and explicit underground XYZ teleport; shortcut regression pending.

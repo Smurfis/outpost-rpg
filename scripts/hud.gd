@@ -1289,6 +1289,7 @@ func _short_currency(value: int) -> String:
 func _refresh_wallet(inventory: Dictionary) -> void:
 	if wallet_coin == null:
 		return
+	if inventory==last_inventory_snapshot and not last_inventory_snapshot.is_empty(): return
 	var coins: int = maxi(0, int(inventory.get("coins", 0)))
 	wallet_coin.text = _short_currency(coins)
 	wallet_coin.tooltip_text = "Coins: %d" % coins
@@ -3301,6 +3302,9 @@ func _resolve_zone_name() -> String:
 			return "DUNGEON · FLOOR %d" % int(dungeon.get("current_floor"))
 		return "DUNGEON"
 	var biome: Node = game.get_node_or_null("VoxelAtmosphere")
+	var mainland: Variant=biome.get("continental_world") if is_instance_valid(biome) else null
+	if is_instance_valid(mainland) and mainland.is_underground(hero_ref.global_position):
+		return "SKELETAL CITY" if mainland.city_view_active else "MOUNTAIN INTERIOR"
 	return ZONE_NAMES.resolve(hero_ref.global_position, biome, false)
 
 func _update_zone_state(delta: float) -> void:

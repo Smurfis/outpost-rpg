@@ -114,6 +114,7 @@ var spear_crafted: bool = false
 var attack_delay: float = 0.0
 var gather_delay: float = 0.0
 var world_time: float = 0.0
+var status_refresh_clock:=0.1
 var day_night
 var night_quote_seen: bool = false
 var coop_reward_receipts: Dictionary = {}
@@ -281,8 +282,6 @@ func _process(delta: float) -> void:
 	world_time += delta
 	_camera(delta)
 	_update_shadow_budget()
-	if day_night != null and hud != null:
-		hud.set_day_clock(day_night.clock_text(), day_night.is_night(), str(equipment.get("offhand", "")) == "torch")
 	if hero == null or hud == null:
 		return
 	# Swimming now handles the shore and surface. Only recover if the hero
@@ -296,6 +295,12 @@ func _process(delta: float) -> void:
 		hero.velocity = Vector3.ZERO
 		hero.knockback_velocity = Vector3.ZERO
 		hud.toast("Recovered from beneath the seabed.")
+	# UI status/tooltip recomputation is not gameplay simulation. Avoid
+	# reformatting every label and re-inspecting every skill at render rate.
+	status_refresh_clock+=delta
+	if status_refresh_clock<0.083: return
+	status_refresh_clock=0.0
+	if day_night!=null: hud.set_day_clock(day_night.clock_text(),day_night.is_night(),str(equipment.get("offhand",""))=="torch")
 	var goal: String = "Gather wood and stone, then craft a spear at the workbench"
 	if spear_crafted or int(inventory.get("iron_blade", 0)) > 0:
 		goal = "Hunt one wild boar in the forest" if kills == 0 else "Starter quest finished: craft new gear, explore and survive"
