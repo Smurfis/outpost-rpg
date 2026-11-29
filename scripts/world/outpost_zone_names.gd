@@ -8,6 +8,8 @@ static func resolve(position: Vector3, biome: Node, in_dungeon: bool = false) ->
 		return "OUTPOST CLEARING"
 	var x: float = position.x
 	var z: float = position.z
+	var city: Variant = biome.get("experimental_city")
+	if is_instance_valid(city) and city.is_land_at(x,z): return "GOBLIN SETTLEMENT"
 	var kind: String = str(biome.coast_zone_at(x, z))
 	match kind:
 		"water":
