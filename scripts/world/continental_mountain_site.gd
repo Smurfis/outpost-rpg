@@ -56,6 +56,47 @@ func _path(blueprint: CITY,start: Vector2i,goal: Vector2i) -> Array[Vector2i]:
 	result.push_front(start)
 	return result
 
+# Select explicit encounter posts on the existing city's connected road
+# network. Large mounts require a flat 3x3 clear patch, not a house doorway.
+func _open_post(blueprint: CITY,p: Vector2i,wide: bool) -> bool:
+	var h:=blueprint.height_at(p)
+	var radius:=1 if wide else 0
+	for z in range(-radius,radius+1):
+		for x in range(-radius,radius+1):
+			var q:=p+Vector2i(x,z)
+			if not blueprint.walkable(q) or blueprint.height_at(q)!=h: return false
+			for y in [h+1,h+2]:
+				if blueprint.blocks.has(Vector3i(q.x,y,q.y)): return false
+	return true
+
+func _add_occupation_posts(blueprint: CITY,streets: Array[Vector2i],offset: Vector3i,seed_value: int,encounters: Array[Dictionary]) -> void:
+	var used: Array[Vector2i]=[]
+	# Explicit occupation posts, not reclassification of ordinary buildings.
+	var roles: Array[String]=["gatehouse","temple","plaza","outdoor_patrol"]
+	for index in roles.size():
+		var role:=roles[index]
+		var wanted:=streets[mini(streets.size()-1,int(float(streets.size()-1)*float(index+1)/5.0))]
+		var best:=Vector2i(-1,-1)
+		var score:=INF
+		for z in range(2,CITY.SIZE-2):
+			for x in range(2,CITY.SIZE-2):
+				var p:=Vector2i(x,z)
+				if p.distance_squared_to(wanted)>144 or not _open_post(blueprint,p,role=="outdoor_patrol"): continue
+				if streets.has(p): continue
+				var separated:=true
+				for other in used:
+					if p.distance_squared_to(other)<36: separated=false
+				if not separated: continue
+				var d:=float(p.distance_squared_to(wanted))
+				if d>=score: continue
+				# Verify the post can reach the same street as the player.
+				if _path(blueprint,p,wanted).is_empty(): continue
+				score=d
+				best=p
+		if best.x<0: continue
+		used.append(best)
+		encounters.append({"id":"skeletal:%d:occupation:%s" % [seed_value,role],"role":role,"position":offset+Vector3i(best.x,blueprint.height_at(best)+1,best.y),"kind":"occupation_post"})
+
 func build(seed_value: int,surface: Callable) -> bool:
 	if attempted: return not plan.is_empty()
 	attempted=true
@@ -116,6 +157,7 @@ func build(seed_value: int,surface: Callable) -> bool:
 		row.id="skeletal:%d:" % seed_value+str(marker.id)
 		row.position=offset+Vector3i(marker.position)
 		encounters.append(row)
+	_add_occupation_posts(blueprint,streets,offset,seed_value,encounters)
 	plan={"encounters":encounters,"gateway":route.front(),"route":route,"portal_count":portal_count,"descent_count":descent_count,"keep":route.back(),"city_offset":offset,"ceiling":ceiling,"spiral":mountain.spiral_route}
 	return true
 
