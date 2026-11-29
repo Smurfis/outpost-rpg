@@ -15,6 +15,7 @@ var module_weight: SpinBox
 var prefab := Prefab.new()
 var edits := Edits.new()
 var mesher := Mesher.new()
+var regional_architecture := "temperate"
 var meshes: Dictionary = {}
 var selection: Array[Vector3i] = []
 var copied: Dictionary = {}
@@ -86,13 +87,16 @@ func _ready() -> void:
 		seed_value = site["seed"]
 		region_x = site["rx"]
 		region_z = site["rz"]
+		regional_architecture = str(site.get("architecture","temperate"))
 		get_tree().remove_meta(Site.META)
 	elif get_tree().has_meta("expansion_city_context"):
 		var context: Dictionary = get_tree().get_meta("expansion_city_context")
 		seed_value = context["seed"]
 		region_x = context["rx"]
 		region_z = context["rz"]
+		regional_architecture = str(context.get("architecture","temperate"))
 		get_tree().remove_meta("expansion_city_context")
+	mesher.set_architecture(regional_architecture)
 	_build()
 	if returning and city_ready:
 		player.position = _standing(plan.goal)
@@ -309,7 +313,9 @@ func _enter_keep_dungeon() -> void:
 		edit_status.text = "Walk to the keep, then select Enter keep dungeon again"
 		return
 	if unsaved and not _save(): return
-	get_tree().set_meta(Site.META,Site.new().context(seed_value,region_x,region_z))
+	var context := Site.new().context(seed_value,region_x,region_z)
+	context["architecture"] = regional_architecture
+	get_tree().set_meta(Site.META,context)
 	get_tree().change_scene_to_file("res://scenes/city_lab_dungeon_preview.tscn")
 
 func _open_dungeon() -> void:
