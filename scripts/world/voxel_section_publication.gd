@@ -8,6 +8,7 @@ var revisions: Dictionary = {}
 var residents: Dictionary = {}
 var retained: Dictionary = {}
 var material: Material
+var architecture := ""
 
 func set_revision(key: String, revision: int) -> void:
 	revisions[key] = revision
@@ -24,7 +25,7 @@ func publish(data: Dictionary, revision: int, origin: Vector3i = Vector3i.ZERO) 
 	if section.size() != 3: return false
 	var key := STORE.section_key(int(section[0]),int(section[1]),int(section[2]))
 	if int(revisions.get(key,-1)) != revision: return false
-	var mesh: ArrayMesh = mesher.publish_mesh(data)
+	var mesh: ArrayMesh = mesher.publish_mesh(data,architecture)
 	if not data.quads.is_empty() and mesh == null: return false
 	var shape: ConcavePolygonShape3D = mesher.publish_collision(mesh) if mesh != null else null
 	if mesh != null and shape == null: return false
