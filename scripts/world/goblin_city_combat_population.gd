@@ -25,6 +25,7 @@ var retire_state: Callable
 var is_defeated: Callable
 var death_fn: Callable
 var terrain_impact: Callable
+var bomb_effect: Callable
 var large_spawn_ready: Callable
 var active := false
 var clock := 0.0
@@ -65,6 +66,7 @@ func configure(faction: String, markers: Array, origin: Vector3, target: Charact
 	is_defeated = hooks.is_defeated
 	death_fn = hooks.death
 	if hooks.get("terrain_impact") is Callable: terrain_impact = hooks.terrain_impact
+	if hooks.get("bomb_effect") is Callable: bomb_effect = hooks.bomb_effect
 	if hooks.get("large_spawn_ready") is Callable: large_spawn_ready = hooks.large_spawn_ready
 	projectiles = Node3D.new()
 	projectiles.name = "GoblinProjectiles"
@@ -113,6 +115,7 @@ func _spawn(marker: Dictionary, feet: Vector3) -> void:
 	if not actor.configure(marker,hero,admit,route_fn,_shoot,death_fn,terrain_impact,segment_ready):
 		actor.free()
 		return
+	actor.bomb_effect = bomb_effect
 	var state: Variant = restore_state.call(id)
 	if state is Dictionary:
 		var raw: Variant = state.get("hp",actor.max_hp)
