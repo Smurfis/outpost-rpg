@@ -17,7 +17,7 @@ The desktop playtest exposed isolated/floating city terrain, lag and pop-in, del
 - [ ] Verify legacy experimental city's off-thread mesh preparation, collision-ready admission and map cache/marker repair. This mode remains an isolated WIP, not the final terrain-aware city.
 - [ ] Rich continuous landscapes, vegetation, distant terrain LOD, natural biome transitions and streamed resources/wildlife. Coastal v2 relief and bounded real harvestable ecology passed focused headless CI at 1bade34. Harvest checkpoint/reload code and tests now committed; new verification pending. Distant tiled visual LOD belongs to a separate agent; wildlife and graphical polish remain open.
 - [ ] Integrate terrain-aware WFC/BSP settlements, roads, physical underground areas, animated Goblin faction and persistent NPCs with shared gameplay navigation and combat.
-- [ ] Finish Codex's section/persistence integration: cross-section transactions, live mining/construction, safe picking, crash recovery and ordinary RPG regression testing.
+- [ ] Finish Codex's section/persistence integration: bounded cross-section edit staging and grouped mesh/collider publication implemented, seam regression pending CI. Live mining/construction, precise actor clearance, safe picking, crash recovery and ordinary RPG regression testing remain open.
 - [ ] Verify desktop graphical playtest and actual Android controls, maps, performance and persistence.
 
 ### Preserved previous roadmap (historical)
