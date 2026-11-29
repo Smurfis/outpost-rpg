@@ -2,6 +2,8 @@ extends CanvasLayer
 const UNDERGROUND_VIEW = preload("res://scripts/ui/underground_map_view.gd")
 var underground_panel: Control
 var underground_view: Control
+const GM = preload("res://scripts/debug/gm_commands.gd")
+var gm_teleport := false
 const RELIEF = preload("res://scripts/map/map_relief.gd")
 const MARKERS = preload("res://scripts/ui/map_marker_layer.gd")
 const UNCHARTED = preload("res://scripts/map/uncharted_island_silhouettes.gd")
@@ -129,6 +131,10 @@ func _build_ui() -> void:
 	top.add_child(title)
 	_button(top, "Player", centre_player)
 	_button(top, "Islands" if has_remote_islands else "Island", overview)
+	if GM.enabled():
+		var toggle:=_button(top,"GM TP: ON",func(): gm_teleport=not gm_teleport; dirty=true)
+		gm_teleport=true
+		toggle.pressed.connect(func(): toggle.text="GM TP: ON" if gm_teleport else "GM TP: OFF")
 	_button(top, "Close", close_map)
 	var left := VBoxContainer.new()
 	left.position = Vector2(12, 68)
@@ -180,7 +186,7 @@ func _build_ui() -> void:
 	footer.offset_right = -250
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_color_override("font_color", Color("e4ce9f"))
-	footer.text = "Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom"
+	footer.text = "GM: click to teleport | Drag to pan | Wheel to zoom" if GM.enabled() else ("Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom")
 	underground_panel=Control.new()
 	screen.add_child(underground_panel)
 	underground_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -230,6 +236,11 @@ func overview() -> void:
 			north = minf(north, float(centre.y) - radius)
 			south = maxf(south, float(centre.y) + radius)
 	target_focus = Vector3((left + right) * 0.5, 0.0, (north + south) * 0.5)
+	if GM.enabled() and gm_teleport and is_instance_valid(service.biome.get("continental_world")):
+		left=-float(service.biome.map_world_half)
+		right=-left
+		north=left
+		south=right
 	var extent: float = maxf(right - left, south - north)
 	target_span = extent * sqrt(2.0) * maxf(sin(PITCH), 1.0 / aspect) * 1.20
 	dirty = true
@@ -296,6 +307,11 @@ func is_open() -> bool:
 	return screen != null and screen.visible
 
 func _update_camera(camera: Camera3D, at: Vector3, yaw: float, span: float) -> void:
+	if camera==map_camera and GM.enabled() and gm_teleport:
+		camera.position=at+Vector3.UP*600.0
+		camera.look_at(at,Vector3(sin(yaw),0,-cos(yaw)))
+		camera.size=span
+		return
 	camera.position = at + Vector3(sin(yaw) * cos(PITCH), sin(PITCH), cos(yaw) * cos(PITCH)) * 600.0
 	camera.look_at(at, Vector3.UP)
 	camera.size = span
@@ -396,7 +412,21 @@ func _canvas_input(event: InputEvent) -> void:
 		fingers[event.index] = event.position
 	map_art.accept_event()
 
+func gm_teleport_at(point: Vector2) -> bool:
+	if not GM.enabled() or not gm_teleport or not is_open() or not service.in_overworld() or service.underground_active(): return false
+	var at:=ground_at(point)
+	if not at.is_finite(): return false
+	var message:=GM.execute(game,".tp %.4f %.4f" % [at.x,at.z])
+	game.hud.toast(message)
+	if message.begins_with("Preparing") or message.begins_with("Teleported"):
+		close_map()
+		return true
+	return false
+
 func _inspect(point: Vector2) -> void:
+	if GM.enabled() and gm_teleport:
+		gm_teleport_at(point)
+		return
 	var record: Dictionary = marker_layer.inspect(point)
 	if not record.is_empty():
 		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(game.hero.global_position.distance_to(record.position))]
