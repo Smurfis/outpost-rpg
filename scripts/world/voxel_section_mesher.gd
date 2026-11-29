@@ -213,7 +213,11 @@ func publish_collision(mesh: ArrayMesh) -> ConcavePolygonShape3D:
 ## Optional preparation on the existing revisioned worker snapshot. The
 ## publisher still validates palette and owns GPU/collision allocation.
 func prepare_render_arrays(data: Dictionary,architecture: String) -> void:
-	if data.get("native_packed",false) and data.get("packed_architecture")==architecture: return
+	if data.quads is PackedInt32Array:
+		if data.get("native_packed",false) and data.get("packed_architecture")==architecture: return
+		data["packed_arrays"]=section_arrays(data,architecture)
+		data["packed_architecture"]=architecture
+		return
 	var mesher:=CITY_MESHER.new()
 	if architecture!="": mesher.set_architecture(architecture)
 	for quad in data.quads:
@@ -225,7 +229,11 @@ func prepare_render_arrays(data: Dictionary,architecture: String) -> void:
 ## Resolve the matching worker arrays or prepare the same pure data locally.
 ## Never trust a payload generated for a different palette architecture.
 func section_arrays(data: Dictionary,architecture: String) -> Array:
-	if (data["quads"] as Array).is_empty(): return []
+	if data["quads"].is_empty(): return []
+	if data.quads is PackedInt32Array:
+		if data.get("native_packed",false) and data.get("packed_architecture")==architecture: return data.packed_arrays
+		var decoded: Dictionary={"quads":unpack_quads(data.quads)}
+		return section_arrays(decoded,architecture)
 	var mesher:=CITY_MESHER.new()
 	if architecture!="": mesher.set_architecture(architecture)
 	for quad in data.quads:

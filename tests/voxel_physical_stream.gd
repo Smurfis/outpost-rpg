@@ -34,7 +34,7 @@ func _run() -> void:
 		quit(1)
 		return
 	check(stream.set_actor_sections([section]),"Published section could not be retained")
-	if OS.get_environment("OUTPOST_REQUIRE_NATIVE")=="1": check(stream.native_jobs>0 and stream.gdscript_jobs==0,"Native worker path not used")
+	if OS.get_environment("OUTPOST_REQUIRE_NATIVE")=="1": check(stream.native_jobs>0 and stream.native_packed_jobs==stream.native_jobs and stream.gdscript_jobs==0,"Native direct worker path not used")
 	if OS.get_environment("OUTPOST_REQUIRE_FALLBACK")=="1" or OS.get_environment("OUTPOST_REQUIRE_GDSCRIPT")=="1": check(stream.native_jobs==0 and stream.gdscript_jobs>0,"GDScript fallback worker path not used")
 	check(stream.max_occupancy_usec>0 and stream.max_greedy_usec>0,"Worker stage timings missing")
 	if OS.get_environment("OUTPOST_PACKED_MESH")=="1": check(stream.max_array_usec>0,"Packed stage timing missing")
