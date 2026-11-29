@@ -17,7 +17,7 @@ func _box(st: SurfaceTool,p: Vector3,s: Vector3,col: Color) -> void:
 	_quad(st,Vector3(a.x,a.y,a.z),Vector3(b.x,a.y,a.z),Vector3(b.x,b.y,a.z),Vector3(a.x,b.y,a.z),col,Vector3.FORWARD)
 	_quad(st,Vector3(a.x,a.y,b.z),Vector3(a.x,b.y,b.z),Vector3(b.x,b.y,b.z),Vector3(b.x,a.y,b.z),col,Vector3.BACK)
 
-func build(data: RefCounted,cx: int,cz: int) -> ArrayMesh:
+func build(data: Data,cx: int,cz: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cells: Dictionary = {}
