@@ -4,6 +4,7 @@ extends Node3D
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const RULES=preload("res://scripts/world/goblin_temporary_terrain_impact.gd")
 const MAX_ACTIVE:=16
+const RECEIPT_LIFETIME:=120.0
 var world
 var game: Node
 var allowed: Dictionary={}
@@ -65,16 +66,30 @@ func impact(id: String,at: Vector3,radius: float,depth: int,recovery: float) -> 
 	choices.sort_custom(func(a: Vector3i,b: Vector3i)->bool:return Vector3(a).distance_squared_to(at)<Vector3(b).distance_squared_to(at))
 	var rows: Array[Dictionary]=[]
 	var refresh: Array[Vector3i]=[]
+	var affected: Dictionary={}
 	for p in choices:
 		if active.has(p):
 			refresh.append(p)
 			continue
 		if active.size()+rows.size()>=MAX_ACTIVE: continue
+		# Clip the outer edge if it would cross too many publication seams.
+		# Do not reject every valid interior block because one is unavailable.
+		var candidate:=affected.duplicate()
+		var owner_section:=STORE.section_of(p)
+		candidate[owner_section]=true
+		for d: Vector3i in [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]:
+			candidate[STORE.section_of(p+d)]=true
+		if candidate.size()>world.stream.MAX_EDIT_SECTIONS: continue
+		var ready:=true
+		for section: Vector3i in candidate:
+			if not world.stream.is_physics_ready(section): ready=false
+		if not ready: continue
+		affected=candidate
 		rows.append({"position":p,"remove":true})
 	if rows.is_empty():
 		if refresh.is_empty(): return false
 		for p in refresh: active[p]=maxf(float(active[p]),now+recovery)
-		receipts[id]=true
+		receipts[id]=now+RECEIPT_LIFETIME
 		return true
 	var token: int=world.stream.request_temporary(rows)
 	if token==0: return false
@@ -106,10 +121,12 @@ func _completed(token: int,committed: bool) -> void:
 			map_data.revision+=1
 			game.map_service.changed.emit()
 	for p: Vector3i in batch.get("refresh",[]): active[p]=maxf(float(active[p]),now+float(batch.recovery))
-	if batch.has("receipt"): receipts[batch.receipt]=true
+	if batch.has("receipt"): receipts[batch.receipt]=now+RECEIPT_LIFETIME
 
 func _physics_process(delta: float) -> void:
 	now+=delta
+	for id: String in receipts.keys():
+		if float(receipts[id])<=now: receipts.erase(id)
 	if not pending.is_empty() or active.is_empty(): return
 	# Recover independently of the encounter lifetime and current location.
 	# One cell per batch avoids a blocked actor delaying every other cell.
