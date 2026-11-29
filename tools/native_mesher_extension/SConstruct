@@ -12,5 +12,5 @@ out = Path("../../addons/outpost_native_mesher/bin").resolve()
 out.mkdir(parents=True, exist_ok=True)
 prefix = "" if platform == "windows" else "lib"
 name = prefix + "outpost_mesher." + platform + "." + arch + suffixes[platform]
-library = env.SharedLibrary(str(out / name), ["src/register.cpp"], SHLIBPREFIX="", SHLIBSUFFIX="")
+library = env.SharedLibrary(str(out / name), ["src/register.cpp"], SHLIBPREFIX="", SHLIBSUFFIX=suffixes[platform])
 Default(library)

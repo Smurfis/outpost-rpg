@@ -8,6 +8,7 @@ on:
       - 'scripts/world/voxel_section_mesher.gd'
       - 'scripts/world/voxel_physical_stream.gd'
       - 'tests/renderer_native*'
+      - 'tests/voxel_physical_stream.gd'
       - '.github/workflows/native-mesher.yml'
   workflow_dispatch:
 jobs:
@@ -39,6 +40,9 @@ jobs:
         run: |
           python -m pip install scons==4.8.1
           git clone --depth 1 --branch godot-4.3-stable https://github.com/godotengine/godot-cpp.git tools/native_mesher_extension/godot-cpp
+          test "$(git -C tools/native_mesher_extension/godot-cpp rev-parse HEAD)" = fbbf9ec4efd8f1055d00edb8d926eef8ba4c2cce
+      - uses: android-actions/setup-android@v3
+        if: matrix.platform == 'android'
       - name: Android NDK
         if: matrix.platform == 'android'
         run: |

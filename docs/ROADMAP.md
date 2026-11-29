@@ -115,3 +115,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Added optional native GDExtension adapter and Linux/Windows/Android build matrix, shared exact kernel, runtime ClassDB contract/fallback and worker job diagnostics. No binary/descriptor committed; desktop ABI/stream tests and Android cross-build pending; device/export pending.
 
 - Added mandatory no-library fallback test to ordinary renderer CI, including opt-in native request on physical worker; dedicated native CI requires actual native usage. Validation pending.
+
+- First native CI exposed Windows library suffix and Android SDK availability issues; corrected platform suffix, SDK setup and upstream tag SHA verification. Rerun pending.
