@@ -107,7 +107,16 @@ func build(seed_value: int,surface: Callable) -> bool:
 	var descent_count := route.size()
 	for p: Vector2i in streets:
 		route.append(offset+Vector3i(p.x,blueprint.height_at(p)+1,p.y))
-	plan={"gateway":route.front(),"route":route,"portal_count":portal_count,"descent_count":descent_count,"keep":route.back(),"city_offset":offset,"ceiling":ceiling,"spiral":mountain.spiral_route}
+	var encounters: Array[Dictionary]=[]
+	# Reoccupation of the ruined dwarven city: preserve its architecture.
+	# Spawn markers come from its actual building/road semantics, not a
+	# second city planner or random points in the solid mountain.
+	for marker: Dictionary in blueprint.population_markers:
+		var row: Dictionary=marker.duplicate(true)
+		row.id="skeletal:%d:" % seed_value+str(marker.id)
+		row.position=offset+Vector3i(marker.position)
+		encounters.append(row)
+	plan={"encounters":encounters,"gateway":route.front(),"route":route,"portal_count":portal_count,"descent_count":descent_count,"keep":route.back(),"city_offset":offset,"ceiling":ceiling,"spiral":mountain.spiral_route}
 	return true
 
 func apply(snapshot: Dictionary,sx: int,sy: int,sz: int) -> Dictionary:
