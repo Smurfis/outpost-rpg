@@ -79,7 +79,7 @@ func _add_occupation_posts(blueprint: CITY,streets: Array[Vector2i],offset: Vect
 	var roles: Array[String]=["gatehouse","temple","plaza","outdoor_patrol","siege_encounter"]
 	for index in roles.size():
 		var role:=roles[index]
-		var wanted:=streets[mini(streets.size()-1,int(float(streets.size()-1)*float(index+1)/6.0))]
+		var wanted:=streets[mini(streets.size()-1,int(float(streets.size()-1)*float(index+1)/5.0))]
 		var best:=Vector2i(-1,-1)
 		var score:=INF
 		for z in range(2,CITY.SIZE-2):
