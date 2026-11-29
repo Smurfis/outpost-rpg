@@ -12,6 +12,7 @@ var receipts: Dictionary={}
 var pending: Dictionary={}
 var now:=0.0
 var restored_count:=0
+var rejected_count:=0
 var removed_count:=0
 
 func setup(owner,owner_game: Node) -> void:
@@ -34,9 +35,9 @@ func _clearance(p: Vector3i,_remove: bool) -> bool:
 	for body in actors:
 		if not is_instance_valid(body) or not body is CharacterBody3D or not body.is_inside_tree(): continue
 		var at: Vector3=body.global_position
-		var raw: Variant=body.get("body_radius")
+		var raw: Variant=body.get("body_radius") if "body_radius" in body else null
 		var radius:=maxf(0.5,float(raw)) if raw!=null else 0.5
-		var raw_h: Variant=body.get("body_height")
+		var raw_h: Variant=body.get("body_height") if "body_height" in body else null
 		var height:=maxf(2.0,float(raw_h)) if raw_h!=null else 2.0
 		var lo:=at-Vector3(radius+0.2,1.1,radius+0.2)
 		var hi:=at+Vector3(radius+0.2,height+0.2,radius+0.2)
@@ -84,7 +85,9 @@ func _completed(token: int,committed: bool) -> void:
 	if pending.is_empty() or int(pending.token)!=token: return
 	var batch:=pending
 	pending={}
-	if not committed: return
+	if not committed:
+		rejected_count+=1
+		return
 	for row: Dictionary in batch.rows:
 		var p: Vector3i=row.position
 		if row.remove:
