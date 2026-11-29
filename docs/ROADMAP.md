@@ -87,3 +87,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Visibility/publication CI passed at 056a356. Added combined opt-in physical streaming regression and launcher flag/counter checks. Actual camera culling still disabled; GPU benchmarks remain open.
 
 - Previous combined stream CI passed at e4a8ebe. Added opt-in Godot GPU attribute compression for physical/capped voxel meshes with integer grid reconstruction, exact original collision, payload diagnostics and regression tests. Default off; CI and graphical verification pending.
+
+- Added actual raster comparison fixture and software-driver GL/Vulkan CI matrix for compressed vs original full/capped adjacent section geometry across four camera yaws. Hardware FPS remains unverified.

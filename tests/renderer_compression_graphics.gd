@@ -1,0 +1,145 @@
+extends SceneTree
+## Actual raster comparison on an explicitly selected graphical backend.
+## Software CI exercises drivers/shaders, not real hardware performance.
+const STORE=preload("res://scripts/world/voxel_section_store.gd")
+const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
+const COMP=preload("res://scripts/world/voxel_visual_compression.gd")
+const MATERIAL=preload("res://scripts/world/voxel_block_material.gd")
+var failures:=0
+var viewport: SubViewport
+var camera: Camera3D
+var nodes: Array[MeshInstance3D]=[]
+var originals: Array[ArrayMesh]=[]
+var compressed: Array[ArrayMesh]=[]
+var full_material: ShaderMaterial
+var compressed_material: ShaderMaterial
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool,msg: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(msg)
+
+func capture() -> Image:
+	for frame in 4:
+		await process_frame
+		await RenderingServer.frame_post_draw
+	var image:=viewport.get_texture().get_image()
+	image.convert(Image.FORMAT_RGBA8)
+	return image
+
+func compare(a: Image,b: Image,label: String) -> void:
+	check(a.get_size()==b.get_size(),"Capture size mismatch")
+	var first:=a.get_data()
+	var second:=b.get_data()
+	var pixels:=a.get_width()*a.get_height()
+	var changed:=0
+	var foreground:=0
+	var max_error:=0
+	var total_error:=0
+	for i in pixels:
+		var error:=0
+		var bg_difference:=0
+		for channel in 3:
+			error=maxi(error,absi(int(first[i*4+channel])-int(second[i*4+channel])))
+			bg_difference=maxi(bg_difference,absi(int(first[i*4+channel])-int(first[channel])))
+		if error>8: changed+=1
+		if bg_difference>8: foreground+=1
+		max_error=maxi(max_error,error)
+		total_error+=error
+	check(foreground>pixels/20,"Blank or insufficient geometry: "+label)
+	check(float(changed)/pixels<=0.005 and float(total_error)/pixels<=0.5,"Visual parity exceeded: "+label)
+	print("COMPRESSION RASTER %s changed=%d/%d mean_max_channel_error=%.4f max=%d" % [label,changed,pixels,float(total_error)/pixels,max_error])
+
+func _run() -> void:
+	if DisplayServer.get_name()=="headless":
+		push_error("Raster test requires a graphical display")
+		quit(1)
+		return
+	var expected:=OS.get_environment("OUTPOST_EXPECT_RENDERER")
+	var method:=RenderingServer.get_current_rendering_method()
+	var driver:=RenderingServer.get_current_rendering_driver_name()
+	print("COMPRESSION GRAPHICS backend=%s driver=%s adapter=%s" % [method,driver,RenderingServer.get_video_adapter_name()])
+	if not expected.is_empty(): check(method==expected,"Unexpected renderer fallback")
+	if expected=="mobile": check(driver=="vulkan","Unexpected Vulkan driver fallback")
+	if expected=="gl_compatibility": check(driver=="opengl3","Unexpected OpenGL driver fallback")
+	viewport=SubViewport.new()
+	viewport.size=Vector2i(384,256)
+	viewport.own_world_3d=true
+	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var environment:=WorldEnvironment.new()
+	environment.environment=Environment.new()
+	environment.environment.background_mode=Environment.BG_COLOR
+	environment.environment.background_color=Color("#293746")
+	environment.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color=Color.WHITE
+	environment.environment.ambient_light_energy=0.65
+	viewport.add_child(environment)
+	var light:=DirectionalLight3D.new()
+	light.rotation_degrees=Vector3(-60,-35,0)
+	light.light_energy=0.7
+	viewport.add_child(light)
+	camera=Camera3D.new()
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	camera.size=36
+	viewport.add_child(camera)
+	camera.make_current()
+	full_material=MATERIAL.create()
+	compressed_material=MATERIAL.create()
+	compressed_material.set_shader_parameter("section_grid_snap",true)
+	# Two adjacent sections with different vertical bounds and material IDs,
+	# including a seam and city cap, to catch per-AABB quantization cracks.
+	var store:=STORE.new()
+	for sx in 2:
+		store.set_generated_uniform(Vector3i(sx,0,0),STORE.AIR)
+		var floors:=PackedInt32Array()
+		floors.resize(256)
+		floors.fill(2 if sx==0 else 3)
+		store.city_floors[STORE.section_key(sx,0,0)]=floors
+	for x in 32:
+		for z in 16:
+			store.set_edit(Vector3i(x,0,z),1+((x>>2)+(z>>2))%7)
+			if z in [2,13] or x in [2,29]:
+				for y in range(1,4+(x%3)): store.set_edit(Vector3i(x,y,z),3)
+			if x in [14,15,16,17] and z in range(5,11):
+				for y in range(1,3+(x%2)): store.set_edit(Vector3i(x,y,z),5)
+	var mesher:=MESHER.new()
+	for cut: bool in [false,true]:
+		originals.clear()
+		compressed.clear()
+		for node in nodes:
+			viewport.remove_child(node)
+			node.queue_free()
+		nodes.clear()
+		for sx in 2:
+			var data:=mesher.build_data_xyz(store,sx,0,0,cut)
+			var baseline:=mesher.publish_mesh(data,"terrain")
+			var candidate:=COMP.compress(baseline)
+			check(COMP.is_compressed(candidate),"Graphic fixture mesh not compressed")
+			originals.append(baseline)
+			compressed.append(candidate)
+			var node:=MeshInstance3D.new()
+			node.position=Vector3(sx*16,0,0)
+			viewport.add_child(node)
+			nodes.append(node)
+		for yaw in 4:
+			var angle:=float(yaw)*PI*0.5+0.55
+			var center:=Vector3(16,1,8)
+			camera.position=center+Vector3(cos(angle)*32,24,sin(angle)*32)
+			camera.look_at(center)
+			for i in nodes.size():
+				nodes[i].mesh=originals[i]
+				nodes[i].material_override=full_material
+			var baseline:=await capture()
+			for i in nodes.size():
+				nodes[i].mesh=compressed[i]
+				nodes[i].material_override=compressed_material
+			var candidate:=await capture()
+			compare(baseline,candidate,"cut=%s yaw=%d" % [cut,yaw])
+	viewport.queue_free()
+	await process_frame
+	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)
+	quit(1 if failures else 0)
