@@ -408,11 +408,11 @@ func _detect_surface_swimming() -> bool:
 	# The ocean extends well beyond the procedural island. Its real floor
 	# and far perimeter are built in game.gd; water buoyancy never shuts off
 	# at the original x/z=96 terrain-streaming boundary.
-	if absf(global_position.x) >= 384.0 or absf(global_position.z) >= 384.0:
-		return false
 	var terrain: Node = game.get_node_or_null("VoxelAtmosphere")
 	if terrain == null or not bool(terrain.get("stream_enabled")):
 		return false
+	var half: float = float(terrain.get("map_world_half"))
+	if absf(global_position.x)>=half or absf(global_position.z)>=half: return false
 	# Never switch buoyancy off just because the player was pushed below the
 	# expected five-metre water band. That produced infinite falling if a
 	# streamed collision tile arrived late, or a knockback crossed the band.
