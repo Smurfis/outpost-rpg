@@ -21,8 +21,10 @@ var plan
 var mesher := MESHER.new()
 var material := preload("res://scripts/world/voxel_block_material.gd").create()
 var stage: Node3D
-var buckets: Dictionary = {}
 var pending: Array = []
+var map_columns: Dictionary = {}
+var publication_ticks := 0
+var worker_usec := 0
 var ramp: Dictionary = {}
 var grid := AStarGrid2D.new()
 var inhabitants
@@ -35,27 +37,69 @@ func setup(game_node: Node3D, player: CharacterBody3D) -> void:
 	hero = player
 	mesher.set_architecture("goblin")
 
-func _generate():
+# Worker owns the plan and all expensive rectangle reconstruction until join.
+# It never creates mesh, scene, physics or navigation resources.
+func _generate() -> Dictionary:
+	var started_at := Time.get_ticks_usec()
 	var candidate := PLAN.new()
-	return candidate if candidate.generate(SEED,0,0,"goblin") else null
+	if not candidate.generate(SEED,0,0,"goblin"): return {}
+	var approach: Dictionary = {}
+	var gate_height: int = candidate.height_at(Vector2i(44,87))
+	for distance in range(1,gate_height+5):
+		var floor_y := gate_height-distance
+		for x in range(42,47):
+			var z := 87+distance
+			approach[Vector2i(x,z)] = floor_y+1
+			for y in range(-7,floor_y+1):
+				candidate.blocks[Vector3i(x,y,z)] = 1 if y == floor_y else 3
+	var local_mesher := MESHER.new()
+	local_mesher.set_architecture("goblin")
+	var buckets: Dictionary = local_mesher.bucket(candidate.blocks)
+	var sections: Array = []
+	for key: Vector3i in buckets:
+		var data: Dictionary = local_mesher.rectangles(candidate.blocks,buckets[key],key)
+		if not data.quads.is_empty(): sections.append({"key":key,"data":data})
+	# Actual topmost occupied block is also the map's relief silhouette.
+	var columns: Dictionary = {}
+	for p: Vector3i in candidate.blocks:
+		var cell := Vector2i(p.x,p.z)
+		if not columns.has(cell) or p.y > int(columns[cell].y):
+			columns[cell] = {"y":p.y,"material":int(candidate.blocks[p])}
+	return {"plan":candidate,"ramp":approach,"sections":sections,"columns":columns,"usec":Time.get_ticks_usec()-started_at}
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(hero) or failed: return
 	if not started and Vector2(hero.global_position.x-(ORIGIN.x+44),hero.global_position.z-(ORIGIN.z+44)).length()<200.0:
 		started = true
-		thread.start(_generate)
+		if thread.start(_generate) != OK:
+			failed = true
+			push_error("Experimental physical city worker could not start")
+			return
 	if started and thread.is_started() and not thread.is_alive():
-		plan = thread.wait_to_finish()
-		if plan == null:
+		var result: Dictionary = thread.wait_to_finish()
+		if result.is_empty():
 			failed = true
 			push_error("Experimental physical city generation failed")
 			return
+		plan = result.plan
+		ramp = result.ramp
+		pending = result.sections
+		map_columns = result.columns
+		worker_usec = int(result.usec)
 		_prepare()
+	if publication_ticks > 0:
+		publication_ticks -= 1
+		if publication_ticks == 0:
+			city_ready = true
+			if is_instance_valid(game.map_service):
+				game.map_service.invalidate_terrain_region(map_bounds())
+			if game.hud != null: game.hud.toast("A walled settlement lies ahead.")
+			print("PHYSICAL WFC CITY READY sections=",stage.get_child_count()," worker_ms=",worker_usec/1000.0," peak_build_ms=",peak_build_usec/1000.0)
 	if building:
-		for i in 2:
-			if pending.is_empty():
-				_finish()
-				break
+		# At most one mesh/shape allocation per physics tick.
+		if pending.is_empty():
+			_finish()
+		else:
 			_build_one()
 	if city_ready and inhabitants != null and save_safe:
 		inhabitants.update(delta)
@@ -65,17 +109,6 @@ func _physics_process(delta: float) -> void:
 			_save_inhabitants()
 
 func _prepare() -> void:
-	# Five-wide one-voxel steps run from the south gate to a submerged landing.
-	var gate := Vector2i(44,87)
-	var gate_height: int = plan.height_at(gate)
-	for distance in range(1,gate_height+5):
-		var floor_y := gate_height-distance
-		for x in range(42,47):
-			var z := 87+distance
-			ramp[Vector2i(x,z)] = floor_y+1
-			for y in range(-7,floor_y+1): plan.blocks[Vector3i(x,y,z)] = 1 if y == floor_y else 3
-	buckets = mesher.bucket(plan.blocks)
-	pending = buckets.keys()
 	stage = Node3D.new()
 	stage.position = Vector3(ORIGIN)
 	stage.name = "PhysicalSettlement"
@@ -83,8 +116,9 @@ func _prepare() -> void:
 
 func _build_one() -> void:
 	var started_at := Time.get_ticks_usec()
-	var key: Vector3i = pending.pop_back()
-	var data := mesher.rectangles(plan.blocks,buckets[key],key)
+	var entry: Dictionary = pending.pop_back()
+	var key: Vector3i = entry.key
+	var data: Dictionary = entry.data
 	if not data.quads.is_empty():
 		var node := MeshInstance3D.new()
 		node.mesh = mesher.build_mesh(data)
@@ -102,7 +136,6 @@ func _build_one() -> void:
 
 func _finish() -> void:
 	building = false
-	buckets.clear()
 	grid.region = Rect2i(0,0,PLAN.SIZE,PLAN.SIZE)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
 	grid.update()
@@ -120,9 +153,32 @@ func _finish() -> void:
 		save_safe = inhabitants.configure(plan,stage,grid,IDENTITY,saved)
 		if not save_safe: push_warning("Prototype city inhabitant save mismatch; preserving it")
 	add_child(stage)
-	city_ready = true
-	if game.hud != null: game.hud.toast("A walled settlement lies ahead.")
-	print("PHYSICAL WFC CITY READY sections=",stage.get_child_count()," peak_build_ms=",peak_build_usec/1000.0)
+	# Do not advertise land or start actor updates until physics has had time
+	# to register the newly attached static bodies.
+	publication_ticks = 2
+
+func map_bounds() -> Rect2i:
+	var bounds := Rect2i(Vector2i(ORIGIN.x,ORIGIN.z),Vector2i(PLAN.SIZE,PLAN.SIZE))
+	for cell: Vector2i in ramp:
+		bounds = bounds.expand(Vector2i(ORIGIN.x+cell.x,ORIGIN.z+cell.y))
+	return bounds
+
+func map_cell_at(x: int,z: int) -> Dictionary:
+	if not city_ready: return {}
+	var local := Vector2i(x-ORIGIN.x,z-ORIGIN.z)
+	if not map_columns.has(local): return {}
+	var column: Dictionary = map_columns[local]
+	var floor_y: float = surface_y_at(x+0.5,z+0.5)
+	var top_y := float(column.y)+1.0
+	var material_id := int(column.material)
+	var water := floor_y < -2.82 and top_y < -2.82
+	return {"height":-2.82 if water else top_y,"ground_height":floor_y,"ground_tile":5 if material_id==1 else 0,"zone":"water" if water else "inland","map_color":mesher.palette[material_id]}
+
+func map_marker() -> Dictionary:
+	if not city_ready: return {}
+	var x := ORIGIN.x+44
+	var z := ORIGIN.z+87
+	return {"id":"settlement:"+IDENTITY,"label":"Goblin settlement","position":Vector3(x+0.5,surface_y_at(x+0.5,z+0.5),z+0.5)}
 
 func is_land_at(x: float,z: float) -> bool:
 	if not city_ready: return false
@@ -130,6 +186,7 @@ func is_land_at(x: float,z: float) -> bool:
 	return (local.x>=0 and local.y>=0 and local.x<PLAN.SIZE and local.y<PLAN.SIZE) or ramp.has(local)
 
 func surface_y_at(x: float,z: float) -> float:
+	if plan == null: return -1000.0
 	var local := Vector2i(floori(x)-ORIGIN.x,floori(z)-ORIGIN.z)
 	if ramp.has(local): return float(ramp[local])
 	if local.x>=0 and local.y>=0 and local.x<PLAN.SIZE and local.y<PLAN.SIZE: return float(plan.height_at(local)+1)
