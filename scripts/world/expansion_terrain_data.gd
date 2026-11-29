@@ -1,6 +1,7 @@
 extends RefCounted
 ## Global terrain columns, deterministic trees and exact chunk address helpers.
 const Geography = preload("res://scripts/world/world_geography.gd")
+const UNDERGROUND = preload("res://scripts/world/continental_mountain_site.gd")
 const SIZE := 16
 const SEA := -2
 const COLORS := {"ocean":Color("#526b73"),"coast":Color("#cabb88"),"grassland":Color("#66954d"),"forest":Color("#47794a"),"dense_forest":Color("#2b5039"),"desert":Color("#d4ab6c"),"mountains":Color("#82878d"),"snowy_highlands":Color("#d1e2ed"),"tundra":Color("#a0b6aa")}
@@ -9,14 +10,17 @@ const COLORS := {"ocean":Color("#526b73"),"coast":Color("#cabb88"),"grassland":C
 # original global addresses remain unchanged.
 const OUTPOST_PROFILE_V1 := "outpost_coastal_v1"
 const OUTPOST_PROFILE := "outpost_coastal_v2"
+const UNDERGROUND_PROFILE := "outpost_underground_v1"
 const OUTPOST_OFFSET := Vector2i(6528,-2944)
 const HOME_HALF := 96
 var geography := Geography.new()
 var profile := ""
+var underground_site: UNDERGROUND
 
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	geography = Geography.new(seed_value)
 	profile = terrain_profile
+	if profile == UNDERGROUND_PROFILE: underground_site = UNDERGROUND.new()
 
 func chunk_at(x: int,z: int) -> Array[int]:
 	return [geography.cell_at(x,SIZE),geography.cell_at(z,SIZE)]
@@ -25,7 +29,10 @@ func chunk_key(cx: int,cz: int) -> String:
 	return "%d:%d" % [cx,cz]
 
 func is_outpost_profile() -> bool:
-	return profile == OUTPOST_PROFILE or profile == OUTPOST_PROFILE_V1
+	return profile in [OUTPOST_PROFILE,OUTPOST_PROFILE_V1,UNDERGROUND_PROFILE]
+
+func has_v2_relief() -> bool:
+	return profile in [OUTPOST_PROFILE,UNDERGROUND_PROFILE]
 
 func column(x: int,z: int) -> Dictionary:
 	var gx := x + (OUTPOST_OFFSET.x if is_outpost_profile() else 0)
@@ -41,7 +48,7 @@ func column(x: int,z: int) -> Dictionary:
 		if data["biome"] == "desert":
 			var wave := geography.field(gx,gz,12,"dune_detail")
 			h += roundi(wave*float(data["dunes"])*4.0)
-	if profile == OUTPOST_PROFILE and data.biome != "ocean":
+	if has_v2_relief() and data.biome != "ocean":
 		# Regional relief is continuous across voxel and chunk boundaries.
 		# Coast remains low; inland has rolling hills, cut valleys, and
 		# stronger ridges in highland regions rather than noisy spike walls.
@@ -75,6 +82,14 @@ func column(x: int,z: int) -> Dictionary:
 			data.biome = "coast"
 			data.architecture = "coastal"
 			data.canopy = 0.0
+	if profile == UNDERGROUND_PROFILE:
+		var raised := UNDERGROUND.height_at(h,x,z)
+		if raised > h:
+			h = raised
+			if h >= 43:
+				data.biome = "mountains"
+				data.architecture = "dwarven"
+				data.canopy = 0.0
 	data["height"] = h
 	# Palette only: exact global coordinates keep colour continuous across chunks.
 	data["palette_region"] = float(data["moisture"])*0.55+float(data["land_signal"])*0.25+float(data["temperature"])*0.20
