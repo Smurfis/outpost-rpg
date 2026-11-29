@@ -4,6 +4,7 @@ extends Node3D
 ## created on the main thread and published together after the build finishes.
 const PLAN = preload("res://scripts/world/terrain_city_lab_plan.gd")
 const MESHER = preload("res://scripts/world/city_lab_mesher.gd")
+const GOBLIN_VISUAL = preload("res://scripts/world/goblin_city_visual.gd")
 const INHABITANTS = preload("res://scripts/world/city_inhabitants.gd")
 const EDITS = preload("res://scripts/world/city_lab_edits.gd")
 const ORIGIN := Vector3i(80,0,-260)
@@ -92,6 +93,13 @@ func _physics_process(delta: float) -> void:
 		publication_ticks -= 1
 		if publication_ticks == 0:
 			city_ready = true
+			if inhabitants!=null and save_safe:
+				for marker: Dictionary in inhabitants.markers:
+					var actor: Node3D=inhabitants.nodes[marker.id]
+					var placeholders: Array=[]
+					for child in actor.get_children():
+						if child is MeshInstance3D: placeholders.append(child)
+					GOBLIN_VISUAL.attach(actor,marker,placeholders)
 			if is_instance_valid(game.map_service):
 				game.map_service.invalidate_terrain_region(map_bounds())
 			if game.hud != null: game.hud.toast("A walled settlement lies ahead.")
