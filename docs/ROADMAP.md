@@ -21,3 +21,7 @@
 At the beginning of each development session read this roadmap and [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md); update both before ending. The Goblin milestone remains open until its graphical and gameplay acceptance checks pass.
 
 Keep each version playable. Models and coding must be original and suitable for Android hardware.
+
+## Parallel Goblin city population
+
+- [ ] Validate isolated animated Goblin City Lab preview and integrate real model visuals with the continuous-world owner's semantic population and physical actor admission. See [handoff](GOBLIN_CITY_POPULATION_HANDOFF.md). New branch from 29789d5; no Godot runtime verification yet. No shared city or streaming script changed.
