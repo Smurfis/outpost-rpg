@@ -4,7 +4,7 @@ const Geography = preload("res://scripts/world/world_geography.gd")
 const SIZE := 16
 const SEA := -2
 const COLORS := {"ocean":Color("#526b73"),"coast":Color("#cabb88"),"grassland":Color("#8eae63"),"forest":Color("#608b4e"),"dense_forest":Color("#416c42"),"desert":Color("#dcb678"),"mountains":Color("#8f8a83"),"snowy_highlands":Color("#e4edf0"),"tundra":Color("#a0b6aa")}
-var geography: RefCounted
+var geography := Geography.new()
 
 func _init(seed_value: int = 64012) -> void:
 	geography = Geography.new(seed_value)
