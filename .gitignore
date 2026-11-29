@@ -21,3 +21,6 @@ export_presets.cfg
 /artifacts/map/
 /.map-test-save.json
 /.map-visual-save.json
+
+# Local isolated desktop playtest profiles (never commit save data).
+/.playtest-saves/

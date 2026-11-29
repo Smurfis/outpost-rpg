@@ -9,6 +9,12 @@
 - [ ] v0.6 equipment tiers, drops on ground, NPC traders, quest journal, multiple zones and a cleaner town hub
 - [ ] Later: authoritative dedicated multiplayer, persistent economies, player trading and PvP
 
+## Consolidated desktop playtest — current checkpoint
+
+- Both source branches merged at 76362be. Source underground CI at ae5d2d7 verified the Cyclops crack/drop/recovery fixture (6 removed, 6 restored), full spiral and live Goblins.
+- Combined branch a49bec6 corrects underground-profile LOD compatibility, keeps distant proxies out of the underground view, and adds an all-flags regression. Combined CI, actual desktop GL startup/playtest, terrain-aware surface settlements and Android verification remain gates. Existing broader smoke failure is not resolved.
+- Reuse the existing consolidated worktree and `playtest.ps1` with isolated saves; no additional worktree, APK or release merge needed.
+
 ## Current development direction — continuous world first
 
 The desktop playtest exposed isolated/floating city terrain, lag and pop-in, delayed collision, placeholder inhabitants, inconsistent materials, and missing map representation. Preserve the prior WIP; continue from `feature/continuous-world-integration`. See the latest checkpoint in [DEVELOPMENT_TODO.md](DEVELOPMENT_TODO.md).
