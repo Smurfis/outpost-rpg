@@ -27,6 +27,7 @@ var model: Node3D
 var animation: AnimationPlayer
 var previous_position := Vector3.ZERO
 var accumulated := 0.0
+var motion_hold := 0.0
 var originals: Array[Dictionary] = []
 
 static func model_for_role(role: String) -> String:
@@ -63,8 +64,10 @@ static func attach(actor: Node3D, marker: Dictionary, placeholders: Array = [], 
 	actor.add_child(view)
 	# Hide only explicit cosmetic placeholders supplied by the owner. Do not
 	# remove any actor child or alter the capsule, transform, groups or save ID.
+	var seen := {}
 	for candidate in placeholders:
-		if candidate is MeshInstance3D and candidate.get_parent() == actor:
+		if candidate is MeshInstance3D and candidate.get_parent() == actor and not seen.has(candidate):
+			seen[candidate] = true
 			view.get("originals").append({"node": weakref(candidate), "visible": candidate.visible})
 			candidate.visible = false
 	return view
@@ -87,11 +90,14 @@ func _process(delta: float) -> void:
 	var displacement := global_position - previous_position
 	previous_position = global_position
 	displacement.y = 0.0
-	var moving := delta > 0.0 and displacement.length_squared() > pow(0.05 * delta, 2)
-	if moving:
+	var moved := delta > 0.0 and displacement.length_squared() > pow(0.05 * delta, 2)
+	# Physics and render clocks differ. Brief hysteresis avoids restarting a
+	# walk clip every render frame without a physics step.
+	motion_hold = 0.12 if moved else maxf(0.0, motion_hold - delta)
+	if moved:
 		var local_direction := global_transform.basis.inverse() * displacement.normalized()
 		model.rotation.y = atan2(-local_direction.x, -local_direction.z)
-	var clip := "walk" if moving else "idle"
+	var clip := "walk" if motion_hold > 0.0 else "idle"
 	if animation.current_animation != clip:
 		animation.play(clip, 0.1)
 	var camera := get_viewport().get_camera_3d()
