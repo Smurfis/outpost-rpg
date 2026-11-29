@@ -70,6 +70,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 		visual.material_override = material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
+		body.set_meta("physical_voxel_section",true)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var collider := CollisionShape3D.new()
