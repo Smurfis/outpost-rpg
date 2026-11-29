@@ -10,17 +10,31 @@ var speed := 12.0
 var remaining := 2.0
 var ready_segment: Callable
 var spent := false
+var rock := false
+var impact_id := ""
+var terrain_impact: Callable
+var aim := Vector3.INF
+var launch := Vector3.ZERO
+var elapsed := 0.0
+var flight_time := 1.0
 
-func configure(shooter: CharacterBody3D, hero: CharacterBody3D, kind: String, amount: float, segment_ready: Callable) -> bool:
+func configure(shooter: CharacterBody3D, hero: CharacterBody3D, kind: String, amount: float, segment_ready: Callable, aim_point: Vector3 = Vector3.INF, id: String = "", impact_fn: Callable = Callable()) -> bool:
 	if is_inside_tree() or not is_instance_valid(shooter) or not is_instance_valid(hero) or not segment_ready.is_valid(): return false
-	if kind not in ["arrow","magic"] or not is_finite(amount) or amount <= 0.0: return false
+	if kind not in ["arrow","magic","boulder"] or not is_finite(amount) or amount <= 0.0: return false
 	source = weakref(shooter)
 	target = weakref(hero)
 	damage = amount
 	ready_segment = segment_ready
+	rock = kind == "boulder"
+	impact_id = id
+	terrain_impact = impact_fn
+	if rock and (not aim_point.is_finite() or id.is_empty()): return false
 	speed = 14.0 if kind == "arrow" else 9.0
-	var origin := shooter.global_position+Vector3.UP*0.9
-	var destination := hero.global_position+Vector3.UP*0.8
+	var origin := shooter.global_position+Vector3.UP*(1.9 if rock else 0.9)
+	var destination := (aim_point+Vector3.UP*(0.05 if rock else 0.8)) if aim_point.is_finite() else hero.global_position+Vector3.UP*0.8
+	launch = origin
+	aim = destination
+	flight_time = clampf(origin.distance_to(destination)/8.0,0.45,1.5)
 	direction = (destination-origin).normalized()
 	if direction.is_zero_approx(): return false
 	# Owner must parent under an identity-transform projectile root or set
@@ -33,6 +47,11 @@ func configure(shooter: CharacterBody3D, hero: CharacterBody3D, kind: String, am
 		shaft.size = Vector3(0.045,0.045,0.4)
 		mesh.mesh = shaft
 		mat.albedo_color = Color("#ad8856")
+	elif rock:
+		var stone := BoxMesh.new()
+		stone.size = Vector3(0.65,0.65,0.65)
+		mesh.mesh = stone
+		mat.albedo_color = Color("#786c60")
 	else:
 		var orb := SphereMesh.new()
 		orb.radius = 0.13
@@ -61,6 +80,10 @@ func _physics_process(delta: float) -> void:
 		return
 	var from := global_position
 	var to := from+direction*speed*delta
+	if rock:
+		elapsed = minf(flight_time,elapsed+delta)
+		var t := elapsed/flight_time
+		to = launch.lerp(aim,t)+Vector3.UP*(4.0*t*(1.0-t)*2.0)
 	if not bool(ready_segment.call(from,to)):
 		_finish()
 		return
@@ -69,12 +92,34 @@ func _physics_process(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
 		# A wall or any other layer-1 body intercepts; never damage through it.
-		if hit.get("collider") == hero: hero.take_hit(damage,shooter.global_position)
+		if rock:
+			_rock_impact(hit.position,hero,shooter)
+		elif hit.get("collider") == hero: hero.take_hit(damage,shooter.global_position)
 		_finish()
 		return
 	global_position = to
+	if rock and elapsed >= flight_time:
+		# Confirm actual supporting terrain, never excavate empty air.
+		var floor_query := PhysicsRayQueryParameters3D.create(to+Vector3.UP*0.15,to-Vector3.UP*0.4,1,[shooter.get_rid(),hero.get_rid()])
+		if bool(ready_segment.call(to+Vector3.UP*0.15,to-Vector3.UP*0.4)):
+			var floor_hit := get_world_3d().direct_space_state.intersect_ray(floor_query)
+			if not floor_hit.is_empty() and floor_hit.normal.y > 0.5: _rock_impact(floor_hit.position,hero,shooter)
+		_finish()
 
 func _finish() -> void:
 	spent = true
 	set_physics_process(false)
 	queue_free()
+
+func _rock_impact(at: Vector3, hero: CharacterBody3D, shooter: CharacterBody3D) -> void:
+	# Resolve at actual collision, not the original target. Ground destruction
+	# authority checks eligible top surfaces; wall impacts cannot dig walls.
+	var offset := hero.global_position-at
+	if absf(offset.y)<=1.25 and Vector2(offset.x,offset.z).length()<=3.0:
+		var from := at+Vector3.UP*0.6
+		var to := hero.global_position+Vector3.UP*0.8
+		if bool(ready_segment.call(from,to)):
+			var query := PhysicsRayQueryParameters3D.create(from,to,1,[shooter.get_rid()])
+			var hit := get_world_3d().direct_space_state.intersect_ray(query)
+			if hit.is_empty() or hit.get("collider")==hero: hero.take_hit(damage,at)
+	if terrain_impact.is_valid(): terrain_impact.call(impact_id,at,3.0,1,20.0)
