@@ -141,6 +141,9 @@ func _build_ui() -> void:
 		if service.biome.archipelago.terrain.skeletal_city!=null:
 			_button(left,"Skeletal City (DEV)",_travel_skeletal_city)
 			_button(left,"Regenerate skeletal (DEV)",_regenerate_skeletal_city)
+	if _dev_travel_allowed() and service.biome.archipelago!=null and service.biome.archipelago.terrain.frontier!=null:
+		_button(left,"Elderwood (DEV)",func(): _dev_travel_to(Vector3(-650,0,20)))
+		_button(left,"Frostpeak (DEV)",func(): _dev_travel_to(Vector3(90,0,-650)))
 	search_box = LineEdit.new()
 	search_box.placeholder_text = "Search discovered places"
 	search_box.custom_minimum_size = Vector2(235, 44)
@@ -209,7 +212,7 @@ func overview() -> void:
 	var north: float = -float(service.biome.map_half)
 	var south: float = float(service.biome.map_half)
 	if service.biome.archipelago != null:
-		for island in service.biome.archipelago.terrain.islands:
+		for island in service.biome.archipelago.terrain.exploration_regions():
 			var centre: Vector2i = island["center"]
 			var radius: float = float(island["radius"]) + 6.0
 			left = minf(left, float(centre.x) - radius)
@@ -499,12 +502,16 @@ func _dev_travel_to(point: Vector3) -> void:
 		if Vector2(point.x-cell.x,point.z-cell.y).length()<=float(island["radius"])+8:
 			chosen=i
 			break
-	if chosen<0:
-		footer.text="Tap an exploration island silhouette."
+	var frontier_target: bool=chosen<0 and remote.terrain.frontier!=null and remote.terrain.frontier.margin_at(point.x,point.z)>8.0
+	if chosen<0 and not frontier_target:
+		footer.text="Tap a land silhouette."
 		return
 	var destination: Vector3
 	var plan = remote.terrain.settlement_plan(chosen)
-	if chosen==3 and remote.terrain.goblin_city!=null:
+	if frontier_target:
+		var cell:=Vector2i(floori(point.x),floori(point.z))
+		destination=Vector3(cell.x+0.5,remote.terrain.height_at(cell.x,cell.y)+0.08,cell.y+0.5)
+	elif chosen==3 and remote.terrain.goblin_city!=null:
 		var hub: Vector2i = remote.terrain.goblin_city.hub
 		destination=Vector3(hub.x+0.5,remote.terrain.height_at(hub.x,hub.y)+0.08,hub.y+0.5)
 	elif chosen==4 and remote.terrain.skeletal_city!=null:
@@ -541,7 +548,7 @@ func _dev_travel_to(point: Vector3) -> void:
 		game.camera_focus_smooth=game.hero.global_position
 		service.observe_player()
 		close_map()
-		game.hud.toast("Developer travel: island %d" % (chosen+1))
+		game.hud.toast("Developer travel: frontier" if frontier_target else "Developer travel: island %d" % (chosen+1))
 	game.hero.set_physics_process(was_physics)
 	dev_travel_busy=false
 	dev_travel=false
