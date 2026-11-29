@@ -105,9 +105,28 @@ func _touch_chunk(point: Vector3) -> void:
 	var key := Vector2i(floori(point.x / CACHE.CHUNK_SIZE), floori(point.z / CACHE.CHUNK_SIZE))
 	chunk_versions[key] = int(chunk_versions.get(key, 0)) + 1
 
+# Rebuild only the affected map chunks, including previously explored
+# water cells cached before a dynamically generated settlement appeared.
+func invalidate_terrain_region(bounds: Rect2i) -> void:
+	if cache == null or bounds.size.x <= 0 or bounds.size.y <= 0: return
+	var first := Vector2i(floori(float(bounds.position.x)/CACHE.CHUNK_SIZE),floori(float(bounds.position.y)/CACHE.CHUNK_SIZE))
+	var last := Vector2i(floori(float(bounds.end.x-1)/CACHE.CHUNK_SIZE),floori(float(bounds.end.y-1)/CACHE.CHUNK_SIZE))
+	for z in range(first.y,last.y+1):
+		for x in range(first.x,last.x+1):
+			var key := Vector2i(x,z)
+			cache.invalidate(key)
+			chunk_versions[key] = int(chunk_versions.get(key,0))+1
+	revision += 1
+	changed.emit()
+
 func refresh_entities() -> void:
 	creatures.clear()
 	resources.clear()
+	var city: Variant = biome.get("experimental_city")
+	if is_instance_valid(city):
+		var marker: Dictionary = city.map_marker()
+		if not marker.is_empty():
+			remember(marker.id,marker.label,"zones",marker.position)
 	for id in game.stations:
 		var station: Node3D = game.stations[id]
 		remember("station:" + id, str(id).capitalize(), "stations", station.global_position)
