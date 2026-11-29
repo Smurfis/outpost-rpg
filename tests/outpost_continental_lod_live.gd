@@ -19,6 +19,7 @@ func _wait(predicate: Callable,seconds: float) -> bool:
 	return false
 
 func _run() -> void:
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	OS.set_environment("OUTPOST_CONTINENTAL_WORLD","1")
 	OS.set_environment("OUTPOST_PLAYABLE_WORLD","0")
 	OS.set_environment("OUTPOST_DISTANT_LOD","1")
@@ -26,6 +27,8 @@ func _run() -> void:
 	root.add_child(game)
 	var world: Variant=game.terrain_surface.continental_world
 	var bridge: Variant=world.lod_bridge
+	var combined:=OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+	if combined: check(world.encounters!=null and world.craters!=null,"Combined encounter owners missing")
 	check(bridge!=null,"Live LOD bridge missing")
 	if bridge==null:
 		game.queue_free()
@@ -61,6 +64,21 @@ func _run() -> void:
 	var stats: Dictionary=bridge.lod.stats()
 	check(bool(stats.vegetation_enabled)==(OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"),"Vegetation flag mismatch")
 	check(bool(stats.skirts_enabled)==(OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"),"Curtain flag mismatch")
+	if combined:
+		check(GM.execute(game,".mountain").begins_with("Preparing"),"Combined mountain teleport refused")
+		check(await _wait(func(): return not world.pending_teleport.is_finite(),90.0),"Combined mountain failed")
+		# Enter the actual underground stratum using the verified plan, gated
+		# by physical publication rather than moving the transform directly.
+		var site: Variant=world.source.underground_site
+		check(site.build(64012,func(x: int,z: int)->int:return int(world.source.column(x,z).height)),"Mountain plan unavailable")
+		if not site.plan.is_empty():
+			var keep:=Vector3(site.plan.keep)+Vector3(0.5,0.45,0.5)
+			check(world.queue_teleport(keep),"Combined keep destination refused")
+			check(await _wait(func(): return not world.pending_teleport.is_finite(),90.0),"Combined keep failed")
+			check(world.is_underground(game.hero.global_position),"Not underground at keep")
+			await physics_frame
+			check(bridge.lod.visible_cells().is_empty(),"Distant proxies obscure underground slice")
+			check(world.update_cutaway(game.hero.global_position),"Combined cutaway failed")
 	check(GM.execute(game,".home").begins_with("Preparing"),"Return home failed")
 	check(bridge.lod.visible_cells().is_empty(),"Return teleport left stale proxies")
 	check(await _wait(func(): return not world.pending_teleport.is_finite(),60.0),"Home arrival failed")

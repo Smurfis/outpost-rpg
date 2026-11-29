@@ -27,7 +27,7 @@ static func height_at(vertices: PackedVector3Array, at: Vector2) -> float:
 
 static func select(source: DATA, cell: Vector2i, terrain_vertices: PackedVector3Array) -> Array[Dictionary]:
 	var candidates: Array[Dictionary] = []
-	if source == null or source.profile != DATA.OUTPOST_PROFILE: return candidates
+	if source == null or not source.has_v2_relief(): return candidates
 	for candidate: Dictionary in ECOLOGY.plan(source,cell.x,cell.y):
 		if candidate.kind != "wood": continue
 		var at: Vector3 = candidate.position

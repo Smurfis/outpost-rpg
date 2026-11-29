@@ -52,6 +52,8 @@ func _non_natural() -> Dictionary:
 	var result: Dictionary={}
 	for key: String in world.stream.streamer.world.voxels.edits:
 		result[_column_key(key)]=true
+	for key: String in world.stream.streamer.world.voxels.temporary_air:
+		result[_column_key(key)]=true
 	if not world.stream.staged_edit.is_empty():
 		for key: String in world.stream.staged_edit.keys_set:
 			result[_column_key(key)]=true

@@ -44,10 +44,10 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	_builds = 0
 	_peak_build_usec = 0
 	_total_build_usec = 0
-	if terrain_profile not in [DATA.OUTPOST_PROFILE, DATA.OUTPOST_PROFILE_V1]:
+	if terrain_profile not in [DATA.OUTPOST_PROFILE, DATA.OUTPOST_PROFILE_V1, DATA.UNDERGROUND_PROFILE]:
 		return false
 	_source = DATA.new(seed_value, terrain_profile)
-	_vegetation = vegetation and terrain_profile == DATA.OUTPOST_PROFILE
+	_vegetation = vegetation and _source.has_v2_relief()
 	_material = _standard_material()
 	return true
 

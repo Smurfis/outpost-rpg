@@ -4,6 +4,7 @@ on:
     branches:
       - feature/continuous-world-integration
       - feature/physical-underground-city
+      - feature/consolidated-playtest
   pull_request:
     branches:
       - wip/playable-world-integration
@@ -29,13 +30,14 @@ jobs:
           "$engine" --headless --editor --path . --quit 2>&1 | tee logs/import.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' logs/import.log; then exit 1; fi
           run_test() {
-            export XDG_DATA_HOME="$RUNNER_TEMP/outpost-tests/$1"
+            local label="${3:-$1}"
+            export XDG_DATA_HOME="$RUNNER_TEMP/outpost-tests/$label"
             mkdir -p "$XDG_DATA_HOME"
-            timeout 220 "$engine" --headless --path . --script "res://tests/$1.gd" 2>&1 | tee "logs/$1.log"
-            grep -q "$2" "logs/$1.log"
-            if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "logs/$1.log"; then return 1; fi
+            timeout 220 "$engine" --headless --path . --script "res://tests/$1.gd" 2>&1 | tee "logs/$label.log"
+            grep -q "$2" "logs/$label.log"
+            if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "logs/$label.log"; then return 1; fi
           }
-          export OUTPOST_CONTINENTAL_WORLD=0 OUTPOST_PLAYABLE_WORLD=0
+          export OUTPOST_CONTINENTAL_WORLD=0 OUTPOST_PLAYABLE_WORLD=0 OUTPOST_GM_MODE=0 OUTPOST_UNDERGROUND_CITY=0 OUTPOST_DISTANT_LOD=0
           export XDG_DATA_HOME="$RUNNER_TEMP/outpost-tests/ordinary-startup"
           mkdir -p "$XDG_DATA_HOME"
           timeout 100 "$engine" --headless --path . res://scenes/main.tscn --quit-after 60 2>&1 | tee logs/ordinary-startup.log
@@ -51,13 +53,16 @@ jobs:
           run_test outpost_underground_live 'LIVE UNDERGROUND RESULT: 0 failures'
           run_test outpost_settlement_live_map 'SETTLEMENT LIVE MAP RESULT: 0 failures'
           export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=0
-          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures' lod-1
           export OUTPOST_LOD_VEGETATION=1
-          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures' lod-2
           export OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=1
-          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures' lod-3
           export OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=1
-          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures'
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures' lod-4
+          export OUTPOST_UNDERGROUND_CITY=1 OUTPOST_GOBLIN_ENCOUNTERS=1 OUTPOST_LOD_VEGETATION=1 OUTPOST_LOD_CURTAINS=1 OUTPOST_LOD_HAZE=1
+          run_test outpost_continental_lod_live 'LIVE LOD RESULT: 0 failures' lod-combined
+          export OUTPOST_UNDERGROUND_CITY=0 OUTPOST_GOBLIN_ENCOUNTERS=0 OUTPOST_LOD_VEGETATION=0 OUTPOST_LOD_CURTAINS=0 OUTPOST_LOD_HAZE=0
           run_test outpost_gm_map_teleport 'GM MAP TELEPORT RESULT: 0 failures'
           run_test outpost_goblin_encounters_live 'LIVE GOBLIN ENCOUNTER RESULT: 0 failures'
           run_test outpost_cyclops_regeneration_live 'LIVE CYCLOPS REGENERATION RESULT: 0 failures'

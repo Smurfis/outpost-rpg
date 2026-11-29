@@ -303,7 +303,7 @@ func _physics_process(delta: float) -> void:
 				game.camera_focus_smooth = Vector3.ZERO
 				pending_teleport = Vector3.INF
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
-	if lod_bridge!=null: lod_bridge.tick(game.hero.global_position,not pending_teleport.is_finite())
+	if lod_bridge!=null: lod_bridge.tick(game.hero.global_position,not pending_teleport.is_finite() and not is_underground(game.hero.global_position))
 	if encounters!=null: encounters.tick()
 	save_clock += delta
 	if save_clock >= 10.0:
