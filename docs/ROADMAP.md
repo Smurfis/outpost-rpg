@@ -16,7 +16,9 @@ The desktop playtest exposed isolated/floating city terrain, lag and pop-in, del
 - [ ] Verify the new opt-in live continental world bridge, bounded physical streamer, collision-ready teleport and shared map sampler in actual Godot gameplay. Headless CI passed at 1bade34; desktop graphical and Android validation, broader smoke regression and newest checkpoint tests remain open.
 - [ ] Verify legacy experimental city's off-thread mesh preparation, collision-ready admission and map cache/marker repair. This mode remains an isolated WIP, not the final terrain-aware city.
 - [ ] Rich continuous landscapes, vegetation, distant terrain LOD, natural biome transitions and streamed resources/wildlife. Coastal v2 relief and bounded real harvestable ecology passed focused headless CI at 1bade34. Harvest checkpoint/reload code passed focused CI at d506ac4. Distant tiled visual LOD belongs to a separate agent; wildlife and graphical polish remain open.
-- [ ] Integrate terrain-aware WFC/BSP settlements, roads, physical underground areas, animated Goblin faction and persistent NPCs with shared gameplay navigation and combat.
+- [x] Physical Skeletal City geometry and complete 550-cell normal-player descent passed focused headless CI at d0597e6; visual cutaway and selectable underground map layers also passed headless state checks.
+- [ ] Reconcile underground branch with LOD and Goblin staging; verify new cutaway picking, 3D click routes, actual desktop/Android presentation, and live faction spawning/combat.
+- [ ] Integrate terrain-aware surface WFC/BSP settlements, roads and persistent NPCs with shared gameplay navigation and combat.
 - [ ] Finish Codex's section/persistence integration: bounded cross-section edit staging and grouped mesh/collider publication implemented, seam regression passed focused CI at d506ac4. Live mining/construction, precise actor clearance, safe picking, crash recovery and ordinary RPG regression testing remain open.
 - [ ] Verify desktop graphical playtest and actual Android controls, maps, performance and persistence.
 
