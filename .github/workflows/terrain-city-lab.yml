@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/terrain-aware-city-lab
+      - feature/infinite-world-generation
   workflow_dispatch:
 jobs:
   validate:
@@ -21,6 +22,8 @@ jobs:
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --quit 2>&1 | tee import.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/terrain_city_lab_plan.gd 2>&1 | tee test.log
           grep -q 'CITY LAB RESULT: 0 failures' test.log
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/world_geography.gd 2>&1 | tee geography.log
+          grep -q 'WORLD GEOGRAPHY RESULT: 0 failures' geography.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/city_lab_dungeon_connectors.gd 2>&1 | tee connectors.log
           grep -q 'CONNECTOR LAB RESULT: 0 failures' connectors.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/city_lab_dungeon_sector.gd 2>&1 | tee sectors.log
@@ -29,4 +32,4 @@ jobs:
           grep -q 'CITY LAB READY:' launch.log
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . res://scenes/city_lab_dungeon_preview.tscn --quit-after 10 2>&1 | tee dungeon.log
           grep -q 'DUNGEON LAB READY:' dungeon.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' test.log connectors.log sectors.log launch.log dungeon.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' test.log geography.log connectors.log sectors.log launch.log dungeon.log; then exit 1; fi
