@@ -63,3 +63,8 @@ Keep each version playable. Models and coding must be original and suitable for 
 - [ ] Connect underground settlement actors through unified player/NPC retention, physical navigation, large outdoor actor clearance, persistent death/rewards and asynchronous temporary overlay publication. No direct live game/stream/LOD changes were made by this staging commit. Keep PR draft until CI and graphical gates pass.
 
 The consolidated desktop candidate combines continuous terrain and LOD with the physical underground city and Goblin encounters. Runtime validation remains open.
+
+## WFC dual-renderer foundation — 29 November 2026
+
+- Added opt-in OpenGL, Vulkan Mobile and Vulkan Forward+ desktop launcher modes, isolated save slots, actual renderer diagnostics and focused regression fixtures. Existing OpenGL and Android defaults retained. See [WFC renderer handoff](WFC_DUAL_RENDERER.md).
+- [ ] Execute launcher and Godot regression tests; benchmark repeated city traversal on actual hardware, audit shaders and verify cutaway, water, map and combat presentation. Player-facing settings, automatic fallback policy and Android Vulkan verification remain open. No performance improvement claimed.

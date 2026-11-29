@@ -1,0 +1,40 @@
+name: WFC renderer foundation validation
+on:
+  push:
+    branches:
+      - feature/wfc-dual-renderer-support
+  pull_request:
+    branches:
+      - feature/consolidated-playtest
+    paths:
+      - playtest.ps1
+      - scripts/debug/**
+      - tests/renderer*
+      - .github/workflows/wfc-renderer-validation.yml
+  workflow_dispatch:
+jobs:
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./tests/renderer_launcher.ps1
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          curl --fail --location --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.7.2-stable_linux.x86_64
+      - name: Validate headless probe
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/outpost-renderer"
+          engine="$PWD/Godot_v4.7.2-stable_linux.x86_64"
+          "$engine" --headless --editor --path . --quit 2>&1 | tee import.log
+          "$engine" --headless --path . -s res://tests/renderer_probe.gd 2>&1 | tee probe.log
+          grep -q 'RENDERER PROBE RESULT: 0 failures' probe.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log; then exit 1; fi

@@ -24,3 +24,5 @@ export_presets.cfg
 
 # Local isolated desktop playtest profiles (never commit save data).
 /.playtest-saves/
+
+.playtest-saves-slots/

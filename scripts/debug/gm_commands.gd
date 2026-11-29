@@ -2,6 +2,7 @@ extends RefCounted
 ## Local developer console, disabled by default. This is not multiplayer authorization.
 const MAX_TELEPORT: float = 380.0
 const MAX_GIVE: int = 99
+const RENDERER_PROBE = preload("res://scripts/debug/renderer_probe.gd")
 const OVERLORD = preload("res://scripts/creatures/gm_abyssal_overlord.gd")
 
 static func enabled() -> bool:
@@ -15,7 +16,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -26,8 +27,11 @@ static func execute(game: Node, raw: String) -> String:
 				return island.mine_auto.status(island, game)
 			island.call_deferred("run_mine_command", words[1])
 			return "Checking mine."
+		".renderer":
+			return RENDERER_PROBE.describe()
 		".perf":
 			var report: String="FPS %d | process %.2fms | physics %.2fms | draw calls %d" % [Engine.get_frames_per_second(),Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
+			report += " | " + RENDERER_PROBE.frame_summary()
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 			if is_instance_valid(world) and world.initialized:
 				report+=" | sections %d / pending %d" % [world.stream.visible_sections.size(),world.stream.pending_meshes.size()]
