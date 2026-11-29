@@ -8,9 +8,48 @@ const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const MAX_STEP_DISTANCE := 0.5
 var stream
 var nav := NAV.new()
+var agents: Dictionary = {}
 
 func _init(physical_stream) -> void:
 	stream = physical_stream
+
+## Registration does not permit spawning on unknown terrain. Call try_motion
+## with zero displacement and wait for success before enabling actor physics.
+func register_actor(body: CharacterBody3D, radius: float, height: float) -> bool:
+	if not is_instance_valid(body) or radius <= 0.0 or radius > 2.0 or height < radius*2.0 or height > 4.0: return false
+	agents[body.get_instance_id()] = {"body":weakref(body),"radius":radius,"height":height}
+	return true
+
+func unregister_actor(body: CharacterBody3D) -> void:
+	if is_instance_valid(body): agents.erase(body.get_instance_id())
+
+## Each actor's physics tick includes all other registered bodies in the
+## retention set. A rejected move leaves the previous reservations intact.
+func try_motion(body: CharacterBody3D, motion: Vector3) -> bool:
+	if not is_instance_valid(body) or not agents.has(body.get_instance_id()): return false
+	var entries: Array = []
+	for id in agents.keys():
+		var info: Dictionary = agents[id]
+		var actor: Variant = (info.body as WeakRef).get_ref()
+		if not is_instance_valid(actor):
+			agents.erase(id)
+			continue
+		entries.append({"body":actor,"radius":info.radius,"height":info.height,"motion":motion if actor == body else Vector3.ZERO})
+	return reserve_motion(entries)
+
+## Shared path planning over the same voxel data. Until the physical step
+## solver is integrated, only flat routes with published collision are issued.
+func plan_flat_route(body: CharacterBody3D, goal: Vector3i) -> Array[Vector3i]:
+	var empty: Array[Vector3i] = []
+	if stream == null or not stream.initialized or not is_instance_valid(body) or not agents.has(body.get_instance_id()): return empty
+	var p := body.global_position
+	var start := Vector3i(floori(p.x),floori(p.y+0.05),floori(p.z))
+	var path := nav.route(stream.streamer.world.voxels,start,goal)
+	for cell in path:
+		if cell.y != start.y: return empty
+		for voxel in [cell+Vector3i.DOWN,cell,cell+Vector3i.UP]:
+			if not stream.is_published(STORE.section_of(voxel)): return empty
+	return path
 
 ## Each entry: {body: CharacterBody3D, motion: horizontal displacement,
 ## radius: capsule radius, height: capsule height}. Returns false without
