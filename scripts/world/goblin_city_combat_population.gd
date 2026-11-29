@@ -125,6 +125,7 @@ func _spawn(marker: Dictionary, feet: Vector3) -> void:
 	actor.position = to_local(feet)
 	add_child(actor)
 	if not bool(register_body.call(actor,actor.body_radius,actor.body_height)):
+		remove_child(actor)
 		actor.queue_free()
 		return
 	actors[id] = actor
@@ -158,5 +159,8 @@ func _retire(id: String) -> void:
 func shutdown() -> void:
 	active = false
 	for id in actors.keys(): _retire(id)
-	if is_instance_valid(projectiles): projectiles.queue_free()
+	if is_instance_valid(projectiles):
+		for shot in projectiles.get_children():
+			shot.set_physics_process(false)
+		projectiles.queue_free()
 	rows.clear()
