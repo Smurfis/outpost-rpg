@@ -394,7 +394,8 @@ func _ground_hit(center: Vector3,radius: float) -> bool:
 
 func _tick_charge(delta: float) -> void:
 	var motion := charge_direction*minf(charge_left,minf(7.0*delta,0.45))
-	if not bool(admission.call(self,motion)):
+	var probe:=motion+Vector3.DOWN*0.04
+	if not bool(admission.call(self,probe)):
 		velocity = Vector3.ZERO
 		charge_left = 0.0
 		_play("idle")
