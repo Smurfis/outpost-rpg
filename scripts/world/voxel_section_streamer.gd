@@ -50,6 +50,10 @@ func request(sx: int, sy: int, sz: int, priority: int = 0) -> bool:
 		mutex.unlock()
 		return false
 	if scheduled.has(key):
+		for job: Dictionary in pending:
+			if job.key == key and int(job.priority) < priority:
+				job.priority = priority
+		pending.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["priority"]) > int(b["priority"]))
 		mutex.unlock()
 		return true
 	if pending.size() >= MAX_PENDING:

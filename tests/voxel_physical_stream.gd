@@ -1,0 +1,68 @@
+extends SceneTree
+const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
+const STORE = preload("res://scripts/world/voxel_section_store.gd")
+var failures := 0
+
+func check(ok: bool,message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _wait_ready(stream,section: Vector3i) -> bool:
+	for i in 300:
+		if stream.is_published(section): return true
+		await create_timer(0.05).timeout
+	return false
+
+func _run() -> void:
+	var stream := STREAM.new()
+	root.add_child(stream)
+	stream.configure(64012)
+	var h: int = stream.streamer.world.terrain.column(4,4).height
+	var section := Vector3i(0,(h-1)>>4,0)
+	var key := STORE.section_key(section.x,section.y,section.z)
+	check(stream.show_section(section),"Section request rejected")
+	check(not stream.set_actor_sections([section]),"Actor entered unpublished terrain")
+	check(await _wait_ready(stream,section),"Section did not stream within 15 seconds")
+	if not stream.is_published(section):
+		stream.queue_free()
+		await process_frame
+		quit(1)
+		return
+	check(stream.set_actor_sections([section]),"Published section could not be retained")
+	check(not stream.hide_section(section),"Actor's active section was unloaded")
+	await physics_frame
+	await physics_frame
+	var query := PhysicsRayQueryParameters3D.create(Vector3(4.5,h+5,4.5),Vector3(4.5,h-1.5,4.5),1)
+	var hit := root.world_3d.direct_space_state.intersect_ray(query)
+	check(not hit.is_empty() and absf(hit.position.y-float(h))<0.01,"Streamed collision does not match generated surface")
+	var old_revision: int = stream.versions[key]
+	stream.streamer.world.set_edit(Vector3i(4,h-1,4),STORE.AIR)
+	await physics_frame
+	check(await _wait_ready(stream,section),"Edited section did not republish")
+	check(int(stream.versions[key]) > old_revision,"Terrain edit did not advance revision")
+	await physics_frame
+	await physics_frame
+	hit = root.world_3d.direct_space_state.intersect_ray(query)
+	check(hit.is_empty() or hit.position.y<float(h)-0.5,"Old floor collider remained after edit")
+	# Change the same voxel while an older snapshot is being meshed. A late
+	# worker result must not restore obsolete collision.
+	stream.streamer.world.set_edit(Vector3i(4,h-1,4),1)
+	await physics_frame
+	await physics_frame
+	stream.streamer.world.set_edit(Vector3i(4,h-1,4),STORE.AIR)
+	await physics_frame
+	check(await _wait_ready(stream,section),"Latest edit failed after an in-flight update")
+	await physics_frame
+	await physics_frame
+	hit = root.world_3d.direct_space_state.intersect_ray(query)
+	check(hit.is_empty() or hit.position.y<float(h)-0.5,"An outdated mesh restored obsolete collision")
+	check(stream.set_actor_sections([]) and stream.hide_section(section),"Released section did not unload")
+	print("VOXEL PHYSICAL STREAM max worker mesh ms: %.2f | main-thread publication ms: %.2f" % [stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0])
+	stream.queue_free()
+	await process_frame
+	print("VOXEL PHYSICAL STREAM RESULT: %d failures" % failures)
+	quit(0 if failures==0 else 1)
