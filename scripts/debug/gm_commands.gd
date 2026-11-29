@@ -47,7 +47,7 @@ static func execute(game: Node, raw: String) -> String:
 				report+=" | native jobs %d (direct %d) / GDScript %d" % [world.stream.native_jobs,world.stream.native_packed_jobs,world.stream.gdscript_jobs]
 				var compression: Dictionary=publisher.compression_stats()
 				report+=" | compressed %d/%d / mesh payload %.2f MiB" % [compression.compressed,compression.surfaces,compression.payload_bytes/1048576.0]
-				report+=" | cutaway culled %d" % publisher.cutaway_culled_count()
+				report+=" | cutaway culled %d | screen culled %d (%d pairs, %.2fms peak)" % [publisher.cutaway_culled_count(),publisher.screen_hidden,publisher.screen_pairs,publisher.screen_peak_usec/1000.0]
 				if world.lod_bridge!=null and world.lod_bridge.lod!=null:
 					var lod_stats: Dictionary=world.lod_bridge.lod.stats()
 					report+=" | LOD r%d / %d tiles / %d instances / %d regions" % [lod_stats.visual_radius,lod_stats.visible_tiles,lod_stats.render_instances,lod_stats.region_batches]

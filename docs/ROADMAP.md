@@ -129,3 +129,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Hardened packed geometry publication and alternate-palette reconstruction; added direct native worker counters and strict runtime integration assertions. CI pending.
 
 - Added same-process median direct versus nested-native plus GDScript array preparation benchmark; exact packed buffer path verification retained. Latest CI pending.
+
+- Native v2 Windows/Linux and Android build matrix passed at f5179fd; complete native buffer prep benchmark verified. Added opt-in live camera-space coverage proof for shadowless capped city visuals, bounded work and fail-open restoration; graphical parity and real city usefulness pending. General graph-only hiding remains disabled.

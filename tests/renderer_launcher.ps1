@@ -32,4 +32,7 @@ if (-not $rejected) { throw 'Both failed must not start game' }
 if ($default.native_mesher) { throw 'Native must remain opt-in' }
 $native = & $launcher -NativeMesher -PrintCommand | ConvertFrom-Json
 if (-not $native.native_mesher) { throw 'Native flag missing' }
+if ($default.screen_occlusion) { throw 'Screen occlusion must remain opt-in' }
+$screen = & $launcher -ScreenOcclusion -PrintCommand | ConvertFrom-Json
+if (-not $screen.screen_occlusion) { throw 'Screen occlusion flag missing' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

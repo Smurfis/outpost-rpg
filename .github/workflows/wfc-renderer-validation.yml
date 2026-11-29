@@ -14,6 +14,7 @@ on:
       - scripts/world/renderer_adaptive_distance.gd
       - scripts/world/renderer_cutaway_cull.gd
       - scripts/world/renderer_section_graph.gd
+      - scripts/world/renderer_screen_occlusion.gd
       - scripts/world/outpost_continental_world.gd
       - scripts/world/city_lab_mesher.gd
       - scripts/world/voxel_section_mesher.gd
@@ -77,6 +78,8 @@ jobs:
           grep -q 'RENDERER CUTAWAY RESULT: 0 failures' cutaway.log
           "$engine" --headless --path . -s res://tests/renderer_graph.gd 2>&1 | tee graph.log
           grep -q 'RENDERER GRAPH RESULT: 0 failures' graph.log
+          "$engine" --headless --path . -s res://tests/renderer_screen.gd 2>&1 | tee screen.log
+          grep -q 'RENDERER SCREEN RESULT: 0 failures' screen.log
           export OUTPOST_NATIVE_FIXTURE="$RUNNER_TEMP/outpost-native-fixture.bin"
           "$engine" --headless --path . -s res://tests/renderer_native_fixture.gd 2>&1 | tee native-fixture.log
           grep -q 'NATIVE FIXTURE RESULT: 0 failures' native-fixture.log
@@ -89,7 +92,7 @@ jobs:
           export OUTPOST_NATIVE_MESHER=1 OUTPOST_PACKED_MESH=1 OUTPOST_SECTION_VISIBILITY=1 OUTPOST_LOW_COST_TERRAIN=1 OUTPOST_VERTEX_COMPRESSION=1
           timeout 180 "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
           grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log native-fixture.log native-fallback.log stream.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log screen.log native-fixture.log native-fallback.log stream.log; then exit 1; fi
 
   graphics:
     runs-on: ubuntu-latest

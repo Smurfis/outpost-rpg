@@ -2,6 +2,7 @@ extends Node3D
 ## Main-thread publication boundary for section visuals and physical collision.
 ## Callers retain the old revision until the full replacement is prepared.
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const SCREEN_CULL = preload("res://scripts/world/renderer_screen_occlusion.gd")
 const CUTAWAY_CULL = preload("res://scripts/world/renderer_cutaway_cull.gd")
 const COMPRESSION = preload("res://scripts/world/voxel_visual_compression.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
@@ -15,6 +16,12 @@ var city_view_active:=false
 var city_material: Material
 var compress_visuals := false
 var cutaway_culling := false
+var screen_occlusion := false
+var screen_hidden := 0
+var screen_pairs := 0
+var screen_usec := 0
+var screen_peak_usec := 0
+var _screen_hidden_nodes: Array[MeshInstance3D]=[]
 var _cutaway_active := false
 var _cutaway_plane := INF
 var last_publish_frame := -100
@@ -24,9 +31,72 @@ var publish_groups := 0
 var published_sections := 0
 var rejected_groups := 0
 
+func _ready() -> void:
+	# Game._camera runs at default priority. Evaluate after its final orbit.
+	process_priority=1000
+	set_process(screen_occlusion and city_view_active)
+
+func _restore_screen_occlusion() -> void:
+	for visual in _screen_hidden_nodes:
+		if is_instance_valid(visual): visual.visible=city_view_active
+	_screen_hidden_nodes.clear()
+	screen_hidden=0
+
+func _process(_delta: float) -> void:
+	update_screen_occlusion(get_viewport().get_camera_3d())
+
+func _eligible_city_mesh(node: Node3D,camera: Camera3D) -> MeshInstance3D:
+	if not node.is_visible_in_tree(): return null
+	var visual:=node.get_node_or_null("CityVisual") as MeshInstance3D
+	if visual==null or visual.mesh==null or visual.material_override!=city_material or visual.material_overlay!=null or not is_zero_approx(visual.transparency): return null
+	if visual.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or (visual.layers&camera.cull_mask)==0: return null
+	if visual.visibility_range_begin!=0 or visual.visibility_range_end!=0 or not visual.global_transform.basis.is_equal_approx(Basis.IDENTITY): return null
+	return visual
+
+## Only capped city visuals participate: they use an opaque non-discarding
+## shader and already do not cast shadows. Physical meshes are untouched.
+## Restore first; recompute synchronously after the camera moves.
+func update_screen_occlusion(camera: Camera3D) -> void:
+	_restore_screen_occlusion()
+	screen_pairs=0
+	screen_usec=0
+	if not screen_occlusion or not city_view_active or not is_instance_valid(camera) or camera.projection!=Camera3D.PROJECTION_ORTHOGONAL: return
+	if residents.size()>SCREEN_CULL.MAX_SECTIONS or not city_material is ShaderMaterial: return
+	if city_material.shader!=preload("res://scripts/world/voxel_block_gradient.gdshader") or bool(city_material.get_shader_parameter("underground_cutaway")): return
+	var started:=Time.get_ticks_usec()
+	var targets: Array=[]
+	var faces: Array=[]
+	for node: Node3D in residents.values():
+		var visual:=_eligible_city_mesh(node,camera)
+		if visual==null: continue
+		var bounds: AABB=visual.global_transform*visual.mesh.get_aabb()
+		var target:=SCREEN_CULL.target_projection(camera,bounds)
+		if not target.is_empty(): targets.append({"visual":visual,"projection":target})
+		for local_face: Dictionary in node.get_meta("screen_faces",[]):
+			var projected:=SCREEN_CULL.face_projection(camera,local_face,visual.global_transform)
+			if not projected.is_empty(): faces.append({"visual":visual,"projection":projected})
+	# Near-to-far proof ensures a hidden occluder itself has an even nearer
+	# covering face. No cycles can hide mutually dependent sections.
+	for target: Dictionary in targets:
+		for face: Dictionary in faces:
+			if screen_pairs>=SCREEN_CULL.MAX_PAIRS: break
+			if target.visual==face.visual: continue
+			screen_pairs+=1
+			if SCREEN_CULL.covers(target.projection,face.projection):
+				var visual: MeshInstance3D=target.visual
+				visual.visible=false
+				_screen_hidden_nodes.append(visual)
+				break
+		if screen_pairs>=SCREEN_CULL.MAX_PAIRS: break
+	screen_hidden=_screen_hidden_nodes.size()
+	screen_usec=Time.get_ticks_usec()-started
+	screen_peak_usec=maxi(screen_peak_usec,screen_usec)
+
 func set_city_view(enabled: bool) -> void:
 	if city_view_active==enabled: return
+	_restore_screen_occlusion()
 	city_view_active=enabled
+	set_process(screen_occlusion and enabled)
 	for node: Node3D in residents.values(): _apply_view(node)
 
 func _apply_view(node: Node3D) -> void:
@@ -60,6 +130,7 @@ func cutaway_culled_count() -> int:
 	return count
 
 func set_revision(key: String, revision: int) -> void:
+	if screen_hidden>0: _restore_screen_occlusion()
 	revisions[key] = revision
 
 func set_retained(keys: Array[String]) -> void:
@@ -118,6 +189,7 @@ func _publish_validated(entries: Array,origin: Vector3i) -> bool:
 		if int(revisions.get(key,-1)) != int(prepared[key].revision):
 			for old in prepared.values(): old.node.free()
 			return false
+	if screen_hidden>0: _restore_screen_occlusion()
 	# No awaits or physics steps occur between these swaps.
 	for key: String in prepared:
 		var replacement: Node3D = prepared[key].node
@@ -171,6 +243,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 		replacement.add_child(body)
 	if data.has("city_view"):
 		replacement.set_meta("has_city_view",true)
+		if screen_occlusion: replacement.set_meta("screen_faces",SCREEN_CULL.faces_for(data.city_view.quads))
 		var sliced_mesh: ArrayMesh
 		if compress_visuals and not data.city_view.quads.is_empty():
 			var arrays:=mesher.section_arrays(data.city_view,architecture)
@@ -195,6 +268,7 @@ func unload(key: String) -> bool:
 	if retained.has(key): return false
 	var old: Node3D = residents.get(key)
 	if not is_instance_valid(old): return false
+	if screen_hidden>0: _restore_screen_occlusion()
 	residents.erase(key)
 	remove_child(old)
 	old.queue_free()

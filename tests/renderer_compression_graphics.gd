@@ -170,6 +170,46 @@ func _run() -> void:
 		var candidate:=await capture()
 		compare(baseline,candidate,"whole-section shadow yaw=%d"%yaw)
 	pub.sync_cutaway_culling(false,0.0)
+	pub.queue_free()
+	await process_frame
+	# Actual shadowless capped meshes: opaque front rectangle and small rear
+	# section. Camera rotation must immediately restore the rear mesh.
+	var occlusion:=PUB.new()
+	occlusion.material=MATERIAL.create()
+	occlusion.screen_occlusion=true
+	viewport.add_child(occlusion)
+	var front: Dictionary={"section":[0,0,1],"quads":[],"city_view":{"quads":[[Vector3i(4,0,2),0,0,16,16],[Vector3i(5,0,2),0,0,16,16]]}}
+	var rear: Dictionary={"section":[0,0,0],"quads":[],"city_view":{"quads":[[Vector3i(4,1,4),6,6,4,4],[Vector3i(5,1,4),6,6,4,4]]}}
+	occlusion.set_revision("0:0:1",1)
+	occlusion.set_revision("0:0:0",1)
+	check(occlusion.publish(front,1) and occlusion.publish(rear,1),"Screen proof publication")
+	occlusion.set_city_view(true)
+	occlusion.set_process(false) # test both policies at identical camera state
+	camera.size=20
+	camera.position=Vector3(8,8,45)
+	camera.look_at(Vector3(8,8,0))
+	var base:=await capture()
+	occlusion.update_screen_occlusion(camera)
+	check(occlusion.screen_hidden==1,"Expected actual rear section hidden")
+	var hidden:=await capture()
+	compare(base,hidden,"screen covered")
+	camera.position=Vector3(8,8,-45)
+	camera.look_at(Vector3(8,8,0))
+	occlusion.update_screen_occlusion(camera)
+	check(occlusion.screen_hidden==0,"Camera rotation restores rear")
+	var rotated:=await capture()
+	occlusion.screen_occlusion=false
+	occlusion.update_screen_occlusion(camera)
+	compare(rotated,await capture(),"screen rotated")
+	occlusion.screen_occlusion=true
+	camera.position=Vector3(8,8,45)
+	camera.look_at(Vector3(8,8,0))
+	occlusion.update_screen_occlusion(camera)
+	check(occlusion.screen_hidden==1,"Second covered view")
+	occlusion.set_revision("0:0:1",2)
+	check(occlusion.screen_hidden==0 and occlusion.residents["0:0:0"].get_node("CityVisual").visible,"Revision immediately restores visibility")
+	occlusion.set_city_view(false)
+	check(occlusion.screen_hidden==0,"Exit clears screen proof")
 	viewport.queue_free()
 	await process_frame
 	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)
