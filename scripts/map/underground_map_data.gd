@@ -6,6 +6,7 @@ const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
 const LIMIT:=24000
 const BAND:=8
 var cells: Dictionary={}
+var temporary_floors: Dictionary={} # Original foot -> current crater foot; never serialized.
 var revision:=0
 var last:=Vector3i(99999,99999,99999)
 var nav:=NAV.new()
@@ -28,8 +29,10 @@ func observe(world,at: Vector3) -> bool:
 		if Vector2i(p.x-foot.x,p.z-foot.z).length_squared()>100 or absi(p.y-foot.y)>3: continue
 		if not stream.is_physics_ready(STORE.section_of(p)) or not stream.is_physics_ready(STORE.section_of(p+Vector3i.DOWN)) or not stream.is_physics_ready(STORE.section_of(p+Vector3i.UP)): continue
 		if not nav.walkable(store,p): continue
-		if not cells.has(p) and cells.size()<LIMIT:
-			cells[p]=true
+		var permanent:=p
+		if store.has_temporary(p): permanent=p+Vector3i.UP
+		if not cells.has(permanent) and cells.size()<LIMIT:
+			cells[permanent]=true
 			added=true
 		for d in NAV.DIRS:
 			for dy in [0,1,-1]:
@@ -40,9 +43,16 @@ func observe(world,at: Vector3) -> bool:
 	if added: revision+=1
 	return added
 
+func display_cells() -> Dictionary:
+	if temporary_floors.is_empty(): return cells
+	var result:=cells.duplicate()
+	for p: Vector3i in temporary_floors:
+		if result.erase(p): result[temporary_floors[p]]=true
+	return result
+
 func floors() -> Array[int]:
 	var levels: Dictionary={}
-	for p: Vector3i in cells: levels[band(p.y)]=true
+	for p: Vector3i in display_cells(): levels[band(p.y)]=true
 	var result: Array[int]=[]
 	for y: int in levels: result.append(y)
 	result.sort()
@@ -55,6 +65,7 @@ func export_cells() -> Array:
 
 func import_cells(raw: Variant) -> void:
 	cells.clear()
+	temporary_floors.clear()
 	if raw is Array:
 		for row in raw.slice(0,LIMIT):
 			if not row is Array or row.size()!=3: continue
