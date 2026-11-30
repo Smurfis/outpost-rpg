@@ -341,3 +341,11 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - New position/death/grave-take journal kinds, safe position admission and T-access tombstone storage implemented. Preserve existing world identities; recover carried items without losing gear quality or duplicating rewards.
 - New replay and live death/position fixtures require latest exact-commit verification. Health/mana runtime-only; obstructed graves may require digging; map marker pending.
 - Next NPC/consumable and mobile/renderer integration; legacy Android updater changelog smoke remains blocked.
+
+
+### Native cave focus, consumables and first NPC quest
+- Automatic cave focus replaces click selection; no underground enemy markers. Fog currently uses visible nearby floor samples, not physical torch volumes.
+- Campfire meal/tonic/stew, berries/herbs/mushrooms, Q potion/H food, persistent slot and item deduction integrated. E remains forage.
+- At b47baa4 all 24 focused tests passed; native editor import aborted (134). Retry exactly once, preserve logs and fail on repeat.
+- Camp quartermaster, F dialogue, journaled accept/claim, existing spear/iron blade and boar accomplishments, 20 XP/10 coins reward implemented. New replay/native fixture requires exact commit CI.
+- Continue native mobile controls and playtest preparation, renderer/streaming and water benchmarking, Android export, legacy updater failure.
