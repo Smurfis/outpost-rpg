@@ -55,7 +55,7 @@ func _write_new(filename: String, value: Dictionary) -> bool:
 
 func _initial_counts() -> Dictionary:
 	return {CATALOG.STONE: STARTING_BLOCKS, CATALOG.WOOD: STARTING_BLOCKS,
-		CATALOG.SAND: STARTING_NEW_BLOCKS, CATALOG.DIRT: STARTING_NEW_BLOCKS, CATALOG.COAL_ORE: 0, CATALOG.IRON_ORE: 0, CATALOG.COPPER_ORE: 0}
+		CATALOG.SAND: STARTING_NEW_BLOCKS, CATALOG.DIRT: STARTING_NEW_BLOCKS, CATALOG.COAL_ORE: 0, CATALOG.IRON_ORE: 0, CATALOG.COPPER_ORE: 0, CATALOG.LEAVES: 0}
 
 func _counts(value: Dictionary) -> Dictionary:
 	# Old journals have only stone/wood. Add the same one-time starter
