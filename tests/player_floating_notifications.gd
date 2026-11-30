@@ -33,6 +33,17 @@ func _run() -> void:
 	service.healing(10)
 	assert(service.active.size() == SERVICE.MAX_ACTIVE)
 	assert(service.pool.size() == SERVICE.MAX_ACTIVE)
+	assert(service.active[0]["key"] == "message:Cannot build here")
+	assert(service.active[1]["key"] == "message:Not enough stamina")
+	service.loot("wood", 5)
+	assert(service.active[0]["key"] == "message:Cannot build here")
+	assert(service.active[2]["key"] == "heal")
+	service._process(0.6)
+	var motion_before: float = service.active[0]["motion_age"]
+	service.error("Cannot build here")
+	assert(service.active[0]["motion_age"] == motion_before)
+	assert(float(service.active[0]["age"]) <= 0.15)
+	assert(service.active[0]["priority"] == SERVICE.PRIORITY_ERROR)
 	for label in service.pool:
 		assert(label.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	var impact := Vector3(2, 3, 4)
@@ -52,7 +63,7 @@ func _run() -> void:
 	root.add_child(outside)
 	var fallback := PIXEL.emit_feedback(outside, impact, 4.0)
 	assert(fallback.get_node_or_null("DamageNumber") != null)
-	service._process(2.0)
+	service._process(3.0)
 	assert(service.combat_active.is_empty())
 	for number in service.combat_pool:
 		assert(not number.visible)

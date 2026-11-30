@@ -6,6 +6,12 @@ const MAX_COMBAT := 12
 const SERVICE_GROUP := "outpost_notification_service"
 const DURATION := 1.8
 const RISE := 56.0
+const PRIORITY_RECEIPT := 0
+const PRIORITY_INFO := 1
+const PRIORITY_WARNING := 2
+const PRIORITY_ERROR := 3
+const WARNING_DURATION := 2.2
+const REFRESH_MIN_AGE := 0.35
 const ERROR_COLOR := Color("#ff7777")
 const WARNING_COLOR := Color("#efbd69")
 const INFO_COLOR := Color("#f3e8d2")
@@ -18,6 +24,7 @@ var pool: Array[Label] = []
 var active: Array[Dictionary] = []
 var combat_pool: Array[Label3D] = []
 var combat_active: Array[Dictionary] = []
+var _layout_size := Vector2.ZERO
 
 func setup(ref: Node) -> void:
 	game = ref
@@ -76,26 +83,28 @@ static func legacy_color(message: String) -> Color:
 	return INFO_COLOR
 
 func feedback(message: String) -> void:
-	_show("message:" + message, message, legacy_color(message))
+	var tint := legacy_color(message)
+	var priority := PRIORITY_ERROR if tint == ERROR_COLOR else PRIORITY_WARNING if tint == WARNING_COLOR else PRIORITY_INFO
+	_show("message:" + message, message, tint, 0, priority)
 
 func error(message: String) -> void:
-	_show("message:" + message, message, ERROR_COLOR)
+	_show("message:" + message, message, ERROR_COLOR, 0, PRIORITY_ERROR)
 
 func warning(message: String) -> void:
-	_show("message:" + message, message, WARNING_COLOR)
+	_show("message:" + message, message, WARNING_COLOR, 0, PRIORITY_WARNING)
 
 func loot(item_id: String, amount: int) -> void:
 	if amount <= 0 or item_id.is_empty():
 		return
-	_show("loot:" + item_id, item_id.replace("_", " ").capitalize(), LOOT_COLOR, amount)
+	_show("loot:" + item_id, item_id.replace("_", " ").capitalize(), LOOT_COLOR, amount, PRIORITY_RECEIPT)
 
 func experience(amount: int) -> void:
 	if amount > 0:
-		_show("xp", "XP", XP_COLOR, amount)
+		_show("xp", "XP", XP_COLOR, amount, PRIORITY_RECEIPT)
 
 func healing(amount: int) -> void:
 	if amount > 0:
-		_show("heal", "HP", HEAL_COLOR, amount)
+		_show("heal", "HP", HEAL_COLOR, amount, PRIORITY_INFO)
 
 ## Preserve impact coordinates even if an actor dies or moves.
 func damage_at(parent: Node3D, at: Vector3, damage: int, tint: Color, lethal: bool = false) -> bool:
@@ -147,20 +156,34 @@ func _advance_combat(delta: float) -> void:
 		tint.a = minf(1.0, (duration - age) * 3.2)
 		number.modulate = tint
 
-func _show(key: String, message: String, tint: Color, amount: int = 0) -> void:
+func _show(key: String, message: String, tint: Color, amount: int = 0, priority: int = PRIORITY_INFO) -> void:
 	if overlay == null or message.strip_edges().is_empty():
 		return
-	for entry in active:
+	for i in range(active.size()):
+		var entry: Dictionary = active[i]
 		if entry["key"] == key:
 			entry["amount"] = int(entry["amount"]) + amount
-			entry["age"] = 0.15
-			_update_text(entry, message, tint)
+			# Refresh the lifetime, never rewind the rise animation.
+			if float(entry["age"]) >= REFRESH_MIN_AGE:
+				entry["age"] = 0.15
+			if priority >= int(entry["priority"]):
+				entry["priority"] = priority
+				_update_text(entry, message, tint)
 			_render()
 			return
 	if active.size() >= MAX_ACTIVE:
-		var oldest: Dictionary = active.pop_front()
-		var old_label: Label = oldest["label"]
+		# Drop a low-priority receipt before displacing an actionable failure.
+		# Equal priorities replace the oldest slot; lower priorities are ignored.
+		var victim := 0
+		for i in range(1, active.size()):
+			if int(active[i]["priority"]) < int(active[victim]["priority"]):
+				victim = i
+		if priority < int(active[victim]["priority"]):
+			return
+		var evicted: Dictionary = active[victim]
+		var old_label: Label = evicted["label"]
 		old_label.hide()
+		active.remove_at(victim)
 	var free_label: Label
 	for candidate in pool:
 		var used := false
@@ -173,11 +196,14 @@ func _show(key: String, message: String, tint: Color, amount: int = 0) -> void:
 			break
 	if free_label == null:
 		return
-	var new_entry := {"key": key, "label": free_label, "amount": amount, "age": 0.0}
+	var new_entry := {"key": key, "label": free_label, "amount": amount, "age": 0.0, "motion_age": 0.0, "priority": priority}
 	active.append(new_entry)
 	_update_text(new_entry, message, tint)
 	set_process(true)
 	_render()
+
+static func lifetime(priority: int) -> float:
+	return WARNING_DURATION if priority >= PRIORITY_WARNING else DURATION
 
 func _update_text(entry: Dictionary, message: String, tint: Color) -> void:
 	var label: Label = entry["label"]
@@ -190,7 +216,8 @@ func _process(delta: float) -> void:
 	for i in range(active.size() - 1, -1, -1):
 		var entry: Dictionary = active[i]
 		entry["age"] = float(entry["age"]) + delta
-		if float(entry["age"]) >= DURATION:
+		entry["motion_age"] = minf(DURATION, float(entry["motion_age"]) + delta)
+		if float(entry["age"]) >= lifetime(int(entry["priority"])):
 			var label: Label = entry["label"]
 			label.hide()
 			active.remove_at(i)
@@ -217,25 +244,32 @@ func _render() -> void:
 				anchor = camera.unproject_position(world)
 	# Keep text readable at viewport edges and during menu interactions.
 	var ui_scale := clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.5)
-	var width := minf(420.0 * ui_scale, screen.x - 20.0)
+	var width := maxf(1.0, minf(420.0 * ui_scale, screen.x - 20.0))
+	# Highest priority takes the position nearest the player, especially at
+	# the upper screen edge; newer messages win equal-priority ties.
 	var next_bottom := screen.y - 8.0
-	for i in range(active.size() - 1, -1, -1):
-		var entry: Dictionary = active[i]
-		var label: Label = entry["label"]
-		var age: float = float(entry["age"])
-		label.add_theme_font_size_override("font_size", roundi(18.0 * ui_scale))
-		label.size.x = width
-		label.size.y = 0.0
-		var height := maxf(label.get_minimum_size().y, 26.0 * ui_scale)
-		label.size.y = height
-		var lift := RISE * ui_scale * (age / DURATION)
-		var fade_in := clampf(age / 0.15, 0.0, 1.0)
-		var fade_out := 1.0 - clampf((age - 0.9) / 0.9, 0.0, 1.0)
-		label.modulate.a = fade_in * fade_out
-		var y := minf(anchor.y - height - lift, next_bottom - height)
-		label.position = Vector2(clampf(anchor.x - width * 0.5, 10.0, maxf(10.0, screen.x - width - 10.0)), clampf(y, 8.0, maxf(8.0, screen.y - height - 8.0)))
-		# If the entire stack cannot fit above the avatar, suppress older entries
-		# rather than drawing overlapping text at the upper screen edge.
-		label.visible = next_bottom >= height + 8.0
-		if label.visible:
-			next_bottom = label.position.y - 4.0 * ui_scale
+	for priority in range(PRIORITY_ERROR, PRIORITY_RECEIPT - 1, -1):
+		for i in range(active.size() - 1, -1, -1):
+			var entry: Dictionary = active[i]
+			if int(entry["priority"]) != priority:
+				continue
+			var label: Label = entry["label"]
+			var age: float = float(entry["age"])
+			if not screen.is_equal_approx(_layout_size) or not is_equal_approx(label.size.x, width):
+				label.add_theme_font_size_override("font_size", roundi(18.0 * ui_scale))
+				label.size.x = width
+			var height := maxf(label.get_minimum_size().y, 26.0 * ui_scale)
+			label.size.y = height
+			var motion: float = float(entry["motion_age"]) / DURATION
+			var lift := RISE * ui_scale * (1.0 - pow(1.0 - motion, 2.0))
+			var fade_in := clampf(float(entry["motion_age"]) / 0.15, 0.0, 1.0)
+			var fade_out := clampf((lifetime(priority) - age) / 0.75, 0.0, 1.0)
+			label.modulate.a = fade_in * fade_out
+			var y := minf(anchor.y - height - lift, next_bottom - height)
+			label.position = Vector2(clampf(anchor.x - width * 0.5, 10.0, maxf(10.0, screen.x - width - 10.0)), clampf(y, 8.0, maxf(8.0, screen.y - height - 8.0)))
+			# If the entire stack cannot fit above the avatar, suppress older entries
+			# rather than drawing overlapping text at the upper screen edge.
+			label.visible = next_bottom >= height + 8.0
+			if label.visible:
+				next_bottom = label.position.y - 4.0 * ui_scale
+	_layout_size = screen
