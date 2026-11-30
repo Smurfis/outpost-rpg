@@ -16,7 +16,10 @@ var ore_drops: Dictionary = {}
 var harvested_props := {}
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
-var rpg_equipment := {"tool_wood":"","tool_mining":""}
+var rpg_equipment := {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
+var rpg_best_rolls := {}
+var rpg_last_roll := {}
+var rpg_last_improved := false
 var rpg_xp := 0
 var rpg_skills := {"woodcutting":0,"mining":0,"foraging":0}
 var directory := ""
@@ -94,7 +97,10 @@ func open(folder: String, allow_new: bool) -> bool:
 	ore_drops.clear()
 	harvested_props.clear()
 	rpg_extra.clear()
-	rpg_equipment = {"tool_wood":"","tool_mining":""}
+	rpg_best_rolls.clear()
+	rpg_last_roll.clear()
+	rpg_last_improved = false
+	rpg_equipment = {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
 	rpg_xp = 0
 	rpg_skills = {"woodcutting":0,"mining":0,"foraging":0}
 	error = ""
@@ -183,8 +189,23 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 	if record.get("kind", "edit") == "rpg_craft":
 		if before != 0 or after != 0 or typeof(record.get("recipe")) != TYPE_STRING:
 			return false
-		var plan := RPG.craft_plan(record.recipe,_counts(previous),rpg_extra)
-		return not plan.is_empty() and _counts(record) == plan.counts and record.get("extra",{}) == plan.extra
+		var modern: bool = record.has("roll")
+		var plan := RPG.craft_plan(record.recipe,_counts(previous),rpg_extra,modern)
+		if plan.is_empty() or _counts(record) != plan.counts or record.get("extra",{}) != plan.extra:
+			return false
+		var result: String = RPG.RECIPES[record.recipe].result
+		return not modern or (RPG.QUALITY.is_gear(result) and RPG.roll_valid(record.roll))
+	if record.get("kind","edit") == "rpg_discard":
+		if before != 0 or after != 0 or typeof(record.get("item")) != TYPE_STRING or typeof(record.get("amount")) != TYPE_INT:
+			return false
+		var plan := _discard_plan(previous,record.item,record.amount)
+		return not plan.is_empty() and _counts(record)==plan.counts and record.get("extra",{})==plan.extra
+	if record.get("kind","edit") == "rpg_kill":
+		var expected := rpg_extra.duplicate()
+		var reward := 1 if RPG.CARRY.can_fit(RPG.inventory(_counts(previous),expected),"hide",1) and int(expected.get("hide",0))<STACK_LIMIT else 0
+		if reward > 0:
+			expected["hide"] = int(expected.get("hide",0))+reward
+		return before==0 and after==0 and _counts(record)==_counts(previous) and record.get("extra",{})==expected
 	if record.get("kind", "edit") == "rpg_equip":
 		var item = record.get("item")
 		return before == 0 and after == 0 and item is String and RPG.TOOL_SLOTS.has(item) and int(rpg_extra.get(item,0)) == 1 and _counts(record) == _counts(previous)
@@ -240,7 +261,7 @@ func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
 func _track_gravity(record: Dictionary) -> void:
-	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip"]:
+	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill"]:
 		return
 	var cell: Vector3i = record.cell
 	if record.get("kind", "") == "tree_fell":
@@ -336,6 +357,10 @@ func _track_rpg(record: Dictionary) -> void:
 	if kind == "rpg_craft":
 		rpg_extra = record.extra.duplicate()
 		var result: String = RPG.RECIPES[record.recipe].result
+		rpg_last_roll = record.get("roll",{}).duplicate(true)
+		rpg_last_improved = not rpg_last_roll.is_empty() and RPG.QUALITY.is_upgrade(rpg_last_roll,rpg_best_rolls.get(result,{}))
+		if rpg_last_improved:
+			rpg_best_rolls[result] = rpg_last_roll.duplicate(true)
 		if RPG.TOOL_SLOTS.has(result):
 			rpg_equipment[RPG.TOOL_SLOTS[result]] = result
 		rpg_xp += 8
@@ -343,7 +368,16 @@ func _track_rpg(record: Dictionary) -> void:
 	if kind == "rpg_equip":
 		var item: String = record.item
 		var slot: String = RPG.TOOL_SLOTS[item]
-		rpg_equipment[slot] = "" if rpg_equipment[slot] == item else item
+		rpg_equipment[slot] = ("training_blade" if slot=="weapon" else "") if rpg_equipment[slot] == item else item
+		return
+	if kind == "rpg_discard":
+		rpg_extra = record.extra.duplicate()
+		if int(rpg_extra.get(record.item,0)) == 0:
+			rpg_best_rolls.erase(record.item)
+		return
+	if kind == "rpg_kill":
+		rpg_extra = record.extra.duplicate()
+		rpg_xp += 10
 		return
 	var amount := 0
 	var id: int = record.before
@@ -357,14 +391,17 @@ func _track_rpg(record: Dictionary) -> void:
 		var skill := RPG.skill_for(id)
 		rpg_skills[skill] = int(rpg_skills.get(skill,0))+2*amount
 
-func begin_rpg_craft(id: String) -> bool:
+func begin_rpg_craft(id: String, quality: bool = false) -> bool:
 	if not pending.is_empty():
 		return _fail("Previous edit is still saving")
-	var plan := RPG.craft_plan(id,_counts(state),rpg_extra)
+	var plan := RPG.craft_plan(id,_counts(state),rpg_extra,quality)
 	if plan.is_empty():
 		return _fail("Recipe unavailable, ingredients missing, bag full or tool already owned")
 	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_craft",
 		"cell":Vector3i.ZERO,"before":0,"after":0,"recipe":id,"counts":plan.counts,"extra":plan.extra}
+	var result: String = RPG.RECIPES[id].result
+	if quality and RPG.QUALITY.is_gear(result):
+		record["roll"] = RPG.QUALITY.roll_item(result)
 	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
 		return _fail("Cannot record craft")
 	pending = record
@@ -437,4 +474,44 @@ func finish() -> bool:
 	state = pending
 	pending = {}
 	error = ""
+	return true
+
+func _discard_plan(snapshot: Dictionary,item: String,amount: int) -> Dictionary:
+	if amount <= 0 or item in rpg_equipment.values():
+		return {}
+	var counts := _counts(snapshot)
+	var extra := rpg_extra.duplicate()
+	var material := RPG.material_id(item)
+	if material != 0:
+		if int(counts.get(material,0))<amount:
+			return {}
+		counts[material] -= amount
+	elif item in RPG.EXTRA_IDS and int(extra.get(item,0))>=amount:
+		extra[item] -= amount
+	else:
+		return {}
+	return {"counts":counts,"extra":extra}
+
+func begin_rpg_discard(item: String, amount: int) -> bool:
+	if not pending.is_empty():
+		return false
+	var plan := _discard_plan(state,item,amount)
+	if plan.is_empty():
+		return false
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_discard","cell":Vector3i.ZERO,"before":0,"after":0,"item":item,"amount":amount,"counts":plan.counts,"extra":plan.extra}
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return false
+	pending = record
+	return true
+
+func begin_rpg_kill() -> bool:
+	if not pending.is_empty():
+		return false
+	var extra := rpg_extra.duplicate()
+	if RPG.CARRY.can_fit(rpg_inventory(),"hide",1) and int(extra.get("hide",0))<STACK_LIMIT:
+		extra["hide"] = int(extra.get("hide",0))+1
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_kill","cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state),"extra":extra}
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return false
+	pending = record
 	return true
