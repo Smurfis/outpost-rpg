@@ -363,3 +363,55 @@ executed in chat; native model publication, custom generator compilation and
 runtime performance are unverified. No production RPG/world replacement yet.
 Next: deterministic 3D cave sampling and cross-chunk structure descriptors,
 prop/voxel trees, full RPG systems, native benchmarking, and Android.
+
+## Volumetric caves and physical ore drops
+
+New optional scene (distinct world identity):
+    & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_cave_voxel_playtest.tscn
+
+Uses outpost_caves_seed64012_v1.sqlite and inventory_caves_v1.
+The earlier natural and cube worlds remain unchanged. Cave terrain uses the
+layered profile, two 3D noise fields sampled on a four-voxel world-space
+lattice, trilinear interpolation, and a per-generation-request cache. A
+planned descending passage begins near X=24, Z=8, heading toward +X. Its
+actual traversability needs live testing; no camera cutaway or cave lighting
+is implemented here. The HUD now reports XYZ.
+
+Coal, iron and copper ore are appended model IDs 16, 17 and 18. Veins are
+deterministic ellipsoid descriptors keyed to world-space 12-cell planning
+regions; workers independently select intersecting descriptors, including
+neighbors, and resolve overlaps in a stable order. Ore replaces deep stone,
+not air, and cave carving takes precedence. This is the first cross-chunk
+descriptor implementation, not general city/large-building generation.
+
+Hold LMB to free an ore block. After its native edit is committed, a small
+rigid-body ore pickup is created when the actual collider and a nearby air
+cell are ready. It tumbles, bounces and can roll, with an initial impulse
+toward the player. Walk within 1.1 units after a short grace period with a
+clear physics line of sight to collect it. Each extracted block yields one
+ore item; ore is not a selectable construction material. Stone, wood, sand
+and dirt retain their existing direct inventory behavior.
+
+A committed extraction creates a durable drop identity with the original
+voxel coordinate. The pickup itself is presentation, not the inventory
+authority. Collection is a separate one-time journal transaction. Reopening
+restores outstanding drops near their extraction anchors, not their exact
+last physics positions. Unloaded/out-of-range bodies are removed without
+deleting the durable drop; live bodies are limited to 24, with bounded
+spawn scanning. Full ore stacks leave the drops in the world. A pending
+collection is completed on reopening; a pending extraction uses the
+existing voxel recovery path. This has not been verified under a forced
+process kill or native I/O failure. Existing journals retain their original
+counts; new ore counts default to zero.
+
+Focused regressions:
+    & $godot --headless --path . --script res://tests/voxel_cave_profile_test.gd
+    & $godot --headless --path . --script res://tests/voxel_ore_drop_test.gd
+
+Expected markers: VOXEL CAVE PROFILE TEST PASS, VOXEL ORE DROP TEST PASS.
+Also verify old ledger/catalog/shape tests, both graphics backends, actual
+ore collider release/rolling/collection, blocked and full-inventory
+collection, chunk unload and restart, extraction and collection interruption,
+and passage traversal. Tests authored, not executed here. The cave shader,
+underground visibility, real RPG inventory/ore refinement, exact pickup
+position persistence, and native performance remain pending.
