@@ -314,3 +314,10 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 ### Latest voxel integration gate
 
 - Optional RPG scene now uses existing carry/level rules, versioned original tool and smelting recipes, original workbench/forge assets, and journal-backed crafting/equipment/XP. Production player/HUD and saves remain separate. Run `tests/voxel_rpg_integration_test.gd` plus the existing voxel fixtures and live GL/Vulkan scenes before promoting. No runtime results yet. See `docs/VOXEL_TOOLS_EVALUATION.md` for exact commands and remaining integration gates.
+
+
+### Consolidated native checkpoint — 30 November 2026
+- Draft PR #166: original menus/actor integrated with journal-backed RPG and basic combat; existing WFC/BSP layout is editable native terrain, with separate city save identity and experimental cutaway.
+- aa149540: dedicated CI run 46444008287 passed all 17 focused tests plus native recovery at both intent/terrain checkpoints, RPG and city fixtures. Native city prepass 78,458 cells / 149.907 ms on Linux CI only; not renderer or Android performance evidence.
+- Legacy smoke run 46444008037 failed Android updater changelog visibility assertions and Nil access at tests/android_updater.gd:72; remaining steps skipped. Compare against baseline and fix before promotion. No claim of full legacy pass.
+- Launch City with tools/play-voxel.ps1; regression runner tools/test-voxel.ps1 -Native. Next integrate outstanding bags/resources, NPCs/inhabitants, combat abilities/HUD and death persistence; verify continuous underground traversal, both renderers, native performance and Android. Keep release branches untouched.
