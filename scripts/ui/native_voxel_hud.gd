@@ -76,6 +76,11 @@ func _ready() -> void:
 		quick_buttons[key] = _action(key,["HEROIC","BREAK","WHIRL"][i],left,0.854,left+0.066,0.963,"round")
 		var shortcut := _label("Alt+%d" % (i+1),12,SKIN.GOLD,left,0.822,left+0.066,0.853)
 		shortcut.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	for slot in ["potion","consumable"]:
+		var left:=0.24 if slot=="potion" else 0.30
+		var button:=_action(slot,"Q" if slot=="potion" else "H",left,0.86,left+0.058,0.96,"round")
+		quick_buttons[slot]=button
+		button.pressed.connect(_request_heal.bind(slot))
 	var bag := _action("bag","BAG",0.80,0.86,0.86,0.96,"round")
 	bag.tooltip_text="Inventory (I)"
 	var gear := _action("gear","GEAR",0.865,0.86,0.925,0.96,"round")
@@ -132,6 +137,16 @@ func render_native() -> void:
 		button.get_node("ActionLabel").text=("LV %d" % ACTION_SKILL_LEVELS.unlock_level_for_slot(i)) if not unlocked else ("%ds" % ceili(remaining)) if remaining>0 else ["HEROIC","BREAK","WHIRL"][i]
 		button.get_node("CooldownRing").set_cooldown(remaining,ACTION_SKILL_LEVELS.cooldown_for_skill(skill))
 		button.tooltip_text="%s | %d MP" % [ACTION_SKILL_LEVELS.skill_name_for_slot(i),6+3*i]
+	for slot in ["potion","consumable"]:
+		var button: Button=quick_buttons[slot]
+		var options: Array=game.available_quick_consumables(slot)
+		var id: String=game.quick_slots.get(slot,"")
+		if id not in options:
+			id=str(options[0]) if not options.is_empty() else ""
+		var count: int=int(game.inventory.get(id,0))
+		button.get_node("ActionLabel").text=("%s ×%d"%["Q" if slot=="potion" else "H",count])
+		button.disabled=count<=0 or game.actor.health>=99.9 or not game.native_combat_ready() or map_open()
+		button.tooltip_text="No item available" if id.is_empty() else "%s · +%d HP"%[id.capitalize(),game.healing_for(id)]
 	if game.notice!=notice_cache:
 		notice_cache=game.notice
 		notice_left=2.2
@@ -184,5 +199,10 @@ func toggle_diorama() -> void:
 	game.skill_requested=-1
 	game.forage_requested=false
 	game.grave_requested=false
+	game.quick_requested=""
 	move_vector=Vector2.ZERO
 	expanded_map.open_map()
+
+func _request_heal(slot: String) -> void:
+	if not map_open():
+		game.quick_requested=slot
