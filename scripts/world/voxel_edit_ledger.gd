@@ -3,6 +3,7 @@ extends RefCounted
 ## commit files and at most one pending intent. Native terrain save must finish
 ## before finish() is called. No cross-process or power-loss guarantee.
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
+const EXPLORE = preload("res://scripts/world/voxel_exploration_map.gd")
 const RPG = preload("res://scripts/world/voxel_rpg_rules.gd")
 const VERSION := 1
 const STACK_LIMIT := 99
@@ -19,6 +20,7 @@ var has_terrain_edits := false
 var rpg_extra := {}
 var rpg_position: Variant = null
 var rpg_graves := {}
+var rpg_explored := {}
 var rpg_equipment := {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
 var rpg_overflow := {}
 var rpg_bag_quality := {}
@@ -110,6 +112,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	rpg_extra.clear()
 	rpg_position = null
 	rpg_graves.clear()
+	rpg_explored.clear()
 	rpg_overflow.clear()
 	rpg_bag_quality.clear()
 	rpg_harvested_plants.clear()
@@ -207,6 +210,14 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind","edit") == "rpg_map":
+		var changes = record.get("changes")
+		if before!=0 or after!=0 or _counts(record)!=_counts(previous) or not changes is Dictionary or changes.is_empty() or changes.size()>256:
+			return false
+		for tile in changes:
+			if not tile is Vector3i or not _valid_cell(tile) or not EXPLORE.valid_value(changes[tile]):
+				return false
+		return true
 	if record.get("kind","edit") == "rpg_position":
 		return before==0 and after==0 and _valid_position(record.get("position")) and _counts(record)==_counts(previous)
 	if record.get("kind","edit") == "rpg_death":
@@ -406,6 +417,13 @@ func rpg_inventory() -> Dictionary:
 
 func _track_rpg(record: Dictionary) -> void:
 	var kind: String = record.get("kind","edit")
+	if kind == "rpg_map":
+		for tile in record.changes:
+			if record.changes[tile]==0:
+				rpg_explored.erase(tile)
+			else:
+				rpg_explored[tile]=record.changes[tile]
+		return
 	if kind == "rpg_position":
 		rpg_position = record.position
 		return
@@ -764,3 +782,6 @@ func begin_rpg_grave_take(id: String,item: String) -> bool:
 	plan["grave"] = id
 	plan["item"] = item
 	return _begin_player_record("rpg_grave_take",plan)
+
+func begin_rpg_map(changes: Dictionary) -> bool:
+	return _begin_player_record("rpg_map",{"changes":changes.duplicate()})
