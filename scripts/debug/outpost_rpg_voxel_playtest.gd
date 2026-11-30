@@ -4,6 +4,7 @@ const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
 const NATIVE_ENEMY = preload("res://scripts/world/voxel_rpg_enemy.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
+const QUARTERMASTER = preload("res://scripts/world/voxel_camp_quartermaster.gd")
 const NATIVE_HUD = preload("res://scripts/ui/native_voxel_hud.gd")
 const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
@@ -20,6 +21,9 @@ var hero: Node3D:
 	get: return player
 var rpg_stations := {}
 var station_elapsed := 0.0
+var quartermaster: Node3D
+var talk_requested := false
+const GUIDE_SITES := [Vector2i(0,3),Vector2i(3,3),Vector2i(-3,2),Vector2i(1,-3),Vector2i(-5,-1),Vector2i(7,5),Vector2i(-6,7)]
 var craft_job := {}
 var rpg_label: Label
 var actor
@@ -181,6 +185,13 @@ func _physics_process(delta: float) -> void:
 	if station_elapsed >= 0.25:
 		station_elapsed = 0.0
 		_spawn_stations()
+		_spawn_quartermaster()
+		_update_quartermaster_status()
+	if talk_requested:
+		talk_requested=false
+		_talk_quartermaster()
+	if _dialogue_open() and not _quartermaster_reachable():
+		hud.quest_dialogue.close_dialogue()
 	_tick_craft(delta)
 	plant_clock += delta
 	if plant_clock >= 0.5:
@@ -273,6 +284,11 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _dialogue_open():
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ESCAPE,KEY_F]:
+			hud.quest_dialogue.close_dialogue()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_M:
 		if is_instance_valid(hud):
 			hud.toggle_diorama()
@@ -302,6 +318,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if is_instance_valid(menu) and menu.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F:
+		talk_requested=true
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_Q,KEY_H]:
 		quick_requested="potion" if event.physical_keycode==KEY_Q else "consumable"
@@ -481,13 +501,13 @@ func _show_held(tool_id: String) -> void:
 	super._show_held(tool_id)
 
 func _update_preview() -> void:
-	if _diorama_open() or (is_instance_valid(menu) and menu.visible):
+	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
 		preview.hide()
 		return
 	super._update_preview()
 
 func _movement_input() -> Vector2:
-	if _diorama_open() or (is_instance_valid(menu) and menu.visible):
+	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
 		return Vector2.ZERO
 	return super._movement_input()
 
@@ -502,7 +522,7 @@ func _horizontal_impulse(delta: float) -> Vector3:
 	return push
 
 func _mine(delta: float) -> void:
-	if _diorama_open():
+	if _diorama_open() or _dialogue_open():
 		_cancel_mining()
 		return
 	if whirlwind_ticks>0 or (is_instance_valid(actor) and actor.whirlwind_remaining>0.0):
@@ -654,7 +674,7 @@ func available_quick_consumables(slot: String) -> Array[String]:
 	return result
 
 func use_quick_consumable(slot: String) -> bool:
-	if not native_combat_ready() or _diorama_open() or actor.health>=99.9:
+	if not native_combat_ready() or _diorama_open() or _dialogue_open() or actor.health>=99.9:
 		return false
 	var id: String=quick_slots.get(slot,"")
 	if not RPG_RULES.quick_allowed(slot,id) or id.is_empty() or int(inventory.get(id,0))<=0:
@@ -676,6 +696,8 @@ func cancel_station_walk() -> void:
 		_refresh_menu()
 
 func on_player_defeated(at: Vector3) -> void:
+	if _dialogue_open():
+		hud.quest_dialogue.close_dialogue()
 	if _diorama_open():
 		hud.expanded_map.close_map()
 	# Commit the inventory transfer before the original actor teleports.
@@ -834,11 +856,11 @@ func unlocked_skill_slots() -> int:
 	return RPG_RULES.LEVELS.available_skill_slots(int(ledger.rpg_weapon_mastery.get(current_weapon_id(),0)))
 
 func request_skill(slot: int) -> void:
-	if native_combat_ready() and not (is_instance_valid(menu) and menu.visible):
+	if native_combat_ready() and not _dialogue_open() and not _diorama_open() and not (is_instance_valid(menu) and menu.visible):
 		skill_requested = slot
 
 func _use_native_skill(slot: int) -> bool:
-	if not native_combat_ready() or (is_instance_valid(menu) and menu.visible) or slot<0 or slot>=unlocked_skill_slots() or attack_cooldown>0.0:
+	if not native_combat_ready() or _dialogue_open() or _diorama_open() or (is_instance_valid(menu) and menu.visible) or slot<0 or slot>=unlocked_skill_slots() or attack_cooldown>0.0:
 		return false
 	var skill: String = RPG_RULES.LEVELS.skill_for_slot(slot)
 	var cost := 6.0+3.0*slot
@@ -1219,3 +1241,62 @@ func _map_invalidate_edit(record: Dictionary) -> void:
 
 func _diorama_open() -> bool:
 	return is_instance_valid(hud) and hud.map_open()
+
+func _dialogue_open() -> bool:
+	return is_instance_valid(hud) and hud.dialogue_open()
+
+func _spawn_quartermaster() -> void:
+	if is_instance_valid(quartermaster) or not rpg_stations.has("workbench") or not native_combat_ready():
+		return
+	for origin in GUIDE_SITES:
+		var site: Dictionary=terrain_query.sample_footprint(origin,Vector2i(1,1),12,-12,3)
+		if site.status!="ground":
+			continue
+		var reserved: AABB=site.protected
+		var blocked:=false
+		for area in camp_protected:
+			if area.intersects(reserved):
+				blocked=true
+				break
+		if blocked or reserved.intersects(AABB(player.global_position-Vector3(0.36,0.76,0.36),Vector3(0.72,1.52,0.72))):
+			continue
+		quartermaster=QUARTERMASTER.new()
+		quartermaster.name="CampQuartermaster"
+		add_child(quartermaster)
+		quartermaster.global_position=site.center
+		quartermaster.setup(player)
+		camp_protected.append(reserved)
+		_update_quartermaster_status()
+		return
+
+func _quartermaster_reachable() -> bool:
+	if not native_combat_ready() or not is_instance_valid(quartermaster):
+		return false
+	var target:=quartermaster.global_position+Vector3.UP*0.75
+	return player.global_position.distance_to(target)<=3.6 and native_melee_clear(player.global_position,target,player.get_rid())
+
+func _talk_quartermaster() -> void:
+	if _diorama_open() or (is_instance_valid(menu) and menu.visible):
+		return
+	if not _quartermaster_reachable():
+		notice="Move closer to the quartermaster"
+		return
+	hud.open_quest_dialogue()
+
+func apply_starter_quest(action: String) -> bool:
+	if not _dialogue_open() or not _quartermaster_reachable():
+		return false
+	if not ledger.begin_rpg_starter_quest(action):
+		return false
+	if not ledger.finish():
+		_fail("Quest transaction failed: "+ledger.error)
+		return false
+	notice="Quest accepted" if action=="accept" else "Quest complete · +20 XP · +10 coins"
+	_update_quartermaster_status()
+	_refresh_menu()
+	return true
+
+func _update_quartermaster_status() -> void:
+	if is_instance_valid(quartermaster):
+		var status:=0 if ledger.rpg_starter_stage==0 else 2 if ledger.rpg_starter_stage==1 and ledger.starter_quest_ready() else 1
+		quartermaster.update_quest(status)
