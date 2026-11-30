@@ -22,6 +22,7 @@ var player: CharacterBody3D
 var camera: Camera3D
 var label: Label
 var active := false
+var failed := false
 var build_mode := false
 var saving := false
 var quitting := false
@@ -156,7 +157,7 @@ func _make_player() -> void:
 	camera.current = true
 
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(player) or quitting:
+	if failed or not is_instance_valid(player) or quitting:
 		return
 	elapsed += delta
 	if not active:
@@ -225,7 +226,7 @@ func _process(delta: float) -> void:
 			"BUILD" if build_mode else "BREAK", str(player.global_position.snapped(Vector3(0.1, 0.1, 0.1))), notice]
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not active or saving or quitting or not test_mode.is_empty():
+	if failed or not active or saving or quitting or not test_mode.is_empty():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -322,6 +323,7 @@ func _notification(what: int) -> void:
 			get_tree().quit()
 
 func _fail(message: String) -> void:
+	failed = true
 	notice = message
 	active = false
 	if is_instance_valid(label):
