@@ -69,6 +69,9 @@ func _make_hud() -> void:
 	canvas.add_child(label)
 	label.text = "Voxel Tools lab"
 
+func _database_filename() -> String:
+	return "world_seed64012_v1.sqlite"
+
 func _make_world() -> void:
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-55, -35, 0)
@@ -108,7 +111,7 @@ func _make_world() -> void:
 	var stream = ClassDB.instantiate("VoxelStreamSQLite")
 	var folder := "user://voxel_tools_lab"
 	DirAccess.make_dir_recursive_absolute(folder)
-	var filename := "world_seed64012_v1.sqlite"
+	var filename := _database_filename()
 	if not test_mode.is_empty():
 		filename = "test_" + test_slot + ".sqlite"
 	stream.database_path = ProjectSettings.globalize_path(folder.path_join(filename))
