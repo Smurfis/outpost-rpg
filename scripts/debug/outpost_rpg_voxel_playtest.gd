@@ -29,6 +29,7 @@ var death_tombstones: Dictionary:
 var grave_nodes := {}
 var grave_clock := 0.0
 var checkpoint_clock := 0.0
+var safe_sample_clock := 0.0
 var last_safe_position: Variant = null
 var restore_elapsed := 0.0
 var restore_attempted := false
@@ -969,8 +970,11 @@ func _restore_player(delta: float) -> bool:
 
 func _tick_player_checkpoint(delta: float) -> void:
 	checkpoint_clock+=delta
-	if player.is_on_floor() and _safe_player_position(player.global_position):
-		last_safe_position=player.global_position
+	safe_sample_clock+=delta
+	if safe_sample_clock>=0.20:
+		safe_sample_clock=0.0
+		if player.is_on_floor() and _safe_player_position(player.global_position):
+			last_safe_position=player.global_position
 	if checkpoint_clock>=30.0:
 		checkpoint_clock=0.0
 		_commit_player_position()
