@@ -1001,3 +1001,48 @@ Next: verify exact-commit CI, evaluate actual streaming and renderer
 logs; investigate expensive city actor routing and journal growth,
 then choose chunk/radius/shadow budgets based on measured costs rather
 than changing saved world geometry. No Alpha/main/stable merge.
+
+
+## Optimization stage 2: city generation and AI scheduling
+
+Stage 1 c995ec4 passed all 28 focused tests and native fixtures
+(run 46538335111). The 24-buffer frozen-reference generation comparison
+reported 656.393 ms reference and 185.584 ms optimized (3.54x);
+every voxel matched. The stationary minimap cache assertion passed.
+These are Linux CI algorithm timings, not device FPS.
+
+City navigation now memoizes cell samples and walkability only for the
+duration of a single synchronous A* request. Each new search reads
+current resident terrain, including edits/unloading. A native owner
+budget allows one A* search per physics frame; denied requests return
+null (deferred, not unreachable), which existing actors retry while
+retaining their previous route. Existing visit limit and movement
+admission are unchanged. F9 logs routes, deferrals, timing and sample
+counts plus live actor/projectile counts.
+
+Goblin render batches skip unchanged bone transforms and visibility.
+Native city only enables a 20 Hz render-pose mirror beyond 14 blocks
+from the player. Nearby actors keep full-rate poses; source animation,
+attacks, collisions and physics remain at their existing cadence.
+Distant animation fidelity is a provisional optimization choice, not
+an established device benchmark. F9 reports bone writes/skips.
+
+A chunk entirely within the immutable city overwrite bounds no longer
+generates discarded natural caves, trees and ores. The chamber uses
+rectangular air/foundation/roof fills and writes authored solid cells.
+Partial chunks still generate underlying terrain. The independent
+fixture compares the full output with the original chamber formula;
+save format and world identities are unchanged.
+
+Windows launcher supports -ViewDistance 40, 48, or 64 alongside
+-Perf and -Renderer Vulkan/OpenGL; the default remains 48. Native
+terrain and player viewer agree on the requested radius. 40 is an
+experimental smaller radius with margin beyond the city retirement
+distance; verify collision admission and visual reach on device.
+Logs include radius in their names and stream telemetry. No distance
+or shadow settings are silently reduced.
+
+Latest stage 2 tests require exact-commit CI. Next: compare actual
+Vulkan/OpenGL logs at identical locations, inspect actor/stream spikes,
+then consider distant terrain LOD handoff, lighting budgets, journal
+compaction and fluid simulation. Legacy pixel UI smoke failures remain.
