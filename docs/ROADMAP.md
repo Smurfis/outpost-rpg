@@ -344,3 +344,12 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add synthetic touch regression and native RPG/city assertions.
 - [ ] Exact-commit CI, desktop graphical test and physical Android multitouch/layout test. No placed torch illumination, Android export or performance measurements yet.
 - [ ] Renderer/streaming benchmarks, actual Android release path, fluids and legacy updater remediation.
+
+
+### Optimization stage 1
+- [x] Baseline 6c6072f full native CI passed (46488160008); legacy smoke now reaches pixel UI failures, not updater.
+- [x] Reuse column prepass, dense cave noise, bounded vein rasterization and contiguous voxel writes; reference equivalence/timing fixture.
+- [x] Change-driven minimap caching, throttled HUD/debug formatting and cutaway publication.
+- [x] F9 rolling frame-time telemetry and -Perf launcher logs; deterministic sampler/cache tests.
+- [ ] Verify exact-commit regression suite and benchmark timings; collect same-route Vulkan/OpenGL desktop and Android metrics before changing view distance/mesh settings.
+- [ ] Profile city AI, journal compaction, renderer/shadow budgets and fluids. Resolve unrelated legacy pixel UI smoke failure.
