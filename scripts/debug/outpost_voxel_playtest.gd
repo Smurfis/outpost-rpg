@@ -9,6 +9,13 @@ const DEMO_TOOL_POWERS := {"pickaxe": 2.0, "axe": 2.0}
 const QUERY = preload("res://scripts/world/voxel_terrain_query.gd")
 const LEDGER = preload("res://scripts/world/voxel_edit_ledger.gd")
 const PROPS = preload("res://scripts/voxel/voxel_props.gd")
+const BUILD_TARGET = preload("res://scripts/world/voxel_build_target.gd")
+const STEP_DUST = preload("res://scripts/vfx/step_dust.gd")
+var hop_state := ""
+var hop_cell := Vector3i.ZERO
+var hop_material := 0
+var hop_elapsed := 0.0
+var hop_speed := 7.0
 # Fixed independent anchors, not an order-dependent search across chunks.
 const CAMP_SITES := [
 	{"id": "tent", "origin": Vector2i(-9, 4), "size": Vector2i(4, 4), "clearance": 2},
@@ -156,19 +163,137 @@ func _make_preview() -> void:
 func _target(screen: Vector2):
 	return tool.raycast(camera.project_ray_origin(screen), camera.project_ray_normal(screen), camera.far)
 
+# Standing on a native cube, not on a camp collider or in mid-air.
+func _standing_support() -> Dictionary:
+	if not player.is_on_floor():
+		return {}
+	var feet := BUILD_TARGET.feet_cell(player.global_position)
+	var support: Vector3i = feet + Vector3i.DOWN
+	var sample: Dictionary = terrain_query.sample_cell(support)
+	if sample.status != "loaded" or not sample.solid:
+		return {}
+	if absf(player.global_position.y - 0.75 - float(feet.y)) > 0.12:
+		return {}
+	return {"feet": feet, "support": support, "id": sample.id}
+
+func _build_target(screen: Vector2) -> Dictionary:
+	var hit = _target(screen)
+	var standing := _standing_support()
+	if not standing.is_empty():
+		var origin := camera.project_ray_origin(screen)
+		var direction := camera.project_ray_normal(screen)
+		var bridge := BUILD_TARGET.bridge_cell(origin, direction, standing.support, camera.far)
+		if not bridge.is_empty() and _placement_error(bridge.cell, selected).is_empty():
+			# Only extend the top edge into air. A nearer visible voxel wins.
+			if hit == null or (hit.position.y < int(standing.support.y) or hit.previous_position == bridge.cell):
+				return {"cell": bridge.cell, "kind": "bridge"}
+		if hit != null and hit.position == standing.support and hit.previous_position == standing.feet:
+			return {"cell": standing.feet, "kind": "hop"}
+	if hit != null:
+		return {"cell": hit.previous_position, "kind": "normal"}
+	return {}
+
+func _hop_error(cell: Vector3i, id: int) -> String:
+	var standing := _standing_support()
+	if standing.is_empty() or standing.feet != cell:
+		return "Stand on a solid voxel first"
+	if _camp_occupies(cell):
+		return "Camp footprint protected"
+	if not CATALOG.is_placeable(id) or not _editable(cell) or tool.get_voxel(cell) != AIR:
+		return "Underfoot cell unavailable"
+	var denial: String = ledger.rejection(AIR, id)
+	if not denial.is_empty():
+		return denial
+	var rise := float(cell.y + 1) + 0.78 - player.global_position.y
+	if rise <= 0.0 or rise > 1.2:
+		return "Cannot hop to this block"
+	# Swept collision test against the actual body, including overhead props.
+	if player.test_move(player.global_transform, Vector3.UP * rise):
+		return "Not enough headroom"
+	return ""
+
+func _start_hop(cell: Vector3i, id: int) -> void:
+	var reason := _hop_error(cell, id)
+	if not reason.is_empty():
+		notice = reason
+		return
+	hop_cell = cell
+	hop_material = id
+	hop_elapsed = 0.0
+	hop_speed = 7.0
+	hop_state = "rise"
+	player.velocity = Vector3.ZERO
+	notice = "Hop build"
+
+func _abort_hop(reason: String) -> void:
+	hop_state = ""
+	player.velocity = Vector3.ZERO
+	notice = reason
+
+func _tick_hop(delta: float) -> void:
+	if failed or quitting:
+		hop_state = ""
+		return
+	if saving:
+		return
+	hop_elapsed += delta
+	if hop_state == "rise":
+		var required_y := float(hop_cell.y + 1) + 0.78
+		var remaining := required_y - player.global_position.y
+		if remaining > 0.001:
+			var motion := Vector3.UP * minf(remaining, maxf(0.0, hop_speed * delta))
+			hop_speed -= 18.0 * delta
+			if hop_speed <= 0.0 or player.move_and_collide(motion) != null:
+				_abort_hop("Hop blocked")
+				return
+		if player.global_position.y >= required_y - 0.001:
+			# Do not write until the actual capsule has cleared the target cell.
+			if not _place(hop_cell, hop_material):
+				_abort_hop(notice)
+				return
+			hop_state = "collision"
+			hop_elapsed = 0.0
+			notice = "Waiting for new block collision"
+		elif hop_elapsed > 1.0:
+			_abort_hop("Hop timed out")
+	elif hop_state == "collision":
+		# Voxel mesh/collider publication is asynchronous. Hold the clear
+		# capsule until physics can see the new block top, then let gravity land.
+		var from := player.global_position - Vector3.UP * 0.70
+		var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * 1.3)
+		query.exclude = [player.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and absf(hit.position.y - float(hop_cell.y + 1)) < 0.08 and _editable(hop_cell) and tool.get_voxel(hop_cell) == hop_material:
+			var tile := 4 if hop_material == STONE else 11
+			STEP_DUST.puff(self, hit.position + Vector3.UP * 0.04, Vector3.ZERO, tile)
+			_abort_hop("Built beneath player")
+		elif hop_elapsed > 8.0:
+			# Never drop the player through a block whose collision is late.
+			_fail("Hop block saved but collision did not arrive; reopen world")
+			hop_state = ""
+
 func _update_preview() -> void:
-	if not active or failed or saving or quitting or not test_mode.is_empty():
+	if not active or failed or saving or quitting or not hop_state.is_empty() or not test_mode.is_empty():
 		preview.hide()
 		return
-	var hit = _target(get_viewport().get_mouse_position())
-	if hit == null:
-		preview.hide()
-		return
-	var cell: Vector3i = hit.position if mining_armed else hit.previous_position
+	var cell: Vector3i
+	var valid := false
+	if mining_armed:
+		var hit = _target(get_viewport().get_mouse_position())
+		if hit == null:
+			preview.hide()
+			return
+		cell = hit.position
+		if _in_reach(cell) and _editable(cell) and not _camp_occupies(cell):
+			valid = ledger.rejection(tool.get_voxel(cell), AIR).is_empty()
+	else:
+		var target := _build_target(get_viewport().get_mouse_position())
+		if target.is_empty():
+			preview.hide()
+			return
+		cell = target.cell
+		valid = _hop_error(cell, selected).is_empty() if target.kind == "hop" else _placement_error(cell, selected).is_empty()
 	preview.position = Vector3(cell)
-	var valid: bool = _placement_error(cell, selected).is_empty() if not mining_armed else false
-	if mining_armed and _in_reach(cell) and _editable(cell) and not _camp_occupies(cell):
-		valid = ledger.rejection(tool.get_voxel(cell), AIR).is_empty()
 	preview_material.albedo_color = Color("#ffe5a0") if mining_armed and valid else Color("#8ff7ad") if valid else Color("#f47777")
 	preview.show()
 
@@ -188,7 +313,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge / hop | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
 		CATALOG.display_name(selected), "ON" if smart_tool else "OFF",
@@ -207,7 +332,7 @@ func _cancel_mining() -> void:
 		notice = "Mining cancelled"
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not active or failed or saving or quitting or not test_mode.is_empty():
+	if not active or failed or saving or quitting or not hop_state.is_empty() or not test_mode.is_empty():
 		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -218,11 +343,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			_cancel_mining()
-			var hit = _target(event.position)
-			if hit == null:
+			var target := _build_target(event.position)
+			if target.is_empty():
 				notice = "No voxel targeted"
+			elif target.kind == "hop":
+				_start_hop(target.cell, selected)
 			else:
-				_place(hit.previous_position, selected)
+				_place(target.cell, selected)
 			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -255,6 +382,9 @@ func _physics_process(delta: float) -> void:
 	if recovering_edit:
 		if not failed and not saving:
 			_recover_edit(delta)
+		return
+	if not hop_state.is_empty():
+		_tick_hop(delta)
 		return
 	super._physics_process(delta)
 	if not active or failed or saving or quitting or not test_mode.is_empty():
