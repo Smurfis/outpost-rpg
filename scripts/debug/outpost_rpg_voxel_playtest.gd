@@ -540,7 +540,7 @@ func _make_player() -> void:
 	actor.sword_mesh.visible = false
 	hand_grip.rotation = Vector3.ZERO
 	viewer = ClassDB.instantiate("VoxelViewer") as Node3D
-	viewer.set("view_distance",VIEW_DISTANCE)
+	viewer.set("view_distance",_native_view_distance())
 	viewer.set("requires_collisions",true)
 	viewer.set("requires_visuals",true)
 	player.add_child(viewer)
@@ -1525,4 +1525,14 @@ func _tick_perf(delta: float) -> void:
 	print(line)
 	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb]
 	if terrain.has_method("get_statistics"):
-		print("NATIVE STREAM ",terrain.call("get_statistics"))
+		print("NATIVE STREAM radius=",_native_view_distance()," ",terrain.call("get_statistics"))
+
+# Explicit profiling presets only. 40 keeps a margin beyond the 32-block
+# city retirement radius; collision admission remains authoritative.
+func _native_view_distance() -> int:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--native-view-distance="):
+			var value:=arg.get_slice("=",1)
+			if value in ["40","48","64"]:
+				return int(value)
+	return VIEW_DISTANCE
