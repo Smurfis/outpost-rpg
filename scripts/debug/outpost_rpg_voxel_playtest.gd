@@ -107,6 +107,10 @@ func _journal_folder() -> String:
 	return "user://voxel_tools_lab/inventory_rpg_v1"
 
 func _ready() -> void:
+	if touch_enabled and not OS.has_feature("mobile"):
+		Input.emulate_touch_from_mouse=true
+	if OS.has_feature("mobile"):
+		get_tree().quit_on_go_back=false
 	super._ready()
 	if failed:
 		return
@@ -294,7 +298,7 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
-	if touch_enabled and event is InputEventMouse and event.device==InputEvent.DEVICE_ID_EMULATION:
+	if touch_enabled and event is InputEventMouse:
 		get_viewport().set_input_as_handled()
 		return
 	if _dialogue_open():
@@ -1455,3 +1459,17 @@ func _update_native_torch() -> void:
 	if below!=native_torch_on:
 		native_torch_on=below
 		actor.set_torch(below)
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST and touch_enabled:
+		if _dialogue_open():
+			hud.quest_dialogue.close_dialogue()
+		elif _diorama_open():
+			hud.expanded_map.close_map()
+		elif is_instance_valid(menu) and menu.visible:
+			menu.close_page()
+		elif native_combat_ready():
+			clear_touch_input()
+			_save(true)
+		return
+	super._notification(what)
