@@ -334,3 +334,10 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Native RPG/City use original HUD components via a focused adapter; Alt+1–3 casts abilities and plain 1–5 selects blocks, F4 toggles debug labels. Original mana/mastery/ability rules and skill receipts integrated. Mana/cooldowns remain session-local. Full legacy minimap/consumable/touch controllers not yet enabled.
 - Previous 18968d30 native run 46446804282 succeeded (19 focused tests plus forage/city actors). 543b26ca native run 46448421796 succeeded including live mana, cooldowns, armour break, three-hit whirlwind and population tests. Intermediate import abort exit 134 did not recur. Standalone mastery test added subsequently; check latest CI.
 - Next: durable player position/death tombstones, NPC dialogue and consumables, then map/mobile and renderer/native performance gates. Legacy updater failure remains unresolved. Keep PR #166 draft and release branches unchanged.
+
+
+### Native player checkpoint and death recovery
+- Prior 09c0d94 full native CI passed 20 focused tests and native fixtures.
+- New position/death/grave-take journal kinds, safe position admission and T-access tombstone storage implemented. Preserve existing world identities; recover carried items without losing gear quality or duplicating rewards.
+- New replay and live death/position fixtures require latest exact-commit verification. Health/mana runtime-only; obstructed graves may require digging; map marker pending.
+- Next NPC/consumable and mobile/renderer integration; legacy Android updater changelog smoke remains blocked.
