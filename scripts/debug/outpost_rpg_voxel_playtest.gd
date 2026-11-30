@@ -52,6 +52,9 @@ var restore_attempted := false
 var grave_requested := false
 var map_sampler
 var map_changes := {}
+var map_revision := 0
+var hud_refresh_clock := 0.0
+var debug_refresh_clock := 0.0
 var map_sample_clock := 0.0
 var map_flush_clock := 0.0
 var bag_quality: Dictionary:
@@ -158,8 +161,16 @@ func _process(delta: float) -> void:
 		return
 	label.visible = debug_chrome
 	rpg_label.visible = debug_chrome
-	if is_instance_valid(hud):
+	hud_refresh_clock+=delta
+	if hud_refresh_clock>=1.0/15.0 and is_instance_valid(hud):
+		hud_refresh_clock=0.0
 		hud.render_native()
+	if not debug_chrome:
+		return
+	debug_refresh_clock+=delta
+	if debug_refresh_clock<0.25:
+		return
+	debug_refresh_clock=0.0
 	var levels: Dictionary = RPG_RULES.LEVELS.level_state(ledger.rpg_xp)
 	var inv: Dictionary = ledger.rpg_inventory()
 	var weight: float = bag_load()
@@ -1225,6 +1236,9 @@ func _map_value(cell: Vector3i) -> int:
 	return int(map_changes.get(cell,ledger.rpg_explored.get(cell,0)))
 
 func _map_set(cell: Vector3i,value: int) -> void:
+	if _map_value(cell)==value:
+		return
+	map_revision+=1
 	if value==int(ledger.rpg_explored.get(cell,0)):
 		map_changes.erase(cell)
 	else:
@@ -1267,6 +1281,7 @@ func _flush_exploration_map() -> void:
 			map_changes.erase(tile)
 
 func _map_invalidate_edit(record: Dictionary) -> void:
+	map_revision+=1
 	# Existing known cells are removed when the edited floor/clearance
 	# changes. Newly excavated cells reveal only through local discovery.
 	var edited: Array[Vector3i]=[record.cell]
