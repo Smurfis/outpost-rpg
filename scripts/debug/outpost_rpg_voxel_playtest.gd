@@ -7,7 +7,8 @@ const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
 const STATION_SITES := [
 	{"id":"workbench","origin":Vector2i(2,-5),"size":Vector2i(3,2),"clearance":3},
-	{"id":"forge","origin":Vector2i(-11,-3),"size":Vector2i(4,4),"clearance":4}
+	{"id":"forge","origin":Vector2i(-11,-3),"size":Vector2i(4,4),"clearance":4},
+	{"id":"loom","origin":Vector2i(-4,7),"size":Vector2i(3,2),"clearance":3}
 ]
 var voxel_art_enabled := true
 var hero: Node3D:
@@ -23,7 +24,14 @@ var recipes: Array = []
 var overflow_loot: Dictionary:
 	get: return ledger.rpg_overflow
 var death_tombstones := {}
-var bag_quality := {}
+var bag_quality: Dictionary:
+	get: return ledger.rpg_bag_quality
+var plants := {}
+var plant_clock := 0.0
+var forage_requested := false
+const PLANT_LIMIT := 24
+const PLANT_RADIUS := 18.0
+const PLANT_RETAIN := 22.0
 var inventory: Dictionary:
 	get: return ledger.rpg_inventory()
 var equipment: Dictionary:
@@ -97,12 +105,12 @@ func _process(delta: float) -> void:
 		return
 	var levels: Dictionary = RPG_RULES.LEVELS.level_state(ledger.rpg_xp)
 	var inv: Dictionary = ledger.rpg_inventory()
-	var weight: float = RPG_RULES.CARRY.used(inv)
-	rpg_label.text = "RPG | HP %d/100 | Level %d | XP %d/%d | Carry %.1f/%.1f\nWoodcutting %d | Mining %d | Foraging %d\nAxe: %s | Pickaxe: %s | Iron ingots: %d\nI bag | G gear | C craft | LMB combat/mine | X shield\nObjective: %s\n%s" % [
-		ceili(actor.health),levels.level,levels.current,levels.required,weight,RPG_RULES.CARRY.BASE_CAPACITY,
+	var weight: float = bag_load()
+	rpg_label.text = "RPG | HP %d/100 | Level %d | XP %d/%d | Carry %.1f/%.1f\nWoodcutting %d | Mining %d | Foraging %d\nAxe: %s | Pickaxe: %s | Iron ingots: %d\nI bag | G gear | C craft | E forage | X shield\nObjective: %s\n%s" % [
+		ceili(actor.health),levels.level,levels.current,levels.required,weight,bag_capacity(),
 		ledger.rpg_skills.woodcutting,ledger.rpg_skills.mining,ledger.rpg_skills.foraging,
 		_tool_status("axe"),_tool_status("pickaxe"),int(inv.get("iron_ingot",0)),ledger.starter_objective(),
-		"Crafting %s: %d%%" % [craft_job.id,floori(float(craft_job.elapsed)/float(craft_job.duration)*100)] if not craft_job.is_empty() else "Use workbench/forge nearby"
+		"Crafting %s: %d%%" % [craft_job.id,floori(float(craft_job.elapsed)/float(craft_job.duration)*100)] if not craft_job.is_empty() else "Use workbench/forge/loom nearby"
 	]
 
 func _tool_status(item: String) -> String:
@@ -119,6 +127,13 @@ func _physics_process(delta: float) -> void:
 		station_elapsed = 0.0
 		_spawn_stations()
 	_tick_craft(delta)
+	plant_clock += delta
+	if plant_clock >= 0.5:
+		plant_clock = 0.0
+		_update_plants()
+	if forage_requested:
+		forage_requested = false
+		_forage_nearest()
 	attack_cooldown = maxf(0.0,attack_cooldown-delta)
 	encounter_elapsed += delta
 	if encounter_elapsed>=0.5:
@@ -160,7 +175,7 @@ func _spawn_stations() -> void:
 		station.add_child(body)
 		var collision := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(2.8,1.1,1.6) if id == "workbench" else Vector3(2.95,1.4,2.35)
+		shape.size = Vector3(2.8,1.1,1.6) if id == "workbench" else Vector3(2.95,1.4,2.35) if id == "forge" else Vector3(2.5,1.2,1.6)
 		collision.shape = shape
 		collision.position.y = shape.size.y*0.5
 		body.add_child(collision)
@@ -184,6 +199,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if is_instance_valid(menu) and menu.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_E:
+		if native_combat_ready():
+			forage_requested = true
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_F1,KEY_F2,KEY_F3,KEY_F6,KEY_F7]:
 		if not active or failed or saving or quitting or recovering_edit or not hop_state.is_empty():
@@ -211,7 +231,7 @@ func begin_craft(id: String) -> bool:
 	if not _near_rpg_station(recipe.station):
 		notice = "Move near the "+str(recipe.station)
 		return false
-	if RPG_RULES.craft_plan(id,ledger.state.counts,ledger.rpg_extra,true).is_empty():
+	if ledger.rpg_craft_plan(id).is_empty():
 		notice = "Missing materials, bag full or tool already owned"
 		return false
 	_cancel_mining()
@@ -238,7 +258,7 @@ func _tick_craft(delta: float) -> void:
 	var id: String = craft_job.id
 	rpg_stations[station_id].set_activity(0.0)
 	craft_job.clear()
-	if RPG_RULES.craft_plan(id,ledger.state.counts,ledger.rpg_extra,true).is_empty():
+	if ledger.rpg_craft_plan(id).is_empty():
 		notice = "Craft cancelled — materials or capacity changed"
 		_refresh_menu()
 		return
@@ -271,10 +291,10 @@ func equip_item(item: String) -> bool:
 func _gather_denial(id: int) -> String:
 	if CATALOG.is_ore(id):
 		return ""
-	return "" if RPG_RULES.CARRY.can_fit(ledger.rpg_inventory(),RPG_RULES.item_id(id),1) else "Bag full — spend or place materials"
+	return "" if ledger.rpg_can_fit(RPG_RULES.item_id(id),1) else "Bag full — spend or place materials"
 
 func _can_collect_resource(id: int,amount: int) -> bool:
-	return RPG_RULES.CARRY.can_fit(ledger.rpg_inventory(),RPG_RULES.item_id(id),amount)
+	return ledger.rpg_can_fit(RPG_RULES.item_id(id),amount)
 
 func _on_edit_committed(record: Dictionary,recovered: bool) -> void:
 	super._on_edit_committed(record,recovered)
@@ -355,6 +375,9 @@ func _movement_input() -> Vector2:
 		return Vector2.ZERO
 	return super._movement_input()
 
+func _movement_speed() -> float:
+	return 4.5*0.48 if bag_load()>bag_capacity() else 4.5
+
 func _horizontal_impulse(delta: float) -> Vector3:
 	if not is_instance_valid(actor):
 		return Vector3.ZERO
@@ -397,16 +420,16 @@ func near_station(id: String) -> bool:
 	return _near_rpg_station(id)
 
 func equipped_bag_id() -> String:
-	return ""
+	return ledger.rpg_bag()
 
 func equipped_bag_stars() -> int:
-	return 0
+	return ledger.rpg_bag_stars()
 
 func bag_load() -> float:
-	return RPG_RULES.CARRY.used(inventory)
+	return RPG_RULES.CARRY.used(inventory,equipped_bag_id(),equipped_bag_stars())
 
 func bag_capacity() -> float:
-	return RPG_RULES.CARRY.BASE_CAPACITY
+	return RPG_RULES.CARRY.capacity(equipped_bag_id(),equipped_bag_stars())
 
 func equipment_slot(id: String) -> String:
 	return str(RPG_RULES.TOOL_SLOTS.get(id,""))
@@ -433,7 +456,7 @@ func craft_block_reason(id: String) -> String:
 		return "Another action is in progress"
 	if not near_station(RPG_RULES.RECIPES[id].station):
 		return "Move to the correct station"
-	if RPG_RULES.craft_plan(id,ledger.state.counts,ledger.rpg_extra,true).is_empty():
+	if ledger.rpg_craft_plan(id).is_empty():
 		return "Missing materials or carry capacity"
 	return ""
 
@@ -580,4 +603,96 @@ func on_enemy_killed(_kind: String = "boar") -> void:
 		_fail("Combat reward journal failed: "+ledger.error)
 		return
 	notice = "Boar defeated — +12 XP, hide and coins"
+	_refresh_menu()
+
+# Plant identity is the original X/Z grid address, independent of later
+# terrain edits. Validate actual native grass/support before presentation.
+func _plant_root(site: Vector2i) -> Dictionary:
+	var info: Vector3i = settlement_profile.column(site.x,site.y)
+	if info.y!=CATALOG.GRASS:
+		return {}
+	var root := Vector3i(site.x,info.x,site.y)
+	if absf(player.global_position.y-root.y)>5.0 or not _root_available(root):
+		return {}
+	var support: Dictionary = terrain_query.sample_cell(root+Vector3i.DOWN)
+	if support.id!=CATALOG.GRASS or _gravity_obstructed(root) or prop_nodes.has(root):
+		return {}
+	return {"root":root,"kind":RPG_RULES.plant_kind(site)}
+
+func _update_plants() -> void:
+	for site in plants.keys():
+		var node: Node3D = plants[site]
+		if player.global_position.distance_to(node.global_position)>PLANT_RETAIN or ledger.rpg_harvested_plants.has(site) or _plant_root(site).is_empty():
+			node.queue_free()
+			plants.erase(site)
+	if player.global_position.y < -17.0:
+		return
+	var center := Vector2i(floori(player.global_position.x/4.0),floori(player.global_position.z/4.0))
+	var candidates: Array[Vector2i] = []
+	for z in range(-5,6):
+		for x in range(-5,6):
+			var site := (center+Vector2i(x,z))*4+Vector2i(2,2)
+			var at := Vector2(site)
+			if at.length()<7.0 or at.distance_to(Vector2(player.global_position.x,player.global_position.z))>PLANT_RADIUS or plants.has(site) or ledger.rpg_harvested_plants.has(site):
+				continue
+			candidates.append(site)
+	candidates.sort_custom(func(a:Vector2i,b:Vector2i)->bool: return Vector2(a).distance_squared_to(Vector2(player.global_position.x,player.global_position.z))<Vector2(b).distance_squared_to(Vector2(player.global_position.x,player.global_position.z)))
+	var spawned := 0
+	for site in candidates:
+		if plants.size()>=PLANT_LIMIT or spawned>=4:
+			break
+		var desc := _plant_root(site)
+		if desc.is_empty():
+			continue
+		var node := Node3D.new()
+		node.name = str(desc.kind).capitalize()+"Patch"
+		if desc.kind=="fiber":
+			var art: MeshInstance3D = PROPS.bush(false)
+			art.scale = Vector3.ONE*0.62
+			node.add_child(art)
+		else:
+			var mesh := BoxMesh.new()
+			mesh.size = Vector3(0.12,0.95,0.12)
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color("#a6b367")
+			for i in range(5):
+				var blade := MeshInstance3D.new()
+				blade.mesh = mesh
+				blade.material_override = mat
+				blade.position = Vector3((i-2)*0.14,0.48,sin(i*2.3)*0.22)
+				blade.rotation.z = (i-2)*0.09
+				node.add_child(blade)
+		add_child(node)
+		node.global_position = Vector3(desc.root)+Vector3(0.5,0,0.5)
+		plants[site] = node
+		spawned += 1
+
+func _forage_nearest() -> void:
+	if not native_combat_ready() or (is_instance_valid(menu) and menu.visible):
+		return
+	var chosen := Vector2i.ZERO
+	var distance := 2.8
+	var found := false
+	for site in plants:
+		var node: Node3D = plants[site]
+		var at := node.global_position+Vector3.UP*0.45
+		var d := player.global_position.distance_to(at)
+		if d<distance and not _plant_root(site).is_empty() and native_melee_clear(player.global_position,at,player.get_rid()):
+			chosen = site
+			distance = d
+			found = true
+	if not found:
+		notice = "No reachable fibre or reeds"
+		return
+	var item := RPG_RULES.plant_kind(chosen)
+	if not ledger.rpg_can_fit(item,RPG_RULES.plant_amount()) or int(inventory.get(item,0))+RPG_RULES.plant_amount()>LEDGER.STACK_LIMIT:
+		notice = "Bag full — plant remains available"
+		return
+	if not ledger.begin_rpg_plant(chosen) or not ledger.finish():
+		_fail("Plant journal failed: "+ledger.error)
+		return
+	plants[chosen].queue_free()
+	plants.erase(chosen)
+	actor.gather_swing("fiber")
+	notice = "+%d %s" % [RPG_RULES.plant_amount(),item.capitalize()]
 	_refresh_menu()
