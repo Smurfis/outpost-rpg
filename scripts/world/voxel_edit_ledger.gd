@@ -25,6 +25,7 @@ var rpg_best_rolls := {}
 var rpg_last_roll := {}
 var rpg_last_improved := false
 var rpg_xp := 0
+var rpg_weapon_mastery := {}
 var rpg_kills := 0
 var rpg_defeated_city := {}
 var rpg_completed_recipes := {}
@@ -113,6 +114,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	rpg_last_improved = false
 	rpg_equipment = {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
 	rpg_xp = 0
+	rpg_weapon_mastery.clear()
 	rpg_kills = 0
 	rpg_defeated_city.clear()
 	rpg_completed_recipes.clear()
@@ -200,6 +202,10 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind","edit") == "rpg_mastery":
+		var weapon = record.get("weapon")
+		var amount = record.get("amount")
+		return before==0 and after==0 and weapon is String and weapon in ["training_blade","spear","iron_blade"] and weapon==rpg_equipment.weapon and typeof(amount)==TYPE_INT and amount in [12,18] and _counts(record)==_counts(previous)
 	if record.get("kind", "edit") == "rpg_craft":
 		if before != 0 or after != 0 or typeof(record.get("recipe")) != TYPE_STRING:
 			return false
@@ -386,6 +392,11 @@ func rpg_inventory() -> Dictionary:
 
 func _track_rpg(record: Dictionary) -> void:
 	var kind: String = record.get("kind","edit")
+	if kind == "rpg_mastery":
+		rpg_weapon_mastery[record.weapon] = mini(540,int(rpg_weapon_mastery.get(record.weapon,0))+int(record.amount))
+		if record.amount==18:
+			rpg_xp += 3
+		return
 	if kind == "rpg_craft":
 		rpg_completed_recipes[record.recipe] = true
 		rpg_extra = record.extra.duplicate()
@@ -634,6 +645,15 @@ func begin_rpg_plant(site: Vector2i) -> bool:
 	if plan.is_empty():
 		return false
 	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_plant","cell":Vector3i(site.x,0,site.y),"before":0,"after":0,"counts":_counts(state),"extra":plan.extra}
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return false
+	pending = record
+	return true
+
+func begin_rpg_mastery(weapon: String,amount: int) -> bool:
+	if not pending.is_empty():
+		return false
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_mastery","cell":Vector3i.ZERO,"before":0,"after":0,"weapon":weapon,"amount":amount,"counts":_counts(state)}
 	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
 		return false
 	pending = record
