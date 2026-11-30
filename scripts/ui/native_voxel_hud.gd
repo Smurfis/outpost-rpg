@@ -4,6 +4,8 @@ extends "res://scripts/hud.gd"
 ## until those controllers have a native terrain adapter.
 const EXPLORATION_MINIMAP = preload("res://scripts/ui/native_exploration_minimap.gd")
 const DIORAMA_MAP = preload("res://scripts/ui/native_diorama_world_map.gd")
+const QUEST_DIALOGUE = preload("res://scripts/ui/native_quest_dialogue.gd")
+var quest_dialogue: Control
 var exploration_minimap: Control
 var expanded_map: Control
 var carry_text: Label
@@ -110,6 +112,10 @@ func _ready() -> void:
 	expanded_map.setup(game)
 	root.add_child(expanded_map)
 	expanded_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	quest_dialogue=QUEST_DIALOGUE.new()
+	quest_dialogue.setup(game)
+	root.add_child(quest_dialogue)
+	quest_dialogue.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func render_native() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.actor):
@@ -125,7 +131,7 @@ func render_native() -> void:
 	xp_level_label.text="%d / %d XP" % [levels.current,levels.required]
 	carry_text.text="BAG %.1f / %.1f" % [game.bag_load(),game.bag_capacity()]
 	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
-	quest.text="OBJECTIVE\n"+game.ledger.starter_objective()
+	quest.text="OBJECTIVE\n"+game.ledger.starter_quest_text()
 	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
 	_update_enemy_target_frame()
 	for i in range(3):
@@ -191,7 +197,7 @@ func toggle_diorama() -> void:
 	if map_open():
 		expanded_map.close_map()
 		return
-	if not game.native_combat_ready():
+	if not game.native_combat_ready() or dialogue_open():
 		return
 	if is_instance_valid(game.menu) and game.menu.visible:
 		game.menu.close_page()
@@ -204,5 +210,17 @@ func toggle_diorama() -> void:
 	expanded_map.open_map()
 
 func _request_heal(slot: String) -> void:
-	if not map_open():
+	if not map_open() and not dialogue_open():
 		game.quick_requested=slot
+
+func dialogue_open() -> bool:
+	return is_instance_valid(quest_dialogue) and quest_dialogue.visible
+
+func open_quest_dialogue() -> void:
+	game._cancel_mining()
+	game.quick_requested=""
+	game.skill_requested=-1
+	game.forage_requested=false
+	game.grave_requested=false
+	move_vector=Vector2.ZERO
+	quest_dialogue.open_dialogue()
