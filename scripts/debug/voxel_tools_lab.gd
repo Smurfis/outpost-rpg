@@ -206,20 +206,19 @@ func _physics_process(delta: float) -> void:
 		return
 	if saving:
 		return
-	var horizontal := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	var horizontal := _movement_input()
 	var right := camera.global_basis.x
 	var forward := camera.global_basis.z
 	right.y = 0
 	forward.y = 0
 	var direction := (right.normalized() * horizontal.x + forward.normalized() * horizontal.y).limit_length()
-	var next := player.global_position + direction * 4.5 * delta
+	var velocity_xz := direction * 4.5 + _horizontal_impulse(delta)
+	var next := player.global_position + velocity_xz * delta
 	# Never advance into unmeshed space. Viewer follows physical player, not camera.
 	if not terrain.is_area_meshed(AABB(next - Vector3(1, 2, 1), Vector3(2, 4, 2))) or not _allow_horizontal_motion(next):
-		direction = Vector3.ZERO
-	player.velocity.x = direction.x * 4.5
-	player.velocity.z = direction.z * 4.5
+		velocity_xz = Vector3.ZERO
+	player.velocity.x = velocity_xz.x
+	player.velocity.z = velocity_xz.z
 	if not player.is_on_floor():
 		player.velocity.y -= 18.0 * delta
 	elif player.velocity.y < 0.0:
@@ -373,3 +372,11 @@ func _fail(message: String) -> void:
 	push_error(message)
 	if not test_mode.is_empty() or DisplayServer.get_name() == "headless":
 		get_tree().quit(1)
+
+func _movement_input() -> Vector2:
+	return Vector2(
+		float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+
+func _horizontal_impulse(_delta: float) -> Vector3:
+	return Vector3.ZERO
