@@ -12,6 +12,7 @@ const STARTING_NEW_BLOCKS := 8
 var gravity_candidates: Dictionary = {}
 # Outstanding ore drops are reconstructed from immutable committed records.
 var ore_drops: Dictionary = {}
+var harvested_props := {}
 var directory := ""
 var state: Dictionary = {}
 var pending: Dictionary = {}
@@ -85,6 +86,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	pending = {}
 	gravity_candidates.clear()
 	ore_drops.clear()
+	harvested_props.clear()
 	error = ""
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return _fail("Cannot create journal directory")
@@ -179,6 +181,8 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 			return false
 		expected[before] += amount
 		return _counts(record) == expected
+	if record.get("kind", "edit") == "prop_fell":
+		return before == CATALOG.LOG and after == CATALOG.LOG and not harvested_props.has(cell) and _counts(record) == _counts(previous)
 	if record.get("kind", "edit") == "tree_fell":
 		if before != CATALOG.LOG or after != CATALOG.AIR or not record.get("cells") is Array:
 			return false
@@ -217,7 +221,7 @@ func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
 func _track_gravity(record: Dictionary) -> void:
-	if record.get("kind", "") == "collect":
+	if record.get("kind", "") in ["collect", "prop_fell"]:
 		return
 	var cell: Vector3i = record.cell
 	if record.get("kind", "") == "tree_fell":
@@ -260,6 +264,9 @@ func _track_drops(record: Dictionary) -> void:
 	match record.get("kind", ""):
 		"ore_drop":
 			ore_drops[int(record.seq)] = {"cell": record.cell, "id": record.before}
+		"prop_fell":
+			harvested_props[record.cell] = true
+			ore_drops[tree_drop_key(int(record.seq),0)] = {"cell":record.cell,"id":CATALOG.WOOD,"amount":4}
 		"tree_fell":
 			var wood := 0
 			var leaves := 0
@@ -286,6 +293,18 @@ func begin_tree_fell(cut: Vector3i, cells: Array) -> bool:
 	if not _valid_transition(state, record):
 		return _fail("Invalid tree felling intent")
 	if not _write_new("pending.bin", record):
+		return false
+	pending = record
+	return true
+
+func begin_prop_fell(root: Vector3i) -> bool:
+	if not pending.is_empty():
+		return _fail("Previous edit is still saving")
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"prop_fell",
+		"cell":root,"before":CATALOG.LOG,"after":CATALOG.LOG,"counts":_counts(state)}
+	if not _valid_transition(state,record):
+		return _fail("Invalid or already harvested prop")
+	if not _write_new("pending.bin",record):
 		return false
 	pending = record
 	return true
