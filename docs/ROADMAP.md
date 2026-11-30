@@ -192,3 +192,11 @@ See [evaluation instructions](VOXEL_TOOLS_EVALUATION.md). Do not replace the pro
 - [ ] Android native library export and on-device controls/performance.
 
 See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep Alpha/main/stable unchanged.
+
+### Contextual editing and terrain adapter increment
+- [x] Implement LMB timed mining and RMB block placement without build-mode switching; selected block returns to main hand.
+- [x] Implement Smart Tool policy with existing equipment slot IDs, ownership check, demo tool power, held tool/block artwork and mining animation.
+- [x] Centralize existing block IDs and hardness; add loaded-cell/stratum query adapter and focused regression scripts. Live mining uses the loaded-cell adapter.
+- [ ] Execute focused tests and live dual-renderer checks; verify persistence.
+- [ ] Wire real inventory, equipment and reward/debit transaction; replace legacy surface query consumers incrementally, then real player/camp.
+- [ ] Sand gravity and slope shapes, cave/tree/city generation and Android remain unimplemented.
