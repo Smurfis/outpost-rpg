@@ -3,6 +3,16 @@ var fixture_slot := ""
 var fixture_phase := 0
 var fixture_elapsed := 0.0
 
+class SkillDummy extends CharacterBody3D:
+	var alive := true
+	var hp := 1000.0
+	var max_hp := 1000.0
+	var map_label := "Training dummy"
+	var hit_count := 0
+	func receive_damage(amount: float) -> void:
+		hp -= amount
+		hit_count += 1
+
 func _database_filename() -> String:
 	return "rpg_native_"+fixture_slot+".sqlite"
 
@@ -98,6 +108,52 @@ func _physics_process(delta: float) -> void:
 					fixture_phase=5
 					return
 		5:
+			if not _exercise_native_abilities():
+				push_error("VOXEL RPG NATIVE ABILITIES TEST FAILED: "+notice)
+				get_tree().quit(1)
+				return
+			print("VOXEL RPG NATIVE ABILITIES PASS")
 			print("VOXEL RPG NATIVE FORAGE PASS")
 			print("VOXEL RPG NATIVE TEST PASS")
 			get_tree().quit(0)
+
+func _exercise_native_abilities() -> bool:
+	var dummy := SkillDummy.new()
+	add_child(dummy)
+	dummy.add_to_group("enemies")
+	var found := false
+	for offset in [Vector3.RIGHT,Vector3.LEFT,Vector3.FORWARD,Vector3.BACK]:
+		dummy.global_position=player.global_position+offset*1.3-Vector3.UP*0.3
+		if _target_reachable(dummy):
+			found=true
+			break
+	if not found:
+		return false
+	var ok := unlocked_skill_slots()==1 and not _use_native_skill(1)
+	combat_target=dummy
+	var initial := dummy.hp
+	ok = ok and _use_native_skill(0) and dummy.hp<initial
+	ok = ok and is_equal_approx(mana,29.0) and skill_cooldowns.power_strike==7.0
+	ok = ok and not _use_native_skill(0) and is_equal_approx(mana,29.0)
+	attack_cooldown=0.0
+	# Seed the real mastery journal through its normal hit receipt path.
+	for i in range(19):
+		ok = ok and _record_mastery(12)
+	ok = ok and unlocked_skill_slots()==3
+	ok = ok and _use_native_skill(1) and is_equal_approx(mana,20.0)
+	ok = ok and float(dummy.get_meta("native_armor_break_until",0.0))>combat_clock
+	var before := dummy.hp
+	_damage_enemy(dummy,10.0)
+	ok = ok and is_equal_approx(before-dummy.hp,12.5)
+	attack_cooldown=0.0
+	var hits := dummy.hit_count
+	ok = ok and _use_native_skill(2) and is_equal_approx(mana,8.0)
+	_tick_skills(0.3)
+	_tick_skills(0.3)
+	ok = ok and dummy.hit_count==hits+3 and whirlwind_ticks==0
+	hud.render_native()
+	ok = ok and is_equal_approx(hud.mana_bar.value,mana) and hud.quick_buttons["skill_3"].disabled
+	var reopened := LEDGER.new()
+	ok = ok and reopened.open(_journal_folder(),false) and int(reopened.rpg_weapon_mastery.training_blade)==282
+	dummy.queue_free()
+	return ok
