@@ -8,6 +8,15 @@ const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 const DEMO_TOOL_POWERS := {"pickaxe": 2.0, "axe": 2.0}
 const QUERY = preload("res://scripts/world/voxel_terrain_query.gd")
 const LEDGER = preload("res://scripts/world/voxel_edit_ledger.gd")
+const PROPS = preload("res://scripts/voxel/voxel_props.gd")
+# Fixed independent anchors, not an order-dependent search across chunks.
+const CAMP_SITES := [
+	{"id": "tent", "origin": Vector2i(-9, 4), "size": Vector2i(4, 4), "clearance": 2},
+	{"id": "crate_a", "origin": Vector2i(5, 4), "size": Vector2i(2, 2), "clearance": 1},
+	{"id": "crate_b", "origin": Vector2i(-5, -6), "size": Vector2i(2, 2), "clearance": 1}]
+var camp_resolved := {}
+var camp_protected: Array[AABB] = []
+var camp_elapsed := 0.0
 var ledger = LEDGER.new()
 var recovering_edit := false
 var recovery_elapsed := 0.0
@@ -241,6 +250,7 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not active or failed or saving or quitting or not test_mode.is_empty():
 		return
+	_update_camp(delta)
 	_animate_adventurer(delta)
 	if not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not get_window().has_focus():
 		if mining_armed or not held_tool.is_empty() or held_visual_key == "hand":
@@ -283,6 +293,10 @@ func _mine(delta: float) -> void:
 		_show_held("")
 		notice = "Block cannot be mined"
 		return
+	if _camp_occupies(cell):
+		mining.reset()
+		notice = "Camp foundation protected"
+		return
 	var denial: String = ledger.rejection(id, AIR)
 	if not denial.is_empty():
 		mining.reset()
@@ -307,6 +321,8 @@ func _mine(delta: float) -> void:
 
 
 func _placement_error(cell: Vector3i, id: int) -> String:
+	if _camp_occupies(cell):
+		return "Camp footprint protected"
 	var reason := super._placement_error(cell, id)
 	if not reason.is_empty():
 		return reason
@@ -321,6 +337,9 @@ func _place(cell: Vector3i, id: int) -> bool:
 
 func _edit(cell: Vector3i, before: int, after: int) -> bool:
 	if saving or quitting or failed or recovering_edit or not active:
+		return false
+	if _camp_occupies(cell):
+		notice = "Camp footprint protected"
 		return false
 	if not _editable(cell) or not _in_reach(cell) or tool.get_voxel(cell) != before:
 		notice = "Edit target changed or unloaded"
@@ -369,3 +388,50 @@ func _notification(what: int) -> void:
 		get_tree().quit(1)
 		return
 	super._notification(what)
+
+func _camp_occupies(cell: Vector3i) -> bool:
+	var box := AABB(Vector3(cell), Vector3.ONE)
+	for reserved in camp_protected:
+		if reserved.intersects(box):
+			return true
+	return false
+
+func _update_camp(delta: float) -> void:
+	if camp_resolved.size() >= CAMP_SITES.size():
+		return
+	camp_elapsed += delta
+	if camp_elapsed < 0.2:
+		return
+	camp_elapsed = 0.0
+	# At most one footprint query per interval; unloaded cells defer placement.
+	for site in CAMP_SITES:
+		var id: String = site.id
+		if camp_resolved.has(id):
+			continue
+		var result: Dictionary = terrain_query.sample_footprint(site.origin, site.size, 12, -12, site.clearance)
+		if result.status == "unloaded":
+			return
+		if result.status != "ground":
+			camp_resolved[id] = result.status
+			print("VOXEL CAMP: skipped %s (%s)" % [id, result.status])
+			return
+		var reserved: AABB = result.protected
+		var body := AABB(player.global_position - Vector3(0.36, 0.76, 0.36), Vector3(0.72, 1.52, 0.72))
+		if reserved.intersects(body):
+			return
+		var prop := StaticBody3D.new()
+		prop.name = "Camp_" + id
+		add_child(prop)
+		prop.position = result.center
+		var visual: MeshInstance3D = PROPS.tent() if id == "tent" else PROPS.crate()
+		prop.add_child(visual)
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(3.9, 1.93, 3.3) if id == "tent" else Vector3(1.04, 0.98, 1.04)
+		collision.shape = shape
+		collision.position.y = shape.size.y * 0.5
+		prop.add_child(collision)
+		camp_protected.append(reserved)
+		camp_resolved[id] = "placed"
+		print("VOXEL CAMP: placed %s at %s" % [id, prop.position])
+		return
