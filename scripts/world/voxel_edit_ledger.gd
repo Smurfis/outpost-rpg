@@ -417,6 +417,16 @@ func rpg_inventory() -> Dictionary:
 
 func _track_rpg(record: Dictionary) -> void:
 	var kind: String = record.get("kind","edit")
+	if kind in ["edit","fall","ore_drop","tree_fell"]:
+		var changed: Array[Vector3i]=[record.cell]
+		if kind=="fall":
+			changed.append(record.destination)
+		if kind=="tree_fell":
+			for entry in record.cells:
+				changed.append(entry.cell)
+		for cell in changed:
+			for y in range(3):
+				rpg_explored.erase(cell-Vector3i.UP*y)
 	if kind == "rpg_map":
 		for tile in record.changes:
 			if record.changes[tile]==0:
