@@ -43,10 +43,21 @@ func material_at(x: int, y: int, z: int) -> int:
 ## The generator contract uses max-exclusive local buffer coordinates.
 func fill_block(buffer, origin: Vector3i) -> void:
 	var size: Vector3i = buffer.get_size()
+	_fill_natural_columns(buffer,origin,size,_column_prepass(origin,size))
+
+func _column_prepass(origin: Vector3i,size: Vector3i) -> PackedVector3Array:
+	var columns := PackedVector3Array()
+	columns.resize(size.x*size.z)
+	for z in range(size.z):
+		for x in range(size.x):
+			columns[x+z*size.x]=Vector3(column(origin.x+x,origin.z+z))
+	return columns
+
+func _fill_natural_columns(buffer,origin: Vector3i,size: Vector3i,columns: PackedVector3Array) -> void:
 	buffer.fill(CATALOG.AIR, 0)
 	for z in range(size.z):
 		for x in range(size.x):
-			var info := column(origin.x + x, origin.z + z)
+			var info := Vector3i(columns[x+z*size.x])
 			_fill_column(buffer, x, z, 0, clampi(info.x - 4 - origin.y, 0, size.y), CATALOG.STONE)
 			_fill_column(buffer, x, z, clampi(info.x - 4 - origin.y, 0, size.y), clampi(info.x - 1 - origin.y, 0, size.y), info.z)
 			_fill_column(buffer, x, z, clampi(info.x - 1 - origin.y, 0, size.y), clampi(info.x - origin.y, 0, size.y), info.y)
