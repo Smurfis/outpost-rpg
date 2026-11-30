@@ -170,3 +170,13 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 
 - Radeon hardware verified both renderer graphics fixtures and seven live-city benchmark phases. The deeper encounter still spikes on both backends. Fixed the creature regression that stalled broad smoke CI. Next compare settled independent workloads and native versus fallback publication before changing defaults.
 `n- Radeon gateway quality runs passed on Vulkan and OpenGL. Short sequential measurements showed substantial drift; native comparison and continuous underground traversal remain open.
+
+
+## Voxel Tools sandbox evaluation (separate branch)
+- [x] Fork and pin native voxel source submodule.
+- [x] Add isolated editable terrain lab implementation and persistence test procedure (unverified at runtime).
+- [ ] Install official v1.7x runtime; verify parse, actual collision, edits, save/restart on Windows GL and Vulkan.
+- [ ] Benchmark stock meshing and publication against Outpost greedy native path before porting optimisations.
+- [ ] Add natural caves, voxel and prop trees, structural destruction, mobile contextual building, existing player and city integration after the foundation passes.
+- [ ] Android device/export tests and large-world precision assessment.
+See [evaluation instructions](VOXEL_TOOLS_EVALUATION.md). Do not replace the production terrain or modify Alpha/main/stable from this experiment.
