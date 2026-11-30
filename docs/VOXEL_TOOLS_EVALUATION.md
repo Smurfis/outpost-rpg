@@ -503,3 +503,50 @@ renderers. Tests authored but not executed here. No runtime/forced-crash or
 performance claim. Future work: independent prop trees, better trunk/branch
 physics and bundle landing placement, larger structures, underground camera,
 RPG integration, meshing and Android.
+
+## Mixed vegetation and surface settlement checkpoint
+
+New optional scene:
+    & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_settlement_voxel_playtest.tscn
+
+Uses outpost_settlement_seed64012_v1.sqlite and inventory_settlement_v1.
+Previous forest/cave/natural worlds are retained. The new profile inherits
+caves, veins and voxel forests, but allocates some eligible tree regions to
+independent prop trees instead. A region cannot generate both tree types.
+Prop trees reuse existing Outpost oak/pine foliage meshes with simplified
+trunk collision. Only loaded supported roots spawn, with a 28-unit spawn
+radius, 34-unit retention radius, four candidate checks per 0.2 seconds
+and a 24-prop cap. A removed support or occupied trunk hides the prop;
+there is no permanent harvest record until chopping completes. Canopy
+collision is visual-only. Hold LMB on the trunk to chop using Smart Tool;
+progress is retained for 12 active seconds. The prop disappears when its
+harvest journal commits, releasing four wood via the existing pickup
+system. Harvested roots never respawn in this save, including after
+restart. Prop trees do not yet use the whole-voxel-tree toppling animation
+or have crack meshes; the HUD shows chopping progress. Placement in the
+live trunk footprint is blocked. Root-support removal is not harvesting.
+
+Surface sites are selected from deterministic 96-cell planning regions
+with sampled terrain suitability and vegetation exclusion. A showcase
+candidate is centered near X=-30, Z=24, subject to suitability checks.
+The initial site contains a 21x21 stone courtyard/foundation, tower,
+doorway, window openings, interior wooden treads and crenellated deck.
+Generation clips the world-space descriptor into each requested block,
+including vertical and horizontal chunk boundaries. Every placed voxel
+is editable and persists using the normal native stream. Foundations
+may replace shallow caves/ore; preserving underground sites and detailed
+terrain fitting is future work. This is a simple authored procedural
+template, not a WFC city or full RPG settlement. Tower traversal and
+doorway accessibility remain unverified.
+
+Focused regressions:
+    & $godot --headless --path . --script res://tests/voxel_settlement_profile_test.gd
+    & $godot --headless --path . --script res://tests/voxel_prop_harvest_test.gd
+
+Expected VOXEL SETTLEMENT PROFILE TEST PASS, VOXEL PROP HARVEST TEST PASS.
+Verify actual prop visuals, ray picking, collision, root removal,
+harvest/restart/collection, both vegetation types, structure seam
+consistency, tower access and renderer performance. Tests authored,
+not executed in chat. Next: integrate existing Outpost RPG interactions,
+larger site/city layouts and camera visibility; then renderer/native
+optimisation and Android device tests. No release branch changes.
