@@ -2,6 +2,7 @@ extends "res://scripts/debug/outpost_rpg_voxel_playtest.gd"
 ## Native WFC/BSP city. Legacy city plan is translated into the generator,
 ## not instantiated as a competing mesh/collision world.
 const CITY_POPULATION = preload("res://scripts/world/goblin_city_combat_population.gd")
+const ROUTE_BUDGET = preload("res://scripts/debug/native_city_route_budget.gd")
 const CITY_NAVIGATION = preload("res://scripts/world/voxel_native_city_navigation.gd")
 const CITY_PLAN = preload("res://scripts/world/voxel_native_city_plan.gd")
 const CITY_GENERATOR := """extends VoxelGeneratorScript
@@ -46,6 +47,8 @@ var city_label: Label
 var city_sample_clock := 0.0
 var city_population
 var city_navigation
+var city_route_budget:=ROUTE_BUDGET.new()
+var city_perf_clock:=0.0
 var city_actor_state := {}
 var city_registered := {}
 
@@ -170,10 +173,12 @@ func _city_admit(body: CharacterBody3D,motion: Vector3) -> bool:
 	var radius := dimensions.x+0.4
 	return terrain.is_area_meshed(AABB(at-Vector3(radius,1.1,radius),Vector3(radius*2,dimensions.y+2.2,radius*2)))
 
-func _city_route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
+func _city_route(body: CharacterBody3D,goal: Vector3) -> Variant:
 	var empty: Array[Vector3i] = []
 	if not _city_admit(body,Vector3.ZERO):
 		return empty
+	if not city_route_budget.request(Engine.get_physics_frames()):
+		return null # Deferred, not unreachable. Actor retains its existing route.
 	var from := Vector3i(body.global_position.floor())
 	var to := Vector3i(goal.floor())
 	# The native player capsule is centered, unlike goblin feet origins.
@@ -182,7 +187,10 @@ func _city_route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
 	for dy in [0,-1,1]:
 		var candidate: Vector3i = to+Vector3i.UP*dy
 		if city_navigation.walkable(candidate):
-			return city_navigation.route(from,candidate)
+			var start_us:=Time.get_ticks_usec()
+			var path: Array[Vector3i]=city_navigation.route(from,candidate)
+			city_route_budget.record(Time.get_ticks_usec()-start_us,city_navigation.last_visits,city_navigation.last_samples,city_navigation.last_cache_hits)
+			return path
 	return empty
 
 func _city_segment_ready(from: Vector3,to: Vector3) -> bool:
@@ -211,3 +219,12 @@ func _city_death(id: String) -> void:
 	city_actor_state.erase(id)
 	notice = "Goblin defeated — +12 XP, hide and coins"
 	_refresh_menu()
+
+func _tick_perf(delta: float) -> void:
+	super._tick_perf(delta)
+	if not perf_enabled or not is_instance_valid(city_population):
+		return
+	city_perf_clock+=delta
+	if city_perf_clock>=2.0:
+		city_perf_clock=0.0
+		print("NATIVE CITY AI ",city_route_budget.take_stats()," actors=",city_population.actors.size()," shots=",city_population.projectiles.get_child_count())
