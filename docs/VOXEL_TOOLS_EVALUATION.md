@@ -239,3 +239,29 @@ Next: run the native and focused regressions; compare save latency and frame
 times; integrate actual inventory/tool/XP and interactive camp systems; then
 add sand support/settling, shape-aware ramps, caves, trees and cities. Research
 ideas in VOXEL_ENGINE_RESEARCH_NOTES.md remain benchmark candidates.
+
+## Bridge and underfoot construction checkpoint
+
+RMB on a supported block face still places normally. While standing on a native
+voxel, aiming over a neighboring empty top-edge cell can extend a bridge at the
+same height. The preview and click share the same target resolver. Hold Shift
+while walking to restrict movement to loaded same-height solid support (edge
+guard, not a crouch animation). RMB targeting the top of the standing block
+requests a hop build. Ctrl+RMB is an explicit underfoot shortcut regardless of
+mouse position. Both require a valid supported cube and available inventory.
+The hop checks swept capsule headroom, rises physically before writing the
+voxel, commits through the existing terrain/inventory ledger, then waits for
+the new collider before releasing the capsule. Existing Outpost step dust
+is emitted at the new block top. No teleport-through-ceiling or free blocks.
+The previous double-Space experimental placement remains available.
+
+Run:
+    & $godot --headless --path . --script res://tests/voxel_build_target_test.gd
+
+Then manually test both renderers: bridge over a gap, cardinal edges and
+negative coordinates, Shift edge guard, stacked hops, blocked overhead,
+empty stacks, camp protection, save/reopen and late collider publication.
+The pure targeting test covers grid math; actual physics, save latency, input
+feel and dust visuals are not verified in the chat environment. The cube-only
+support model will need extension for future slabs and slopes. No save schema
+change; continue with the v2 world. No automatic terrain migration.
