@@ -1,13 +1,14 @@
 extends RefCounted
 ## Local command completion only: never executes or grants permissions.
 const COMMANDS=preload("res://scripts/debug/gm_commands.gd")
-const NAMES=[".cam",".camera",".city",".cyclops",".clear",".bench",".despawn",".floors",".give",".heal",".help",".home",".island",".map",".mine",".mountain",".perf",".pos",".renderer",".spawn",".speed",".time",".tp",".visibility",".where"]
+const NAMES=[".cam",".camera",".city",".cyclops",".clear",".bench",".despawn",".floors",".give",".heal",".help",".home",".island",".map",".mine",".mountain",".perf",".pos",".renderer",".render",".spawn",".speed",".time",".tp",".visibility",".where"]
 const CAMERA_ACTIONS=["lock","unlock","toggle","status","true","false"]
 
 static func options(command: String,args: PackedStringArray,game: Node) -> Array:
 	if args.is_empty():
 		match command:
 			".cam", ".camera": return CAMERA_ACTIONS+["zoom","rotation"]
+			".render": return ["status","scale","shadows"]
 			".bench": return ["start","report","stop"]
 			".mine": return ["status","report","ready","renew"]
 			".map": return ["islands"]
@@ -21,6 +22,8 @@ static func options(command: String,args: PackedStringArray,game: Node) -> Array
 				return items
 	elif args.size()==1:
 		if command in [".cam",".camera"] and args[0] in ["zoom","rotation"]: return CAMERA_ACTIONS
+		if command==".render" and args[0]=="scale": return ["100","85","75","67","50"]
+		if command==".render" and args[0]=="shadows": return ["default","4096","2048","1024"]
 		if command==".map" and args[0]=="islands": return ["true","false"]
 		if command==".give" and is_instance_valid(game) and game.inventory.has(args[0]): return ["1","5","10","20","50","99"]
 	return []

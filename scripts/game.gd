@@ -60,6 +60,7 @@ var swap_context_and_orbit: bool = false
 var hero
 var hud
 var camera: Camera3D
+const QUALITY_BUDGET=preload("res://scripts/world/renderer_quality_budget.gd")
 const CAMERA_BUDGET=preload("res://scripts/world/renderer_camera_budget.gd")
 var camera_rotation_locked:=OS.get_environment("OUTPOST_GAMEPLAY_CAMERA")=="1"
 var camera_zoom_locked:=OS.get_environment("OUTPOST_GAMEPLAY_CAMERA")=="1"
@@ -144,6 +145,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	QUALITY_BUDGET.configure(get_viewport())
 	_register_keys()
 	inventory.merge({"shrimp": 0, "cooked_shrimp": 0, "shrimp_net": 0})
 	equipment["tool_fishing"] = ""

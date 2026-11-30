@@ -10,6 +10,7 @@ on:
       - 'scripts/world/expansion_voxel_world.gd'
       - 'scripts/world/renderer_camera_budget.gd'
       - 'scripts/world/renderer_camera_lod.gd'
+      - 'scripts/world/renderer_quality_budget.gd'
       - 'scripts/world/renderer_floor_policy.gd'
       - 'scripts/world/voxel_block_gradient.gdshader'
       - 'scripts/debug/renderer_floor_audit.gd'
@@ -61,7 +62,7 @@ jobs:
             phases=2
             if [ "$policy" = async ]; then
               export OUTPOST_ASYNC_LOD=1 OUTPOST_GATEWAY_QUALITY_ABLATION=1
-              phases=8
+              phases=11
             fi
             mkdir -p "$OUTPOST_BENCH_OUTPUT"
             timeout 300 xvfb-run -a "$engine" --path . --resolution 800x600 --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://tests/renderer_live_city.gd 2>&1 | tee "$OUTPOST_BENCH_OUTPUT/game.log"

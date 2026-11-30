@@ -2,6 +2,7 @@ extends RefCounted
 ## Local developer console, disabled by default. This is not multiplayer authorization.
 const MAX_TELEPORT: float = 380.0
 const MAX_GIVE: int = 99
+const QUALITY_BUDGET=preload("res://scripts/world/renderer_quality_budget.gd")
 const FLOOR_AUDIT=preload("res://scripts/debug/renderer_floor_audit.gd")
 const SECTION_GRAPH = preload("res://scripts/world/renderer_section_graph.gd")
 const FRAME_SAMPLER = preload("res://scripts/debug/renderer_frame_sampler.gd")
@@ -19,7 +20,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .renderer  .camera/.cam [zoom|rotation] lock|unlock|toggle|status  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .render scale|shadows|status  .camera/.cam [zoom|rotation] lock|unlock|toggle|status  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -41,11 +42,14 @@ static func execute(game: Node, raw: String) -> String:
 			return "Floor audit (mesh tops, not physics ray): "+str(audit.counts)+" | details in console"
 		".visibility":
 			return _visibility_report(game)
+		".render":
+			return _render_command(game,words)
 		".renderer":
 			return RENDERER_PROBE.describe()
 		".perf":
 			var report: String="FPS %d | process %.2fms | physics %.2fms | draw calls %d" % [Engine.get_frames_per_second(),Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
 			report += " | " + RENDERER_PROBE.frame_summary()
+			report+=" | "+QUALITY_BUDGET.status(game.get_viewport())
 			if is_instance_valid(game.camera): report+=" | camera %.1f / far %.1f / rotation lock %s / zoom lock %s" % [game.camera.size,game.camera.far,game.camera_rotation_locked,game.camera_zoom_locked]
 			if is_instance_valid(game.day_night) and is_instance_valid(game.day_night.sunlight): report+=" | sun shadow %s mode %d" % [game.day_night.sunlight.shadow_enabled,game.day_night.sunlight.directional_shadow_mode]
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
@@ -343,3 +347,18 @@ static func _camera_command(game: Node,words: PackedStringArray) -> String:
 		if target in ["both","rotation"]: game.set_camera_rotation_lock(lock)
 		if target in ["both","zoom"]: game.set_camera_zoom_lock(lock)
 	return "Camera rotation %s | zoom %s | size %.1f | far %.1f" % ["locked" if game.camera_rotation_locked else "unlocked","locked" if game.camera_zoom_locked else "unlocked",game.camera.size,game.camera.far]
+
+static func _render_command(game: Node,words: PackedStringArray) -> String:
+	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows 1024|2048|4096|default | status"
+	var vp:=game.get_viewport()
+	if words.size()==1 or (words.size()==2 and words[1]=="status"): return QUALITY_BUDGET.status(vp)
+	if words.size()!=3: return usage
+	match words[1]:
+		"scale":
+			if not words[2].is_valid_int() or not QUALITY_BUDGET.set_scale(vp,words[2].to_int()): return usage
+		"shadows":
+			if words[2]=="default":
+				if not QUALITY_BUDGET.set_atlas(vp,0): return "Shadow atlas unavailable."
+			elif not words[2].is_valid_int() or words[2].to_int()==0 or not QUALITY_BUDGET.set_atlas(vp,words[2].to_int()): return usage
+		_: return usage
+	return QUALITY_BUDGET.status(vp)

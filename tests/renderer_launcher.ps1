@@ -44,4 +44,7 @@ if (-not $camera.gameplay_camera -or -not $camera.compact_shadows) { throw 'Came
 if ($default.camera_lod) { throw 'Camera LOD must remain opt-in' }
 $cameraLod = & $launcher -CameraLod -GameplayCamera -PrintCommand | ConvertFrom-Json
 if (-not $cameraLod.camera_lod -or -not $cameraLod.gameplay_camera) { throw 'Camera LOD flag missing' }
+if ($default.render_scale -ne 100 -or $default.shadow_atlas -ne 0) { throw 'Quality overrides must remain opt-in' }
+$quality = & $launcher -RenderScale 75 -ShadowAtlas 1024 -PrintCommand | ConvertFrom-Json
+if ($quality.render_scale -ne 75 -or $quality.shadow_atlas -ne 1024) { throw 'Quality flags missing' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

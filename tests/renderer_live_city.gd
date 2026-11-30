@@ -1,6 +1,7 @@
 extends SceneTree
 ## Full game graphical benchmark. No synthetic actors or alternate city lab.
 ## Isolated user:// directory is supplied by the launcher/CI.
+const QUALITY=preload("res://scripts/world/renderer_quality_budget.gd")
 const CAMERA_BUDGET=preload("res://scripts/world/renderer_camera_budget.gd")
 const FLOOR_AUDIT=preload("res://scripts/debug/renderer_floor_audit.gd")
 const GM=preload("res://scripts/debug/gm_commands.gd")
@@ -74,7 +75,7 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	samples.sort()
 	draws.sort()
 	var row: Dictionary={"phase":label,"screen_occlusion":occlusion,"frames":samples.size(),"p50_ms":samples[ceili(samples.size()*0.5)-1],"p95_ms":samples[ceili(samples.size()*0.95)-1],"draw_calls_median":draws[ceili(draws.size()*0.5)-1],"screen_hidden_peak":hidden_peak,"screen_pairs_peak":pairs_peak,"screen_cpu_peak_ms":float(occlusion_peak)/1000.0,"resident_peak":sections_peak,"actors_peak":actors_peak,"worker_peak_ms":world.stream.max_mesh_usec/1000.0,"publication_peak_ms":world.stream.max_publication_usec/1000.0,"native_jobs":world.stream.native_jobs,"native_direct_jobs":world.stream.native_packed_jobs,"gdscript_jobs":world.stream.gdscript_jobs,"position":str(game.hero.global_position),"city_view":publisher.city_view_active,"static_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0}
-	row.merge({"camera_size":game.camera.size,"camera_far":game.camera.far,"shadow_mode":game.day_night.sunlight.directional_shadow_mode,"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
+	row.merge({"render_scale":root.scaling_3d_scale,"shadow_atlas_request":QUALITY.atlas_request(root),"camera_size":game.camera.size,"camera_far":game.camera.far,"shadow_mode":game.day_night.sunlight.directional_shadow_mode,"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
 	if world.lod_bridge!=null:
 		var ls: Dictionary=world.lod_bridge.lod.stats()
 		row.merge({"lod_camera_filtered":ls.camera_filtered,"lod_radius":ls.visual_radius,"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
@@ -168,6 +169,14 @@ func _run() -> void:
 			check(await wait_for(func(): return lod.pending_count()==0 and int(lod.stats().region_pending)==0 and world.stream.pending_meshes.is_empty(),90.0),"Camera LOD did not settle")
 			check(lod.wanted_count()<original_count and int(lod.stats().camera_filtered)>0,"Camera LOD did not reduce the plan")
 			await sample(game,world,"gateway-gameplay-camera-lod",false)
+			check(QUALITY.set_scale(root,75),"Scale 75")
+			await sample(game,world,"gateway-render-scale75",false)
+			check(QUALITY.set_scale(root,50),"Scale 50")
+			await sample(game,world,"gateway-render-scale50",false)
+			QUALITY.set_scale(root,100)
+			check(QUALITY.set_atlas(root,1024),"Shadow atlas 1024")
+			await sample(game,world,"gateway-shadow-atlas1024",false)
+			QUALITY.set_atlas(root,0)
 			world.lod_bridge.camera_budget_enabled=false
 			game.gameplay_camera_budget=false
 			game.camera.far=previous_far

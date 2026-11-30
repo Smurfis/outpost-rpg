@@ -1,6 +1,7 @@
 extends SceneTree
 ## Actual raster comparison on an explicitly selected graphical backend.
 ## Software CI exercises drivers/shaders, not real hardware performance.
+const QUALITY=preload("res://scripts/world/renderer_quality_budget.gd")
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
 const COMP=preload("res://scripts/world/voxel_visual_compression.gd")
@@ -233,6 +234,28 @@ func _run() -> void:
 	floor_material.set_shader_parameter("cutaway_y",0.5)
 	var clipped:=await capture()
 	check(intact.get_data()!=clipped.get_data(),"Global slice positive control did not change image")
+	# A fixed 2D marker must retain exact pixel coordinates at lower 3D
+	# resolution, while a visible 3D scene is actually resampled.
+	floor_material.set_shader_parameter("underground_cutaway",false)
+	var overlay:=CanvasLayer.new()
+	viewport.add_child(overlay)
+	var marker:=ColorRect.new()
+	marker.position=Vector2(5,5)
+	marker.size=Vector2(13,11)
+	marker.color=Color(1,0,1)
+	overlay.add_child(marker)
+	var native:=await capture()
+	var original_size:=viewport.get_visible_rect().size
+	var original_ray:=camera.project_ray_origin(Vector2(100,100))
+	check(QUALITY.set_scale(viewport,50),"Scale setter")
+	var scaled:=await capture()
+	check(scaled.get_size()==native.get_size() and viewport.get_visible_rect().size==original_size,"Full-resolution composition")
+	check(camera.project_ray_origin(Vector2(100,100)).is_equal_approx(original_ray),"Picking projection invariant")
+	check(native.get_pixel(8,8)==scaled.get_pixel(8,8) and scaled.get_pixel(8,8).r>0.9 and scaled.get_pixel(8,8).b>0.9,"2D marker retains exact pixel")
+	check(native.get_pixel(18,8)==scaled.get_pixel(18,8),"2D marker edge invariant")
+	check(native.get_data()!=scaled.get_data(),"3D raster actually resampled")
+	QUALITY.set_scale(viewport,100)
+	print("RENDERER QUALITY RASTER: 3D resampled, 2D overlay and picking unchanged")
 	viewport.queue_free()
 	await process_frame
 	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)

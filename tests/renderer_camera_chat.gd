@@ -94,6 +94,16 @@ func _run() -> void:
 	chat.open_chat()
 	chat._submit(".clear")
 	check(chat.lines.is_empty() and chat.command_feedback.is_empty(),"Clear removes colour metadata")
+	var viewport:=game.get_viewport()
+	var size_before:=viewport.get_visible_rect().size
+	check(GM.execute(game,".render scale 75").contains("75%") and is_equal_approx(viewport.scaling_3d_scale,0.75),"Render scale command")
+	check(viewport.get_visible_rect().size==size_before,"Logical viewport size unchanged")
+	check(GM.execute(game,".render scale 10").begins_with("Usage:") and is_equal_approx(viewport.scaling_3d_scale,0.75),"Reject invalid scale")
+	check(COMPLETION.suffixes(".render scale ",game).has("75"),"Render scale completion")
+	check(GM.execute(game,".render shadows 1024").contains("1024"),"Shadow atlas command")
+	check(GM.execute(game,".render shadows 0").begins_with("Usage:"),"Explicit default required")
+	GM.execute(game,".render shadows default")
+	GM.execute(game,".render scale 100")
 	game.queue_free()
 	await process_frame
 	print("RENDERER CAMERA CHAT RESULT: %d failures"%failures)
