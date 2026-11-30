@@ -1,6 +1,7 @@
 extends "res://scripts/debug/outpost_forest_voxel_playtest.gd"
 ## Independent prop trees share the deterministic forest planning grid but
 ## never occupy native terrain voxels. This scene has its own save identity.
+const STRUCTURE_PLAN = preload("res://scripts/world/voxel_structure_plan.gd")
 const SETTLEMENT_PROFILE = preload("res://scripts/world/voxel_settlement_profile.gd")
 const SETTLEMENT_GENERATOR_SOURCE := """extends VoxelGeneratorScript
 const PROFILE = preload("res://scripts/world/voxel_settlement_profile.gd")
@@ -78,14 +79,14 @@ func _tick_props(delta: float) -> void:
 			prop_nodes.erase(root)
 	if prop_cursor >= prop_scan.size():
 		var origin := Vector3i(player.global_position.floor())-Vector3i(28,0,28)
-		prop_scan = SETTLEMENT_PROFILE.PLAN.regions(origin,Vector3i(57,1,57),FOREST_PROFILE.TREE_SPACING,0)
+		prop_scan = STRUCTURE_PLAN.regions(origin,Vector3i(57,1,57),FOREST_PROFILE.TREE_SPACING,0)
 		prop_cursor = 0
 	for _i in range(4):
 		if prop_cursor >= prop_scan.size() or prop_nodes.size() >= PROP_LIMIT:
 			break
-		var region := prop_scan[prop_cursor]
+		var region: Vector2i = prop_scan[prop_cursor]
 		prop_cursor += 1
-		var desc := settlement_profile.prop_descriptor(region)
+		var desc: Dictionary = settlement_profile.prop_descriptor(region)
 		if desc.is_empty():
 			continue
 		var root: Vector3i = desc.root
@@ -126,7 +127,7 @@ func _prop_hit() -> Dictionary:
 	return {}
 
 func _mine(delta: float) -> void:
-	var hit := _prop_hit()
+	var hit: Dictionary = _prop_hit()
 	if hit.is_empty():
 		super._mine(delta)
 		return
