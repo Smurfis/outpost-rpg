@@ -857,3 +857,29 @@ checkpoint c0d7dc2 (run 46476218975) passed all 22 focused tests, but native
 extension import aborted with exit 134 before native fixtures. Latest
 expanded-map tests and actual visual inspection are pending. No release
 branch changes.
+
+
+## X-ray cave focus increment
+
+The previous expanded Diorama checkpoint 186712e passed native CI
+(run 46477278620); legacy smoke remains failed. This increment changes
+the presentation from a narrow floor slice to an explored-cave focus:
+M selects the current/nearby known underground component, click another
+explored tunnel to change focus, Fit tunnel frames its full recorded
+extent, and scroll moves the terrain clipping plane without translating
+the map camera. Grass/surface tiles above the selected elevation vanish.
+The selected component remains bright at every clipping height, other
+local known caves remain subdued background context, and unknown tiles
+are never drawn. Selection uses cardinal neighboring floor samples with
+at most one voxel height difference; stacked floors are not connected
+merely because their X/Z overlaps. This is inferred connectivity, not a
+record of exact traversed edges or complete solid/air volumes. Focus
+traversal is capped at 6000 tiles; background is capped at 6000 nearby
+tiles within a 64-block radius. Very large connected systems may require
+later chunk-indexed graph and relief batching; vertical ladders/shafts
+without continuous recorded floor samples are not connected automatically.
+Existing exploration save format is unchanged.
+
+Added focused X-ray clipping assertions and native city fixture checks
+for selected component retention and invariant camera focus. Latest
+increment awaits exact-commit CI and actual visual/performance checks.
