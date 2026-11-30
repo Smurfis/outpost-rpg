@@ -3,6 +3,7 @@ extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
 const NATIVE_ENEMY = preload("res://scripts/world/voxel_rpg_enemy.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
+const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
 const NATIVE_HUD = preload("res://scripts/ui/native_voxel_hud.gd")
 const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
@@ -34,6 +35,10 @@ var last_safe_position: Variant = null
 var restore_elapsed := 0.0
 var restore_attempted := false
 var grave_requested := false
+var map_sampler
+var map_changes := {}
+var map_sample_clock := 0.0
+var map_flush_clock := 0.0
 var bag_quality: Dictionary:
 	get: return ledger.rpg_bag_quality
 var plants := {}
@@ -96,6 +101,7 @@ func _ready() -> void:
 		if recipe is Dictionary and RPG_RULES.RECIPES.has(recipe.get("id","")):
 			recipes.append(recipe)
 	_sync_tools()
+	map_sampler = EXPLORE_MAP.new(terrain_query)
 	hud = NATIVE_HUD.new()
 	hud.setup(self)
 	add_child(hud)
@@ -155,6 +161,7 @@ func _physics_process(delta: float) -> void:
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
 	_tick_player_checkpoint(delta)
+	_tick_exploration_map(delta)
 	if failed:
 		return
 	grave_clock += delta
@@ -372,6 +379,8 @@ func _can_collect_resource(id: int,amount: int) -> bool:
 func _on_edit_committed(record: Dictionary,recovered: bool) -> void:
 	super._on_edit_committed(record,recovered)
 	_refresh_menu()
+	if record.get("kind","edit") in ["edit","ore_drop","fall","tree_fell"]:
+		_map_invalidate_edit(record)
 	if not recovered and record.get("kind","edit")=="edit" and int(record.after)==AIR:
 		_on_resource_collected(int(record.before),1)
 
@@ -993,6 +1002,7 @@ func _save(exit_after: bool) -> void:
 	# interleave with position writes. A normal manual/exit save may checkpoint.
 	if ledger.pending.is_empty():
 		_commit_player_position()
+		_flush_exploration_map()
 	super._save(exit_after)
 
 func _grave_in_reach(id: String) -> bool:
@@ -1050,3 +1060,74 @@ func _open_nearby_grave() -> void:
 		return
 	_cancel_mining()
 	menu.open_storage("Your Tombstone",tombstone_contents(nearest),nearest)
+
+func map_is_underground(cell: Vector3i) -> bool:
+	# Classify relative to the natural local surface, not a global height
+	# threshold or the city's projected polygon. A deep city remains
+	# underground even if its chamber roof is many blocks above the player.
+	var ground: Vector3i=settlement_profile.column(cell.x,cell.z)
+	return cell.y < ground.x-3
+
+func _map_visible_floor(cell: Vector3i,id: int) -> bool:
+	var target:=Vector3(cell)+Vector3(0.5,CATALOG.surface_height(id,0.5,0.5)+0.6,0.5)
+	var eye:=player.global_position+Vector3.UP*0.55
+	var ray:=PhysicsRayQueryParameters3D.create(eye,target,1|PROP_LAYER,[player.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func _map_value(cell: Vector3i) -> int:
+	return int(map_changes.get(cell,ledger.rpg_explored.get(cell,0)))
+
+func _map_set(cell: Vector3i,value: int) -> void:
+	if value==int(ledger.rpg_explored.get(cell,0)):
+		map_changes.erase(cell)
+	else:
+		map_changes[cell]=value
+
+func _tick_exploration_map(delta: float) -> void:
+	if map_sampler==null:
+		return
+	map_sample_clock+=delta
+	map_flush_clock+=delta
+	if map_sample_clock>=0.30:
+		map_sample_clock=0.0
+		var at:=player.global_position
+		var ray:=PhysicsRayQueryParameters3D.create(at,at-Vector3.UP*1.6,1,[player.get_rid()])
+		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+		if not hit.is_empty() and hit.normal.y>0.5:
+			var start:=Vector3i((Vector3(hit.position)-Vector3.UP*0.025).floor())
+			var discovered: Dictionary=map_sampler.discover(start,_map_visible_floor,map_is_underground)
+			for tile in discovered:
+				_map_set(tile,discovered[tile])
+	if map_flush_clock>=10.0 or map_changes.size()>=256:
+		map_flush_clock=0.0
+		_flush_exploration_map()
+
+func _flush_exploration_map() -> void:
+	if failed or recovering_edit or saving or not ledger.pending.is_empty():
+		return
+	while not map_changes.is_empty():
+		var batch: Dictionary={}
+		for tile in map_changes:
+			batch[tile]=map_changes[tile]
+			if batch.size()>=256:
+				break
+		if not ledger.begin_rpg_map(batch) or not ledger.finish():
+			_fail("Exploration checkpoint failed: "+ledger.error)
+			return
+		for tile in batch:
+			map_changes.erase(tile)
+
+func _map_invalidate_edit(record: Dictionary) -> void:
+	# Existing known cells are removed when the edited floor/clearance
+	# changes. Newly excavated cells reveal only through local discovery.
+	var edited: Array[Vector3i]=[record.cell]
+	if record.get("kind","")=="fall":
+		edited.append(record.destination)
+	if record.get("kind","")=="tree_fell":
+		for entry in record.cells:
+			edited.append(entry.cell)
+	for cell in edited:
+		for y in range(3):
+			var tile:=cell-Vector3i.UP*y
+			if _map_value(tile)!=0:
+				_map_set(tile,0)
