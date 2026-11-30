@@ -64,12 +64,22 @@ func _run() -> void:
 		var panel: Control = screen.get_node_or_null("Artboard/SettingsPanel") as Control
 		check(panel != null, "Title screen has settings panel")
 		var scroll_button: Button = screen.get("_changelog_button") as Button
-		var scroll_panel: PanelContainer = screen.get("_changelog_panel") as PanelContainer
+		var scroll_panel: Panel = screen.get("_changelog_panel") as Panel
 		check(scroll_button != null and scroll_button.icon != null, "Small independent parchment changelog scroll exists")
 		check(scroll_panel != null and not scroll_panel.visible, "Changelog scroll starts collapsed")
+		# This is an offline fixture. Exercise the current version-card reader,
+		# not an external GitHub request or the retired unformatted body.
+		screen.set("_changelog_fetch_started",true)
 		screen._toggle_changelog()
-		check(scroll_panel != null and scroll_panel.visible and scroll_panel.find_child("ChangelogBody", true, false) != null, "Changelog opens a scrollable reading panel")
-		check(scroll_panel.position.x < 90.0 and scroll_panel.position.y < 80.0 and scroll_panel.size.x > 1100.0 and scroll_panel.size.y > 600.0, "Changelog is a near-full-screen readable central modal")
+		var scroll_list: ScrollContainer = screen.get("_changelog_scroll") as ScrollContainer
+		var entries: VBoxContainer = screen.get("_changelog_entries") as VBoxContainer
+		check(scroll_panel != null and scroll_panel.visible and scroll_list != null and entries != null and entries.get_child_count()>0, "Changelog opens a scrollable version-card reading panel")
+		if scroll_panel == null or scroll_list == null or entries == null:
+			quit(1)
+			return
+		check(scroll_list.clip_contents and scroll_list.vertical_scroll_mode==ScrollContainer.SCROLL_MODE_SHOW_ALWAYS and scroll_list.horizontal_scroll_mode==ScrollContainer.SCROLL_MODE_DISABLED, "Only changelog entries scroll vertically")
+		check(scroll_panel.size.x>=1000.0 and is_equal_approx(scroll_panel.size.y,556.0) and is_equal_approx(scroll_panel.position.y,72.0), "Changelog stays within the bounded central reading viewport")
+		check(entries.find_child("ChangelogVersion",true,false)!=null and entries.find_child("ChangelogMetadata",true,false)!=null, "Offline history provides structured version and author/date entries")
 		var dim: ColorRect = screen.get("_changelog_dim") as ColorRect
 		check(dim != null and dim.visible and dim.size.x >= 1280, "Changelog dims the full backdrop behind the reading panel")
 		check(scroll_button.position.y < 200.0, "Changelog trigger remains at the top of the artwork")
