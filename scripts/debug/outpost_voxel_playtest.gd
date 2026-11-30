@@ -393,6 +393,7 @@ func _process(delta: float) -> void:
 			quitting = false
 			_fail("Terrain saved; inventory commit pending: " + ledger.error)
 			return
+		_on_edit_committed(committed, recovering_edit)
 		if committed.get("kind", "") == "ore_drop" and not recovering_edit:
 			recent_ore[int(committed.seq)] = true
 		if recovering_edit:
@@ -623,6 +624,12 @@ func _edit(cell: Vector3i, before: int, after: int) -> bool:
 func _recover_edit(delta: float) -> void:
 	recovery_elapsed += delta
 	var cell: Vector3i = ledger.pending.cell
+	if ledger.pending.get("kind", "") == "tree_fell":
+		if _apply_tree_removal(ledger.pending.cells, true):
+			_save(false)
+		elif not failed and recovery_elapsed > 90.0:
+			_fail("Pending tree cells did not stream in; journal retained")
+		return
 	if not _editable(cell):
 		if recovery_elapsed > 90.0:
 			_fail("Pending edit cell did not stream in; journal retained")
@@ -822,7 +829,7 @@ func _tick_ore(delta: float) -> void:
 			body.queue_free()
 			ore_bodies.erase(key)
 			continue
-		if body.age >= 0.45 and distance <= 1.1 and ledger.count(body.ore_id) < LEDGER.STACK_LIMIT:
+		if body.age >= 0.45 and distance <= 1.1 and ledger.count(body.ore_id) + int(ledger.ore_drops[key].get("amount", 1)) <= LEDGER.STACK_LIMIT:
 			var ray := PhysicsRayQueryParameters3D.create(player.global_position, body.global_position)
 			ray.exclude = [player.get_rid()]
 			ray.collision_mask = 1
@@ -831,7 +838,7 @@ func _tick_ore(delta: float) -> void:
 			if not ledger.begin_collect(int(key)) or not ledger.finish():
 				_fail("Ore collection journal failed: " + ledger.error)
 				return
-			notice = "Collected " + CATALOG.display_name(body.ore_id)
+			notice = "Collected %d %s" % [body.amount, CATALOG.display_name(body.ore_id)]
 			body.queue_free()
 			ore_bodies.erase(key)
 			return
@@ -847,7 +854,7 @@ func _tick_ore(delta: float) -> void:
 			break
 		var key: int = ore_scan[ore_cursor]
 		ore_cursor += 1
-		if ore_bodies.has(key) or not ledger.ore_drops.has(key):
+		if ore_bodies.has(key) or not ledger.ore_drops.has(key) or not _drop_spawn_allowed(key):
 			continue
 		var drop: Dictionary = ledger.ore_drops[key]
 		var anchor: Vector3i = drop.cell
@@ -857,7 +864,7 @@ func _tick_ore(delta: float) -> void:
 		if spawn.is_empty():
 			continue
 		var body = ORE_PICKUP.new()
-		body.configure(key, int(drop.id))
+		body.configure(key, int(drop.id), int(drop.get("amount", 1)))
 		add_child(body)
 		body.global_position = spawn.position
 		ore_bodies[key] = body
@@ -908,3 +915,30 @@ func _update_cracks() -> void:
 		if not visible.has(cell):
 			crack_nodes[cell].queue_free()
 			crack_nodes.erase(cell)
+
+func _on_edit_committed(_record: Dictionary, _recovered: bool) -> void:
+	pass
+
+func _drop_spawn_allowed(_key: int) -> bool:
+	return true
+
+func _apply_tree_removal(cells: Array, replay: bool) -> bool:
+	# Validate the complete batch before mutating any cell. On recovery
+	# any subset may already be air; unexpected third values fail closed.
+	for entry in cells:
+		var cell: Vector3i = entry.cell
+		if not _editable(cell):
+			return false
+		var actual: int = tool.get_voxel(cell)
+		if actual != entry.id and not (replay and actual == AIR):
+			_fail("Tree removal conflicts with terrain; journal retained")
+			return false
+	for entry in cells:
+		var cell: Vector3i = entry.cell
+		mining.clear(cell)
+		if tool.get_voxel(cell) != AIR:
+			tool.set_voxel(cell, AIR)
+		if tool.get_voxel(cell) != AIR:
+			_fail("Tree voxel write failed; journal retained")
+			return false
+	return true
