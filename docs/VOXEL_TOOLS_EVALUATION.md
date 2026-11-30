@@ -105,11 +105,16 @@ meshes and a lightweight walk rig. It uses its own SQLite file
 RPG scene and does not load old player or world saves. Existing terrain, city
 generation, controls and main scene are unchanged.
 
-Hold RMB on a block in break mode to mine: stone 2.4 work units, wood 1.3;
-prototype power is 1 work unit/sec. Switching targets or releasing resets
-unfinished progress; the actual voxel changes only after full work and a final
-loaded/reach/material check. B enables build mode; click to place as before.
-These values are initial tuning, not final item stats.
+Hold LMB to mine and click RMB to place the selected block. No mode switch is
+required. 1/2 select stone/wood; B toggles Smart Tool; double Space while airborne
+attempts building beneath the player. Smart Tool chooses an equipped, owned axe
+or pickaxe for the target, otherwise uses hand power. The prototype uses demo
+inventory and tool powers (hand 1, suitable starter tool 2 work units/sec).
+Stone requires 2.4 work units, wood 1.3. Target change, release, focus loss or
+placement cancels unfinished mining. The selected block returns to the main hand
+after mining. Green/red outline previews placement validity; gold outlines the
+mining target. Placement remains free in this sandbox; no RPG inventory debit or
+reward is implemented. The old isolated lab still uses its original controls.
 
     & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_voxel_playtest.tscn
     & $godot --headless --path . --script res://tests/voxel_block_mining_test.gd
@@ -138,3 +143,35 @@ still required. Test only one scene instance at a time.
   world/save identity and wait for streamed collision before spawning actors.
 - After adapter tests, bring the real RPG player/HUD/controls, camp props and
   combat into a gated scene; then caves, trees, WFC cities and mobile export.
+
+## Integration checkpoint: contextual tools and terrain queries
+
+The material catalog now owns existing stable IDs 0/1/2, hardness, tool
+suitability, color, shape and gravity metadata. Mesh library registration
+retains the same ordering and colors. Smart Tool reads the existing
+`tool_wood` / `tool_mining` equipment slot names and requires tool ownership;
+the scene currently supplies a demo loadout, not the real game inventory.
+
+The native terrain query adapter provides loaded/unknown/unloaded cell status
+and a bounded, stratum-relative cube surface query. Live mining uses the cell
+query. The height API is not yet wired to legacy station, resource or map
+systems, and intentionally refuses to guess unloaded ground or ramp height.
+
+Run the focused regressions (Godot console executable recommended):
+
+    & $godot --headless --path . --script res://tests/voxel_block_catalog_test.gd
+    & $godot --headless --path . --script res://tests/voxel_block_mining_test.gd
+    & $godot --headless --path . --script res://tests/voxel_terrain_query_test.gd
+
+Expected PASS markers: VOXEL BLOCK CATALOG TEST PASS, VOXEL MINING TEST PASS,
+VOXEL TERRAIN QUERY TEST PASS. These tests are written, not run in chat.
+Verify direct LMB/RMB, Smart Tool off/on, tool swaps, target changes,
+release/cancel, blocked placements, double jump, F5 save and reload in both
+renderers. Keep the existing lab as a baseline.
+
+Next: prove save/reload, connect real RPG inventory with an edit/reward
+transaction (avoid a separate uncoordinated player-save debit), route legacy
+ground queries through the new adapter, and integrate player/camp systems.
+Sand gravity, rotated slope collision, procedural caves/trees, WFC city and
+Android are still open. Do not change production terrain ownership until
+these gates pass.
