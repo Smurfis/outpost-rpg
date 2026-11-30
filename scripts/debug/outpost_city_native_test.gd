@@ -69,8 +69,21 @@ func _physics_process(delta: float) -> void:
 			get_tree().quit(1)
 			return
 		# Real underground floor discovery, independent of cutaway state.
+		# Extinguishing the torch stops newly visible underground samples.
+		native_torch_auto=false
+		native_torch_on=false
+		actor.set_torch(false)
+		if _map_visible_floor(gate,int(tool.get_voxel(gate))):
+			push_error("Dark underground floor revealed with torch off")
+			get_tree().quit(1)
+			return
+		native_torch_auto=true
 		_tick_exploration_map(0.31)
 		_flush_exploration_map()
+		if not native_torch_on:
+			push_error("Automatic underground torch did not light")
+			get_tree().quit(1)
+			return
 		if int(ledger.rpg_explored.get(gate,0))<EXPLORE_MAP.UNDERGROUND or ledger.rpg_explored.has(gate+Vector3i(20,0,0)):
 			push_error("Native underground exploration revealed wrong strata or distant fog")
 			get_tree().quit(1)
