@@ -5,6 +5,7 @@ const NATIVE_ENEMY = preload("res://scripts/world/voxel_rpg_enemy.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
 const QUARTERMASTER = preload("res://scripts/world/voxel_camp_quartermaster.gd")
+const PERF_SAMPLER = preload("res://scripts/debug/native_perf_sampler.gd")
 const NATIVE_HUD = preload("res://scripts/ui/native_voxel_hud.gd")
 const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
@@ -91,6 +92,9 @@ var whirlwind_ticks := 0
 var whirlwind_clock := 0.0
 var whirlwind_damage := 0.0
 var debug_chrome := false
+var perf_enabled := "--native-perf" in OS.get_cmdline_user_args()
+var perf_sampler := PERF_SAMPLER.new()
+var perf_label: Label
 var last_notice := ""
 var combat_target: Node3D
 var boars := {}
@@ -140,6 +144,13 @@ func _ready() -> void:
 	rpg_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(rpg_label)
 	rpg_label.visible = false
+	perf_label=Label.new()
+	perf_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	perf_label.position=Vector2(12,120)
+	perf_label.add_theme_color_override("font_outline_color",Color.BLACK)
+	perf_label.add_theme_constant_override("outline_size",5)
+	label.get_parent().add_child(perf_label)
+	perf_label.visible=perf_enabled
 
 func _sync_tools() -> void:
 	whirlwind_ticks=0
@@ -159,6 +170,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if failed or not is_instance_valid(rpg_label):
 		return
+	_tick_perf(delta)
 	label.visible = debug_chrome
 	rpg_label.visible = debug_chrome
 	hud_refresh_clock+=delta
@@ -328,6 +340,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode==KEY_F9:
+			perf_enabled=not perf_enabled
+			perf_sampler.reset()
+			perf_label.visible=perf_enabled
+			get_viewport().set_input_as_handled()
+			return
 		if event.physical_keycode==KEY_F4:
 			debug_chrome = not debug_chrome
 			get_viewport().set_input_as_handled()
@@ -1488,3 +1506,23 @@ func _notification(what: int) -> void:
 			_save(true)
 		return
 	super._notification(what)
+
+func _tick_perf(delta: float) -> void:
+	if not perf_enabled or not is_instance_valid(perf_label):
+		return
+	if not perf_sampler.sample(delta):
+		return
+	var stats: Dictionary=perf_sampler.summary()
+	var draw_calls:=int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var primitives:=int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var process_ms:=Performance.get_monitor(Performance.TIME_PROCESS)*1000.0
+	var physics_ms:=Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0
+	var memory_mb:=Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0
+	var at: Vector3=player.global_position
+	var map_builds: int=hud.exploration_minimap.relief_builds if is_instance_valid(hud) else 0
+	var line: String="NATIVE PERF %s | %s | n=%d p50=%.2f p95=%.2f p99=%.2f max=%.2f ms | CPU %.2f physics %.2f | draws=%d primitives=%d RAM=%.1f MiB | nodes=%d | map_builds=%d" % [
+		RenderingServer.get_current_rendering_method(),str(at.snapped(Vector3.ONE)),stats.n,stats.p50,stats.p95,stats.p99,stats.max,process_ms,physics_ms,draw_calls,primitives,memory_mb,int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),map_builds]
+	print(line)
+	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb]
+	if terrain.has_method("get_statistics"):
+		print("NATIVE STREAM ",terrain.call("get_statistics"))
