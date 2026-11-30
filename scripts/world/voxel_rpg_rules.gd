@@ -21,9 +21,12 @@ const RECIPES := {
 	"wood_satchel_t1":{"station":"workbench","ingredients":{"wood":5,"hide":3,"fiber":3},"result":"wood_satchel_t1","amount":1,"seconds":2.4},
 	"wood_satchel_t2":{"station":"workbench","ingredients":{"wood":8,"linen":3,"hide":3,"iron_ingot":1},"result":"wood_satchel_t2","amount":1,"seconds":3.2},
 	"ore_satchel_t1":{"station":"forge","ingredients":{"stone":5,"hide":3,"fiber":3},"result":"ore_satchel_t1","amount":1,"seconds":2.5},
-	"ore_satchel_t2":{"station":"forge","ingredients":{"iron_ingot":3,"hide":3,"linen":3,"coal":2},"result":"ore_satchel_t2","amount":1,"seconds":3.3}
+	"ore_satchel_t2":{"station":"forge","ingredients":{"iron_ingot":3,"hide":3,"linen":3,"coal":2},"result":"ore_satchel_t2","amount":1,"seconds":3.3},
+	"meal":{"station":"campfire","ingredients":{"berries":3,"fiber":1},"result":"meal","amount":1,"seconds":1.8},
+	"tonic":{"station":"campfire","ingredients":{"herbs":2,"berries":1},"result":"tonic","amount":1,"seconds":2.2},
+	"stew":{"station":"campfire","ingredients":{"mushrooms":2,"berries":2},"result":"stew","amount":1,"seconds":2.5}
 }
-const EXTRA_IDS := ["axe","pickaxe","iron_ingot","spear","iron_blade","shield","hide","fiber","reeds","linen","backpack_t1","backpack_t2","wood_satchel_t1","wood_satchel_t2","ore_satchel_t1","ore_satchel_t2"]
+const EXTRA_IDS := ["axe","pickaxe","iron_ingot","spear","iron_blade","shield","hide","fiber","reeds","linen","backpack_t1","backpack_t2","wood_satchel_t1","wood_satchel_t2","ore_satchel_t1","ore_satchel_t2","berries","herbs","mushrooms","meal","tonic","stew"]
 const TOOL_SLOTS := {"axe":"tool_wood","pickaxe":"tool_mining","spear":"weapon","iron_blade":"weapon","shield":"offhand","backpack_t1":"bag","backpack_t2":"bag","wood_satchel_t1":"bag","wood_satchel_t2":"bag","ore_satchel_t1":"bag","ore_satchel_t2":"bag"}
 
 static func item_id(model: int) -> String:
@@ -115,9 +118,18 @@ static func roll_valid(raw: Variant) -> bool:
 # Stable, coordinate-owned renewable-world resource sites. Each site may
 # be harvested once per save; new regions supply more plants.
 static func plant_kind(site: Vector2i) -> String:
+	if posmod(site.x,4)==0 and posmod(site.y,4)==0:
+		return ["berries","herbs","mushrooms"][posmod(floori(site.x/4.0)+floori(site.y/4.0),3)]
 	if posmod(site.x,4)!=2 or posmod(site.y,4)!=2:
 		return ""
 	return "reeds" if posmod(floori(site.x/4.0)+floori(site.y/4.0),3)==0 else "fiber"
 
 static func plant_amount() -> int:
 	return 3
+
+const HEALING := {"meal":40.0,"tonic":65.0,"stew":75.0}
+const QUICK_FOOD := ["meal","stew"]
+const QUICK_POTION := ["tonic"]
+
+static func quick_allowed(slot: String,item: String) -> bool:
+	return (slot=="potion" and (item=="" or item in QUICK_POTION)) or (slot=="consumable" and (item=="" or item in QUICK_FOOD))
