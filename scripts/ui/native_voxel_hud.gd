@@ -5,6 +5,10 @@ extends "res://scripts/hud.gd"
 const EXPLORATION_MINIMAP = preload("res://scripts/ui/native_exploration_minimap.gd")
 const DIORAMA_MAP = preload("res://scripts/ui/native_diorama_world_map.gd")
 const QUEST_DIALOGUE = preload("res://scripts/ui/native_quest_dialogue.gd")
+const TOUCH_CONTROLS = preload("res://scripts/ui/native_touch_controls.gd")
+var touch_controls: Control
+var native_map_button: Button
+var touch_layout_active:=false
 var quest_dialogue: Control
 var exploration_minimap: Control
 var expanded_map: Control
@@ -99,6 +103,7 @@ func _ready() -> void:
 	notice_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notice_text.hide()
 	var map_button:=Button.new()
+	native_map_button=map_button
 	map_button.text="M  Map"
 	map_button.focus_mode=Control.FOCUS_NONE
 	root.add_child(map_button)
@@ -108,6 +113,13 @@ func _ready() -> void:
 	map_button.offset_top=212
 	map_button.offset_bottom=236
 	map_button.pressed.connect(toggle_diorama)
+	if game.touch_enabled:
+		touch_controls=TOUCH_CONTROLS.new()
+		touch_controls.setup(game)
+		root.add_child(touch_controls)
+		touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		root.resized.connect(_layout_touch)
+		_layout_touch()
 	expanded_map=DIORAMA_MAP.new()
 	expanded_map.setup(game)
 	root.add_child(expanded_map)
@@ -132,7 +144,14 @@ func render_native() -> void:
 	carry_text.text="BAG %.1f / %.1f" % [game.bag_load(),game.bag_capacity()]
 	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
 	quest.text="OBJECTIVE\n"+game.ledger.starter_quest_text()
+	if is_instance_valid(touch_controls):
+		var allowed: bool=not game._touch_modal() and game.native_combat_ready()
+		if touch_controls.visible and not allowed:
+			game.clear_touch_input()
+		touch_controls.visible=allowed
 	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
+	if game.touch_enabled:
+		block_text.text="%s ×%d | %s"%[game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),game.build_form.capitalize()]
 	_update_enemy_target_frame()
 	for i in range(3):
 		var button: Button=quick_buttons["skill_%d" % (i+1)]
@@ -165,12 +184,15 @@ func _process(delta: float) -> void:
 		notice_text.visible=notice_left>0.0
 		notice_text.modulate.a=minf(1.0,notice_left*2.0)
 
-func _input(_event: InputEvent) -> void:
-	pass # Native world owns the input; GUI buttons use their own signals.
+func _input(event: InputEvent) -> void:
+	if is_instance_valid(touch_controls) and not game._touch_modal() and touch_controls.handle_event(event):
+		get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_APPLICATION_PAUSED:
 		move_vector=Vector2.ZERO
+		if is_instance_valid(touch_controls) and is_instance_valid(game):
+			game.clear_touch_input()
 
 func _use_skill(index: int) -> void:
 	game.request_skill(index)
@@ -201,6 +223,7 @@ func toggle_diorama() -> void:
 		return
 	if is_instance_valid(game.menu) and game.menu.visible:
 		game.menu.close_page()
+	game.clear_touch_input()
 	game._cancel_mining()
 	game.skill_requested=-1
 	game.forage_requested=false
@@ -217,6 +240,7 @@ func dialogue_open() -> bool:
 	return is_instance_valid(quest_dialogue) and quest_dialogue.visible
 
 func open_quest_dialogue() -> void:
+	game.clear_touch_input()
 	game._cancel_mining()
 	game.quick_requested=""
 	game.skill_requested=-1
@@ -224,3 +248,26 @@ func open_quest_dialogue() -> void:
 	game.grave_requested=false
 	move_vector=Vector2.ZERO
 	quest_dialogue.open_dialogue()
+
+func _layout_touch() -> void:
+	if not is_instance_valid(root):
+		return
+	var side:=clampf(root.size.y*0.23,84.0,166.0)
+	exploration_minimap.offset_left=-side-8.0
+	exploration_minimap.offset_right=-8.0
+	exploration_minimap.offset_top=8.0
+	exploration_minimap.offset_bottom=side+8.0
+	native_map_button.offset_top=side+8.0
+	native_map_button.offset_bottom=side+35.0
+	native_map_button.offset_left=-side-8.0
+	native_map_button.offset_right=-8.0
+	quest.anchor_left=0.70
+	quest.anchor_right=0.98
+	quest.offset_top=side+37.0
+	quest.offset_bottom=side+81.0
+	quest.add_theme_font_size_override("font_size",12)
+	block_text.anchor_left=0.02
+	block_text.anchor_right=0.43
+	block_text.anchor_top=0.47
+	block_text.anchor_bottom=0.52
+	block_text.add_theme_font_size_override("font_size",13)
