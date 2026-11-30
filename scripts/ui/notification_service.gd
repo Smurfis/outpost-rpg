@@ -24,7 +24,6 @@ var pool: Array[Label] = []
 var active: Array[Dictionary] = []
 var combat_pool: Array[Label3D] = []
 var combat_active: Array[Dictionary] = []
-var _layout_size := Vector2.ZERO
 
 func setup(ref: Node) -> void:
 	game = ref
@@ -255,8 +254,10 @@ func _render() -> void:
 				continue
 			var label: Label = entry["label"]
 			var age: float = float(entry["age"])
-			if not screen.is_equal_approx(_layout_size) or not is_equal_approx(label.size.x, width):
-				label.add_theme_font_size_override("font_size", roundi(18.0 * ui_scale))
+			var font_size := roundi(18.0 * ui_scale)
+			if label.get_theme_font_size("font_size") != font_size:
+				label.add_theme_font_size_override("font_size", font_size)
+			if not is_equal_approx(label.size.x, width):
 				label.size.x = width
 			var height := maxf(label.get_minimum_size().y, 26.0 * ui_scale)
 			label.size.y = height
@@ -272,4 +273,3 @@ func _render() -> void:
 			label.visible = next_bottom >= height + 8.0
 			if label.visible:
 				next_bottom = label.position.y - 4.0 * ui_scale
-	_layout_size = screen

@@ -2,6 +2,11 @@ extends SceneTree
 const SERVICE = preload("res://scripts/ui/notification_service.gd")
 const PIXEL = preload("res://scripts/vfx/pixel_feedback.gd")
 
+class TestControls extends Node:
+	var modal := false
+	func modal_open() -> bool:
+		return modal
+
 class TestGame extends Node3D:
 	var controls: Node
 	var hero: Node3D
@@ -72,5 +77,64 @@ func _run() -> void:
 	assert(not service.is_processing())
 	for label in service.pool:
 		assert(not label.visible)
+	await _check_projection()
 	print("Floating notification pool, deduplication, aggregation and expiry: PASS")
 	quit()
+
+func _check_projection() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(640, 360)
+	viewport.own_world_3d = true
+	root.add_child(viewport)
+	var game := TestGame.new()
+	viewport.add_child(game)
+	var camera := Camera3D.new()
+	game.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 12.0
+	camera.position = Vector3(0, 5, 10)
+	camera.look_at(Vector3(0, 2, 0))
+	camera.make_current()
+	var hero := Node3D.new()
+	game.add_child(hero)
+	game.hero = hero
+	var controls := TestControls.new()
+	game.add_child(controls)
+	game.controls = controls
+	var service := SERVICE.new()
+	service.setup(game)
+	game.add_child(service)
+	await process_frame
+	service.error("Cannot build here")
+	service._process(0.2)
+	var warning: Label = service.active[0]["label"]
+	var start_x := warning.position.x
+	hero.position.x = 2.0
+	service._render()
+	assert(warning.position.x > start_x + 20.0)
+	var hero_x := warning.position.x
+	controls.modal = true
+	service._render()
+	assert(absf(warning.position.x + warning.size.x * 0.5 - 320.0) < 2.0)
+	assert(absf(warning.position.x - hero_x) > 20.0)
+	controls.modal = false
+	camera.position.x += 2.0
+	service._render()
+	assert(absf(warning.position.x - start_x) < 2.0)
+	# At the upper edge the error must remain visible; lower priority
+	# messages may be suppressed rather than overlap.
+	hero.position.y = 20.0
+	service.warning("Not enough stamina")
+	service.loot("wood", 3)
+	service._render()
+	assert(warning.visible and warning.position.y >= 8.0)
+	for entry in service.active:
+		var label: Label = entry["label"]
+		if label != warning and label.visible:
+			assert(not warning.get_rect().intersects(label.get_rect()))
+	viewport.size = Vector2i(320, 180)
+	service._render()
+	assert(warning.visible and warning.position.x >= 0.0)
+	assert(warning.get_rect().end.x <= 320.0)
+	viewport.queue_free()
+	await process_frame

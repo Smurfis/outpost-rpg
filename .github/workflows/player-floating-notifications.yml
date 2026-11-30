@@ -6,6 +6,9 @@ on:
       - 'scripts/ui/notification_service.gd'
       - 'scripts/hud.gd'
       - 'scripts/game.gd'
+      - 'scripts/vfx/pixel_feedback.gd'
+      - 'scripts/interaction/experimental_building.gd'
+      - 'scripts/interaction/player_controls.gd'
       - 'tests/player_floating_notifications.gd'
       - '.github/workflows/player-floating-notifications.yml'
   pull_request:
