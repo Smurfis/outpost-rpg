@@ -23,6 +23,7 @@ var viewer: Node3D
 var player: CharacterBody3D
 var camera: Camera3D
 var label: Label
+var lab_label_clock:=0.0
 var active := false
 var failed := false
 var build_mode := false
@@ -245,7 +246,9 @@ func _process(delta: float) -> void:
 			saving = false
 			quitting = false
 			_fail("Voxel save timed out; restart not requested")
-	if is_instance_valid(player):
+	lab_label_clock+=delta
+	if is_instance_valid(player) and is_instance_valid(label) and label.visible and lab_label_clock>=0.25:
+		lab_label_clock=0.0
 		label.text = "VOXEL TOOLS LAB | %s | %d FPS\nWASD move | Space jump | B build mode | RMB break/place | LMB place in build | 1/2 material | F5 save | Esc save & quit\n%s | %s\n%s" % [
 			RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 			("BUILD: " + ("WOOD" if selected == WOOD else "STONE")) if build_mode else "BREAK", str(player.global_position.snapped(Vector3(0.1, 0.1, 0.1))), notice]
