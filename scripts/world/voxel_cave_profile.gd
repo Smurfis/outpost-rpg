@@ -71,7 +71,11 @@ func veins_for_block(origin: Vector3i, size: Vector3i) -> Array[Dictionary]:
 			for x in range(low.x, high.x + 1):
 				var descriptor := vein_descriptor(Vector3i(x,y,z))
 				if not descriptor.is_empty():
-					result.append(descriptor)
+					var center := Vector3(descriptor.center)
+					var radii := Vector3(descriptor.radii)
+					var bounds := AABB(center - radii, radii * 2.0 + Vector3.ONE * 0.001)
+					if bounds.intersects(AABB(Vector3(origin), Vector3(size))):
+						result.append(descriptor)
 	return result
 
 func ore_at(p: Vector3i, veins: Array[Dictionary]) -> int:
