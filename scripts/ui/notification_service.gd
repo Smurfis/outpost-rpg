@@ -148,7 +148,7 @@ func _render() -> void:
 	# Keep text readable at viewport edges and during menu interactions.
 	var ui_scale := clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.5)
 	var width := minf(420.0 * ui_scale, screen.x - 20.0)
-	var stack_y := 0.0
+	var next_bottom := screen.y - 8.0
 	for i in range(active.size() - 1, -1, -1):
 		var entry: Dictionary = active[i]
 		var label: Label = entry["label"]
@@ -162,7 +162,10 @@ func _render() -> void:
 		var fade_in := clampf(age / 0.15, 0.0, 1.0)
 		var fade_out := 1.0 - clampf((age - 0.9) / 0.9, 0.0, 1.0)
 		label.modulate.a = fade_in * fade_out
-		label.position = Vector2(clampf(anchor.x - width * 0.5, 10.0, maxf(10.0, screen.x - width - 10.0)), clampf(anchor.y - height - lift - stack_y, 8.0, maxf(8.0, screen.y - height - 8.0)))
-		label.show()
-		# Account for each older message's actual wrapped height.
-		stack_y += height + 4.0 * ui_scale
+		var y := minf(anchor.y - height - lift, next_bottom - height)
+		label.position = Vector2(clampf(anchor.x - width * 0.5, 10.0, maxf(10.0, screen.x - width - 10.0)), clampf(y, 8.0, maxf(8.0, screen.y - height - 8.0)))
+		# If the entire stack cannot fit above the avatar, suppress older entries
+		# rather than drawing overlapping text at the upper screen edge.
+		label.visible = next_bottom >= height + 8.0
+		if label.visible:
+			next_bottom = label.position.y - 4.0 * ui_scale

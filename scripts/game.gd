@@ -1535,6 +1535,8 @@ func gain_experience(amount: int) -> void:
 		return
 	var before: int = character_level()
 	experience += amount
+	if is_instance_valid(hud) and is_instance_valid(hud.notifications):
+		hud.notifications.experience(amount)
 	if character_level() > before and hud != null:
 		hud.toast("LEVEL UP! Level %d — enchanting and skills grow stronger." % character_level())
 
@@ -1783,8 +1785,10 @@ func consume(item_id: String, heal: float) -> void:
 	if int(inventory.get(item_id, 0)) <= 0 or hero.health >= 99.9:
 		return
 	inventory[item_id] = int(inventory[item_id]) - 1
+	var previous_health: float = hero.health
 	hero.health = minf(100.0, hero.health + heal + crafting_bonus("ability_power"))
-	hud.toast("Used %s: +%d health" % [item_id.capitalize(), int(heal)])
+	if is_instance_valid(hud) and is_instance_valid(hud.notifications):
+		hud.notifications.healing(maxi(1, roundi(hero.health - previous_health)))
 	_save()
 	_refresh_menu()
 
