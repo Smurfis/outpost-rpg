@@ -61,6 +61,7 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	_stop_worker()
 	clear()
 	_source = null
+	_async_enabled=false
 	_vegetation = false
 	_skirts = skirts
 	_radius = RADIUS
@@ -350,7 +351,8 @@ func _exit_tree() -> void:
 func _dispatch(cell: Vector2i,step: int,key: String) -> void:
 	_busy=true
 	_mutex.lock()
-	_job={"cell":cell,"step":step,"key":key,"epoch":_epoch,"ids":_hidden.get(cell,PackedStringArray()).duplicate(),"mask":int(_masks.get(cell,0))}
+	var ids: PackedStringArray=_hidden.get(cell,PackedStringArray())
+	_job={"cell":cell,"step":step,"key":key,"epoch":_epoch,"ids":ids.duplicate(),"mask":int(_masks.get(cell,0))}
 	_mutex.unlock()
 	_wake.post()
 
@@ -413,7 +415,7 @@ func stats() -> Dictionary:
 	for entry: Dictionary in _regions.values(): batched_tiles+=entry.cells.size()
 	var tree_count := 0
 	for count: int in _tree_counts.values(): tree_count += count
-	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
+	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":pending_count(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()

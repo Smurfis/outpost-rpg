@@ -135,3 +135,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Screen culling fixture passed exact raster parity on OpenGL and Vulkan at 29cfe38. Added actual main-scene graphical city benchmark (gateway, encounters, camera rotations, keep via queued teleport), seven screenshot/JSON phases per backend; CI pending. Not a full on-foot traversal or hardware benchmark.
 
 - Actual live graphical benchmark passed both backends at 9a2f07e; gateway cold spike dominant and screen proof no candidates. Added optional asynchronous distant LOD generation with private worker, bounded queue and revision/ownership validation. CI pending; hardware profiling still required.
+
+- Added separate cold/settled gateway sync/async A/B runs with LOD telemetry and isolated saves; fixed test-side worker request race. CI pending.

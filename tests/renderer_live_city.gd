@@ -6,6 +6,7 @@ const VISUAL=preload("res://scripts/world/goblin_city_visual.gd")
 var failures:=0
 var output: String
 var reports: Array[Dictionary]=[]
+var gateway_only:=false
 func _initialize() -> void:
 	call_deferred("_run")
 func check(ok: bool,msg: String) -> void:
@@ -34,6 +35,9 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	var pairs_peak:=0
 	var occlusion_peak:=0
 	var sections_peak:=0
+	var lod_tiles_peak:=0
+	var lod_pending_peak:=0
+	var lod_instances_peak:=0
 	var actors_peak:=0
 	var previous:=Time.get_ticks_usec()
 	var started:=previous
@@ -48,6 +52,11 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 		pairs_peak=maxi(pairs_peak,publisher.screen_pairs)
 		occlusion_peak=maxi(occlusion_peak,publisher.screen_usec)
 		sections_peak=maxi(sections_peak,publisher.residents.size())
+		if world.lod_bridge!=null:
+			var ls: Dictionary=world.lod_bridge.lod.stats()
+			lod_tiles_peak=maxi(lod_tiles_peak,int(ls.visible_tiles))
+			lod_pending_peak=maxi(lod_pending_peak,int(ls.pending_tiles))
+			lod_instances_peak=maxi(lod_instances_peak,int(ls.render_instances))
 		if is_instance_valid(world.encounters) and is_instance_valid(world.encounters.population):
 			actors_peak=maxi(actors_peak,world.encounters.population.actors.size())
 		if samples.size()>=10 and now-started>=2000000: break
@@ -56,6 +65,9 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	samples.sort()
 	draws.sort()
 	var row: Dictionary={"phase":label,"screen_occlusion":occlusion,"frames":samples.size(),"p50_ms":samples[ceili(samples.size()*0.5)-1],"p95_ms":samples[ceili(samples.size()*0.95)-1],"draw_calls_median":draws[ceili(draws.size()*0.5)-1],"screen_hidden_peak":hidden_peak,"screen_pairs_peak":pairs_peak,"screen_cpu_peak_ms":float(occlusion_peak)/1000.0,"resident_peak":sections_peak,"actors_peak":actors_peak,"worker_peak_ms":world.stream.max_mesh_usec/1000.0,"publication_peak_ms":world.stream.max_publication_usec/1000.0,"native_jobs":world.stream.native_jobs,"native_direct_jobs":world.stream.native_packed_jobs,"gdscript_jobs":world.stream.gdscript_jobs,"position":str(game.hero.global_position),"city_view":publisher.city_view_active,"static_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0}
+	if world.lod_bridge!=null:
+		var ls: Dictionary=world.lod_bridge.lod.stats()
+		row.merge({"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
 	reports.append(row)
 	print("LIVE CITY BENCH "+JSON.stringify(row))
 	await RenderingServer.frame_post_draw
@@ -71,6 +83,7 @@ func _run() -> void:
 		push_error("Live city benchmark requires graphics")
 		quit(1)
 		return
+	gateway_only=OS.get_environment("OUTPOST_GATEWAY_ONLY")=="1"
 	output=OS.get_environment("OUTPOST_BENCH_OUTPUT")
 	if output.is_empty(): output=ProjectSettings.globalize_path("user://renderer-city-benchmark")
 	check(DirAccess.make_dir_recursive_absolute(output)==OK,"Could not create benchmark output")
@@ -96,7 +109,14 @@ func _run() -> void:
 	GM.execute(game,".time day")
 	var gate: Vector3i=site.plan.gateway
 	check(await travel(world,Vector3(gate)+Vector3(0.5,0.45,0.5)),"Gateway teleport failed")
-	await sample(game,world,"gateway",false)
+	await sample(game,world,"gateway-cold" if gateway_only else "gateway",false)
+	if gateway_only:
+		check(world.lod_bridge!=null,"Missing gateway LOD bridge")
+		if world.lod_bridge!=null:
+			check(await wait_for(func(): return world.lod_bridge.lod.wanted_count()>0 and world.lod_bridge.lod.pending_count()==0 and world.stream.pending_meshes.is_empty(),90.0),"Gateway LOD did not settle")
+		await sample(game,world,"gateway-settled",false)
+		await finish(game)
+		return
 	var target:=Vector3.INF
 	for marker: Dictionary in site.plan.encounters:
 		if VISUAL.model_for_role(marker.role).is_empty(): continue
@@ -125,6 +145,10 @@ func _run() -> void:
 	await sample(game,world,"keep-baseline",false)
 	await sample(game,world,"keep-occlusion",true)
 	check(world.stream.visible_sections.size()<=world.stream.MAX_VISIBLE,"Resident budget exceeded")
+	await finish(game)
+
+func finish(game: Node) -> void:
+	var method:=RenderingServer.get_current_rendering_method()
 	var report:=FileAccess.open(output+"/summary.json",FileAccess.WRITE)
 	if report!=null:
 		report.store_string(JSON.stringify({"renderer":method,"driver":RenderingServer.get_current_rendering_driver_name(),"adapter":RenderingServer.get_video_adapter_name(),"failures":failures,"phases":reports},"  "))

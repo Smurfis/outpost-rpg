@@ -29,11 +29,10 @@ func _run() -> void:
 	var excluded: Array[Vector2i]=[]
 	lod.tick(at,excluded)
 	check(lod.visible_cells().is_empty() and lod.stats().async_busy,"Dispatch must not publish")
-	var first: Vector2i=lod._job.get("cell",Vector2i(99999,99999))
-	# Worker may already have consumed _job; derive first sorted cell
-	# from the identical synchronous planner instead.
+	# Derive first sorted cell from the identical synchronous planner;
+	# never inspect a worker-owned request without locking.
 	baseline.tick(at,excluded)
-	first=baseline.visible_cells().keys()[0]
+	var first: Vector2i=baseline.visible_cells().keys()[0]
 	excluded.append(first)
 	lod.retire_column(first)
 	for i in 4:
