@@ -26,6 +26,7 @@ var rpg_last_roll := {}
 var rpg_last_improved := false
 var rpg_xp := 0
 var rpg_kills := 0
+var rpg_defeated_city := {}
 var rpg_completed_recipes := {}
 var rpg_skills := {"woodcutting":0,"mining":0,"foraging":0}
 var directory := ""
@@ -113,6 +114,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	rpg_equipment = {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
 	rpg_xp = 0
 	rpg_kills = 0
+	rpg_defeated_city.clear()
 	rpg_completed_recipes.clear()
 	rpg_skills = {"woodcutting":0,"mining":0,"foraging":0}
 	error = ""
@@ -221,6 +223,12 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		var plan := _claim_plan(previous)
 		return before==0 and after==0 and not plan.is_empty() and _counts(record)==_counts(previous) and record.get("extra",{})==plan.extra and record.get("amount",0)==plan.amount
 	if record.get("kind","edit") == "rpg_kill":
+		if record.has("encounter_id"):
+			var id = record.encounter_id
+			if not id is String or not id.begins_with("city:") or id.length()!=69 or not id.substr(5).is_valid_hex_number(false) or rpg_defeated_city.has(id):
+				return false
+			if record.get("reward_version",1)!=2:
+				return false
 		var expected := rpg_extra.duplicate()
 		var reward := 1 if RPG.CARRY.can_fit(RPG.inventory(_counts(previous),expected),"hide",1,rpg_bag(),rpg_bag_stars()) and int(expected.get("hide",0))<STACK_LIMIT else 0
 		if reward > 0:
@@ -418,7 +426,10 @@ func _track_rpg(record: Dictionary) -> void:
 			rpg_overflow.erase("hide")
 		return
 	if kind == "rpg_kill":
-		rpg_kills += 1
+		if record.has("encounter_id"):
+			rpg_defeated_city[record.encounter_id] = true
+		else:
+			rpg_kills += 1
 		if int(record.extra.get("hide",0)) == int(rpg_extra.get("hide",0)):
 			rpg_overflow["hide"] = int(rpg_overflow.get("hide",0))+1
 		rpg_extra = record.extra.duplicate()
@@ -551,7 +562,7 @@ func begin_rpg_discard(item: String, amount: int) -> bool:
 	pending = record
 	return true
 
-func begin_rpg_kill() -> bool:
+func begin_rpg_kill(encounter_id: String = "") -> bool:
 	if not pending.is_empty():
 		return false
 	var extra := rpg_extra.duplicate()
@@ -559,6 +570,8 @@ func begin_rpg_kill() -> bool:
 		extra["hide"] = int(extra.get("hide",0))+1
 	extra["coins"] = int(extra.get("coins",0))+3
 	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_kill","reward_version":2,"cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state),"extra":extra}
+	if not encounter_id.is_empty():
+		record["encounter_id"] = encounter_id
 	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
 		return false
 	pending = record
