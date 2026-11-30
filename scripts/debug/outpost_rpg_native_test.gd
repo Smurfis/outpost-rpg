@@ -120,6 +120,12 @@ func _physics_process(delta: float) -> void:
 				push_error("VOXEL RPG NATIVE CONSUMABLE TEST FAILED: "+notice)
 				get_tree().quit(1)
 				return
+			if touch_enabled and not _exercise_touch_bridge():
+				push_error("Native touch input bridge failed")
+				get_tree().quit(1)
+				return
+			if touch_enabled:
+				print("VOXEL RPG NATIVE TOUCH PASS")
 			print("VOXEL RPG NATIVE CONSUMABLE PASS")
 			print("VOXEL RPG NATIVE ABILITIES PASS")
 			print("VOXEL RPG NATIVE FORAGE PASS")
@@ -267,3 +273,35 @@ func _exercise_native_consumables() -> bool:
 		return false
 	hud.render_native()
 	return hud.quick_buttons["consumable"].disabled and quick_slots.consumable=="meal"
+
+func _exercise_touch_bridge() -> bool:
+	if not is_instance_valid(hud.touch_controls):
+		return false
+	var controls= hud.touch_controls
+	hud.render_native()
+	var at: Vector2=get_viewport().get_visible_rect().size*0.5
+	_set_touch_aim(at)
+	controls.movement=Vector2(0.5,-0.5)
+	var ok:=_movement_input().distance_to(Vector2(0.5,-0.5))<0.01 and _aim_screen()==at
+	touch_mining(true)
+	ok=ok and mining_armed and _mining_input_held()
+	touch_mining(false)
+	ok=ok and not mining_armed and not _mining_input_held()
+	var original:=selected
+	queue_touch_action("material")
+	_tick_touch_actions()
+	ok=ok and selected!=original
+	selected=original
+	_refresh_selection()
+	var previous_guard:=touch_edge_guard
+	queue_touch_action("edge")
+	_tick_touch_actions()
+	ok=ok and touch_edge_guard!=previous_guard
+	touch_edge_guard=previous_guard
+	hud.toggle_diorama()
+	ok=ok and _movement_input()==Vector2.ZERO and not touch_has_aim and not touch_mine_held
+	queue_touch_action("place")
+	ok=ok and touch_actions.is_empty()
+	hud.toggle_diorama()
+	clear_touch_input()
+	return ok
