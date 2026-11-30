@@ -220,6 +220,7 @@ func _run() -> void:
 	var floor_material:=MATERIAL.create()
 	floor_mesh.material_override=floor_material
 	viewport.add_child(floor_mesh)
+	camera.size=8
 	camera.position=Vector3(8,12,24)
 	camera.look_at(Vector3(8,1,8))
 	var intact:=await capture()
@@ -228,6 +229,10 @@ func _run() -> void:
 	floor_material.set_shader_parameter("cutaway_focus",Vector2(8,4))
 	floor_material.set_shader_parameter("cutaway_direction",Vector2.DOWN)
 	compare(intact,await capture(),"raised foreground floor preserved")
+	# Positive control: the global ceiling slice really does remove the floor.
+	floor_material.set_shader_parameter("cutaway_y",0.5)
+	var clipped:=await capture()
+	check(intact.get_data()!=clipped.get_data(),"Global slice positive control did not change image")
 	viewport.queue_free()
 	await process_frame
 	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)
