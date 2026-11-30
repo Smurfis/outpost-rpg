@@ -58,7 +58,8 @@ $suites = @(
     "voxel_rpg_consumables_test|VOXEL RPG CONSUMABLES TEST PASS",
     "voxel_rpg_starter_quest_test|VOXEL RPG STARTER QUEST TEST PASS",
     "voxel_native_touch_controls_test|VOXEL NATIVE TOUCH CONTROLS TEST PASS",
-    "voxel_generation_benchmark_test|VOXEL GENERATION BENCHMARK TEST PASS"
+    "voxel_generation_benchmark_test|VOXEL GENERATION BENCHMARK TEST PASS",
+    "voxel_native_perf_test|VOXEL NATIVE PERF TEST PASS"
 )
 foreach ($entry in $suites) {
     $name,$marker = $entry.Split("|",2)
