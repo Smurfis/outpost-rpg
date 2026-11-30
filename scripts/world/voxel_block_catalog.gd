@@ -6,10 +6,11 @@ const STONE := 1
 const WOOD := 2
 const SAND := 3
 const DIRT := 4
+const GRASS := 15
 const IDS := [STONE, WOOD, SAND, DIRT]
 # Append-only native model IDs. Ramp orientation 0 rises toward +Z,
 # then +X, -Z, -X. Slabs are lower half cells.
-const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS]
 const BLOCKS := {
 	STONE: {"name": "Stone", "hardness": 2.4, "tool": "pickaxe", "color": Color("#819368"), "shape": "cube", "gravity": false},
 	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false},
@@ -21,6 +22,8 @@ static func is_placeable(id: int) -> bool:
 	return id in MODEL_IDS
 
 static func display_name(id: int) -> String:
+	if id == GRASS:
+		return "Grass soil"
 	var name := str(BLOCKS.get(material_id(id), {}).get("name", "Unknown"))
 	return name if shape(id) == "cube" else name + (" slab" if shape(id) == "slab" else " ramp")
 
@@ -28,7 +31,7 @@ static func hardness(id: int) -> float:
 	return float(BLOCKS.get(material_id(id), {}).get("hardness", 0.0))
 
 static func tint(id: int) -> Color:
-	return BLOCKS.get(material_id(id), {}).get("color", Color.WHITE)
+	return Color("#71944c") if id == GRASS else BLOCKS.get(material_id(id), {}).get("color", Color.WHITE)
 
 static func preferred_tool(id: int) -> String:
 	return str(BLOCKS.get(material_id(id), {}).get("tool", ""))
@@ -58,6 +61,8 @@ static func has_gravity(id: int) -> bool:
 	return bool(BLOCKS.get(material_id(id), {}).get("gravity", false))
 
 static func material_id(id: int) -> int:
+	if id == GRASS:
+		return DIRT
 	if id >= 5 and id <= 9:
 		return STONE
 	if id >= 10 and id <= 14:
@@ -67,7 +72,7 @@ static func material_id(id: int) -> int:
 static func shape(id: int) -> String:
 	if id == 9 or id == 14:
 		return "slab"
-	if id in MODEL_IDS and id >= 5:
+	if id >= 5 and id <= 14:
 		return "ramp"
 	return "cube"
 
