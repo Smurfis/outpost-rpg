@@ -3,6 +3,7 @@ extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
 const NATIVE_ENEMY = preload("res://scripts/world/voxel_rpg_enemy.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
+const NATIVE_HUD = preload("res://scripts/ui/native_voxel_hud.gd")
 const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
 const STATION_SITES := [
@@ -46,6 +47,16 @@ var last_craft_improved: bool:
 	get: return ledger.rpg_last_improved
 var combat_animation := 0.0
 var attack_cooldown := 0.0
+const MAX_MANA := 35.0
+var mana := MAX_MANA
+var skill_cooldowns := {}
+var skill_requested := -1
+var combat_clock := 0.0
+var whirlwind_ticks := 0
+var whirlwind_clock := 0.0
+var whirlwind_damage := 0.0
+var debug_chrome := false
+var last_notice := ""
 var combat_target: Node3D
 var boars := {}
 var encounter_elapsed := 0.0
@@ -76,8 +87,8 @@ func _ready() -> void:
 		if recipe is Dictionary and RPG_RULES.RECIPES.has(recipe.get("id","")):
 			recipes.append(recipe)
 	_sync_tools()
-	hud = MenuFeedback.new()
-	hud.world = self
+	hud = NATIVE_HUD.new()
+	hud.setup(self)
 	add_child(hud)
 	menu = RPG_MENU.new()
 	menu.setup(self)
@@ -88,6 +99,7 @@ func _ready() -> void:
 	rpg_label.add_theme_color_override("font_outline_color",Color.BLACK)
 	rpg_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(rpg_label)
+	rpg_label.visible = false
 
 func _sync_tools() -> void:
 	equipped_tools = ledger.rpg_equipment.duplicate()
@@ -103,6 +115,10 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if failed or not is_instance_valid(rpg_label):
 		return
+	label.visible = debug_chrome
+	rpg_label.visible = debug_chrome
+	if is_instance_valid(hud):
+		hud.render_native()
 	var levels: Dictionary = RPG_RULES.LEVELS.level_state(ledger.rpg_xp)
 	var inv: Dictionary = ledger.rpg_inventory()
 	var weight: float = bag_load()
@@ -135,6 +151,11 @@ func _physics_process(delta: float) -> void:
 		forage_requested = false
 		_forage_nearest()
 	attack_cooldown = maxf(0.0,attack_cooldown-delta)
+	_tick_skills(delta)
+	if skill_requested>=0:
+		var slot := skill_requested
+		skill_requested = -1
+		_use_native_skill(slot)
 	encounter_elapsed += delta
 	if encounter_elapsed>=0.5:
 		encounter_elapsed=0.0
@@ -189,6 +210,15 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode==KEY_F4:
+			debug_chrome = not debug_chrome
+			get_viewport().set_input_as_handled()
+			return
+		if event.alt_pressed and event.physical_keycode in [KEY_1,KEY_2,KEY_3]:
+			request_skill(event.physical_keycode-KEY_1)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_I,KEY_G,KEY_C,KEY_ESCAPE]:
 		if is_instance_valid(menu) and (event.physical_keycode != KEY_ESCAPE or menu.visible):
 			_cancel_mining()
@@ -509,6 +539,10 @@ func cancel_station_walk() -> void:
 		_refresh_menu()
 
 func on_player_defeated(_at: Vector3) -> void:
+	whirlwind_ticks = 0
+	skill_requested = -1
+	mana = MAX_MANA
+	combat_target = null
 	cancel_station_walk()
 	active = false
 	elapsed = 0.0
@@ -567,13 +601,24 @@ func has_crafting_affix(affix: String) -> bool:
 			return true
 	return false
 
-func _attack_enemy(target) -> void:
-	if not native_combat_ready() or attack_cooldown>0.0 or not target.alive:
-		return
+func _target_reachable(target, reach: float = 3.4) -> bool:
+	if not is_instance_valid(target) or not target.is_in_group("enemies") or not target.alive or not target.has_method("receive_damage"):
+		return false
 	var at: Vector3 = target.global_position+Vector3.UP*0.55
-	if player.global_position.distance_to(at)>3.4 or not native_melee_clear(player.global_position,at,target.get_rid()):
-		notice = "Enemy out of reach"
-		return
+	return player.global_position.distance_to(at)<=reach and native_melee_clear(player.global_position,at,target.get_rid())
+
+func _closest_combat_enemy(reach: float = 3.4) -> Node3D:
+	var chosen: Node3D
+	var nearest := INF
+	for target in get_tree().get_nodes_in_group("enemies"):
+		if _target_reachable(target,reach):
+			var d: float = target.global_position.distance_squared_to(player.global_position)
+			if d<nearest:
+				nearest=d
+				chosen=target
+	return chosen
+
+func _weapon_damage() -> float:
 	var weapon := current_weapon_id()
 	var damage := 24.0 if weapon=="iron_blade" else 16.0 if weapon=="spear" else 8.0
 	damage += crafting_bonus("damage")
@@ -583,20 +628,130 @@ func _attack_enemy(target) -> void:
 		damage *= 1.12
 	if randf()*100.0<minf(40.0,crafting_bonus("crit_chance")):
 		damage *= 1.5
+	return damage
+
+func _normal_attack_delay() -> float:
 	var speed := crafting_bonus("attack_speed")+(6.0 if has_crafting_affix("Swift") else 0.0)-(8.0 if has_crafting_affix("Titanic") else 0.0)
-	attack_cooldown = 0.55/maxf(0.65,1.0+speed*0.01)
+	return 0.55/maxf(0.65,1.0+speed*0.01)
+
+func _record_mastery(amount: int) -> bool:
+	var weapon := current_weapon_id()
+	if not ledger.begin_rpg_mastery(weapon,amount) or not ledger.finish():
+		_fail("Mastery journal failed: "+ledger.error)
+		return false
+	hud.set_trained_skill(weapon,int(ledger.rpg_weapon_mastery.get(weapon,0)))
+	return true
+
+func _swing_at(target) -> void:
 	held_tool = ""
 	_show_held("hand")
-	actor.set_weapon(weapon)
+	actor.set_weapon(current_weapon_id())
 	actor.sword_mesh.visible = true
-	var facing: Vector3 = target.global_position-player.global_position
-	rig.rotation.y = atan2(-facing.x,-facing.z)
+	if is_instance_valid(target):
+		var facing: Vector3 = target.global_position-player.global_position
+		rig.rotation.y = atan2(-facing.x,-facing.z)
+		combat_target = target
 	actor.swing()
 	combat_animation = 0.86
-	combat_target = target
-	target.receive_damage(damage)
+
+func _damage_enemy(target, damage: float) -> void:
+	if not is_instance_valid(target) or not target.alive:
+		return
+	var vulnerable: bool = float(target.get_meta("native_armor_break_until",0.0))>combat_clock
+	target.receive_damage(damage*(1.0+RPG_RULES.LEVELS.ARMOR_BREAK_BONUS if vulnerable else 1.0))
 	if has_crafting_affix("Vampiric"):
 		actor.health = minf(100.0,actor.health+2.0)
+	actor.show_weapon_hit_effect(target.global_position)
+
+func _attack_enemy(target) -> void:
+	if not native_combat_ready() or attack_cooldown>0.0 or not _target_reachable(target):
+		return
+	if not _record_mastery(12):
+		return
+	attack_cooldown = _normal_attack_delay()
+	_swing_at(target)
+	_damage_enemy(target,_weapon_damage())
+
+func mana_limit() -> float:
+	return MAX_MANA
+
+func unlocked_skill_slots() -> int:
+	return RPG_RULES.LEVELS.available_skill_slots(int(ledger.rpg_weapon_mastery.get(current_weapon_id(),0)))
+
+func request_skill(slot: int) -> void:
+	if native_combat_ready() and not (is_instance_valid(menu) and menu.visible):
+		skill_requested = slot
+
+func _use_native_skill(slot: int) -> bool:
+	if not native_combat_ready() or (is_instance_valid(menu) and menu.visible) or slot<0 or slot>=unlocked_skill_slots() or attack_cooldown>0.0:
+		return false
+	var skill: String = RPG_RULES.LEVELS.skill_for_slot(slot)
+	var cost := 6.0+3.0*slot
+	if mana<cost or float(skill_cooldowns.get(skill,0.0))>0.0:
+		notice = "Ability recovering or not enough mana"
+		return false
+	var target = combat_target if _target_reachable(combat_target) else _closest_combat_enemy()
+	if skill=="whirlwind":
+		target = _closest_combat_enemy(RPG_RULES.LEVELS.WHIRLWIND_RADIUS)
+	if not is_instance_valid(target):
+		notice = "No reachable enemy"
+		return false
+	if not _record_mastery(18):
+		return false
+	mana -= cost
+	skill_cooldowns[skill] = RPG_RULES.LEVELS.cooldown_for_skill(skill)
+	var damage := _weapon_damage()*RPG_RULES.LEVELS.multiplier_for_skill(skill)
+	_swing_at(target)
+	if skill=="whirlwind":
+		attack_cooldown = RPG_RULES.LEVELS.WHIRLWIND_DURATION
+		whirlwind_ticks = 2
+		whirlwind_clock = 0.3
+		whirlwind_damage = damage*0.40
+		actor.play_whirlwind()
+		_whirlwind_tick()
+	else:
+		attack_cooldown = _normal_attack_delay()
+		_damage_enemy(target,damage)
+		if skill=="armor_break" and is_instance_valid(target) and target.alive:
+			target.set_meta("native_armor_break_until",combat_clock+RPG_RULES.LEVELS.ARMOR_BREAK_SECONDS)
+	return true
+
+func _whirlwind_tick() -> void:
+	for target in get_tree().get_nodes_in_group("enemies"):
+		if _target_reachable(target,RPG_RULES.LEVELS.WHIRLWIND_RADIUS):
+			_damage_enemy(target,whirlwind_damage)
+			if failed:
+				return
+
+func _tick_skills(delta: float) -> void:
+	combat_clock += delta
+	mana = minf(MAX_MANA,mana+2.5*delta)
+	for skill in skill_cooldowns:
+		skill_cooldowns[skill] = maxf(0.0,float(skill_cooldowns[skill])-delta)
+	if whirlwind_ticks>0:
+		whirlwind_clock -= delta
+		if whirlwind_clock<=0.0:
+			whirlwind_ticks -= 1
+			whirlwind_clock += 0.3
+			_whirlwind_tick()
+
+func target_for_hud() -> Node3D:
+	if is_instance_valid(combat_target) and combat_target.alive and combat_target.global_position.distance_to(player.global_position)<12.0:
+		return combat_target
+	return null
+
+func target_frame_data(target: Node3D) -> Dictionary:
+	if not is_instance_valid(target) or not target.alive:
+		return {}
+	var raw = target.get("hp")
+	var maximum = target.get("max_hp")
+	if not (raw is float or raw is int) or not (maximum is float or maximum is int):
+		return {}
+	var caption := str(target.get("map_label")) if target.get("map_label")!=null else "Wild Boar"
+	var affixes: Array = []
+	if float(target.get_meta("native_armor_break_until",0.0))>combat_clock:
+		affixes.append({"text":"Armour Broken","color":Color("#e2b36a")})
+	return {"id":target.get_instance_id(),"name":caption,"hp":raw,"max_hp":maximum,"rank":"","accent":Color("#907e71"),"name_color":Color("#f8ecdb"),"affixes":affixes}
 
 func on_enemy_killed(_kind: String = "boar") -> void:
 	if not ledger.begin_rpg_kill() or not ledger.finish():
