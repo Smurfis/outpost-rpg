@@ -524,7 +524,7 @@ func _spawn_boars() -> void:
 
 func _enemy_under_cursor() -> Node3D:
 	var screen := get_viewport().get_mouse_position()
-	var origin := camera.project_ray_origin(screen)
+	var origin := _world_ray_origin(screen)
 	var ray := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(screen)*camera.far,1|2|PROP_LAYER,[player.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	var target = hit.get("collider")
