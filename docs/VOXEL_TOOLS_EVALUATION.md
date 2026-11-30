@@ -550,3 +550,60 @@ consistency, tower access and renderer performance. Tests authored,
 not executed in chat. Next: integrate existing Outpost RPG interactions,
 larger site/city layouts and camera visibility; then renderer/native
 optimisation and Android device tests. No release branch changes.
+
+## RPG rules and crafting bridge checkpoint
+
+Launch the separate opt-in RPG scene:
+    & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_rpg_voxel_playtest.tscn
+
+It uses outpost_rpg_seed64012_v1.sqlite and inventory_rpg_v1; the prior
+settlement and production worlds are untouched. It inherits editable
+settlement terrain, vegetation, cave/ore generation and physical drops.
+
+The native ledger is the single authoritative inventory. An adapter maps
+stable voxel material IDs to existing RPG string item IDs, reuses
+scripts/inventory/carry_capacity.gd and scripts/progression/character_levels.gd,
+and validates a frozen v1 subset of data/recipes.json. Copper ore maps to
+copper_ore, not the copper wallet. No separate JSON player save is used.
+The playtest starts without axe/pickaxe; existing sandbox scenes keep their
+demo loadout. Crafted tools use the existing tool_wood and tool_mining slots,
+and Smart Tool checks actual journal-owned tools. Existing mining power is
+retained (2x tool work rate, not the legacy resource-node double yield).
+Ordinary mining and collected drops award 2 XP per item, with corresponding
+gathering skill XP. Crafting awards 8 XP. XP, equipment and extra crafted
+items are derived from committed records on reopening; interrupted
+journal-only craft/equip transactions are replayed. Existing journals are
+readable without rewriting their records; old executables cannot read the
+new RPG transaction kinds.
+
+Original workbench/forge art and station activity are reused, with loaded
+flat footprint checks and protected foundations. Workbench candidate
+center is (3.5,-4) in X/Z; forge candidate center is (-9,-1). Approach
+within 3.8 units of the station and use:
+- F1: Woodcutter Axe, 4 wood + 2 stone, 1.7s.
+- F2: Stone Pickaxe, 3 wood + 4 stone, 1.7s.
+- F3: Smelt Iron Ingot at forge, 3 iron + 1 coal, 2.8s.
+- F6/F7: toggle owned axe/pickaxe equipment.
+
+Timed crafting spends ingredients only at completion; moving away cancels
+the job. Crafted tools auto-equip. Duplicate tool crafts are refused for
+this checkpoint; production quality rerolls are not yet integrated.
+The carry adapter uses the existing base 36-unit capacity; direct gathering
+checks room before removal, and physical bundles require space for their
+whole amount. Ore may still be freed with a full bag, but remains a
+journal-owned pickup until room is available. No equipped bag or specialty
+weight modifiers yet. Floating gather receipts reuse the established
+world-space +resource presentation style. The HUD is still the prototype
+label interface; production menu, player combat, loot, equipment quality,
+bags, quest/NPC systems, camera and mobile UI are not yet connected.
+
+Focused regression:
+    & $godot --headless --path . --script res://tests/voxel_rpg_integration_test.gd
+
+Expected VOXEL RPG INTEGRATION TEST PASS. It exercises canonical recipe
+parity, tool ownership, equipment toggles, craft costs, smelting, collection
+XP and journal replay. Authored but not executed here. Verify both
+renderers, actual station visibility/access, craft cancellation, tool
+artwork, carry-limit handling and forced process interruption. Next gate:
+live verification, then real inventory/equipment UI and actor/combat
+integration using native terrain queries rather than legacy collision.
