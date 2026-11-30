@@ -828,3 +828,32 @@ interactive GL/Vulkan visual checks are pending. No actual screenshot
 or device frame-time claim; the diamond-transition fix is architectural
 and needs live traversal review. Full expanded world map, floor selector,
 camera-relative rotation and mobile layout remain pending.
+
+
+## Expanded layered Diorama map
+
+M opens/closes the full-screen map; the minimap's Map button also opens it.
+Escape closes it without exiting the game. Normal wheel movement selects
+the next higher/lower discovered floor elevation; Ctrl+wheel zooms.
+Drag pans, Rotate turns the isometric relief by 90 degrees, Center returns
+to the player, and Overview fits the entire local explored vertical relief.
+The selected cutaway hides floors above its ceiling and displays up to
+12 blocks of lower explored terrain. The overview includes all known
+local elevations. Surface/ramp/slab geometry is projected from stored
+native voxel floor coordinates rather than flattened X/Z pixels. Actual
+right-angle descending passages and independently explored stacked floors
+therefore retain their shape. No procedural undiscovered city geometry
+is rendered. The display snapshots committed and pending exploration when
+opened; reopen to refresh subsequent changes. It is an axonometric relief
+of discovered floors, not a full mesh of every wall or ceiling. Untraversed
+vertical shafts without discovered floors are not represented as complete
+volumes. Region radius 64, maximum 6000 nearest tiles; pan rebases the
+region. Map opening blocks movement/mining/build input, not the live
+world simulation; enemies can still attack and defeat closes the map.
+
+Added tests/voxel_diorama_map_test.gd and a native city fixture for map
+opening/closing, layer filtering, overview and rotation. Prior minimap
+checkpoint c0d7dc2 (run 46476218975) passed all 22 focused tests, but native
+extension import aborted with exit 134 before native fixtures. Latest
+expanded-map tests and actual visual inspection are pending. No release
+branch changes.
