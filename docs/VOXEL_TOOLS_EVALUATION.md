@@ -91,3 +91,50 @@ Runtime verification has not been performed in the chat environment, which
 has no Godot executable or extension binary. This is an implementation
 checkpoint, not a claim that the scene passes. No changes to the source fork
 or existing Outpost release branches.
+
+## Outpost editable-world bridge — 30 November 2026
+
+Desktop player reported successful terrain rendering, break and place with the
+upstream extension on Vulkan Mobile. Save/reload, GL, Android and performance
+remain unverified. The original lab remains available unchanged in behaviour.
+
+The opt-in `res://scenes/outpost_voxel_playtest.tscn` uses the tested lab's
+terrain, viewer, placement and save flow with the original Outpost adventurer
+meshes and a lightweight walk rig. It uses its own SQLite file
+`user://voxel_tools_lab/outpost_playtest_seed64012_v1.sqlite`. It is NOT the full
+RPG scene and does not load old player or world saves. Existing terrain, city
+generation, controls and main scene are unchanged.
+
+Hold RMB on a block in break mode to mine: stone 2.4 work units, wood 1.3;
+prototype power is 1 work unit/sec. Switching targets or releasing resets
+unfinished progress; the actual voxel changes only after full work and a final
+loaded/reach/material check. B enables build mode; click to place as before.
+These values are initial tuning, not final item stats.
+
+    & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_voxel_playtest.tscn
+    & $godot --headless --path . --script res://tests/voxel_block_mining_test.gd
+
+The mining test checks partial work, completion, target/material changes,
+release/reset, invalid materials and tool power. It still requires execution
+on a machine with Godot. The original lab's two-process persistence test is
+still required. Test only one scene instance at a time.
+
+### Next integration gates
+
+- Replace prototype mining power with existing equipment/skill stats and
+  inventory rewards; add impact animation, crack overlay and block preview.
+- Define stable material IDs separately from shape/orientation and hardness.
+  Never reorder an existing SQLite world's block palette.
+- Sand: implement bounded support checks and a falling-block queue, including
+  chunk-border deferral, collision/body clearance, landing and conservation
+  across save/reload. Do not remove unsupported voxels until the destination
+  or durable pending state is accounted for.
+- Slopes: use oriented block models with matched render/physics shapes and
+  picking tests. Specify full-cell occupancy/support, ramp rotation, face
+  attachment and collision normals before adding diagonal building.
+- Bridge legacy terrain APIs (height queries, resource and station placement,
+  navigation, map, archipelago/continental-world and camera-cutaway contracts).
+  Never run both terrain collision owners in the same space. Use a distinct
+  world/save identity and wait for streamed collision before spawning actors.
+- After adapter tests, bring the real RPG player/HUD/controls, camp props and
+  combat into a gated scene; then caves, trees, WFC cities and mobile export.
