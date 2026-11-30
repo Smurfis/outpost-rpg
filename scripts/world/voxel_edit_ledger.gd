@@ -18,6 +18,7 @@ var harvested_props := {}
 var has_terrain_edits := false
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
+var rpg_quick := {"potion":"","consumable":""}
 var rpg_position: Variant = null
 var rpg_graves := {}
 var rpg_explored := {}
@@ -110,6 +111,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	harvested_props.clear()
 	has_terrain_edits = false
 	rpg_extra.clear()
+	rpg_quick={"potion":"","consumable":""}
 	rpg_position = null
 	rpg_graves.clear()
 	rpg_explored.clear()
@@ -210,6 +212,17 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind","edit") == "rpg_quick":
+		var slot = record.get("slot")
+		var item = record.get("item")
+		return before==0 and after==0 and _counts(record)==_counts(previous) and slot is String and item is String and RPG.quick_allowed(slot,item) and (item=="" or int(rpg_extra.get(item,0))>0)
+	if record.get("kind","edit") == "rpg_consume":
+		var item = record.get("item")
+		if not item is String or not RPG.HEALING.has(item) or int(rpg_extra.get(item,0))<=0:
+			return false
+		var expected:=rpg_extra.duplicate()
+		expected[item]-=1
+		return before==0 and after==0 and _counts(record)==_counts(previous) and record.get("extra",{})==expected
 	if record.get("kind","edit") == "rpg_map":
 		var changes = record.get("changes")
 		if before!=0 or after!=0 or _counts(record)!=_counts(previous) or not changes is Dictionary or changes.is_empty() or changes.size()>256:
@@ -427,6 +440,12 @@ func _track_rpg(record: Dictionary) -> void:
 		for cell in changed:
 			for y in range(3):
 				rpg_explored.erase(cell-Vector3i.UP*y)
+	if kind == "rpg_quick":
+		rpg_quick[record.slot]=record.item
+		return
+	if kind == "rpg_consume":
+		rpg_extra=record.extra.duplicate()
+		return
 	if kind == "rpg_map":
 		for tile in record.changes:
 			if record.changes[tile]==0:
@@ -795,3 +814,13 @@ func begin_rpg_grave_take(id: String,item: String) -> bool:
 
 func begin_rpg_map(changes: Dictionary) -> bool:
 	return _begin_player_record("rpg_map",{"changes":changes.duplicate()})
+
+func begin_rpg_quick(slot: String,item: String) -> bool:
+	return _begin_player_record("rpg_quick",{"slot":slot,"item":item})
+
+func begin_rpg_consume(item: String) -> bool:
+	if not RPG.HEALING.has(item) or int(rpg_extra.get(item,0))<=0:
+		return false
+	var extra:=rpg_extra.duplicate()
+	extra[item]-=1
+	return _begin_player_record("rpg_consume",{"item":item,"extra":extra})
