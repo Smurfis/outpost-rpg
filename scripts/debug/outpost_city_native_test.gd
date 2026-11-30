@@ -95,6 +95,14 @@ func _physics_process(delta: float) -> void:
 			push_error("Native Diorama minimap failed underground mode")
 			get_tree().quit(1)
 			return
+		var builds: int=map.relief_builds
+		for i in range(10):
+			map._process(0.4)
+		if map.relief_builds!=builds:
+			push_error("Stationary minimap rebuilt unchanged texture")
+			get_tree().quit(1)
+			return
+		print("VOXEL CITY NATIVE MINIMAP CACHE PASS")
 		print("VOXEL CITY NATIVE MINIMAP PASS")
 		hud.toggle_diorama()
 		var expanded= hud.expanded_map
