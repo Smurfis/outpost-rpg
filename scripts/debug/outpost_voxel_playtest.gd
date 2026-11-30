@@ -15,6 +15,10 @@ const GRAVITY = preload("res://scripts/world/voxel_gravity.gd")
 var gravity_scan: Array = []
 var gravity_index := 0
 var gravity_elapsed := 0.0
+var build_form := "cube"
+var build_rotation := 0
+var preview_model := -1
+var preview_meshes := {}
 var hop_state := ""
 var hop_cell := Vector3i.ZERO
 var hop_material := 0
@@ -133,9 +137,14 @@ func _show_held(tool_id: String) -> void:
 		return
 	if tool_id.is_empty():
 		held_visual = MeshInstance3D.new()
-		var cube := BoxMesh.new()
-		cube.size = Vector3.ONE * 0.36
-		held_visual.mesh = cube
+		if CATALOG.shape(selected) == "cube":
+			var cube := BoxMesh.new()
+			cube.size = Vector3.ONE * 0.36
+			held_visual.mesh = cube
+		else:
+			held_visual.mesh = SHAPE_MESH.make_mesh(selected)
+			held_visual.scale = Vector3.ONE * 0.36
+			held_visual.position = -Vector3.ONE * 0.18
 		var material := StandardMaterial3D.new()
 		material.albedo_color = CATALOG.tint(selected)
 		held_visual.material_override = material
@@ -168,7 +177,33 @@ func _make_preview() -> void:
 	preview.hide()
 
 func _target(screen: Vector2):
-	return tool.raycast(camera.project_ray_origin(screen), camera.project_ray_normal(screen), camera.far)
+	var origin := camera.project_ray_origin(screen)
+	var direction := camera.project_ray_normal(screen).normalized()
+	var travelled := 0.0
+	# Native raycast supplies full-cell candidates. Refine non-cube hits
+	# against the actual model, skipping empty portions of partial voxels.
+	for _i in range(24):
+		var remaining := camera.far - travelled
+		if remaining <= 0.0:
+			break
+		var start := origin + direction * travelled
+		var hit = tool.raycast(start, direction, remaining)
+		if hit == null:
+			return null
+		var cell: Vector3i = hit.position
+		var sample: Dictionary = terrain_query.sample_cell(cell)
+		if sample.status != "loaded":
+			return null
+		if CATALOG.shape(sample.id) == "cube":
+			return {"position": cell, "previous_position": hit.previous_position}
+		var exact := SHAPE_MESH.intersect(sample.id, cell, start, direction, remaining)
+		if not exact.is_empty():
+			return exact
+		var skip := SHAPE_MESH.exit_distance(cell, start, direction)
+		if not is_finite(skip) or skip < 0.0:
+			return null
+		travelled += skip + 0.001
+	return null
 
 # Standing on a native cube, not on a camp collider or in mid-air.
 func _standing_support() -> Dictionary:
@@ -177,7 +212,7 @@ func _standing_support() -> Dictionary:
 	var feet := BUILD_TARGET.feet_cell(player.global_position)
 	var support: Vector3i = feet + Vector3i.DOWN
 	var sample: Dictionary = terrain_query.sample_cell(support)
-	if sample.status != "loaded" or not sample.solid:
+	if sample.status != "loaded" or not sample.full_support:
 		return {}
 	if absf(player.global_position.y - 0.75 - float(feet.y)) > 0.12:
 		return {}
@@ -206,7 +241,9 @@ func _hop_error(cell: Vector3i, id: int) -> String:
 		return "Stand on a solid voxel first"
 	if _camp_occupies(cell):
 		return "Camp footprint protected"
-	if not CATALOG.is_placeable(id) or not _editable(cell) or tool.get_voxel(cell) != AIR:
+	if not CATALOG.full_support(id):
+		return "Hop building currently requires a full cube"
+	if not _editable(cell) or tool.get_voxel(cell) != AIR:
 		return "Underfoot cell unavailable"
 	var denial: String = ledger.rejection(AIR, id)
 	if not denial.is_empty():
@@ -271,13 +308,29 @@ func _tick_hop(delta: float) -> void:
 		query.exclude = [player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty() and absf(hit.position.y - float(hop_cell.y + 1)) < 0.08 and _editable(hop_cell) and tool.get_voxel(hop_cell) == hop_material:
-			var tile := 4 if hop_material == STONE else 11 if hop_material == WOOD else 16 if hop_material == CATALOG.SAND else 3
+			var tile := 4 if CATALOG.material_id(hop_material) == STONE else 11 if CATALOG.material_id(hop_material) == WOOD else 16 if hop_material == CATALOG.SAND else 3
 			STEP_DUST.puff(self, hit.position + Vector3.UP * 0.04, Vector3.ZERO, tile)
 			_abort_hop("Built beneath player")
 		elif hop_elapsed > 8.0:
 			# Never drop the player through a block whose collision is late.
 			_fail("Hop block saved but collision did not arrive; reopen world")
 			hop_state = ""
+
+func _shape_preview(id: int) -> void:
+	if id == preview_model:
+		return
+	preview_model = id
+	if not preview_meshes.has(id):
+		var wire := ImmediateMesh.new()
+		wire.surface_begin(Mesh.PRIMITIVE_LINES)
+		var triangles := SHAPE_MESH.triangles(id)
+		for i in range(0, triangles.size(), 3):
+			for edge in [Vector2i(0,1), Vector2i(1,2), Vector2i(2,0)]:
+				for index in [edge.x, edge.y]:
+					wire.surface_add_vertex((triangles[i + index] - Vector3.ONE * 0.5) * 1.008 + Vector3.ONE * 0.5)
+		wire.surface_end()
+		preview_meshes[id] = wire
+	preview.mesh = preview_meshes[id]
 
 func _update_preview() -> void:
 	if not active or failed or saving or quitting or not hop_state.is_empty() or not test_mode.is_empty():
@@ -301,6 +354,11 @@ func _update_preview() -> void:
 		cell = target.cell
 		valid = _hop_error(cell, selected).is_empty() if target.kind == "hop" else _placement_error(cell, selected).is_empty()
 	preview.position = Vector3(cell)
+	var model: int = tool.get_voxel(cell) if mining_armed else selected
+	if not CATALOG.is_placeable(model):
+		preview.hide()
+		return
+	_shape_preview(model)
 	preview_material.albedo_color = Color("#ffe5a0") if mining_armed and valid else Color("#8ff7ad") if valid else Color("#f47777")
 	preview.show()
 
@@ -320,15 +378,20 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 material | V shape | R rotate | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Rotation: %d | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
-		CATALOG.display_name(selected), "ON" if smart_tool else "OFF",
+		CATALOG.display_name(selected), CATALOG.orientation(selected) * 90, "ON" if smart_tool else "OFF",
 		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, ledger.count(CATALOG.SAND), ledger.count(CATALOG.DIRT), notice]
 	preview_elapsed += delta
 	if preview_elapsed >= 0.1 and is_instance_valid(preview):
 		preview_elapsed = 0.0
 		_update_preview()
+
+func _refresh_selection() -> void:
+	selected = CATALOG.model_id(CATALOG.material_id(selected), build_form, build_rotation)
+	_cancel_mining()
+	notice = "Selected " + CATALOG.display_name(selected)
 
 func _cancel_mining() -> void:
 	mining_armed = false
@@ -373,8 +436,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				notice = "Smart tool enabled" if smart_tool else "Smart tool disabled: hand mining"
 			KEY_1, KEY_2, KEY_3, KEY_4:
 				selected = CATALOG.IDS[event.physical_keycode - KEY_1]
-				_cancel_mining()
-				notice = "Selected " + CATALOG.display_name(selected)
+				if selected not in [STONE, WOOD]:
+					build_form = "cube"
+				_refresh_selection()
+			KEY_V:
+				if CATALOG.material_id(selected) not in [STONE, WOOD]:
+					notice = "Only stone and wood have shape variants"
+				else:
+					build_form = "ramp" if build_form == "cube" else "slab" if build_form == "ramp" else "cube"
+					_refresh_selection()
+			KEY_R:
+				if build_form == "ramp":
+					build_rotation = posmod(build_rotation + 1, 4)
+					_refresh_selection()
 			KEY_F5:
 				_cancel_mining()
 				_save(false)
@@ -619,7 +693,7 @@ func _allow_horizontal_motion(next: Vector3) -> bool:
 		for dz in [-0.18, 0.18]:
 			var cell := Vector3i(floori(next.x + dx), support.y, floori(next.z + dz))
 			var sample: Dictionary = terrain_query.sample_cell(cell)
-			if sample.status != "loaded" or not sample.solid:
+			if sample.status != "loaded" or not sample.full_support:
 				return false
 	return true
 
