@@ -9,19 +9,47 @@ var query
 func _init(terrain_query = null) -> void:
 	query = terrain_query
 
+var last_visits:=0
+var last_samples:=0
+var last_cache_hits:=0
+
 func walkable(feet: Vector3i) -> bool:
-	var floor_sample: Dictionary = query.sample_cell(feet+Vector3i.DOWN)
-	if floor_sample.get("status")!="loaded" or not floor_sample.get("full_support",false):
-		return false
-	for y in range(2):
-		var sample: Dictionary = query.sample_cell(feet+Vector3i.UP*y)
-		if sample.get("status")!="loaded" or sample.get("solid",true):
-			return false
-	return true
+	return _walkable(feet,{},{})
+
+# The cache exists for one synchronous route only. A later search must
+# read live terrain again, including edits and newly unloaded cells.
+func _sample(cell: Vector3i,cache: Dictionary) -> Dictionary:
+	if cache.has(cell):
+		last_cache_hits+=1
+		return cache[cell]
+	var value: Dictionary=query.sample_cell(cell)
+	cache[cell]=value
+	last_samples+=1
+	return value
+
+func _walkable(feet: Vector3i,cells: Dictionary,walkability: Dictionary) -> bool:
+	if walkability.has(feet):
+		last_cache_hits+=1
+		return bool(walkability[feet])
+	var floor_sample:=_sample(feet+Vector3i.DOWN,cells)
+	var valid: bool=floor_sample.get("status")=="loaded" and floor_sample.get("full_support",false)
+	if valid:
+		for y in range(2):
+			var sample:=_sample(feet+Vector3i.UP*y,cells)
+			if sample.get("status")!="loaded" or sample.get("solid",true):
+				valid=false
+				break
+	walkability[feet]=valid
+	return valid
 
 func route(start: Vector3i,goal: Vector3i) -> Array[Vector3i]:
 	var empty: Array[Vector3i] = []
-	if not walkable(start) or not walkable(goal):
+	last_visits=0
+	last_samples=0
+	last_cache_hits=0
+	var cells: Dictionary={}
+	var walkability: Dictionary={}
+	if not _walkable(start,cells,walkability) or not _walkable(goal,cells,walkability):
 		return empty
 	if start==goal:
 		return empty
@@ -42,6 +70,7 @@ func route(start: Vector3i,goal: Vector3i) -> Array[Vector3i]:
 		var current: Vector3i = frontier[best]
 		frontier.remove_at(best)
 		visits += 1
+		last_visits=visits
 		if current==goal:
 			var path: Array[Vector3i] = []
 			var p := goal
@@ -55,11 +84,11 @@ func route(start: Vector3i,goal: Vector3i) -> Array[Vector3i]:
 				if absi(next.x-start.x)>16 or absi(next.z-start.z)>16 or absi(next.y-start.y)>8:
 					continue
 				var cost: int = int(costs[current])+1
-				if cost>=int(costs.get(next,999999)) or not walkable(next):
+				if cost>=int(costs.get(next,999999)) or not _walkable(next,cells,walkability):
 					continue
 				# An upward step needs a clear head above the current cell.
 				if rise>0:
-					var head: Dictionary = query.sample_cell(current+Vector3i.UP*2)
+					var head: Dictionary = _sample(current+Vector3i.UP*2,cells)
 					if head.get("status")!="loaded" or head.get("solid",true):
 						continue
 				costs[next]=cost
