@@ -265,3 +265,47 @@ The pure targeting test covers grid math; actual physics, save latency, input
 feel and dust visuals are not verified in the chat environment. The cube-only
 support model will need extension for future slabs and slopes. No save schema
 change; continue with the v2 world. No automatic terrain migration.
+
+## Sand and dirt checkpoint
+
+The native library now appends sand (ID 3) and dirt (ID 4), preserving air
+(0), stone (1) and wood (2). Keys 1–4 select these materials. Sand hardness
+is 0.5 work units, dirt 0.8, and both currently use hand power. Existing v2
+journals keep their original records; missing sand/dirt counts imply an
+eight-block starter allocation of each. Once spent, the actual counts are
+recorded, so reopening does not grant another allocation. No old terrain
+is converted or deleted. The generator still creates the original terrain;
+new materials are initially available through the starter stacks.
+
+Sand settling is event-driven: edits enqueue candidate cells, and journal
+history reconstructs them after restart. Only up to eight candidates are
+checked every 0.2 seconds within 32 units of the player. The planner scans
+at most 24 cells below a candidate for a known solid landing, defers across
+unloaded cells or player/camp obstruction, and does not discard sand over
+the world boundary. Ordinary dirt and other solid cubes remain static.
+A fall journals both coordinates before mutation, saves both through native
+terrain, then commits unchanged inventory. Recovery tolerates either half
+of the transfer being persisted and rejects unexpected material values.
+
+This is discrete settling (no animated falling entity yet). Long drops
+without known support within 24 cells are deferred. Natural sand generation,
+persistent queue compaction and performance under large sand cascades remain
+open. Existing journals are readable by this revision; do not downgrade a
+world with new-material/fall records to the old two-material executable.
+
+Run:
+    & $godot --headless --path . --script res://tests/voxel_gravity_test.gd
+    & $godot --headless --path . --script res://tests/voxel_edit_ledger_test.gd
+    & $godot --headless --path . --script res://tests/voxel_block_catalog_test.gd
+
+Manually place sand beside a raised platform, remove support under a sand
+stack, place ordinary dirt beside sand, stand in a landing column, and
+save/reopen. Verify sand moves without spending or awarding an extra item.
+Test both renderers, chunk transitions, cascades, and interruption during
+a paired native save. Pure regression fixtures exist but have not been
+executed in chat; no Godot executable is available here.
+
+Next: implement oriented ramp/slab model IDs, shape-aware support and
+height queries, physical picking and collision validation before procedural
+generation uses them. Then proceed with RPG systems, natural terrain, trees,
+caves and WFC cities. Retain the known-good cube and v2 save behavior.
