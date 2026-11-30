@@ -23,6 +23,12 @@ static func emit_feedback(parent: Node3D, at: Vector3, damage: float, tone: Colo
 	feedback.name = "PixelBurst"
 	feedback.add_to_group("outpost_pixel_feedback")
 	feedback._damage = maxi(0, roundi(damage))
+	# Isolated combat arenas still use the original caption fallback.
+	if feedback._damage > 0 and parent.is_inside_tree():
+		for service in parent.get_tree().get_nodes_in_group("outpost_notification_service"):
+			if service.damage_at(parent, at, feedback._damage, tone, lethal):
+				feedback._damage = 0
+				break
 	feedback._tone = tone
 	feedback._lethal = lethal
 	feedback._number_only = number_only

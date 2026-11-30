@@ -181,18 +181,25 @@ func update_preview(screen: Vector2) -> void:
 	preview.show()
 
 func can_place(cell: Vector3i) -> bool:
-	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get("wood", 0)) < 1:
-		return false
+	return placement_error(cell).is_empty()
+
+func placement_error(cell: Vector3i) -> String:
+	if blocks.has(cell):
+		return "Space occupied"
+	if blocks.size() >= MAX_BLOCKS:
+		return "Building limit reached"
+	if int(game.inventory.get("wood", 0)) < 1:
+		return "Not enough wood"
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null and dungeon.get("active_instance") != null:
-		return false
+		return "Cannot build in a dungeon"
 	if game.terrain_surface != null and game.terrain_surface.archipelago != null:
 		var caves: Variant = game.terrain_surface.archipelago.terrain.caves
 		if caves.has_cave(cell.x, cell.z):
-			return false
+			return "Cannot build in this cave"
 	var center := Vector3(cell) + Vector3.ONE * 0.5
 	if center.distance_to(game.hero.global_position + Vector3.UP * 0.8) > MAX_REACH:
-		return false
+		return "Out of building range"
 	var shape := BoxShape3D.new()
 	shape.size = Vector3.ONE * 0.94
 	var query := PhysicsShapeQueryParameters3D.new()
@@ -200,11 +207,20 @@ func can_place(cell: Vector3i) -> bool:
 	query.transform = Transform3D(Basis.IDENTITY, center)
 	query.collision_mask = 1 | 2 | 8
 	query.collide_with_areas = true
-	return game.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+	return "" if game.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty() else "Space occupied"
 
 func place_preview() -> bool:
 	var support: Object = preview_support.get_ref() if preview_support != null else null
-	if not enabled or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
+	if not enabled:
+		return false
+	if not is_instance_valid(support) or support.is_queued_for_deletion():
+		if game.hud != null:
+			game.hud.feedback_error("No valid building surface")
+		return false
+	var reason := placement_error(preview_cell)
+	if not preview_valid or not reason.is_empty():
+		if game.hud != null:
+			game.hud.feedback_error(reason if not reason.is_empty() else "Cannot build here")
 		return false
 	game.inventory["wood"] = int(game.inventory.get("wood", 0)) - 1
 	_spawn(preview_cell)

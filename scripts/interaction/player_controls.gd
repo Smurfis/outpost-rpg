@@ -243,7 +243,7 @@ func primary_at(screen: Vector2, allow_hold: bool = true) -> bool:
 		return approach(clicked)
 	if (hit.normal as Vector3).y < 0.7:
 		cancel()
-		game.hud.toast("That surface cannot be reached.")
+		game.hud.feedback_error("That surface cannot be reached.")
 		return false
 	var accepted: bool = move_to(hit.position)
 	hold_ground = accepted and desktop and allow_hold
@@ -290,7 +290,7 @@ func _plan(reach: float) -> bool:
 		print("ROUTE plan to ",destination," waypoints ",path)
 	if path.is_empty():
 		cancel()
-		game.hud.toast("No safe route to that location.")
+		game.hud.feedback_error("No safe route to that location.")
 		return false
 	navigating = true
 	last_position = game.hero.global_position
@@ -379,7 +379,7 @@ func _fail_route(reason: String) -> void:
 	if trace_movement:
 		trace_route(reason)
 	cancel()
-	game.hud.toast("Movement stopped: destination is unreachable.")
+	game.hud.feedback_error("Movement stopped: destination is unreachable.")
 
 func close_interface() -> void:
 	if game.world_map != null and game.world_map.is_open():
