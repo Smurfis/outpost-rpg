@@ -757,3 +757,42 @@ exact latest commit before promotion. The native abilities fixture uses
 a controlled high-HP test target, not a complete live combat balance test.
 Legacy smoke remains independently blocked by updater test; no release
 branch or default scene changes.
+
+
+## Player checkpoint and tombstone increment
+
+The RPG/City worlds keep their existing save identities. The prior
+09c0d94 native evaluation run 46448864214 completed successfully: all
+20 focused tests plus recovery, live forage/abilities and city population
+fixtures. Legacy smoke still failed at the updater changelog assertions.
+
+A grounded player position is sampled at most five times per second.
+Every 30 seconds, and on normal manual/exit save, a changed safe position
+is journaled if no terrain transaction is pending. Restore pins the native
+viewer at the saved position, waits for mesh publication, and requires an
+actual floor and clear capsule. If unavailable or obstructed, startup
+returns to camp. Position is a recent safe checkpoint, not every frame;
+health/mana/cooldowns still follow runtime defaults on reopening.
+
+Defeat transfers all carried resources, coins and gear to a durable
+sequence-identified grave, archives bag stars and best gear rolls,
+clears inventory/equipment, and clears the position checkpoint before
+respawning at camp. XP, mastery and previously unclaimed world/overflow
+loot are retained. A nearby last safe position is preferred for the
+grave. Grave art streams near the player without solid collision; T
+opens the nearest reachable grave using the original inventory storage
+window. Recovery is partial as capacity allows, does not auto-equip
+gear, and refuses an already-owned unique item so it cannot overwrite
+quality. Empty graves disappear. A grave in subsequently edited or
+obstructed terrain may need excavation to recover; no remote retrieval
+or map marker yet. Failing transactions retain their intent and stop
+the world rather than silently grant or delete resources.
+
+Added tests/voxel_rpg_death_test.gd and expanded the native RPG fixture
+to check actual actor defeat, position admission and grave storage
+recovery. These new fixtures require their own completed CI result;
+prior successful results do not verify this increment. Journal replay
+fixtures simulate interrupted transaction boundaries, not power loss.
+Run tools/test-voxel.ps1 -Native for the consolidated suite. Next:
+NPC/quest dialogue, consumables, minimap/mobile HUD, larger encounters,
+renderer and fluid benchmarking, Android verification, legacy updater.
