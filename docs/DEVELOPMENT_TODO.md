@@ -260,3 +260,5 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Actual live graphical benchmark passed both backends at 9a2f07e; gateway cold spike dominant and screen proof no candidates. Added optional asynchronous distant LOD generation with private worker, bounded queue and revision/ownership validation. CI pending; hardware profiling still required.
 
 - Added separate cold/settled gateway sync/async A/B runs with LOD telemetry and isolated saves; fixed test-side worker request race. CI pending.
+
+- Async LOD parity fixture passed at e7af274. Reused physical snapshot exact natural surface-level metadata for curtain readiness (eliminates duplicate 256-column main-thread sampling); metadata follows resident lifetime; no physical semantics change. CI pending.

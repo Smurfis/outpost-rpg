@@ -109,22 +109,19 @@ func _ready_natural(focus: Vector3) -> Array[Vector2i]:
 	var center:=Vector2i(floori(focus.x)>>4,floori(focus.z)>>4)
 	for section: Vector3i in world.stream.visible_sections.values():
 		var cell:=Vector2i(section.x,section.z)
-		if maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=LOD.RADIUS and not blocked.has(cell): columns[cell]=true
+		if maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=LOD.RADIUS and not blocked.has(cell):
+			# Every generated vertical section carries the same natural levels.
+			# No second 256-column terrain sampling pass on the game thread.
+			var key:=STORE.section_key(section.x,section.y,section.z)
+			var snapshot: Dictionary=world.stream.streamer.world.voxels.generated.get(key,{})
+			var levels: PackedInt32Array=snapshot.get("surface_levels",PackedInt32Array())
+			if not levels.is_empty(): columns[cell]=levels
 	for cell: Vector2i in surface_sections.keys():
 		if not columns.has(cell): surface_sections.erase(cell)
-	# At most one new exact height-coverage query per tick. Curtains are
-	# optional and never depend on an approximate corner-only readiness test.
-	var built:=false
+	# Unknown metadata fails open: skip the optional curtain, never assume
+	# a physical neighbour is ready from a corner-height approximation.
 	for cell: Vector2i in columns:
-		if not surface_sections.has(cell):
-			if built: continue
-			built=true
-			var levels: Dictionary={}
-			for z in range(cell.y*16,cell.y*16+16):
-				for x in range(cell.x*16,cell.x*16+16):
-					var h:=int(world.source.column(x,z).height)
-					levels[(h-1)>>4]=true
-			surface_sections[cell]=levels.keys()
+		surface_sections[cell]=columns[cell]
 		var complete:=true
 		for sy: int in surface_sections[cell]:
 			if not world.stream.is_physics_ready(Vector3i(cell.x,sy,cell.y)):
