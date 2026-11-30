@@ -83,6 +83,26 @@ func _physics_process(delta: float) -> void:
 			get_tree().quit(1)
 			return
 		print("VOXEL CITY NATIVE MINIMAP PASS")
+		hud.toggle_diorama()
+		var expanded= hud.expanded_map
+		if not hud.map_open() or not expanded.local.has(gate) or expanded.geometry.is_empty() or _movement_input()!=Vector2.ZERO:
+			push_error("Native expanded Diorama map failed")
+			get_tree().quit(1)
+			return
+		var known_count: int=expanded.known.size()
+		expanded.toggle_overview()
+		expanded.rotate_map()
+		expanded.step_floor(1)
+		if expanded.known.size()!=known_count or expanded.overview:
+			push_error("Diorama floor selection changed discovery")
+			get_tree().quit(1)
+			return
+		hud.toggle_diorama()
+		if hud.map_open():
+			push_error("Diorama map failed to close")
+			get_tree().quit(1)
+			return
+		print("VOXEL CITY NATIVE DIORAMA PASS")
 		if city_population.rows.is_empty():
 			push_error("Native city has no supported population markers")
 			get_tree().quit(1)
