@@ -37,8 +37,16 @@ static func recipe_data_matches(data: Array) -> bool:
 			if recipe is Dictionary and recipe.get("id") == id:
 				var expected: Dictionary = RECIPES[id]
 				found = true
-				for key in expected:
+				for key in ["station","result"]:
 					if recipe.get(key) != expected[key]:
+						return false
+				if int(recipe.get("amount",0)) != int(expected.amount) or not is_equal_approx(float(recipe.get("seconds",0)),float(expected.seconds)):
+					return false
+				var ingredients = recipe.get("ingredients")
+				if not ingredients is Dictionary or ingredients.size() != expected.ingredients.size():
+					return false
+				for ingredient in expected.ingredients:
+					if int(ingredients.get(ingredient,-1)) != int(expected.ingredients[ingredient]):
 						return false
 				break
 		if not found:
