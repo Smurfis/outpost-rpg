@@ -607,3 +607,72 @@ renderers, actual station visibility/access, craft cancellation, tool
 artwork, carry-limit handling and forced process interruption. Next gate:
 live verification, then real inventory/equipment UI and actor/combat
 integration using native terrain queries rather than legacy collision.
+
+
+## Consolidated RPG and native WFC city checkpoint — 30 November 2026
+
+This checkpoint supersedes the historical "not executed" statuses above for
+the focused/native fixtures listed below. Draft PR #166 targets
+feature/wfc-dual-renderer-support; do not merge or change Alpha/main/stable
+without separate approval.
+
+From the existing consolidated-playtest worktree, with the official v1.7x
+runtime installed under addons/zylann.voxel:
+
+    git pull --ff-only
+    .\tools\play-voxel.ps1 -World City -Renderer Vulkan
+    .\tools\play-voxel.ps1 -World City -Renderer OpenGL
+    .\tools\test-voxel.ps1 -Native
+
+The launcher defaults to City and the existing adjacent godot-runtime
+installation; use -Godot to override the executable. If execution policy
+blocks the script, invoke PowerShell with -NoProfile -ExecutionPolicy Bypass
+-File for that process only. Do not change global execution policy.
+
+City uses outpost_city_seed64012_v1.sqlite and inventory_city_v1.
+Existing RPG, settlement and legacy saves remain separate. I opens bag,
+G gear, C crafting near a station, LMB contextual attack/mining, RMB
+placement, X shield, F8 toggles underground cutaway. The original player
+script and presentation are reused with the native prototype motion
+controller; the legacy movement loop is disabled. Original menu and
+inventory controls consume the journal through adapters, not a second
+player save. Gear crafting supports rarity/reforging and retaining the
+best roll. Spear, iron blade and shield recipes use original costs.
+Boar combat uses original actor/art and basic damage, loot and XP; hides
+that do not fit go to durable overflow. Starter objective derives from
+committed spear/kill history. Encounters are session-local; the full skill,
+mana, HUD, bag, tombstone and NPC systems are not yet ported.
+
+The WFC/BSP goblin city blueprint is generated once and mapped to native
+voxel IDs, with a descending entrance beginning near X18 Z0, heading east
+toward X64. The 88x88 chamber and architecture are native editable blocks,
+not a separate legacy collider world. F8 cutaway is a render-only plane;
+picking uses the matching visible ray origin. Population markers are
+retained as data; inhabitants and encounter scripts are not yet connected.
+City layout, underground traversal and rendering quality still require
+interactive verification.
+
+Verification of source aa1495401208f5b5b4f88dba8234daf6826b77cb:
+- Native voxel evaluation, GitHub Actions run 46444008287, job 141936518871:
+  SUCCESS. All 17 focused regression fixtures passed. The intentionally
+  corrupt journal fixture logs a decode error as expected.
+- Official v1.7x extension installed in CI. Both intent and terrain
+  interruption checkpoints passed recovery and subsequent read, then
+  native RPG and streamed city fixtures passed. These are orderly process
+  exits at transaction checkpoints, not forced kills or power-loss tests.
+- City plan produced 78,458 mapped cells, prepass 149.907 ms on CI; this
+  is not an FPS or Android hardware performance result.
+- Legacy Godot smoke run 46444008037, job 141936376992: FAILURE.
+  Initial import, startup, controls, mobile layout, harvest/combat feedback
+  and earlier suites passed. Android updater changelog assertions failed
+  ("Changelog scroll starts collapsed", "Changelog opens a scrollable
+  reading panel"), then invalid access on Nil at tests/android_updater.gd:72.
+  Subsequent legacy steps were skipped. Cause/baseline attribution remains
+  unverified; do not waive or mark this regression green.
+
+Remaining acceptance gates: original specialist bags, fiber and additional
+resources, live NPC/quest dialogue, city population/combat, complete abilities
+and mana/HUD, persistent death and player position, continuous underground
+traversal and raster/picking checks on both renderers, native profiling
+before mesher/chunk or water changes, Android export/input/device tests,
+and full legacy smoke remediation. No production scene or release changes.
