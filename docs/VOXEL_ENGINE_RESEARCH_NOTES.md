@@ -72,3 +72,24 @@ identical view distances, output parity, warm/cold runs, p50/p95/p99 timings,
 peak memory and both renderers. Include repeated block edits and cross-chunk
 structures. Prioritize stable gameplay integration and persistence; do not
 fork/replace native meshing or change default chunk sizes based solely on notes.
+
+## Additional user research notes — merged solids and lower-resolution water
+
+- Investigate combining adjacent compatible voxels into larger render regions,
+  reducing triangle counts through greedy meshing or coalesced cuboid surfaces.
+  Keep the individual voxel cells authoritative for edits, materials and
+  persistence. On destruction/placement invalidate and rebuild only affected
+  mesh partitions and neighboring boundary faces; do not literally replace
+  individual block state with one giant indestructible block. Consider whether
+  merged collision shapes help separately, preserving exact picking and
+  physical support. Benchmark edit latency, rebuild cost and visual parity.
+- Investigate lower-fidelity/coarser water representation to make flowing
+  water practical. Keep fluid state/simulation separate from opaque solid
+  mesh grouping; consider coarse simulation cells or discrete fluid levels
+  with a lightweight surface mesh. Compare water resolution near players
+  versus distance, flow continuity across chunks, conservation, shoreline
+  behavior, solid edits, swimming/collision and rendering cost. No chosen
+  resolution or fluid algorithm yet.
+
+Both are research candidates only, not requests to change renderer or water
+behavior in the current integration milestone.
