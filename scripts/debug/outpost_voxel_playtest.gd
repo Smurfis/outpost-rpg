@@ -87,9 +87,9 @@ func _ready() -> void:
 		_make_hud()
 		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
 		return
-	if ledger.pending.get("kind", "") == "collect" and not ledger.finish():
+	if ledger.pending.get("kind", "") in ["collect", "prop_fell"] and not ledger.finish():
 		_make_hud()
-		_fail("Cannot recover ore collection: " + ledger.error)
+		_fail("Cannot recover journal-only transaction: " + ledger.error)
 		return
 	super._ready()
 	if failed:
