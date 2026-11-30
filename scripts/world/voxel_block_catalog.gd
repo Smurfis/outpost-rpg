@@ -12,12 +12,17 @@ const IRON_ORE := 17
 const COPPER_ORE := 18
 const LOG := 19
 const LEAVES := 20
+# Legacy city material IDs 0..6 are mapped to distinct native IDs 21..27.
+const CITY_IDS := [21,22,23,24,25,26,27]
+const CITY_COLORS := ["#777363","#a4a192","#858782","#555b59","#795538","#627e47","#98613d"]
+const CITY_MATERIALS := [STONE,STONE,STONE,STONE,WOOD,LEAVES,WOOD]
+const CITY_NAMES := ["City ground","Paving","Masonry","Foundation","Timber","City foliage","Roof trim"]
 const ORE_IDS := [COAL_ORE, IRON_ORE, COPPER_ORE]
 const INVENTORY_IDS := [STONE, WOOD, SAND, DIRT, COAL_ORE, IRON_ORE, COPPER_ORE, LEAVES]
 const IDS := [STONE, WOOD, SAND, DIRT]
 # Append-only native model IDs. Ramp orientation 0 rises toward +Z,
 # then +X, -Z, -X. Slabs are lower half cells.
-const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS, COAL_ORE, IRON_ORE, COPPER_ORE, LOG, LEAVES]
+const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS, COAL_ORE, IRON_ORE, COPPER_ORE, LOG, LEAVES, 21,22,23,24,25,26,27]
 const BLOCKS := {
 	STONE: {"name": "Stone", "hardness": 2.4, "tool": "pickaxe", "color": Color("#819368"), "shape": "cube", "gravity": false},
 	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false},
@@ -33,6 +38,8 @@ static func is_placeable(id: int) -> bool:
 	return id in MODEL_IDS
 
 static func display_name(id: int) -> String:
+	if id in CITY_IDS:
+		return CITY_NAMES[id-21]
 	if id == GRASS:
 		return "Grass soil"
 	if id == LOG:
@@ -44,6 +51,8 @@ static func hardness(id: int) -> float:
 	return float(BLOCKS.get(material_id(id), {}).get("hardness", 0.0))
 
 static func tint(id: int) -> Color:
+	if id in CITY_IDS:
+		return Color(CITY_COLORS[id-21])
 	if id == GRASS:
 		return Color("#71944c")
 	if id == LOG:
@@ -78,6 +87,8 @@ static func has_gravity(id: int) -> bool:
 	return bool(BLOCKS.get(material_id(id), {}).get("gravity", false))
 
 static func material_id(id: int) -> int:
+	if id in CITY_IDS:
+		return CITY_MATERIALS[id-21]
 	if id == LOG:
 		return WOOD
 	if id == GRASS:
