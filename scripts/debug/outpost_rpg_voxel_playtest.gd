@@ -181,7 +181,6 @@ func _physics_process(delta: float) -> void:
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
 	_tick_player_checkpoint(delta)
-	_update_native_torch()
 	_tick_exploration_map(delta)
 	if failed:
 		return
@@ -1208,6 +1207,13 @@ func map_is_underground(cell: Vector3i) -> bool:
 func _map_visible_floor(cell: Vector3i,id: int) -> bool:
 	var target:=Vector3(cell)+Vector3(0.5,CATALOG.surface_height(id,0.5,0.5)+0.6,0.5)
 	var eye:=player.global_position+Vector3.UP*0.55
+	if map_is_underground(cell):
+		if not native_torch_on:
+			return false
+		if is_instance_valid(actor.torch_light):
+			eye=actor.torch_light.global_position
+			if eye.distance_to(target)>minf(5.0,actor.torch_light.omni_range):
+				return false
 	var ray:=PhysicsRayQueryParameters3D.create(eye,target,1|PROP_LAYER,[player.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
@@ -1223,6 +1229,7 @@ func _map_set(cell: Vector3i,value: int) -> void:
 func _tick_exploration_map(delta: float) -> void:
 	if map_sampler==null:
 		return
+	_update_native_torch()
 	map_sample_clock+=delta
 	map_flush_clock+=delta
 	if map_sample_clock>=0.30:
@@ -1232,9 +1239,10 @@ func _tick_exploration_map(delta: float) -> void:
 		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 		if not hit.is_empty() and hit.normal.y>0.5:
 			var start:=Vector3i((Vector3(hit.position)-Vector3.UP*0.025).floor())
-			var discovered: Dictionary=map_sampler.discover(start,_map_visible_floor,map_is_underground)
-			for tile in discovered:
-				_map_set(tile,discovered[tile])
+			if not map_is_underground(start) or native_torch_on:
+				var discovered: Dictionary=map_sampler.discover(start,_map_visible_floor,map_is_underground)
+				for tile in discovered:
+					_map_set(tile,discovered[tile])
 	if map_flush_clock>=10.0 or map_changes.size()>=256:
 		map_flush_clock=0.0
 		_flush_exploration_map()
@@ -1355,7 +1363,7 @@ func clear_touch_input() -> void:
 	touch_mine_held=false
 	if is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
 		hud.touch_controls.reset()
-	if is_instance_valid(mining):
+	if mining!=null and is_instance_valid(rig):
 		_cancel_mining()
 
 func touch_mining(held: bool) -> void:
@@ -1433,13 +1441,15 @@ func _tick_touch_actions() -> void:
 			_save(false)
 
 func _toggle_native_torch() -> void:
+	if not native_combat_ready() or not is_instance_valid(actor):
+		return
 	native_torch_auto=false
 	native_torch_on=not native_torch_on
 	actor.set_torch(native_torch_on)
 	notice="Torch lit" if native_torch_on else "Torch extinguished"
 
 func _update_native_torch() -> void:
-	if not native_torch_auto:
+	if not native_torch_auto or not is_instance_valid(actor):
 		return
 	var below:=map_is_underground(Vector3i((player.global_position-Vector3.UP*0.825).floor()))
 	if below!=native_torch_on:
