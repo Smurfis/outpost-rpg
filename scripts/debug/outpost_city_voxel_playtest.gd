@@ -39,6 +39,9 @@ var cut_material: ShaderMaterial
 var cut_requested := true
 var cut_active := false
 var cut_y := 64.0
+var published_cut_y := INF
+var published_cut_active := false
+var cut_published := false
 var city_label: Label
 var city_sample_clock := 0.0
 var city_population
@@ -109,9 +112,17 @@ func _update_cutaway() -> void:
 	# Keep the floor and two-plus blocks of headroom. This is a render
 	# plane only: native mesh/collider and SQLite cells are untouched.
 	cut_y = floorf(at.y)+3.0 if cut_active else 64.0
-	cut_material.set_shader_parameter("cutaway_enabled",cut_active)
-	cut_material.set_shader_parameter("cutaway_y",cut_y)
+	if not cut_published or published_cut_active!=cut_active:
+		cut_material.set_shader_parameter("cutaway_enabled",cut_active)
+		published_cut_active=cut_active
+	if not cut_published or published_cut_y!=cut_y:
+		cut_material.set_shader_parameter("cutaway_y",cut_y)
+		published_cut_y=cut_y
+	cut_published=true
 	if is_instance_valid(city_label):
+		city_label.visible=debug_chrome
+		if not city_label.visible:
+			return
 		city_label.text = "Goblin city entrance: X18 Z0 → east | F8 cutaway: %s" % ("ON" if cut_active else "armed" if cut_requested else "OFF")
 
 func _world_ray_origin(screen: Vector2) -> Vector3:
