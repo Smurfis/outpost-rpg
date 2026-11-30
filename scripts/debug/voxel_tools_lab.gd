@@ -57,6 +57,8 @@ func _ready() -> void:
 		_fail("Unexpected voxel TYPE channel")
 		return
 	_make_world()
+	if failed:
+		return
 	_make_player()
 	notice = "Waiting for streamed terrain collision"
 
@@ -112,14 +114,10 @@ func _make_world() -> void:
 	library.bake()
 	var mesher = ClassDB.instantiate("VoxelMesherBlocky")
 	mesher.library = library
-	var noise := FastNoiseLite.new()
-	noise.seed = SEED
-	noise.frequency = 0.025
-	var generator = ClassDB.instantiate("VoxelGeneratorNoise2D")
-	generator.channel = TYPE_CHANNEL
-	generator.height_start = -4.0
-	generator.height_range = 8.0
-	generator.noise = noise
+	var generator = _create_generator()
+	if generator == null:
+		_fail("Unable to create voxel generator")
+		return
 	var stream = ClassDB.instantiate("VoxelStreamSQLite")
 	var folder := "user://voxel_tools_lab"
 	DirAccess.make_dir_recursive_absolute(folder)
@@ -138,6 +136,17 @@ func _make_world() -> void:
 	add_child(terrain)
 	tool = terrain.get_voxel_tool()
 	tool.channel = TYPE_CHANNEL
+
+func _create_generator():
+	var noise := FastNoiseLite.new()
+	noise.seed = SEED
+	noise.frequency = 0.025
+	var generator = ClassDB.instantiate("VoxelGeneratorNoise2D")
+	generator.channel = TYPE_CHANNEL
+	generator.height_start = -4.0
+	generator.height_range = 8.0
+	generator.noise = noise
+	return generator
 
 func _make_player() -> void:
 	player = CharacterBody3D.new()
