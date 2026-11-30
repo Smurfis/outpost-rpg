@@ -16,8 +16,7 @@ var yaw := 0
 var zoom := 9.0
 var pan := Vector2.ZERO
 var dragging := false
-var drag_distance := 0.0
-var selected_seed: Variant = null
+var current_seed: Variant = null
 var tunnel := {}
 var tunnel_label: Label
 var geometry: Array[Dictionary] = []
@@ -91,7 +90,7 @@ func open_map() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.player):
 		return
 	known=MODEL.snapshot(game.ledger.rpg_explored,game.map_changes)
-	selected_seed=null
+	current_seed=null
 	tunnel.clear()
 	overview=false
 	zoom=9.0
@@ -105,10 +104,12 @@ func close_map() -> void:
 func recenter() -> void:
 	var at: Vector3=game.player.global_position
 	focus=Vector3(at.x,floorf(at.y-0.825),at.z)
-	selected_seed=MODEL.nearby_tunnel(known,Vector3i(focus.floor()))
+	current_seed=MODEL.current_tunnel(known,Vector3i(focus.floor()),game.map_is_underground(Vector3i(focus.floor())))
 	_refresh_tunnel()
 	pan=Vector2.ZERO
 	_rebuild_region(int(focus.y))
+	if not tunnel.is_empty():
+		_fit_tunnel()
 
 func _rebuild_region(preferred_y: int) -> void:
 	local=MODEL.local_tiles(known,Vector2(focus.x,focus.z))
@@ -175,7 +176,7 @@ func _rebuild_geometry() -> void:
 	geometry.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		return a.group<b.group if a.group!=b.group else a.key<b.key)
 	if is_instance_valid(tunnel_label):
-		tunnel_label.text="Selected tunnel · %d explored tiles"%tunnel.size() if not tunnel.is_empty() else "Click an explored tunnel"
+		tunnel_label.text="Current cave · %d explored tiles"%tunnel.size() if not tunnel.is_empty() else "Exploration map"
 	if is_instance_valid(floor_label):
 		floor_label.text="Y %d%s" % [ceiling," · ALL" if overview else ""]
 		up_button.disabled=floors.is_empty() or floor_index==0
@@ -194,16 +195,9 @@ func _gui_input(event: InputEvent) -> void:
 				step_floor(direction)
 			accept_event()
 		elif event.button_index==MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				drag_distance=0.0
-				dragging=true
-			else:
-				if dragging and drag_distance<5.0:
-					_select_tunnel_at(event.position)
-				dragging=false
+			dragging=event.pressed
 			accept_event()
 	elif event is InputEventMouseMotion and dragging:
-		drag_distance+=event.relative.length()
 		pan+=event.relative
 		# Rebase the region only after dragging a substantial distance.
 		# Invert the horizontal isometric projection at the selected Y.
@@ -224,8 +218,8 @@ func _screen(point: Vector3) -> Vector2:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#151a20fa"))
 	var font:=ThemeDB.fallback_font
-	draw_string(font,Vector2(24,84),"Scroll: clip terrain  •  Ctrl + scroll: zoom  •  Click tunnel: focus  •  Drag: pan",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
-	draw_string(font,Vector2(24,108),"Bright: selected tunnel  •  Dim: other explored caves  •  Darkness: unexplored",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#a9b8bc"))
+	draw_string(font,Vector2(24,84),"Scroll: clip terrain  •  Ctrl + scroll: zoom  •  Drag: pan",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
+	draw_string(font,Vector2(24,108),"Bright: current cave  •  Dim: other explored caves  •  Darkness: unexplored",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#a9b8bc"))
 	if geometry.is_empty():
 		draw_string(font,size*0.5-Vector2(110,0),"Explore to reveal your map",HORIZONTAL_ALIGNMENT_LEFT,-1,17,GOLD)
 		return
@@ -285,24 +279,8 @@ func _fit_geometry(only_tunnel: bool) -> void:
 
 func _refresh_tunnel() -> void:
 	tunnel.clear()
-	if selected_seed is Vector3i:
-		tunnel=MODEL.tunnel_component(known,selected_seed)
-
-func _select_tunnel_at(point: Vector2) -> void:
-	for i in range(geometry.size()-1,-1,-1):
-		var tile: Dictionary=geometry[i]
-		var cell: Vector3i=tile.cell
-		if not MODEL.is_underground(int(known.get(cell,0))):
-			continue
-		var polygon:=PackedVector2Array()
-		for corner in tile.corners:
-			polygon.append(_screen(corner))
-		if Geometry2D.is_point_in_polygon(point,polygon):
-			var ceiling: int=floors[floor_index] if not floors.is_empty() else int(focus.y)
-			selected_seed=cell
-			_refresh_tunnel()
-			_rebuild_region(ceiling)
-			return
+	if current_seed is Vector3i:
+		tunnel=MODEL.tunnel_component(known,current_seed)
 
 func _fit_tunnel() -> void:
 	if tunnel.is_empty():
