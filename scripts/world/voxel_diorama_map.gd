@@ -127,7 +127,7 @@ static func current_tunnel(known: Dictionary, floor_cell: Vector3i, underground:
 	if not underground:
 		return null
 	for offset in [0,-1,1]:
-		var cell:=floor_cell+Vector3i.UP*offset
+		var cell: Vector3i=floor_cell+Vector3i.UP*int(offset)
 		if is_underground(int(known.get(cell,0))):
 			return cell
 	return null
