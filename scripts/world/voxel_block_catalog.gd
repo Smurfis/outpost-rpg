@@ -10,12 +10,14 @@ const GRASS := 15
 const COAL_ORE := 16
 const IRON_ORE := 17
 const COPPER_ORE := 18
+const LOG := 19
+const LEAVES := 20
 const ORE_IDS := [COAL_ORE, IRON_ORE, COPPER_ORE]
-const INVENTORY_IDS := [STONE, WOOD, SAND, DIRT, COAL_ORE, IRON_ORE, COPPER_ORE]
+const INVENTORY_IDS := [STONE, WOOD, SAND, DIRT, COAL_ORE, IRON_ORE, COPPER_ORE, LEAVES]
 const IDS := [STONE, WOOD, SAND, DIRT]
 # Append-only native model IDs. Ramp orientation 0 rises toward +Z,
 # then +X, -Z, -X. Slabs are lower half cells.
-const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS, COAL_ORE, IRON_ORE, COPPER_ORE]
+const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS, COAL_ORE, IRON_ORE, COPPER_ORE, LOG, LEAVES]
 const BLOCKS := {
 	STONE: {"name": "Stone", "hardness": 2.4, "tool": "pickaxe", "color": Color("#819368"), "shape": "cube", "gravity": false},
 	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false},
@@ -23,7 +25,8 @@ const BLOCKS := {
 	DIRT: {"name": "Dirt", "hardness": 0.8, "tool": "", "color": Color("#8b6546"), "shape": "cube", "gravity": false},
 	COAL_ORE: {"name": "Coal ore", "hardness": 3.2, "tool": "pickaxe", "color": Color("#41454b"), "shape": "cube", "gravity": false},
 	IRON_ORE: {"name": "Iron ore", "hardness": 4.5, "tool": "pickaxe", "color": Color("#a78c7b"), "shape": "cube", "gravity": false},
-	COPPER_ORE: {"name": "Copper ore", "hardness": 3.6, "tool": "pickaxe", "color": Color("#bc7650"), "shape": "cube", "gravity": false}
+	COPPER_ORE: {"name": "Copper ore", "hardness": 3.6, "tool": "pickaxe", "color": Color("#bc7650"), "shape": "cube", "gravity": false},
+	LEAVES: {"name": "Leaves", "hardness": 0.25, "tool": "", "color": Color("#477638"), "shape": "cube", "gravity": false}
 }
 
 static func is_placeable(id: int) -> bool:
@@ -32,6 +35,8 @@ static func is_placeable(id: int) -> bool:
 static func display_name(id: int) -> String:
 	if id == GRASS:
 		return "Grass soil"
+	if id == LOG:
+		return "Tree log"
 	var name := str(BLOCKS.get(material_id(id), {}).get("name", "Unknown"))
 	return name if shape(id) == "cube" else name + (" slab" if shape(id) == "slab" else " ramp")
 
@@ -39,7 +44,11 @@ static func hardness(id: int) -> float:
 	return float(BLOCKS.get(material_id(id), {}).get("hardness", 0.0))
 
 static func tint(id: int) -> Color:
-	return Color("#71944c") if id == GRASS else BLOCKS.get(material_id(id), {}).get("color", Color.WHITE)
+	if id == GRASS:
+		return Color("#71944c")
+	if id == LOG:
+		return Color("#795735")
+	return BLOCKS.get(material_id(id), {}).get("color", Color.WHITE)
 
 static func preferred_tool(id: int) -> String:
 	return str(BLOCKS.get(material_id(id), {}).get("tool", ""))
@@ -69,6 +78,8 @@ static func has_gravity(id: int) -> bool:
 	return bool(BLOCKS.get(material_id(id), {}).get("gravity", false))
 
 static func material_id(id: int) -> int:
+	if id == LOG:
+		return WOOD
 	if id == GRASS:
 		return DIRT
 	if id >= 5 and id <= 9:
