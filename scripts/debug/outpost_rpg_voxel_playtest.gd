@@ -10,7 +10,10 @@ const STATION_ART = preload("res://scripts/station.gd")
 const STATION_SITES := [
 	{"id":"workbench","origin":Vector2i(2,-5),"size":Vector2i(3,2),"clearance":3},
 	{"id":"forge","origin":Vector2i(-11,-3),"size":Vector2i(4,4),"clearance":4},
-	{"id":"loom","origin":Vector2i(-4,7),"size":Vector2i(3,2),"clearance":3}
+	{"id":"loom","origin":Vector2i(-4,7),"size":Vector2i(3,2),"clearance":3},
+	{"id":"campfire","origin":Vector2i(5,-2),"size":Vector2i(2,2),"clearance":2},
+	{"id":"campfire","origin":Vector2i(6,2),"size":Vector2i(2,2),"clearance":2},
+	{"id":"campfire","origin":Vector2i(-3,-4),"size":Vector2i(2,2),"clearance":2}
 ]
 var voxel_art_enabled := true
 var hero: Node3D:
@@ -44,6 +47,9 @@ var bag_quality: Dictionary:
 var plants := {}
 var plant_clock := 0.0
 var forage_requested := false
+var quick_slots: Dictionary:
+	get: return ledger.rpg_quick
+var quick_requested := ""
 const PLANT_LIMIT := 24
 const PLANT_RADIUS := 18.0
 const PLANT_RETAIN := 22.0
@@ -145,7 +151,7 @@ func _process(delta: float) -> void:
 		ceili(actor.health),levels.level,levels.current,levels.required,weight,bag_capacity(),
 		ledger.rpg_skills.woodcutting,ledger.rpg_skills.mining,ledger.rpg_skills.foraging,
 		_tool_status("axe"),_tool_status("pickaxe"),int(inv.get("iron_ingot",0)),ledger.starter_objective(),
-		"Crafting %s: %d%%" % [craft_job.id,floori(float(craft_job.elapsed)/float(craft_job.duration)*100)] if not craft_job.is_empty() else "Use workbench/forge/loom nearby"
+		"Crafting %s: %d%%" % [craft_job.id,floori(float(craft_job.elapsed)/float(craft_job.duration)*100)] if not craft_job.is_empty() else "Use workbench/forge/loom/campfire nearby"
 	]
 
 func _tool_status(item: String) -> String:
@@ -185,6 +191,10 @@ func _physics_process(delta: float) -> void:
 		_forage_nearest()
 	attack_cooldown = maxf(0.0,attack_cooldown-delta)
 	_tick_skills(delta)
+	if not quick_requested.is_empty():
+		var slot:=quick_requested
+		quick_requested=""
+		use_quick_consumable(slot)
 	if skill_requested>=0:
 		var slot := skill_requested
 		skill_requested = -1
@@ -230,6 +240,14 @@ func _spawn_stations() -> void:
 		if result.status != "ground":
 			continue
 		var reserved: AABB = result.protected
+		if id=="campfire":
+			var overlaps:=false
+			for area in camp_protected:
+				if reserved.intersects(area):
+					overlaps=true
+					break
+			if overlaps:
+				continue
 		var player_box := AABB(player.global_position-Vector3(0.36,0.76,0.36),Vector3(0.72,1.52,0.72))
 		if reserved.intersects(player_box):
 			continue
@@ -241,7 +259,7 @@ func _spawn_stations() -> void:
 		station.add_child(body)
 		var collision := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(2.8,1.1,1.6) if id == "workbench" else Vector3(2.95,1.4,2.35) if id == "forge" else Vector3(2.5,1.2,1.6)
+		shape.size = Vector3(2.8,1.1,1.6) if id == "workbench" else Vector3(2.95,1.4,2.35) if id == "forge" else Vector3(1.3,0.55,1.3) if id=="campfire" else Vector3(2.5,1.2,1.6)
 		collision.shape = shape
 		collision.position.y = shape.size.y*0.5
 		body.add_child(collision)
@@ -284,6 +302,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if is_instance_valid(menu) and menu.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_Q,KEY_H]:
+		quick_requested="potion" if event.physical_keycode==KEY_Q else "consumable"
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_T:
 		if native_combat_ready():
@@ -601,14 +623,49 @@ func take_tombstone_item(id: String,item: String) -> int:
 	notice = "Recovered %d %s" % [amount,item.replace("_"," ")]
 	return amount
 
-func healing_for(_id: String) -> float:
-	return 0.0
+func healing_for(id: String) -> float:
+	return float(RPG_RULES.HEALING.get(id,0.0))
 
-func consume(_id: String,_amount: float) -> void:
-	pass # No consumable recipes exposed by this bridge.
+func consume(id: String,_amount: float) -> void:
+	if not native_combat_ready() or _diorama_open() or not is_instance_valid(actor):
+		return
+	if healing_for(id)<=0.0 or int(inventory.get(id,0))<=0 or actor.health>=99.9:
+		notice="No healing item available or health already full"
+		return
+	if not ledger.begin_rpg_consume(id) or not ledger.finish():
+		_fail("Consumable transaction failed: "+ledger.error)
+		return
+	var before: float=actor.health
+	actor.health=minf(100.0,actor.health+healing_for(id)+crafting_bonus("ability_power"))
+	notice="+%d health · %s"%[roundi(actor.health-before),id.capitalize()]
+	_refresh_menu()
 
-func set_quick_consumable(_slot: String,_id: String) -> bool:
-	return false
+func set_quick_consumable(slot: String,id: String) -> bool:
+	if not native_combat_ready() or not RPG_RULES.quick_allowed(slot,id) or (not id.is_empty() and int(inventory.get(id,0))<=0):
+		return false
+	return ledger.begin_rpg_quick(slot,id) and ledger.finish()
+
+func available_quick_consumables(slot: String) -> Array[String]:
+	var result: Array[String]=[]
+	var options: Array=RPG_RULES.QUICK_POTION if slot=="potion" else RPG_RULES.QUICK_FOOD if slot=="consumable" else []
+	for id in options:
+		if int(inventory.get(id,0))>0:
+			result.append(id)
+	return result
+
+func use_quick_consumable(slot: String) -> bool:
+	if not native_combat_ready() or _diorama_open() or actor.health>=99.9:
+		return false
+	var id: String=quick_slots.get(slot,"")
+	if not RPG_RULES.quick_allowed(slot,id) or id.is_empty() or int(inventory.get(id,0))<=0:
+		var options:=available_quick_consumables(slot)
+		if options.is_empty():
+			notice="No healing item in this slot"
+			return false
+		id=options[0]
+	var before: float=actor.health
+	consume(id,healing_for(id))
+	return actor.health>before
 
 func cancel_station_walk() -> void:
 	if not craft_job.is_empty():
@@ -886,11 +943,12 @@ func _update_plants() -> void:
 	var candidates: Array[Vector2i] = []
 	for z in range(-5,6):
 		for x in range(-5,6):
-			var site := (center+Vector2i(x,z))*4+Vector2i(2,2)
-			var at := Vector2(site)
-			if at.length()<7.0 or at.distance_to(Vector2(player.global_position.x,player.global_position.z))>PLANT_RADIUS or plants.has(site) or ledger.rpg_harvested_plants.has(site):
-				continue
-			candidates.append(site)
+			for offset in [Vector2i(2,2),Vector2i.ZERO]:
+				var site := (center+Vector2i(x,z))*4+Vector2i(offset)
+				var at := Vector2(site)
+				if at.length()<7.0 or at.distance_to(Vector2(player.global_position.x,player.global_position.z))>PLANT_RADIUS or plants.has(site) or ledger.rpg_harvested_plants.has(site):
+					continue
+				candidates.append(site)
 	candidates.sort_custom(func(a:Vector2i,b:Vector2i)->bool: return Vector2(a).distance_squared_to(Vector2(player.global_position.x,player.global_position.z))<Vector2(b).distance_squared_to(Vector2(player.global_position.x,player.global_position.z)))
 	var spawned := 0
 	for site in candidates:
@@ -901,10 +959,22 @@ func _update_plants() -> void:
 			continue
 		var node := Node3D.new()
 		node.name = str(desc.kind).capitalize()+"Patch"
-		if desc.kind=="fiber":
-			var art: MeshInstance3D = PROPS.bush(false)
+		if desc.kind in ["fiber","berries","herbs"]:
+			var art: MeshInstance3D = PROPS.bush(desc.kind=="berries")
 			art.scale = Vector3.ONE*0.62
 			node.add_child(art)
+		elif desc.kind=="mushrooms":
+			for i in range(3):
+				for part in [Vector3(0.12,0.25,0.12),Vector3(0.32,0.14,0.32)]:
+					var piece:=MeshInstance3D.new()
+					var box:=BoxMesh.new()
+					box.size=part
+					piece.mesh=box
+					var material:=StandardMaterial3D.new()
+					material.albedo_color=Color("#c77859") if part.x>0.2 else Color("#ddc9a3")
+					piece.material_override=material
+					piece.position=Vector3((i-1)*0.25,0.30 if part.x>0.2 else 0.125,sin(i*2.0)*0.2)
+					node.add_child(piece)
 		else:
 			var mesh := BoxMesh.new()
 			mesh.size = Vector3(0.12,0.95,0.12)
@@ -937,7 +1007,7 @@ func _forage_nearest() -> void:
 			distance = d
 			found = true
 	if not found:
-		notice = "No reachable fibre or reeds"
+		notice = "No reachable forage"
 		return
 	var item := RPG_RULES.plant_kind(chosen)
 	if not ledger.rpg_can_fit(item,RPG_RULES.plant_amount()) or int(inventory.get(item,0))+RPG_RULES.plant_amount()>LEDGER.STACK_LIMIT:
