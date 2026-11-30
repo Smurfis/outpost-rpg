@@ -90,9 +90,7 @@ func _make_world() -> void:
 	env.ambient_light_energy = 0.65
 	world_environment.environment = env
 	add_child(world_environment)
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 1.0
+	var material: Material = _make_terrain_material()
 	var library = ClassDB.instantiate("VoxelBlockyLibrary")
 	library.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
 	for id in BLOCK_CATALOG.MODEL_IDS:
@@ -380,3 +378,9 @@ func _movement_input() -> Vector2:
 
 func _horizontal_impulse(_delta: float) -> Vector3:
 	return Vector3.ZERO
+
+func _make_terrain_material() -> Material:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
+	return material
