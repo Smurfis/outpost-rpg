@@ -7,6 +7,11 @@ class FakeBuffer extends RefCounted:
 	var values := {}
 	func get_size() -> Vector3i:
 		return Vector3i(16,16,16)
+	func fill_area(id:int,lo:Vector3i,hi:Vector3i,_channel:int) -> void:
+		for z in range(lo.z,hi.z):
+			for x in range(lo.x,hi.x):
+				for y in range(lo.y,hi.y):
+					values[Vector3i(x,y,z)]=id
 	func set_voxel(id:int,x:int,y:int,z:int,_channel:int) -> void:
 		values[Vector3i(x,y,z)] = id
 
@@ -38,6 +43,20 @@ func _initialize() -> void:
 			for x in range(shift.x,16):
 				var p := Vector3i(x,y,z)
 				ok = ok and first.values.get(p,-1)==second.values.get(p-shift,-1)
+	# Fully overwritten chunks must match the original per-voxel formula
+	# even when the backing terrain contains arbitrary solid values.
+	for start in [Vector3i(64,-47,-44),Vector3i(80,-32,-16),Vector3i(128,-31,16)]:
+		var buffer:=FakeBuffer.new()
+		ok=ok and a.fully_overrides(start,buffer.get_size())
+		buffer.fill_area(CATALOG.WOOD,Vector3i.ZERO,buffer.get_size(),0)
+		a.fill_block(buffer,start)
+		for z in range(16):
+			for x in range(16):
+				for y in range(16):
+					var p: Vector3i=start+Vector3i(x,y,z)
+					var expected:int=CATALOG.STONE if p.y==CITY.CITY_MIN.y or p.y>=CITY.CEILING_Y else int(a.cells.get(p,CATALOG.AIR))
+					ok=ok and buffer.values[Vector3i(x,y,z)]==expected
+	ok=ok and not a.fully_overrides(origin,Vector3i(16,16,16))
 	if not ok:
 		push_error("VOXEL NATIVE CITY PLAN TEST FAILED")
 		quit(1)
