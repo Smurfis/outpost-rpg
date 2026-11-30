@@ -7,6 +7,7 @@ var failures:=0
 var output: String
 var reports: Array[Dictionary]=[]
 var gateway_only:=false
+var quality_ablation:=false
 func _initialize() -> void:
 	call_deferred("_run")
 func check(ok: bool,msg: String) -> void:
@@ -31,6 +32,9 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	for i in 4: await process_frame
 	var samples: Array[float]=[]
 	var draws: Array[float]=[]
+	var process_peak:=0.0
+	var physics_peak:=0.0
+	var primitives_peak:=0
 	var hidden_peak:=0
 	var pairs_peak:=0
 	var occlusion_peak:=0
@@ -48,6 +52,9 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 		samples.append(float(now-previous)/1000.0)
 		previous=now
 		draws.append(float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
+		process_peak=maxf(process_peak,Performance.get_monitor(Performance.TIME_PROCESS)*1000.0)
+		physics_peak=maxf(physics_peak,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0)
+		primitives_peak=maxi(primitives_peak,int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
 		hidden_peak=maxi(hidden_peak,publisher.screen_hidden)
 		pairs_peak=maxi(pairs_peak,publisher.screen_pairs)
 		occlusion_peak=maxi(occlusion_peak,publisher.screen_usec)
@@ -65,9 +72,10 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	samples.sort()
 	draws.sort()
 	var row: Dictionary={"phase":label,"screen_occlusion":occlusion,"frames":samples.size(),"p50_ms":samples[ceili(samples.size()*0.5)-1],"p95_ms":samples[ceili(samples.size()*0.95)-1],"draw_calls_median":draws[ceili(draws.size()*0.5)-1],"screen_hidden_peak":hidden_peak,"screen_pairs_peak":pairs_peak,"screen_cpu_peak_ms":float(occlusion_peak)/1000.0,"resident_peak":sections_peak,"actors_peak":actors_peak,"worker_peak_ms":world.stream.max_mesh_usec/1000.0,"publication_peak_ms":world.stream.max_publication_usec/1000.0,"native_jobs":world.stream.native_jobs,"native_direct_jobs":world.stream.native_packed_jobs,"gdscript_jobs":world.stream.gdscript_jobs,"position":str(game.hero.global_position),"city_view":publisher.city_view_active,"static_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0}
+	row.merge({"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
 	if world.lod_bridge!=null:
 		var ls: Dictionary=world.lod_bridge.lod.stats()
-		row.merge({"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
+		row.merge({"lod_radius":ls.visual_radius,"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
 	reports.append(row)
 	print("LIVE CITY BENCH "+JSON.stringify(row))
 	await RenderingServer.frame_post_draw
@@ -84,6 +92,7 @@ func _run() -> void:
 		quit(1)
 		return
 	gateway_only=OS.get_environment("OUTPOST_GATEWAY_ONLY")=="1"
+	quality_ablation=OS.get_environment("OUTPOST_GATEWAY_QUALITY_ABLATION")=="1"
 	output=OS.get_environment("OUTPOST_BENCH_OUTPUT")
 	if output.is_empty(): output=ProjectSettings.globalize_path("user://renderer-city-benchmark")
 	check(DirAccess.make_dir_recursive_absolute(output)==OK,"Could not create benchmark output")
@@ -113,8 +122,25 @@ func _run() -> void:
 	if gateway_only:
 		check(world.lod_bridge!=null,"Missing gateway LOD bridge")
 		if world.lod_bridge!=null:
-			check(await wait_for(func(): return world.lod_bridge.lod.wanted_count()>0 and world.lod_bridge.lod.pending_count()==0 and world.stream.pending_meshes.is_empty(),90.0),"Gateway LOD did not settle")
+			check(await wait_for(func(): return world.lod_bridge.lod.wanted_count()>0 and world.lod_bridge.lod.pending_count()==0 and int(world.lod_bridge.lod.stats().region_pending)==0 and world.stream.pending_meshes.is_empty(),90.0),"Gateway LOD did not settle")
 		await sample(game,world,"gateway-settled",false)
+		if quality_ablation and world.lod_bridge!=null:
+			var lod: Node=world.lod_bridge.lod
+			var original_budget: int=game.shadow_light_budget
+			var original_radius: int=lod.visual_radius()
+			game.shadow_light_budget=0
+			await sample(game,world,"gateway-r5-no-shadows",false)
+			game.shadow_light_budget=original_budget
+			lod.set_visual_radius(3)
+			await physics_frame
+			await physics_frame
+			check(await wait_for(func(): return lod.pending_count()==0 and int(lod.stats().region_pending)==0 and world.stream.pending_meshes.is_empty(),90.0),"Reduced LOD did not settle")
+			check(lod.visible_cells().size()<=40,"Reduced quality exceeded tile budget")
+			await sample(game,world,"gateway-r3-shadows",false)
+			game.shadow_light_budget=0
+			await sample(game,world,"gateway-r3-no-shadows",false)
+			game.shadow_light_budget=original_budget
+			lod.set_visual_radius(original_radius)
 		await finish(game)
 		return
 	var target:=Vector3.INF

@@ -7,6 +7,7 @@ on:
       - '.github/workflows/renderer-live-city.yml'
       - 'scripts/world/distant_terrain_lod.gd'
       - 'scripts/world/continental_lod_bridge.gd'
+      - 'scripts/world/expansion_voxel_world.gd'
   workflow_dispatch:
 jobs:
   graphical-city:
@@ -51,11 +52,15 @@ jobs:
             export XDG_DATA_HOME="$RUNNER_TEMP/outpost-gateway-$policy"
             export OUTPOST_BENCH_OUTPUT="$PWD/city-benchmark/gateway-$policy"
             export OUTPOST_GATEWAY_ONLY=1 OUTPOST_LOD_REGIONS=1
-            export OUTPOST_ASYNC_LOD=0
-            if [ "$policy" = async ]; then export OUTPOST_ASYNC_LOD=1; fi
+            export OUTPOST_ASYNC_LOD=0 OUTPOST_GATEWAY_QUALITY_ABLATION=0
+            phases=2
+            if [ "$policy" = async ]; then
+              export OUTPOST_ASYNC_LOD=1 OUTPOST_GATEWAY_QUALITY_ABLATION=1
+              phases=5
+            fi
             mkdir -p "$OUTPOST_BENCH_OUTPUT"
             timeout 300 xvfb-run -a "$engine" --path . --resolution 800x600 --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://tests/renderer_live_city.gd 2>&1 | tee "$OUTPOST_BENCH_OUTPUT/game.log"
-            grep -q 'LIVE CITY BENCH RESULT: 0 failures | 2 phases' "$OUTPOST_BENCH_OUTPUT/game.log"
+            grep -q "LIVE CITY BENCH RESULT: 0 failures | $phases phases" "$OUTPOST_BENCH_OUTPUT/game.log"
           done
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Shader compilation failed|Shader error' city-benchmark/*.log city-benchmark/gateway-*/*.log; then exit 1; fi
       - uses: actions/upload-artifact@v4

@@ -139,3 +139,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Added separate cold/settled gateway sync/async A/B runs with LOD telemetry and isolated saves; fixed test-side worker request race. CI pending.
 
 - Async LOD parity fixture passed at e7af274. Reused physical snapshot exact natural surface-level metadata for curtain readiness (eliminates duplicate 256-column main-thread sampling); metadata follows resident lifetime; no physical semantics change. CI pending.
+
+- First matched gateway GL run showed no settled async FPS gain (70.03 vs 70.24ms median); async upload peak 0.181ms. Added settled r5/r3 and shadow-on/off ablation with primitive/physics/process counters, no default changes. CI pending.
