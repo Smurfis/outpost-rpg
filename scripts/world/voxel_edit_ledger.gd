@@ -69,7 +69,7 @@ func _valid_state(value: Dictionary) -> bool:
 	if not counts is Dictionary or not counts.has(CATALOG.STONE) or not counts.has(CATALOG.WOOD):
 		return false
 	for id in counts:
-		if typeof(id) != TYPE_INT or not CATALOG.is_placeable(id):
+		if typeof(id) != TYPE_INT or id not in CATALOG.IDS:
 			return false
 		var n = counts[id]
 		if typeof(n) != TYPE_INT or n < 0 or n > STACK_LIMIT:
@@ -124,7 +124,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	return true
 
 func count(id: int) -> int:
-	return int(_counts(state).get(id, 0)) if not state.is_empty() else 0
+	return int(_counts(state).get(CATALOG.material_id(id), 0)) if not state.is_empty() else 0
 
 func rejection(before: int, after: int) -> String:
 	if not pending.is_empty():
@@ -133,10 +133,10 @@ func rejection(before: int, after: int) -> String:
 
 func _rejection_for(snapshot: Dictionary, before: int, after: int) -> String:
 	if before == CATALOG.AIR and CATALOG.is_placeable(after):
-		if int(_counts(snapshot).get(after, 0)) <= 0:
+		if int(_counts(snapshot).get(CATALOG.material_id(after), 0)) <= 0:
 			return "No " + CATALOG.display_name(after) + " blocks left"
 	elif after == CATALOG.AIR and CATALOG.is_placeable(before):
-		if int(_counts(snapshot).get(before, STACK_LIMIT)) >= STACK_LIMIT:
+		if int(_counts(snapshot).get(CATALOG.material_id(before), STACK_LIMIT)) >= STACK_LIMIT:
 			return "Block stack full"
 	else:
 		return "Invalid edit transition"
@@ -145,9 +145,9 @@ func _rejection_for(snapshot: Dictionary, before: int, after: int) -> String:
 func _next_counts(snapshot: Dictionary, before: int, after: int) -> Dictionary:
 	var counts: Dictionary = _counts(snapshot)
 	if before == CATALOG.AIR:
-		counts[after] -= 1
+		counts[CATALOG.material_id(after)] -= 1
 	else:
-		counts[before] += 1
+		counts[CATALOG.material_id(before)] += 1
 	return counts
 
 func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
