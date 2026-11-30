@@ -26,6 +26,18 @@ func _initialize() -> void:
 	tool.blocks[Vector3i(1, 0, 0)] = 999
 	ok = ok and query.sample_ground(1, 0, 4, -2).status == "unknown"
 	ok = ok and QUERY.new().sample_cell(Vector3i.ZERO).status == "unloaded"
+	var flat := FakeTool.new()
+	var footprint_query := QUERY.new(flat)
+	for x in range(2):
+		for z in range(2):
+			flat.blocks[Vector3i(x, 0, z)] = 1
+	var footprint := footprint_query.sample_footprint(Vector2i.ZERO, Vector2i(2, 2), 4, -2, 2)
+	ok = ok and footprint.status == "ground" and footprint.center == Vector3(1, 1, 1)
+	flat.blocks[Vector3i(1, 1, 1)] = 1
+	ok = ok and footprint_query.sample_footprint(Vector2i.ZERO, Vector2i(2, 2), 4, -2, 2).status == "uneven"
+	flat.missing[Vector3i(0, 2, 0)] = true
+	ok = ok and footprint_query.sample_footprint(Vector2i.ZERO, Vector2i(2, 2), 4, -2, 2).status == "unloaded"
+	ok = ok and footprint_query.sample_footprint(Vector2i.ZERO, Vector2i(9, 2), 4, -2, 2).status == "invalid_footprint"
 	if not ok:
 		push_error("VOXEL TERRAIN QUERY TEST FAILED")
 		quit(1)
