@@ -958,3 +958,46 @@ bridge in the native RPG test; extended native city fixture to check
 darkness and automatic torch activation. Exact-commit results pending.
 No real Android export or device performance claims; physical multi-
 touch, graphics, controls and cutaway need hands-on validation.
+
+
+## Optimization stage 1: generation, map and telemetry
+
+Baseline 6c6072f passed the full native evaluation (46488160008).
+The legacy smoke job progressed beyond the repaired updater test but
+failed at pixel UI assertions (finger-sized smart interaction and timer
+without work actions); this separate failure is not fixed here.
+
+Cave generation now reuses the natural height/material prepass, uses a
+job-local packed noise lattice instead of eight dictionary lookups per
+voxel, rasterizes only ore descriptor bounding boxes with original
+first-descriptor priority, skips air columns and batches runs of changed
+voxels. Seed, noise equations, material IDs, world database and save
+identities remain unchanged. The frozen reference comparison covers
+24 buffers of different sizes and positive/negative origins, including
+entrance, lower bounds and air. Its timings measure GDScript generation
+and a fake packed buffer, not native C++ mesh construction, GPU or FPS.
+No speedup claim until the benchmark result is available.
+
+Minimap texture rebuilds are driven by changed exploration revision,
+stratum or viewport movement beyond the one-cell margin. Nearest-first
+search preserves the lower-floor tie rule. Player heading/position
+redraw independently. Stationary cache fixture checks no repeat builds.
+HUD updates at 15 Hz, hidden debug formatting is skipped, visible
+diagnostics run at 4 Hz and cutaway uniforms only update on changes.
+Gameplay simulation, physics, streaming radius and geometry fidelity
+are unchanged.
+
+F9 or tools/play-voxel.ps1 -Perf enables the rolling 360-frame sampler.
+Logs include p50/p95/p99/max frame times, CPU/physics time, draw calls,
+primitives, Godot tracked static memory, node count, map rebuilds and
+available VoxelTerrain statistics. Memory is not OS process RSS, and
+headless draw counters are not meaningful GPU measurements. Compare
+Vulkan and OpenGL at identical resolution, same player location and
+route, after streaming settles; measure camp, traversal and populated
+city separately. Save logs in .voxel-test-logs. Tests include percentile
+and bounded history checks. No runtime FPS claim until device runs.
+
+Next: verify exact-commit CI, evaluate actual streaming and renderer
+logs; investigate expensive city actor routing and journal growth,
+then choose chunk/radius/shadow budgets based on measured costs rather
+than changing saved world geometry. No Alpha/main/stable merge.
