@@ -16,6 +16,10 @@ uniform int debug_view : hint_range(0, 3) = 0;
 // Only the physical section publisher enables this for integer local meshes.
 uniform bool section_grid_snap = false;
 uniform bool underground_cutaway = false;
+uniform bool room_cutaway = false;
+uniform sampler2D room_mask : filter_nearest, repeat_disable;
+uniform sampler2D room_air_band : filter_nearest, repeat_disable;
+uniform vec3 mask_origin;
 uniform float cutaway_y = 0.0;
 uniform vec2 cutaway_focus = vec2(0.0);
 uniform vec2 cutaway_direction = vec2(0.0, 1.0);
@@ -39,7 +43,18 @@ void vertex() {
 
 void fragment() {
 	// Visual cross-section only; collider and occupancy remain unchanged.
-	if (underground_cutaway) {
+	if (underground_cutaway && room_cutaway) {
+		vec3 cell = floor(world_voxel_position - normalize(voxel_normal)*0.015) - mask_origin;
+		vec2 size = vec2(textureSize(room_mask, 0));
+		vec3 air = floor(world_voxel_position + normalize(voxel_normal)*0.015) - mask_origin;
+		if (any(lessThan(air.xz,vec2(0.0))) || any(greaterThanEqual(air.xz,size))) discard;
+		vec2 band = round(texture(room_air_band,(air.xz+vec2(0.5))/size).rg*255.0);
+		if (air.y < band.x || air.y >= band.y) discard;
+		if (all(greaterThanEqual(cell.xz,vec2(0.0))) && all(lessThan(cell.xz,size))) {
+			float limit = round(texture(room_mask,(cell.xz+vec2(0.5))/size).r*255.0);
+			if (limit < 255.0 && cell.y >= limit) discard;
+		}
+	} else if (underground_cutaway) {
 		if (world_voxel_position.y > cutaway_y) discard;
 		vec2 offset = world_voxel_position.xz - cutaway_focus;
 		float ahead = dot(offset, cutaway_direction);
@@ -79,6 +94,10 @@ void fragment() {
 	if (debug_view == 1) color = vec3(ao);
 	if (debug_view == 2) color = n * 0.5 + 0.5;
 	if (debug_view == 3) color = vec3(fract(material * 0.23), fract(material * 0.47), fract(material * 0.69));
+	if (room_cutaway && underground_cutaway) {
+		float depth = smoothstep(3.0,18.0,distance(world_voxel_position.xz,cutaway_focus));
+		color *= mix(vec3(0.87,0.80,0.72),vec3(0.21,0.23,0.29),depth);
+	}
 	ALBEDO = clamp(color, vec3(0.0), vec3(1.0));
 	ROUGHNESS = 0.94;
 }

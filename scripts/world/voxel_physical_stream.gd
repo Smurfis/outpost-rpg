@@ -43,6 +43,7 @@ var journal_path := ""
 var journal_seed := 0
 var journal_generator_version := 1
 var journal_dirty := false
+var full_city_geometry := false
 signal edit_published(position: Vector3i, material_id: int)
 signal section_requested(section: Vector3i)
 signal temporary_finished(id: int,committed: bool)
@@ -377,7 +378,7 @@ func _mesh_work() -> void:
 		var section: Vector3i=job.section
 		var direct: bool=job.get("packed",false)
 		var data := mesher.build_data_xyz(job.store,section.x,section.y,section.z,false,direct,str(job.architecture))
-		if job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
+		if not full_city_geometry and job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
 			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true,direct,str(job.architecture))
 		var occupancy_usec: int=data.occupancy_usec
 		var greedy_usec: int=data.greedy_usec

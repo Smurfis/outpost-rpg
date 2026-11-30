@@ -35,11 +35,9 @@ var clock := 0.0
 var save_clock := 0.0
 var last_ready := false
 var _surface_cache: Dictionary={}
-const CUTAWAY_POLICY=preload("res://scripts/world/renderer_floor_policy.gd")
-var _cutaway_floor:=0.0
-var _cutaway_focus:=Vector2.ZERO
-var _cutaway_direction:=Vector2(0,1)
 var city_view_active:=false
+const APERTURE=preload("res://scripts/world/underground_aperture.gd")
+var aperture: APERTURE
 var site_thread:=Thread.new()
 var site_preparation_failed:=false
 var queued_site_command:=""
@@ -50,6 +48,10 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
+	stream.full_city_geometry=underground
+	if underground:
+		aperture=APERTURE.new()
+		add_child(aperture)
 	add_child(stream)
 	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
@@ -169,29 +171,19 @@ func update_cutaway(at: Vector3) -> bool:
 	var material: ShaderMaterial=stream.publisher.material
 	material.set_shader_parameter("underground_cutaway",enabled)
 	if enabled:
-		_cutaway_floor=floorf(at.y+0.15)
-		_cutaway_focus=Vector2(at.x,at.z)
-		_cutaway_direction=Vector2(sin(float(game.camera_angle)),cos(float(game.camera_angle)))
-		material.set_shader_parameter("cutaway_y",_cutaway_floor+CUTAWAY_POLICY.CEILING)
-		material.set_shader_parameter("cutaway_focus",_cutaway_focus)
-		material.set_shader_parameter("cutaway_direction",_cutaway_direction)
-	stream.publisher.sync_cutaway_culling(enabled,_cutaway_floor+CUTAWAY_POLICY.CEILING)
+		material.set_shader_parameter("room_cutaway",true)
+		aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
+		material.set_shader_parameter("cutaway_focus",Vector2(at.x,at.z))
+	else:
+		aperture.close()
+	# The local opening can retain rock at any elevation.
+	stream.publisher.sync_cutaway_culling(false,INF)
 	return enabled
 
 ## Match shader visibility; keep physical collision independent.
 func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
 	if not is_underground(game.hero.global_position): return false
-	if city_view_active:
-		# Select the actual published owner of this face, not metadata
-		# from a neighbouring vertical section at the same X/Z.
-		var inside:=point-normal*0.025
-		var key:=STORE.section_key_at(floori(inside.x),floori(inside.y),floori(inside.z))
-		var resident: Node3D=stream.publisher.residents.get(key)
-		if is_instance_valid(resident) and resident.has_meta("has_city_view"):
-			var floors: PackedInt32Array=stream.streamer.world.voxels.city_floors.get(key,PackedInt32Array())
-			if floors.size()==256:
-				return point.y>float(floors[(floori(inside.z)&15)*16+(floori(inside.x)&15)])+2.001
-	return CUTAWAY_POLICY.hides(point,normal,_cutaway_floor,_cutaway_focus,_cutaway_direction)
+	return aperture!=null and aperture.hides(point,normal)
 
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
