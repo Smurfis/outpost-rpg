@@ -5,6 +5,7 @@ var fixture_elapsed := 0.0
 var death_at := Vector3.ZERO
 var grave_id := ""
 var original_xp := 0
+var before_quest_position := Vector3.ZERO
 
 class SkillDummy extends CharacterBody3D:
 	var alive := true
@@ -122,7 +123,40 @@ func _physics_process(delta: float) -> void:
 			print("VOXEL RPG NATIVE CONSUMABLE PASS")
 			print("VOXEL RPG NATIVE ABILITIES PASS")
 			print("VOXEL RPG NATIVE FORAGE PASS")
-			fixture_phase=6
+			fixture_phase=9
+		9:
+			if not is_instance_valid(quartermaster):
+				return
+			var feet:=Vector3i(quartermaster.global_position.floor())
+			for dx in [-2,-1,1,2]:
+				for dz in [-2,-1,1,2]:
+					var at:=Vector3(feet+Vector3i(int(dx),0,int(dz)))+Vector3(0.5,0.8,0.5)
+					if not _safe_player_position(at) or at.distance_to(quartermaster.global_position+Vector3.UP*0.75)>3.6 or not native_melee_clear(at,quartermaster.global_position+Vector3.UP*0.75,player.get_rid()):
+						continue
+					before_quest_position=player.global_position
+					player.global_position=at
+					player.velocity=Vector3.ZERO
+					_talk_quartermaster()
+					if not _dialogue_open() or not apply_starter_quest("accept") or apply_starter_quest("claim"):
+						push_error("Native quest acceptance failed")
+						get_tree().quit(1)
+						return
+					if not ledger.begin_rpg_craft("spear",true) or not ledger.finish() or not ledger.begin_rpg_kill() or not ledger.finish():
+						push_error("Native quest prerequisites failed")
+						get_tree().quit(1)
+						return
+					hud.quest_dialogue.refresh()
+					var xp: int=ledger.rpg_xp
+					if hud.quest_dialogue.action_id!="claim" or not apply_starter_quest("claim") or ledger.rpg_xp!=xp+20 or apply_starter_quest("claim"):
+						push_error("Native quest reward failed")
+						get_tree().quit(1)
+						return
+					hud.quest_dialogue.close_dialogue()
+					player.global_position=before_quest_position
+					player.velocity=Vector3.ZERO
+					print("VOXEL RPG NATIVE QUEST PASS")
+					fixture_phase=6
+					return
 		6:
 			if not _safe_player_position(player.global_position):
 				return
