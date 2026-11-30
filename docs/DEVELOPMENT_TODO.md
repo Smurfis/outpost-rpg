@@ -328,3 +328,9 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Original goblin population now consumes WFC markers with native floor/mesh admission, bounded navigation and unique defeat receipts. Living HP remains session-local; no terrain-impact integration or large special encounters yet.
 - CI 46445777101 at 599c77b emitted 18 focused and native fixture PASS markers, but was superseded before workflow completion. Later live forage/population fixtures and navigation/receipt test require exact-commit verification. See VOXEL_TOOLS_EVALUATION.md.
 - Continue HUD/mana/abilities, NPC/quest dialogue and durable death/position; both renderer playtests, legacy updater smoke, native benchmarks, water and Android still required.
+
+
+### Native HUD and combat abilities
+- Native RPG/City use original HUD components via a focused adapter; Alt+1–3 casts abilities and plain 1–5 selects blocks, F4 toggles debug labels. Original mana/mastery/ability rules and skill receipts integrated. Mana/cooldowns remain session-local. Full legacy minimap/consumable/touch controllers not yet enabled.
+- Previous 18968d30 native run 46446804282 succeeded (19 focused tests plus forage/city actors). 543b26ca native run 46448421796 succeeded including live mana, cooldowns, armour break, three-hit whirlwind and population tests. Intermediate import abort exit 134 did not recur. Standalone mastery test added subsequently; check latest CI.
+- Next: durable player position/death tombstones, NPC dialogue and consumables, then map/mobile and renderer/native performance gates. Legacy updater failure remains unresolved. Keep PR #166 draft and release branches unchanged.
