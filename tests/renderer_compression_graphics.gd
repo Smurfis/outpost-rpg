@@ -252,10 +252,20 @@ func _run() -> void:
 	check(scaled.get_size()==native.get_size() and viewport.get_visible_rect().size==original_size,"Full-resolution composition")
 	check(camera.project_ray_origin(Vector2(100,100)).is_equal_approx(original_ray),"Picking projection invariant")
 	check(native.get_pixel(8,8)==scaled.get_pixel(8,8) and scaled.get_pixel(8,8).r>0.9 and scaled.get_pixel(8,8).b>0.9,"2D marker retains exact pixel")
-	check(native.get_pixel(18,8)==scaled.get_pixel(18,8),"2D marker edge invariant")
+	# Pixel 18 is OUTSIDE the marker and contains resampled 3D scene.
+	# Check exact marker coverage instead of requiring background parity.
+	for y in range(3,18):
+		for x in range(3,21):
+			var a:=native.get_pixel(x,y)
+			var b:=scaled.get_pixel(x,y)
+			var a_marker:=a.r>0.9 and a.g<0.1 and a.b>0.9
+			var b_marker:=b.r>0.9 and b.g<0.1 and b.b>0.9
+			var inside:=x>=5 and x<18 and y>=5 and y<16
+			check(a_marker==inside and b_marker==inside,"2D marker footprint at %d,%d"%[x,y])
+			if inside: check(a==b,"2D marker interior colour invariant")
 	check(native.get_data()!=scaled.get_data(),"3D raster actually resampled")
 	QUALITY.set_scale(viewport,100)
-	print("RENDERER QUALITY RASTER: 3D resampled, 2D overlay and picking unchanged")
+	print("RENDERER QUALITY RASTER: 3D resampling, 2D overlay and picking checks completed")
 	viewport.queue_free()
 	await process_frame
 	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)
