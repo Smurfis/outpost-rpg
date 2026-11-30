@@ -1,0 +1,139 @@
+extends "res://scripts/hud.gd"
+## Reuse production action art, meters, portrait, XP divisions, skill orb
+## and enemy frame. Do not start legacy world-map, co-op or touch handlers
+## until those controllers have a native terrain adapter.
+var carry_text: Label
+var notice_text: Label
+var notice_cache := ""
+var notice_left := 0.0
+var block_text: Label
+var skill_clock := 0.0
+
+func _ready() -> void:
+	root = Control.new()
+	root.name = "NativeOutpostHUD"
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var portrait := TextureRect.new()
+	portrait.texture = load("res://assets/ui/icons/hero_portrait_v2.svg") as Texture2D
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mask := ShaderMaterial.new()
+	mask.shader = load("res://assets/ui/icons/portrait_circle.gdshader") as Shader
+	portrait.material = mask
+	root.add_child(portrait)
+	_anchors(portrait,0.016,0.025,0.087,0.129)
+	status = _label("Adventurer",20,SKIN.GOLD,0.095,0.018,0.30,0.052)
+	health_bar = _meter(0.095,0.052,0.28,0.078,Color("#d74c43"))
+	health_bar.name = "PlayerHealthBar"
+	health_numbers = _label("",14,Color("#fff1db"),0.095,0.052,0.28,0.078)
+	health_numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mana_bar = _meter(0.095,0.085,0.28,0.111,Color("#417cdb"))
+	mana_bar.name = "PlayerManaBar"
+	mana_numbers = _label("",14,Color("#d8e6ff"),0.095,0.085,0.28,0.111)
+	mana_numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	xp_level_badge = _label("1",18,SKIN.GOLD,0.027,0.117,0.071,0.151)
+	xp_level_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	carry_text = _label("",14,Color("#f0e5ca"),0.095,0.116,0.32,0.151)
+	xp_bar = _meter(0,0.976,1,1,Color(0.71,0.46,0.86,0.68))
+	xp_bar.name = "CharacterLevelXP"
+	xp_bar_divisions = XP_DIVISIONS.new()
+	xp_bar.add_child(xp_bar_divisions)
+	xp_bar_divisions.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	xp_level_label = _label("",12,Color("#f0e5ca"),0.30,0.976,0.70,1.0)
+	xp_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	trained_skill_orb = SKILL_XP_ORB.new()
+	root.add_child(trained_skill_orb)
+	_anchors(trained_skill_orb,0.29,0.043,0.333,0.12)
+	enemy_target_frame = TARGET_FRAME.new()
+	root.add_child(enemy_target_frame)
+	_anchors(enemy_target_frame,0.35,0.017,0.65,0.10)
+	quest = _label("",16,Color("#f8e4b9"),0.74,0.12,0.98,0.25)
+	quest.name = "NativeQuestTracker"
+	for i in range(3):
+		var key := "skill_%d" % (i+1)
+		var left := 0.365+i*0.072
+		quick_buttons[key] = _action(key,["HEROIC","BREAK","WHIRL"][i],left,0.854,left+0.066,0.963,"round")
+		var shortcut := _label("Alt+%d" % (i+1),12,SKIN.GOLD,left,0.822,left+0.066,0.853)
+		shortcut.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var bag := _action("bag","BAG",0.80,0.86,0.86,0.96,"round")
+	bag.tooltip_text="Inventory (I)"
+	var gear := _action("gear","GEAR",0.865,0.86,0.925,0.96,"round")
+	gear.tooltip_text="Equipment (G)"
+	var craft := Button.new()
+	craft.text="CRAFT"
+	craft.focus_mode=Control.FOCUS_NONE
+	SKIN.apply_button(craft,"wood")
+	root.add_child(craft)
+	_anchors(craft,0.93,0.88,0.99,0.95)
+	craft.pressed.connect(_craft)
+	block_text = _label("",14,Color("#f0e5ca"),0.015,0.86,0.33,0.96)
+	notice_text = _label("",16,Color("#f0e5ca"),0.25,0.72,0.75,0.78)
+	notice_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	notice_text.hide()
+
+func render_native() -> void:
+	if not is_instance_valid(game) or not is_instance_valid(game.actor):
+		return
+	var levels: Dictionary = ACTION_SKILL_LEVELS.level_state(game.ledger.rpg_xp)
+	health_bar.value=game.actor.health
+	health_numbers.text="HP %d / 100" % ceili(game.actor.health)
+	mana_bar.max_value=game.mana_limit()
+	mana_bar.value=game.mana
+	mana_numbers.text="MP %d / %d" % [ceili(game.mana),int(game.mana_limit())]
+	xp_level_badge.text=str(levels.level)
+	xp_bar.value=100.0*float(levels.current)/float(levels.required)
+	xp_level_label.text="%d / %d XP" % [levels.current,levels.required]
+	carry_text.text="BAG %.1f / %.1f" % [game.bag_load(),game.bag_capacity()]
+	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
+	quest.text="OBJECTIVE\n"+game.ledger.starter_objective()
+	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
+	_update_enemy_target_frame()
+	for i in range(3):
+		var button: Button=quick_buttons["skill_%d" % (i+1)]
+		var unlocked: bool=i<game.unlocked_skill_slots()
+		var skill:=ACTION_SKILL_LEVELS.skill_for_slot(i)
+		var remaining: float=game.skill_cooldowns.get(skill,0.0)
+		button.disabled=not unlocked or remaining>0.0 or game.mana<6.0+3.0*i or game.attack_cooldown>0.0 or not game.native_combat_ready() or (is_instance_valid(game.menu) and game.menu.visible)
+		button.get_node("ActionLabel").text=("LV %d" % ACTION_SKILL_LEVELS.unlock_level_for_slot(i)) if not unlocked else ("%ds" % ceili(remaining)) if remaining>0 else ["HEROIC","BREAK","WHIRL"][i]
+		button.get_node("CooldownRing").set_cooldown(remaining,ACTION_SKILL_LEVELS.cooldown_for_skill(skill))
+		button.tooltip_text="%s | %d MP" % [ACTION_SKILL_LEVELS.skill_name_for_slot(i),6+3*i]
+	if game.notice!=notice_cache:
+		notice_cache=game.notice
+		notice_left=2.2
+		notice_text.text=notice_cache
+		notice_text.visible=not notice_cache.is_empty()
+
+func _process(delta: float) -> void:
+	notice_left=maxf(0.0,notice_left-delta)
+	if is_instance_valid(notice_text):
+		notice_text.visible=notice_left>0.0
+		notice_text.modulate.a=minf(1.0,notice_left*2.0)
+
+func _input(_event: InputEvent) -> void:
+	pass # Native world owns the input; GUI buttons use their own signals.
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_APPLICATION_PAUSED:
+		move_vector=Vector2.ZERO
+
+func _use_skill(index: int) -> void:
+	game.request_skill(index)
+
+func _bag() -> void:
+	game._cancel_mining()
+	game.menu.open("bag")
+
+func _gear() -> void:
+	game._cancel_mining()
+	game.menu.open("equipment")
+
+func _craft() -> void:
+	game._cancel_mining()
+	game.menu.open("craft")
+
+func toast(message: String) -> void:
+	game.notice=message
