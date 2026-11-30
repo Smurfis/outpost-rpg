@@ -1,6 +1,8 @@
 extends "res://scripts/debug/outpost_rpg_voxel_playtest.gd"
 ## Native WFC/BSP city. Legacy city plan is translated into the generator,
 ## not instantiated as a competing mesh/collision world.
+const CITY_POPULATION = preload("res://scripts/world/goblin_city_combat_population.gd")
+const CITY_NAVIGATION = preload("res://scripts/world/voxel_native_city_navigation.gd")
 const CITY_PLAN = preload("res://scripts/world/voxel_native_city_plan.gd")
 const CITY_GENERATOR := """extends VoxelGeneratorScript
 const PROFILE = preload("res://scripts/world/voxel_settlement_profile.gd")
@@ -39,6 +41,10 @@ var cut_active := false
 var cut_y := 64.0
 var city_label: Label
 var city_sample_clock := 0.0
+var city_population
+var city_navigation
+var city_actor_state := {}
+var city_registered := {}
 
 func _database_filename() -> String:
 	return "outpost_city_seed64012_v1.sqlite"
@@ -79,6 +85,12 @@ func _ready() -> void:
 	city_label.add_theme_color_override("font_outline_color",Color.BLACK)
 	city_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(city_label)
+	city_navigation = CITY_NAVIGATION.new(terrain_query)
+	city_population = CITY_POPULATION.new()
+	add_child(city_population)
+	var hooks := {"register":_city_register,"unregister":_city_unregister,"admit":_city_admit,"route":_city_route,"spawn_ready":_city_spawn_ready,"segment_ready":_city_segment_ready,"restore_state":_city_restore,"retire_state":_city_retire,"is_defeated":_city_defeated,"death":_city_death}
+	if not city_population.configure("goblin",city_snapshot.markers,Vector3(CITY_PLAN.ORIGIN),player,hooks):
+		_fail("Native city population setup failed")
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
@@ -117,3 +129,74 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	super._unhandled_input(event)
+
+func _city_register(body: CharacterBody3D,radius: float,height: float) -> bool:
+	if not _city_spawn_ready(body.global_position):
+		return false
+	city_registered[body.get_instance_id()] = Vector2(radius,height)
+	return true
+
+func _city_unregister(body: CharacterBody3D) -> void:
+	city_registered.erase(body.get_instance_id())
+
+func _city_spawn_ready(at: Vector3) -> bool:
+	if not native_combat_ready() or at.distance_to(player.global_position)<2.0:
+		return false
+	var cell := Vector3i(at.floor())
+	if not city_navigation.walkable(cell) or not native_actor_motion_ready(at):
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.25,at-Vector3.UP*0.3,1,[player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return not hit.is_empty() and absf(hit.position.y-at.y)<0.15
+
+func _city_admit(body: CharacterBody3D,motion: Vector3) -> bool:
+	if not native_combat_ready() or not city_registered.has(body.get_instance_id()) or body.global_position.distance_to(player.global_position)>32.0:
+		return false
+	var dimensions: Vector2 = city_registered[body.get_instance_id()]
+	var at := body.global_position+motion
+	if at.y<CITY_PLAN.CITY_MIN.y or at.y>=CITY_PLAN.CEILING_Y:
+		return false
+	var radius := dimensions.x+0.4
+	return terrain.is_area_meshed(AABB(at-Vector3(radius,1.1,radius),Vector3(radius*2,dimensions.y+2.2,radius*2)))
+
+func _city_route(body: CharacterBody3D,goal: Vector3) -> Array[Vector3i]:
+	var empty: Array[Vector3i] = []
+	if not _city_admit(body,Vector3.ZERO):
+		return empty
+	var from := Vector3i(body.global_position.floor())
+	var to := Vector3i(goal.floor())
+	# The native player capsule is centered, unlike goblin feet origins.
+	if goal.distance_to(player.global_position)<0.2:
+		to.y=floori(goal.y-0.70+0.12)
+	for dy in [0,-1,1]:
+		var candidate: Vector3i = to+Vector3i.UP*dy
+		if city_navigation.walkable(candidate):
+			return city_navigation.route(from,candidate)
+	return empty
+
+func _city_segment_ready(from: Vector3,to: Vector3) -> bool:
+	if not native_combat_ready():
+		return false
+	var lo := from.min(to)-Vector3.ONE*0.3
+	var hi := from.max(to)+Vector3.ONE*0.3
+	return terrain.is_area_meshed(AABB(lo,hi-lo))
+
+func _city_restore(id: String) -> Dictionary:
+	return city_actor_state.get(id,{})
+
+func _city_retire(id: String,record: Dictionary) -> void:
+	if not ledger.rpg_defeated_city.has(id) and record.get("alive",false):
+		city_actor_state[id] = record.duplicate()
+
+func _city_defeated(id: String) -> bool:
+	return ledger.rpg_defeated_city.has(id)
+
+func _city_death(id: String) -> void:
+	if ledger.rpg_defeated_city.has(id):
+		return
+	if not ledger.begin_rpg_kill(id) or not ledger.finish():
+		_fail("City encounter reward journal failed: "+ledger.error)
+		return
+	city_actor_state.erase(id)
+	notice = "Goblin defeated — +12 XP, hide and coins"
+	_refresh_menu()
