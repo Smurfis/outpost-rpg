@@ -7,6 +7,10 @@ const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 # Temporary starter tools for this isolated scene; real equipment is not yet connected.
 const DEMO_TOOL_POWERS := {"pickaxe": 2.0, "axe": 2.0}
 const QUERY = preload("res://scripts/world/voxel_terrain_query.gd")
+const LEDGER = preload("res://scripts/world/voxel_edit_ledger.gd")
+var ledger = LEDGER.new()
+var recovering_edit := false
+var recovery_elapsed := 0.0
 var equipped_tools := {"tool_wood": "axe", "tool_mining": "pickaxe"}
 var tool_inventory := {"axe": 1, "pickaxe": 1}
 var terrain_query
@@ -26,7 +30,28 @@ var preview_material: StandardMaterial3D
 var preview_elapsed := 0.0
 
 func _database_filename() -> String:
-	return "outpost_playtest_seed64012_v1.sqlite"
+	return "outpost_playtest_seed64012_v2.sqlite"
+
+func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--voxel-lab-"):
+			_make_hud()
+			_fail("Use voxel_tools_lab.tscn for the original sentinel test")
+			return
+	var folder := "user://voxel_tools_lab"
+	var existing := FileAccess.file_exists(folder.path_join(_database_filename()))
+	if not ledger.open(folder.path_join("inventory_v2"), not existing):
+		_make_hud()
+		_fail("Inventory journal: " + ledger.error)
+		return
+	super._ready()
+	if failed:
+		return
+	if not ledger.pending.is_empty():
+		recovering_edit = true
+		viewer.global_position = Vector3(ledger.pending.cell) + Vector3.ONE * 0.5
+		notice = "Recovering interrupted terrain edit"
+
 
 func _make_world() -> void:
 	super._make_world()
@@ -130,13 +155,26 @@ func _update_preview() -> void:
 	preview.show()
 
 func _process(delta: float) -> void:
+	# Finish the inventory commit BEFORE the base scene announces save success
+	# or exits. During recovery, the viewer is pinned to the pending cell.
+	if saving and not ledger.pending.is_empty() and save_tracker.is_complete() and not save_tracker.is_aborted():
+		if not ledger.finish():
+			saving = false
+			quitting = false
+			_fail("Terrain saved; inventory commit pending: " + ledger.error)
+			return
+		if recovering_edit:
+			recovering_edit = false
+			viewer.position = Vector3.ZERO
+			elapsed = 0.0
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
-		CATALOG.display_name(selected), "ON" if smart_tool else "OFF", notice]
+		CATALOG.display_name(selected), "ON" if smart_tool else "OFF",
+		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, notice]
 	preview_elapsed += delta
 	if preview_elapsed >= 0.1 and is_instance_valid(preview):
 		preview_elapsed = 0.0
@@ -196,6 +234,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					last_jump = now
 
 func _physics_process(delta: float) -> void:
+	if recovering_edit:
+		if not failed and not saving:
+			_recover_edit(delta)
+		return
 	super._physics_process(delta)
 	if not active or failed or saving or quitting or not test_mode.is_empty():
 		return
@@ -241,6 +283,11 @@ func _mine(delta: float) -> void:
 		_show_held("")
 		notice = "Block cannot be mined"
 		return
+	var denial: String = ledger.rejection(id, AIR)
+	if not denial.is_empty():
+		mining.reset()
+		notice = denial
+		return
 	var available := CATALOG.available_tools(equipped_tools, tool_inventory, DEMO_TOOL_POWERS)
 	held_tool = CATALOG.choose_tool(id, smart_tool, available)
 	_show_held(held_tool if not held_tool.is_empty() else "hand")
@@ -255,6 +302,70 @@ func _mine(delta: float) -> void:
 	if progress >= 1.0:
 		# Recheck immediately before changing the authoritative voxel.
 		if _editable(cell) and _in_reach(cell) and tool.get_voxel(cell) == id:
-			tool.set_voxel(cell, AIR)
-			notice = "Removed " + str(cell) if tool.get_voxel(cell) == AIR else "Mining write failed"
+			_edit(cell, id, AIR)
 		mining.reset()
+
+
+func _placement_error(cell: Vector3i, id: int) -> String:
+	var reason := super._placement_error(cell, id)
+	if not reason.is_empty():
+		return reason
+	return ledger.rejection(AIR, id)
+
+func _place(cell: Vector3i, id: int) -> bool:
+	var reason := _placement_error(cell, id)
+	if not reason.is_empty():
+		notice = "Cannot place %s: %s" % [cell, reason]
+		return false
+	return _edit(cell, AIR, id)
+
+func _edit(cell: Vector3i, before: int, after: int) -> bool:
+	if saving or quitting or failed or recovering_edit or not active:
+		return false
+	if not _editable(cell) or not _in_reach(cell) or tool.get_voxel(cell) != before:
+		notice = "Edit target changed or unloaded"
+		return false
+	var reason: String = ledger.rejection(before, after)
+	if not reason.is_empty():
+		notice = reason
+		return false
+	if not ledger.begin(cell, before, after):
+		_fail("Cannot record edit: " + ledger.error)
+		return false
+	tool.set_voxel(cell, after)
+	if tool.get_voxel(cell) != after:
+		_fail("Voxel write not confirmed; pending intent retained")
+		return false
+	_save(false)
+	return saving and not failed
+
+func _recover_edit(delta: float) -> void:
+	recovery_elapsed += delta
+	var cell: Vector3i = ledger.pending.cell
+	if not _editable(cell):
+		if recovery_elapsed > 90.0:
+			_fail("Pending edit cell did not stream in; journal retained")
+		return
+	var action: String = ledger.recovery_action(tool.get_voxel(cell))
+	if action == "conflict" or action == "none":
+		_fail("Pending edit conflicts with terrain; journal retained")
+		return
+	var after: int = ledger.pending.after
+	if action == "apply":
+		tool.set_voxel(cell, after)
+		if tool.get_voxel(cell) != after:
+			_fail("Cannot replay pending edit; journal retained")
+			return
+	_save(false)
+
+func _save(exit_after: bool) -> void:
+	if failed:
+		return
+	super._save(exit_after)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and (failed or (recovering_edit and not saving)):
+		# No save is started on an unreplayed pending intent.
+		get_tree().quit(1)
+		return
+	super._notification(what)
