@@ -3,6 +3,11 @@ extends "res://scripts/debug/voxel_tools_lab.gd"
 ## collision and editing. Does not start legacy RPG systems or touch their saves.
 const ART = preload("res://scripts/voxel/voxel_character.gd")
 const MINING = preload("res://scripts/world/voxel_block_mining.gd")
+const CRACK_MESH = preload("res://scripts/world/voxel_crack_mesh.gd")
+var crack_nodes := {}
+var crack_meshes := {}
+var crack_material: StandardMaterial3D
+var crack_elapsed := 0.0
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 # Temporary starter tools for this isolated scene; real equipment is not yet connected.
 const DEMO_TOOL_POWERS := {"pickaxe": 2.0, "axe": 2.0}
@@ -374,6 +379,11 @@ func _update_preview() -> void:
 	preview.show()
 
 func _process(delta: float) -> void:
+	mining.tick(delta)
+	crack_elapsed += delta
+	if crack_elapsed >= 0.10 and is_instance_valid(player) and not failed:
+		crack_elapsed = 0.0
+		_update_cracks()
 	# Finish the inventory commit BEFORE the base scene announces save success
 	# or exits. During recovery, the viewer is pinned to the pending cell.
 	if saving and not ledger.pending.is_empty() and save_tracker.is_complete() and not save_tracker.is_aborted():
@@ -413,7 +423,7 @@ func _cancel_mining() -> void:
 	held_tool = ""
 	_show_held("")
 	if notice.begins_with("Mining "):
-		notice = "Mining cancelled"
+		notice = "Mining paused — cracks retained"
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active or failed or saving or quitting or not hop_state.is_empty() or not test_mode.is_empty():
@@ -598,6 +608,7 @@ func _edit(cell: Vector3i, before: int, after: int) -> bool:
 	if not ledger.begin(cell, before, after):
 		_fail("Cannot record edit: " + ledger.error)
 		return false
+	mining.clear(cell)
 	tool.set_voxel(cell, after)
 	if tool.get_voxel(cell) != after:
 		_fail("Voxel write not confirmed; pending intent retained")
@@ -721,6 +732,8 @@ func _gravity_obstructed(cell: Vector3i) -> bool:
 	return body.intersects(AABB(Vector3(cell), Vector3.ONE))
 
 func _apply_fall(source: Vector3i, destination: Vector3i, id: int) -> bool:
+	mining.clear(source)
+	mining.clear(destination)
 	# The pending journal owns both cells until native save completion.
 	# Recovery can repeat these writes in either partially persisted state.
 	if tool.get_voxel(destination) != id:
@@ -849,3 +862,45 @@ func _tick_ore(delta: float) -> void:
 			var direction: Vector3 = player.global_position - body.global_position
 			direction.y = 0.0
 			body.launch(direction.normalized())
+
+func _update_cracks() -> void:
+	if crack_material == null:
+		crack_material = StandardMaterial3D.new()
+		crack_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		crack_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		crack_material.albedo_color = Color("#292621")
+	var visible := {}
+	# Damage memory is capped at 128; only nearby loaded blocks get meshes.
+	for cell in mining.damaged.keys():
+		var entry: Dictionary = mining.damaged[cell]
+		if player.global_position.distance_squared_to(Vector3(cell) + Vector3.ONE * 0.5) > 18.0 * 18.0:
+			continue
+		var sample: Dictionary = terrain_query.sample_cell(cell)
+		if sample.status != "loaded":
+			continue
+		if sample.id != entry.id:
+			mining.clear(cell)
+			continue
+		if visible.size() >= 32:
+			continue
+		var stage: int = MINING.stage(mining.progress_at(cell, int(entry.id)))
+		if stage <= 0:
+			continue
+		var key := Vector2i(int(entry.id), stage)
+		visible[cell] = true
+		if not crack_meshes.has(key):
+			crack_meshes[key] = CRACK_MESH.make_mesh(key.x, key.y)
+		var node: MeshInstance3D = crack_nodes.get(cell)
+		if not is_instance_valid(node):
+			node = MeshInstance3D.new()
+			node.material_override = crack_material
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(node)
+			node.position = Vector3(cell)
+			crack_nodes[cell] = node
+		if node.mesh != crack_meshes[key]:
+			node.mesh = crack_meshes[key]
+	for cell in crack_nodes.keys():
+		if not visible.has(cell):
+			crack_nodes[cell].queue_free()
+			crack_nodes.erase(cell)
