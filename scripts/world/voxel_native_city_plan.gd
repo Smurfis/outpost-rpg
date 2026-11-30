@@ -52,6 +52,10 @@ func build(profile) -> bool:
 func intersects(origin: Vector3i,size:Vector3i) -> bool:
 	return not CLIP.clip(CITY_MIN,CITY_MAX,origin,size).is_empty() or not CLIP.clip(Vector3i(ENTRY_X,-64,-2),Vector3i(GATE_X,35,3),origin,size).is_empty()
 
+func fully_overrides(origin: Vector3i,size: Vector3i) -> bool:
+	var end:=origin+size
+	return ready and size.x>0 and size.y>0 and size.z>0 and origin.x>=CITY_MIN.x and origin.y>=CITY_MIN.y and origin.z>=CITY_MIN.z and end.x<=CITY_MAX.x and end.y<=CITY_MAX.y and end.z<=CITY_MAX.z
+
 func fill_block(buffer,origin: Vector3i) -> void:
 	if not ready:
 		return
@@ -60,13 +64,21 @@ func fill_block(buffer,origin: Vector3i) -> void:
 	if not city.is_empty():
 		var lo: Vector3i = city.lo
 		var hi: Vector3i = city.hi
+		# Fill the chamber with air and publish solid foundation/roof as
+		# rectangular spans. Only actual authored cells need individual writes.
+		buffer.fill_area(CATALOG.AIR,lo-origin,hi-origin,0)
+		if lo.y==CITY_MIN.y:
+			buffer.fill_area(CATALOG.STONE,lo-origin,Vector3i(hi.x,lo.y+1,hi.z)-origin,0)
+		if hi.y>CEILING_Y:
+			buffer.fill_area(CATALOG.STONE,Vector3i(lo.x,maxi(lo.y,CEILING_Y),lo.z)-origin,hi-origin,0)
 		for z in range(lo.z,hi.z):
 			for x in range(lo.x,hi.x):
-				for y in range(lo.y,hi.y):
-					var p := Vector3i(x,y,z)
-					var id: int = CATALOG.STONE if y==CITY_MIN.y or y>=CEILING_Y else int(cells.get(p,CATALOG.AIR))
-					var local := p-origin
-					buffer.set_voxel(id,local.x,local.y,local.z,0)
+				for y in range(maxi(lo.y,CITY_MIN.y+1),mini(hi.y,CEILING_Y)):
+					var p:=Vector3i(x,y,z)
+					var id: int=cells.get(p,CATALOG.AIR)
+					if id!=CATALOG.AIR:
+						var local:=p-origin
+						buffer.set_voxel(id,local.x,local.y,local.z,0)
 	var entry := CLIP.clip(Vector3i(ENTRY_X,-64,-2),Vector3i(GATE_X,35,3),origin,size)
 	if entry.is_empty():
 		return
