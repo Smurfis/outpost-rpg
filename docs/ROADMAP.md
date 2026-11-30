@@ -326,3 +326,12 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Select current or clicked explored tunnel, retain its full connected floor relief while clipping surface, dim neighboring explored caves, Fit tunnel and fixed camera focus.
 - [x] Add focused and native assertions for clip invariance and independent stacked floors.
 - [ ] Verify newest CI and interactive visual/large-map performance. Exact connectivity, vertical air volumes and chunk-indexed map batching remain future refinements.
+
+
+### Automatic cave focus, consumables and starter quest
+- [x] Remove manual cave selection; focus only current explored underground component, no enemy markers.
+- [x] Restore campfire recipes, extra forage, Q/H healing shortcuts, journaled quick assignments and consumable stock.
+- [x] Correct cave-focus compiler error; 24 focused tests passed at b47baa4 (46482524080). Native phase blocked by editor import abort; one bounded retry added.
+- [x] Implement camp quartermaster and persistent starter quest, dialogue and one-time reward; add focused and native fixture coverage.
+- [ ] Verify latest full CI, actual illumination semantics, NPC appearance and interactive map/controls. Health is runtime-only.
+- [ ] Minimal mobile controls and desktop playtest, renderer profiling, water, Android export/device testing and legacy updater remediation.
