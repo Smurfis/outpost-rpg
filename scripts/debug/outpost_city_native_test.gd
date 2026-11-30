@@ -2,6 +2,7 @@ extends "res://scripts/debug/outpost_city_voxel_playtest.gd"
 var fixture_slot := ""
 var fixture_elapsed := 0.0
 var fixture_phase := 0
+var encounter_feet := Vector3.INF
 
 func _database_filename() -> String:
 	return "city_native_"+fixture_slot+".sqlite"
@@ -67,5 +68,62 @@ func _physics_process(delta: float) -> void:
 			push_error("Cutaway changed actual voxel data")
 			get_tree().quit(1)
 			return
-		print("VOXEL CITY NATIVE TEST PASS")
-		get_tree().quit(0)
+		if city_population.rows.is_empty():
+			push_error("Native city has no supported population markers")
+			get_tree().quit(1)
+			return
+		var closest := INF
+		for marker in city_population.rows:
+			var feet := Vector3(CITY_PLAN.ORIGIN)+Vector3(marker.position)+Vector3(0.5,0,0.5)
+			var distance := feet.distance_to(player.global_position)
+			if distance<closest:
+				closest=distance
+				encounter_feet=feet
+		viewer.global_position=encounter_feet
+		fixture_phase=3
+		return
+	if fixture_phase==3:
+		if not native_actor_motion_ready(encounter_feet):
+			return
+		var origin := Vector3i(encounter_feet.floor())
+		for x in range(-5,6):
+			for z in range(-5,6):
+				if absi(x)+absi(z)<3 or absi(x)+absi(z)>6:
+					continue
+				for dy in [0,-1,1,-2,2]:
+					var cell := origin+Vector3i(x,dy,z)
+					if not city_navigation.walkable(cell):
+						continue
+					var feet := Vector3(cell)+Vector3(0.5,0,0.5)
+					if not native_actor_motion_ready(feet):
+						continue
+					var ray := PhysicsRayQueryParameters3D.create(feet+Vector3.UP*0.2,feet-Vector3.UP*0.3,1,[player.get_rid()])
+					var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+					if hit.is_empty() or absf(hit.position.y-feet.y)>0.15:
+						continue
+					player.global_position=feet+Vector3.UP*0.8
+					player.velocity=Vector3.ZERO
+					viewer.position=Vector3.ZERO
+					fixture_phase=4
+					return
+		return
+	if fixture_phase==4:
+		for id in city_population.actors:
+			var goblin = city_population.actors[id]
+			if not is_instance_valid(goblin) or not goblin.admitted or not goblin.alive:
+				continue
+			var xp: int = ledger.rpg_xp
+			goblin.receive_damage(goblin.hp+1.0)
+			if not ledger.rpg_defeated_city.has(id) or ledger.rpg_xp!=xp+12 or ledger.begin_rpg_kill(id):
+				push_error("Native goblin defeat receipt failed")
+				get_tree().quit(1)
+				return
+			var reopened := LEDGER.new()
+			if not reopened.open(_journal_folder(),false) or not reopened.rpg_defeated_city.has(id) or reopened.rpg_xp!=xp+12:
+				push_error("Native goblin defeat not replayed")
+				get_tree().quit(1)
+				return
+			print("VOXEL CITY NATIVE POPULATION PASS id=",id)
+			print("VOXEL CITY NATIVE TEST PASS")
+			get_tree().quit(0)
+			return
