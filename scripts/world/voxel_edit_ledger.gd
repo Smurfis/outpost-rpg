@@ -18,6 +18,7 @@ var harvested_props := {}
 var has_terrain_edits := false
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
+var rpg_starter_stage := 0
 var rpg_quick := {"potion":"","consumable":""}
 var rpg_position: Variant = null
 var rpg_graves := {}
@@ -111,6 +112,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	harvested_props.clear()
 	has_terrain_edits = false
 	rpg_extra.clear()
+	rpg_starter_stage=0
 	rpg_quick={"potion":"","consumable":""}
 	rpg_position = null
 	rpg_graves.clear()
@@ -212,6 +214,9 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind","edit") == "rpg_starter_quest":
+		var plan:=_starter_quest_plan(str(record.get("action","")))
+		return before==0 and after==0 and _counts(record)==_counts(previous) and not plan.is_empty() and record.get("stage")==plan.stage and record.get("extra",{})==plan.extra
 	if record.get("kind","edit") == "rpg_quick":
 		var slot = record.get("slot")
 		var item = record.get("item")
@@ -440,6 +445,12 @@ func _track_rpg(record: Dictionary) -> void:
 		for cell in changed:
 			for y in range(3):
 				rpg_explored.erase(cell-Vector3i.UP*y)
+	if kind == "rpg_starter_quest":
+		rpg_starter_stage=record.stage
+		rpg_extra=record.extra.duplicate()
+		if rpg_starter_stage==2:
+			rpg_xp+=20
+		return
 	if kind == "rpg_quick":
 		rpg_quick[record.slot]=record.item
 		return
@@ -824,3 +835,33 @@ func begin_rpg_consume(item: String) -> bool:
 	var extra:=rpg_extra.duplicate()
 	extra[item]-=1
 	return _begin_player_record("rpg_consume",{"item":item,"extra":extra})
+
+# The first quest recognizes existing journaled accomplishments, including
+# players who explored before the quartermaster was introduced.
+func starter_quest_ready() -> bool:
+	return (rpg_completed_recipes.has("spear") or rpg_completed_recipes.has("iron_blade")) and rpg_kills>0
+
+func starter_quest_text() -> String:
+	if rpg_starter_stage==0:
+		return "Speak to the camp quartermaster (F)"
+	if rpg_starter_stage==2:
+		return "Outpost established. Explore, build and improve your gear."
+	if starter_quest_ready():
+		return "Return to the quartermaster for your reward"
+	return starter_objective()
+
+func _starter_quest_plan(action: String) -> Dictionary:
+	var extra:=rpg_extra.duplicate()
+	if action=="accept" and rpg_starter_stage==0:
+		return {"stage":1,"extra":extra}
+	if action=="claim" and rpg_starter_stage==1 and starter_quest_ready():
+		extra["coins"]=int(extra.get("coins",0))+10
+		return {"stage":2,"extra":extra}
+	return {}
+
+func begin_rpg_starter_quest(action: String) -> bool:
+	var plan:=_starter_quest_plan(action)
+	if plan.is_empty():
+		return false
+	plan["action"]=action
+	return _begin_player_record("rpg_starter_quest",plan)
