@@ -231,3 +231,11 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Execute cave/ore regression fixtures and actual dual-renderer traversal, physics and recovery checks; measure generation and save costs.
 - [ ] Build general structure placement descriptors, prop and destructible voxel trees, underground camera presentation and RPG systems.
 - [ ] Benchmark native meshing/streaming and water research; Android device/export testing.
+
+### Damage feedback and forest planning increment
+- [x] Implement temporary per-block mining memory, four crack stages and bounded cached overlays.
+- [x] Implement reusable integer structure bounds and deterministic cross-chunk voxel tree descriptors; separate forest save identity.
+- [x] Make logs and leaves individually editable with material inventory rewards.
+- [ ] Verify crack rendering, timer behavior, cross-chunk generation, persistence and dual-renderer performance.
+- [ ] Implement support-connected tree felling, recoverable multi-cell removal, physical log/branch drops and prop-tree representation.
+- [ ] Continue general large structures, WFC cities, underground camera and RPG player/inventory integration, renderer benchmarks and mobile.
