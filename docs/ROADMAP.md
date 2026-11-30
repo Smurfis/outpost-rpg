@@ -180,3 +180,15 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - [ ] Add natural caves, voxel and prop trees, structural destruction, mobile contextual building, existing player and city integration after the foundation passes.
 - [ ] Android device/export tests and large-world precision assessment.
 See [evaluation instructions](VOXEL_TOOLS_EVALUATION.md). Do not replace the production terrain or modify Alpha/main/stable from this experiment.
+
+## Editable voxel world — 30 November 2026
+
+- [x] User desktop Vulkan playtest: native terrain rendered; break/place succeeded in the original lab.
+- [ ] Verify new opt-in Outpost adventurer scene and timed mining regression (implemented; not runtime tested).
+- [ ] Verify isolated SQLite save/reload and GL Compatibility.
+- [ ] Integrate real RPG player, tool power, inventory and terrain query adapter without dual collision ownership.
+- [ ] Stable material/shape registry, sand support and falling queue, oriented slope mesh/collision/picking parity.
+- [ ] Port procedural caves, trees, city layouts and camera cutaway; benchmark before choosing meshing changes.
+- [ ] Android native library export and on-device controls/performance.
+
+See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep Alpha/main/stable unchanged.
