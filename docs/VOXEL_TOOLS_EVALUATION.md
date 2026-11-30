@@ -922,3 +922,39 @@ The model is provisional; NPC pathing, general dialogue trees and
 procedural quests are not yet implemented. Added focused replay and
 native interaction fixtures; latest quest integration requires CI
 and desktop visual verification. Alpha/main/stable remain untouched.
+
+
+## Minimal native touch and torch integration
+
+The prior full checkpoint 0e9536e passed all 25 focused regressions and
+the complete native suite (46483463367), including live quest, consumable,
+death, city population, minimap and expanded-map assertions.
+
+Native RPG/City enable touch controls automatically on mobile; desktop
+can preview using tools/play-voxel.ps1 -Touch (mouse emulates one
+finger). Independent finger IDs track the movement stick, held mining
+or attack, and shield. Tap the world to aim, then use HIT or BUILD.
+JUMP retains the experimental quick second-jump placement; EDGE
+toggles the existing bridge guard, MAT cycles block material, FORM and
+TURN choose shapes, USE handles a reachable quartermaster, tombstone
+or forage, LIGHT toggles the torch, SAVE checkpoints. Existing skills,
+food, bag, gear, crafting, and map buttons remain. Map adds touch zoom
+buttons and Higher/Lower clipping. Native world uses existing validated
+rays, transactions, collision admission and single physics controller;
+no emulated mouse world edits. Modal UI, focus loss, defeat and
+transactions clear touch state. Android back dismisses UI or requests
+save/quit when safe. Layout is landscape-oriented and not yet device
+calibrated.
+
+Torch automatically lights on descent until manually toggled (L on
+desktop, LIGHT on touch). Underground discovery requires the torch on,
+with local physical line of sight and a maximum five-block distance
+from the equipped light origin. Previously discovered tiles remain
+known after extinguishing. This is a bounded player-light approximation,
+not a complete illumination buffer or persistent placed-torch system.
+
+Added independent synthetic touch regression and enabled the touch
+bridge in the native RPG test; extended native city fixture to check
+darkness and automatic torch activation. Exact-commit results pending.
+No real Android export or device performance claims; physical multi-
+touch, graphics, controls and cutaway need hands-on validation.
