@@ -88,7 +88,7 @@ func _ready() -> void:
 		_make_hud()
 		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
 		return
-	if ledger.pending.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill", "rpg_claim", "rpg_plant", "rpg_mastery", "rpg_position", "rpg_death", "rpg_grave_take"] and not ledger.finish():
+	if ledger.pending.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill", "rpg_claim", "rpg_plant", "rpg_mastery", "rpg_position", "rpg_death", "rpg_grave_take", "rpg_map"] and not ledger.finish():
 		_make_hud()
 		_fail("Cannot recover journal-only transaction: " + ledger.error)
 		return
