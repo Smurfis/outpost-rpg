@@ -1,0 +1,78 @@
+extends RefCounted
+## Adapter from native block IDs to the existing Outpost RPG item namespace.
+## Copper ore is NOT the legacy copper wallet balance.
+const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
+const CARRY = preload("res://scripts/inventory/carry_capacity.gd")
+const LEVELS = preload("res://scripts/progression/character_levels.gd")
+const ITEM_IDS := {1:"stone",2:"wood",3:"sand",4:"dirt",16:"coal",17:"iron",18:"copper_ore",20:"leaves"}
+# Frozen v1 transaction recipes, matching data/recipes.json at integration.
+# Future recipe changes require a new revision, never reinterpret old commits.
+const RECIPES := {
+	"axe":{"station":"workbench","ingredients":{"wood":4,"stone":2},"result":"axe","amount":1,"seconds":1.7},
+	"pickaxe":{"station":"workbench","ingredients":{"wood":3,"stone":4},"result":"pickaxe","amount":1,"seconds":1.7},
+	"iron_ingot":{"station":"forge","ingredients":{"iron":3,"coal":1},"result":"iron_ingot","amount":1,"seconds":2.8}
+}
+const EXTRA_IDS := ["axe","pickaxe","iron_ingot"]
+const TOOL_SLOTS := {"axe":"tool_wood","pickaxe":"tool_mining"}
+
+static func item_id(model: int) -> String:
+	return str(ITEM_IDS.get(CATALOG.material_id(model),""))
+
+static func material_id(item: String) -> int:
+	for id in ITEM_IDS:
+		if ITEM_IDS[id] == item:
+			return id
+	return 0
+
+static func inventory(counts: Dictionary, extra: Dictionary) -> Dictionary:
+	var result := extra.duplicate()
+	for id in ITEM_IDS:
+		result[ITEM_IDS[id]] = int(counts.get(id,0))
+	return result
+
+static func recipe_data_matches(data: Array) -> bool:
+	for id in RECIPES:
+		var found := false
+		for recipe in data:
+			if recipe is Dictionary and recipe.get("id") == id:
+				var expected: Dictionary = RECIPES[id]
+				found = true
+				for key in expected:
+					if recipe.get(key) != expected[key]:
+						return false
+				break
+		if not found:
+			return false
+	return true
+
+static func craft_plan(id: String, counts: Dictionary, extra: Dictionary) -> Dictionary:
+	if not RECIPES.has(id):
+		return {}
+	var recipe: Dictionary = RECIPES[id]
+	var result: String = recipe.result
+	if TOOL_SLOTS.has(result) and int(extra.get(result,0)) > 0:
+		return {}
+	var next_counts := counts.duplicate()
+	var next_extra := extra.duplicate()
+	for ingredient in recipe.ingredients:
+		var model := material_id(ingredient)
+		var amount: int = recipe.ingredients[ingredient]
+		if model == 0 or int(next_counts.get(model,0)) < amount:
+			return {}
+		next_counts[model] -= amount
+	next_extra[result] = int(next_extra.get(result,0))+int(recipe.amount)
+	if int(next_extra[result]) > 99 or CARRY.used(inventory(next_counts,next_extra)) > CARRY.BASE_CAPACITY + 0.0001:
+		return {}
+	return {"counts":next_counts,"extra":next_extra}
+
+static func skill_for(id: int) -> String:
+	var item := item_id(id)
+	if item == "wood":
+		return "woodcutting"
+	if item in ["stone","coal","iron","copper_ore"]:
+		return "mining"
+	return "foraging"
+
+static func can_fit(counts: Dictionary, extra: Dictionary, id: int, amount: int) -> bool:
+	var item := item_id(id)
+	return not item.is_empty() and CARRY.can_fit(inventory(counts,extra),item,amount)
