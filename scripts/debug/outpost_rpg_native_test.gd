@@ -68,8 +68,36 @@ func _physics_process(delta: float) -> void:
 				get_tree().quit(1)
 				return
 			menu.close_page()
-			_save(false)
 			fixture_phase = 4
 		4:
+			if not rpg_stations.has("loom") or plants.is_empty():
+				return
+			for site in plants.keys():
+				var plant: Node3D = plants[site]
+				var root := Vector3i(plant.global_position.floor())
+				for offset in [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+					var feet := root+Vector3i(offset)
+					if not _root_available(feet) or _camp_occupies(feet) or prop_nodes.has(feet):
+						continue
+					var at := Vector3(feet)+Vector3(0.5,0.8,0.5)
+					if not native_actor_motion_ready(at):
+						continue
+					var ray := PhysicsRayQueryParameters3D.create(at,at-Vector3.UP*1.2,1,[player.get_rid()])
+					var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+					if hit.is_empty() or absf(hit.position.y-feet.y)>0.15:
+						continue
+					player.global_position=at
+					player.velocity=Vector3.ZERO
+					var xp: int = ledger.rpg_xp
+					_forage_nearest()
+					if ledger.rpg_xp!=xp+6 or ledger.rpg_harvested_plants.size()!=1:
+						push_error("Native plant harvest failed: "+notice)
+						get_tree().quit(1)
+						return
+					_save(false)
+					fixture_phase=5
+					return
+		5:
+			print("VOXEL RPG NATIVE FORAGE PASS")
 			print("VOXEL RPG NATIVE TEST PASS")
 			get_tree().quit(0)
