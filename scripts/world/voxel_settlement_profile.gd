@@ -7,7 +7,7 @@ const SITE_RADIUS := 12
 func site_descriptor(region: Vector2i) -> Dictionary:
 	var grid := Vector3i(region.x,0,region.y)
 	var center := region * SITE_SPACING + Vector2i(40 + _hash(grid,210)%16,40 + _hash(grid,211)%16)
-	# Guaranteed nearby showcase, outside the camp and cave entrance.
+	# Nearby showcase candidate, outside the camp and cave entrance.
 	if region == Vector2i.ZERO:
 		center = Vector2i(-30,24)
 	var info := column(center.x,center.y)
@@ -15,8 +15,8 @@ func site_descriptor(region: Vector2i) -> Dictionary:
 		return {}
 	var low := info.x
 	var high := info.x
-	for z in [-8,0,8]:
-		for x in [-8,0,8]:
+	for z in [-10,-5,0,5,10]:
+		for x in [-10,-5,0,5,10]:
 			var h := column(center.x+x,center.y+z).x
 			low = mini(low,h)
 			high = maxi(high,h)
@@ -39,7 +39,7 @@ func sites_for_block(origin: Vector3i,size: Vector3i) -> Array[Dictionary]:
 	return result
 
 func _near_site(root: Vector3i) -> bool:
-	return not sites_for_block(root-Vector3i(4,0,4),Vector3i(9,10,9)).is_empty()
+	return not sites_for_block(Vector3i(root.x-4,-64,root.z-4),Vector3i(9,128,9)).is_empty()
 
 func _is_prop(region: Vector2i) -> bool:
 	return _hash(Vector3i(region.x,0,region.y),219)%3 == 0
@@ -71,7 +71,7 @@ func structure_voxel(site: Dictionary,p:Vector3i) -> int:
 		return CATALOG.STONE if rel.y >= -10 else -1
 	if ax <= 3 and az <= 3:
 		if rel.y == 8:
-			return CATALOG.WOOD
+			return CATALOG.AIR if rel.x == -2 and rel.z == 2 else CATALOG.WOOD
 		if rel.y == 9:
 			return CATALOG.STONE if maxi(ax,az)==3 else CATALOG.AIR
 		if rel.y == 10:
@@ -84,6 +84,12 @@ func structure_voxel(site: Dictionary,p:Vector3i) -> int:
 			if rel.y in [3,4] and ((ax==3 and az==0) or (az==3 and ax==0)):
 				return CATALOG.AIR
 			return CATALOG.STONE
+		# A compact voxel staircase climbs the inside perimeter. Each
+		# tread rises by one block; a roof opening leads to the deck.
+		var stair := [Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),Vector2i(2,2),Vector2i(1,2),Vector2i(0,2),Vector2i(-1,2),Vector2i(-2,2)]
+		for i in range(stair.size()):
+			if Vector2i(rel.x,rel.z)==stair[i] and rel.y==i:
+				return CATALOG.WOOD
 		return CATALOG.AIR
 	if maxi(ax,az)==10 and rel.y <= 1 and not (rel.z==-10 and ax<=2):
 		return CATALOG.STONE
