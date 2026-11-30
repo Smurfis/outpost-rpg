@@ -196,7 +196,7 @@ func _physics_process(delta: float) -> void:
 	var direction := (right.normalized() * horizontal.x + forward.normalized() * horizontal.y).limit_length()
 	var next := player.global_position + direction * 4.5 * delta
 	# Never advance into unmeshed space. Viewer follows physical player, not camera.
-	if not terrain.is_area_meshed(AABB(next - Vector3(1, 2, 1), Vector3(2, 4, 2))):
+	if not terrain.is_area_meshed(AABB(next - Vector3(1, 2, 1), Vector3(2, 4, 2))) or not _allow_horizontal_motion(next):
 		direction = Vector3.ZERO
 	player.velocity.x = direction.x * 4.5
 	player.velocity.z = direction.z * 4.5
@@ -207,6 +207,9 @@ func _physics_process(delta: float) -> void:
 	player.move_and_slide()
 	if player.position.y < -55.0:
 		_fail("Player fell below lab bounds; restart the isolated lab")
+
+func _allow_horizontal_motion(_next: Vector3) -> bool:
+	return true
 
 func _process(delta: float) -> void:
 	if saving:
