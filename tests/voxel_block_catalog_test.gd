@@ -13,6 +13,10 @@ func _initialize() -> void:
 	ok = ok and CATALOG.power(1, "axe", tools) == 1.0
 	ok = ok and CATALOG.power(2, "", tools) == 1.0
 	ok = ok and not CATALOG.is_placeable(0) and not CATALOG.is_placeable(999)
+	var equipment := {"tool_wood": "axe", "tool_mining": "pickaxe"}
+	var owned := CATALOG.available_tools(equipment, {"axe": 1, "pickaxe": 0}, tools)
+	ok = ok and owned.size() == 1 and owned.has("axe")
+	ok = ok and CATALOG.available_tools({"tool_wood": ""}, {"axe": 1}, tools).is_empty()
 	if not ok:
 		push_error("VOXEL BLOCK CATALOG TEST FAILED")
 		quit(1)
