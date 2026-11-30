@@ -295,3 +295,12 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [ ] Complete standalone latest mastery fixture run and interactive visual/controls review on both renderers.
 - [ ] Persistent player position, death tombstones, NPC dialogue, consumables, minimap/full mobile HUD and large encounters.
 - [ ] Legacy updater smoke remediation, native renderer/meshing/streaming and water benchmarks, Android export/device verification.
+
+
+### Player position and tombstone increment
+- [x] Previous HUD/mastery checkpoint 09c0d94: full dedicated CI success (20 focused tests and native fixtures; run 46448864214).
+- [x] Add grounded position checkpoint and native safe restoration with camp fallback.
+- [x] Journal death transfer, gear quality archive, bounded streamed grave art and original storage recovery with capacity/unique item checks.
+- [x] Add focused replay test and expand native fixture through actual defeat and storage recovery.
+- [ ] Complete latest CI and interactive death/rejoin testing, including edited grave locations.
+- [ ] NPC dialogue, consumables, minimap/mobile controls, large encounters, renderer/water profiling and Android remain pending. Legacy updater smoke failure unresolved.
