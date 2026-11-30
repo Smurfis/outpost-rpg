@@ -30,6 +30,20 @@ func _initialize() -> void:
 	var b:=MAP.project(Vector3(deep),Vector3.ZERO,0,10)
 	ok=ok and is_equal_approx(a.x,b.x) and b.y>a.y
 	ok=ok and MAP.project(Vector3(first),Vector3.ZERO,0,10)!=MAP.project(Vector3(turn),Vector3.ZERO,0,10)
+	# The selected tunnel is NEVER clipped by the terrain plane.
+	var remote:=Vector3i(2,-1,2)
+	var separate:=Vector3i(1,-5,2)
+	var xray_known:=known.duplicate()
+	xray_known[remote]=stone
+	xray_known[separate]=stone
+	var component:=MAP.tunnel_component(xray_known,first)
+	ok=ok and component.size()==4 and component.has(first) and component.has(turn) and component.has(lower) and component.has(remote)
+	ok=ok and not component.has(entry) and not component.has(deep) and not component.has(separate)
+	ok=ok and MAP.nearby_tunnel(xray_known,entry)==first
+	var clipped:=MAP.xray_tiles({entry:CATALOG.GRASS,separate:stone},component,-30,false)
+	ok=ok and clipped.size()==5 and not clipped.has(entry) and clipped.has(first) and clipped.has(remote) and clipped.has(separate)
+	ok=ok and not clipped.has(deep)
+	ok=ok and MAP.xray_tiles({entry:CATALOG.GRASS},component,2,false).has(entry)
 	if not ok:
 		push_error("VOXEL DIORAMA MAP TEST FAILED")
 		quit(1)
