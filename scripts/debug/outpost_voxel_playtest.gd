@@ -356,7 +356,7 @@ func _update_preview() -> void:
 	var cell: Vector3i
 	var valid := false
 	if mining_armed:
-		var hit = _target(get_viewport().get_mouse_position())
+		var hit = _target(_aim_screen())
 		if hit == null:
 			preview.hide()
 			return
@@ -364,7 +364,7 @@ func _update_preview() -> void:
 		if _in_reach(cell) and _editable(cell) and not _camp_occupies(cell):
 			valid = ledger.rejection(tool.get_voxel(cell), AIR).is_empty()
 	else:
-		var target := _build_target(get_viewport().get_mouse_position())
+		var target := _build_target(_aim_screen())
 		if target.is_empty():
 			preview.hide()
 			return
@@ -515,7 +515,7 @@ func _physics_process(delta: float) -> void:
 	if saving or failed:
 		return
 	_animate_adventurer(delta)
-	if not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not get_window().has_focus():
+	if not mining_armed or not _mining_input_held() or not get_window().has_focus():
 		if mining_armed or not held_tool.is_empty() or held_visual_key == "hand":
 			_cancel_mining()
 		return
@@ -533,7 +533,7 @@ func _animate_adventurer(delta: float) -> void:
 		limbs[i].rotation.x = lerpf(limbs[i].rotation.x, target, minf(1.0, delta * 14.0))
 
 func _mine(delta: float) -> void:
-	var mouse := get_viewport().get_mouse_position()
+	var mouse := _aim_screen()
 	var hit = _target(mouse)
 	if hit == null:
 		mining.reset()
@@ -726,7 +726,7 @@ func _update_camp(delta: float) -> void:
 # Optional slow, conservative edge guard for deliberate bridge construction.
 # Check only while grounded on voxel terrain; normal movement is unchanged.
 func _allow_horizontal_motion(next: Vector3) -> bool:
-	if not Input.is_physical_key_pressed(KEY_SHIFT):
+	if not _edge_guard_enabled():
 		return true
 	var standing := _standing_support()
 	if standing.is_empty():
@@ -961,3 +961,13 @@ func _on_resource_collected(_id: int, _amount: int) -> void:
 
 func _world_ray_origin(screen: Vector2) -> Vector3:
 	return camera.project_ray_origin(screen)
+
+# Both mouse and touch use the same validated voxel rays and edit paths.
+func _aim_screen() -> Vector2:
+	return get_viewport().get_mouse_position()
+
+func _mining_input_held() -> bool:
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+
+func _edge_guard_enabled() -> bool:
+	return Input.is_physical_key_pressed(KEY_SHIFT)
