@@ -2,6 +2,8 @@ extends CanvasLayer
 ## One bounded, non-interactive presentation channel for local player feedback.
 ## World positions are projected into logical viewport pixels every frame.
 const MAX_ACTIVE := 3
+const MAX_COMBAT := 12
+const SERVICE_GROUP := "outpost_notification_service"
 const DURATION := 1.8
 const RISE := 56.0
 const ERROR_COLOR := Color("#ff7777")
@@ -14,6 +16,8 @@ var game: Node
 var overlay: Control
 var pool: Array[Label] = []
 var active: Array[Dictionary] = []
+var combat_pool: Array[Label3D] = []
+var combat_active: Array[Dictionary] = []
 
 func setup(ref: Node) -> void:
 	game = ref
@@ -39,6 +43,20 @@ func _ready() -> void:
 		label.hide()
 		overlay.add_child(label)
 		pool.append(label)
+	# Separate depth-tested pool: combat cannot evict local action messages.
+	add_to_group(SERVICE_GROUP)
+	for i in range(MAX_COMBAT):
+		var number := Label3D.new()
+		number.name = "PooledDamageNumber%d" % i
+		number.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		number.no_depth_test = false
+		number.font_size = 54
+		number.pixel_size = 0.006
+		number.outline_modulate = Color("241a24")
+		number.outline_size = 12
+		number.hide()
+		add_child(number)
+		combat_pool.append(number)
 	set_process(false)
 
 static func is_announcement(message: String) -> bool:
@@ -79,6 +97,56 @@ func healing(amount: int) -> void:
 	if amount > 0:
 		_show("heal", "HP", HEAL_COLOR, amount)
 
+## Preserve impact coordinates even if an actor dies or moves.
+func damage_at(parent: Node3D, at: Vector3, damage: int, tint: Color, lethal: bool = false) -> bool:
+	if damage <= 0 or not is_instance_valid(game) or not is_instance_valid(parent):
+		return false
+	if parent != game and not game.is_ancestor_of(parent):
+		return false
+	if combat_pool.is_empty():
+		return false
+	var number: Label3D
+	if combat_active.size() >= MAX_COMBAT:
+		var oldest: Dictionary = combat_active.pop_front()
+		number = oldest["label"]
+	else:
+		for candidate in combat_pool:
+			if not candidate.visible:
+				number = candidate
+				break
+	if number == null:
+		return false
+	var lane := 0
+	for entry in combat_active:
+		var impact: Vector3 = entry["impact"]
+		if impact.distance_to(at) < 0.7:
+			lane += 1
+	var origin := at + Vector3.UP * (0.8 + minf(float(lane), 3.0) * 0.22)
+	number.global_position = origin
+	number.text = "-%d" % damage
+	number.modulate = tint
+	number.show()
+	combat_active.append({"label": number, "impact": at, "origin": origin, "age": 0.0, "duration": 0.9 if lethal else 0.72, "tint": tint})
+	set_process(true)
+	return true
+
+func _advance_combat(delta: float) -> void:
+	for i in range(combat_active.size() - 1, -1, -1):
+		var entry: Dictionary = combat_active[i]
+		var number: Label3D = entry["label"]
+		var age: float = float(entry["age"]) + delta
+		var duration: float = entry["duration"]
+		if age >= duration:
+			number.hide()
+			combat_active.remove_at(i)
+			continue
+		entry["age"] = age
+		var origin: Vector3 = entry["origin"]
+		number.global_position = origin + Vector3.UP * age * 1.15
+		var tint: Color = entry["tint"]
+		tint.a = minf(1.0, (duration - age) * 3.2)
+		number.modulate = tint
+
 func _show(key: String, message: String, tint: Color, amount: int = 0) -> void:
 	if overlay == null or message.strip_edges().is_empty():
 		return
@@ -118,6 +186,7 @@ func _update_text(entry: Dictionary, message: String, tint: Color) -> void:
 	label.add_theme_color_override("font_color", tint)
 
 func _process(delta: float) -> void:
+	_advance_combat(delta)
 	for i in range(active.size() - 1, -1, -1):
 		var entry: Dictionary = active[i]
 		entry["age"] = float(entry["age"]) + delta
@@ -126,7 +195,8 @@ func _process(delta: float) -> void:
 			label.hide()
 			active.remove_at(i)
 	if active.is_empty():
-		set_process(false)
+		if combat_active.is_empty():
+			set_process(false)
 		return
 	_render()
 

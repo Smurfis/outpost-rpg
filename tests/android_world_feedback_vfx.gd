@@ -55,11 +55,16 @@ func _run() -> void:
 		boar.receive_damage(6.0)
 		check(is_equal_approx(boar.hp, before - 6.0), "Damage math preserved")
 		var found_number: bool = false
-		for child in get_nodes_in_group("outpost_pixel_feedback"):
-			if child.get_node_or_null("PixelFragments") != null and child.get_node_or_null("DamageNumber") != null:
+		for entry in game.hud.notifications.combat_active:
+			var number: Label3D = entry["label"]
+			if number.visible and number.text == "-6":
 				found_number = true
+		var found_fragments: bool = false
+		for child in get_nodes_in_group("outpost_pixel_feedback"):
+			if child.get_node_or_null("PixelFragments") != null:
+				found_fragments = true
 		print("DEBUG PIXEL BURSTS: ", get_nodes_in_group("outpost_pixel_feedback").size(), " children=", game.get_child_count())
-		check(found_number, "Hits create readable floating damage numbers and pixel sparks")
+		check(found_number and found_fragments, "Hits create pooled floating damage numbers and pixel sparks")
 		boar.receive_damage(100.0)
 		check(not boar.alive and boar.visual.visible, "Defeated boar flashes before its fallen pose")
 		await create_timer(0.80).timeout
