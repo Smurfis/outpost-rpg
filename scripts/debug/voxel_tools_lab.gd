@@ -2,6 +2,7 @@ extends Node3D
 ## Isolated Voxel Tools evaluation. No native class names in static type hints:
 ## the existing Outpost project must still parse without the optional extension.
 
+const BLOCK_CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 const SEED := 64012
 const TYPE_CHANNEL := 0
 const AIR := 0
@@ -91,9 +92,9 @@ func _make_world() -> void:
 	material.roughness = 1.0
 	var library = ClassDB.instantiate("VoxelBlockyLibrary")
 	library.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
-	for tint in [Color("#819368"), Color("#ba8c56")]:
+	for id in [STONE, WOOD]:
 		var cube = ClassDB.instantiate("VoxelBlockyModelCube")
-		cube.color = tint
+		cube.color = BLOCK_CATALOG.tint(id)
 		cube.set_material_override(0, material)
 		cube.set_mesh_collision_enabled(0, true)
 		library.add_model(cube)
@@ -274,7 +275,7 @@ func _in_reach(cell: Vector3i) -> bool:
 	return player.global_position.distance_to(Vector3(cell) + Vector3.ONE * 0.5) <= EDIT_REACH
 
 func _placement_error(cell: Vector3i, id: int) -> String:
-	if id not in [STONE, WOOD]:
+	if not BLOCK_CATALOG.is_placeable(id):
 		return "Invalid block material"
 	if not _in_reach(cell):
 		return "Outside reach (7 blocks)"
