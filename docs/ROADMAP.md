@@ -304,3 +304,11 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add focused replay test and expand native fixture through actual defeat and storage recovery.
 - [ ] Complete latest CI and interactive death/rejoin testing, including edited grave locations.
 - [ ] NPC dialogue, consumables, minimap/mobile controls, large encounters, renderer/water profiling and Android remain pending. Legacy updater smoke failure unresolved.
+
+
+### Diorama-inspired exploration minimap
+- [x] Previous player checkpoint/death increment f0be86e: native CI successful (46474086638).
+- [x] Add circular bronze relief HUD map with stable circular clipping, elevation-aware explored floor tiles, persistent exploration, edit invalidation and tombstone markers.
+- [x] Add focused fog/strata/replay regression and live city minimap assertion.
+- [ ] Complete latest CI and interactive surface-to-tunnel/city visual checks on both renderers; profile map costs on Android.
+- [ ] Expanded world map and explicit floor selector, NPC/consumable and remaining mobile/renderer integration.
