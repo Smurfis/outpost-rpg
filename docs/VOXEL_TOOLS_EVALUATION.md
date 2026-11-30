@@ -883,3 +883,42 @@ Existing exploration save format is unchanged.
 Added focused X-ray clipping assertions and native city fixture checks
 for selected component retention and invariant camera focus. Latest
 increment awaits exact-commit CI and actual visual/performance checks.
+
+
+## Automatic cave focus, cooking and camp quest increment
+
+The map now automatically focuses only the player's current explored
+underground component (same X/Z floor, one-cell vertical tolerance for
+ramps); surface players do not select nearby caves. Manual selection is
+removed. The current component is fitted when opening/recentering;
+clipping retains it, and other explored caves remain background context.
+No mob markers are drawn on either native map. Exploration still uses
+local physical visibility and bounded radius, a proxy for illuminated
+terrain rather than actual torch/light-volume coverage.
+
+Campfire recipes now include camp meal (40 HP), herbal tonic (65 HP)
+and mushroom stew (75 HP), with berries, herbs and mushrooms at stable
+forage coordinates. The existing E forage action collects them. Q uses
+a potion and H uses food (E remains reserved for forage); inventory
+quick-slot assignments and single-use item deductions are journaled.
+HUD quick slots use the existing art and display counts. No consumption
+at full HP. A crash after the item deduction but before the runtime heal
+does not duplicate the item; HP itself is still runtime-only.
+
+The prior c3f678e compile failure was repaired at b47baa4. All 24 focused
+regressions passed (run 46482524080); the native phase was blocked by
+an editor import abort (exit 134). CI now retries that exact import
+failure once and retains both logs; any failed retry or test still fails.
+
+The camp quartermaster uses existing modular adventurer art with a cape,
+idle motion, player-facing rotation and quest marker. The NPC is placed
+on checked/protected ground near the camp. F opens a small modal dialogue
+when within range and line of sight; movement/mining and new ability
+input are blocked while open, but the world is not paused. Accept the
+starter quest, craft a spear or iron blade, defeat a boar, then return
+for 20 XP and 10 coins. Existing accomplishments count. Acceptance and
+the one-time reward are journaled, including through death/replay.
+The model is provisional; NPC pathing, general dialogue trees and
+procedural quests are not yet implemented. Added focused replay and
+native interaction fixtures; latest quest integration requires CI
+and desktop visual verification. Alpha/main/stable remain untouched.
