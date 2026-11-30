@@ -1,23 +1,36 @@
 extends Control
-## North-up, rectangular clipped map. No projected terrain meshes,
-## diamond masks, shader transitions or second world camera.
+## Diorama-inspired circular relief, backed by explored world-aligned
+## floor tiles. No second camera, projected diamond or shape transition.
 const EXPLORE = preload("res://scripts/world/voxel_exploration_map.gd")
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
-const PIXELS := 5.0
 const RADIUS := 19
+const PAD := 2
+const TILES := (RADIUS+PAD)*2+1
+const PIXELS := 4
+const RIM := Color("#cba668")
+const DARK_WOOD := Color("#382719")
 var game
 var center := Vector2.ZERO
 var initialized := false
 var underground := false
 var layer_y := 0
 var transition_clock := 0.0
-var redraw_clock := 0.0
+var refresh_clock := 0.0
 var requested_mode := false
+var sample_origin := Vector2i.ZERO
+var sampled_y := -999
+var sampled_mode := false
+var relief: Image
+var texture: ImageTexture
 
 func setup(world) -> void:
 	game=world
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
+	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	clip_contents=true
+	relief=Image.create(TILES*PIXELS,TILES*PIXELS,false,Image.FORMAT_RGBA8)
+	relief.fill(Color("#182321"))
+	texture=ImageTexture.create_from_image(relief)
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.player):
@@ -29,7 +42,8 @@ func _process(delta: float) -> void:
 		initialized=true
 	else:
 		center=center.lerp(next,1.0-exp(-delta*16.0))
-	var mode: bool=game.map_is_underground(Vector3i(at.floor()))
+	var floor_cell:=Vector3i((at-Vector3.UP*0.825).floor())
+	var mode: bool=game.map_is_underground(floor_cell)
 	if mode!=requested_mode:
 		requested_mode=mode
 		transition_clock=0.0
@@ -37,30 +51,32 @@ func _process(delta: float) -> void:
 		transition_clock+=delta
 	if transition_clock>=0.35:
 		underground=requested_mode
-	layer_y=floori(at.y-0.8+0.15)
-	redraw_clock+=delta
-	if redraw_clock>=0.05:
-		redraw_clock=0.0
-		queue_redraw()
+	layer_y=floor_cell.y
+	refresh_clock+=delta
+	var desired:=Vector2i(center.floor())-Vector2i.ONE*(RADIUS+PAD)
+	if desired!=sample_origin or sampled_y!=layer_y or sampled_mode!=underground or refresh_clock>=0.30:
+		_refresh_relief(desired)
+		refresh_clock=0.0
+	queue_redraw()
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("#151b20e8"))
-	if not initialized or not is_instance_valid(game):
-		return
-	var scale_px:=minf(size.x,size.y)*0.5/float(RADIUS)
-	var origin:=size*0.5
+func _refresh_relief(origin: Vector2i) -> void:
+	sample_origin=origin
+	sampled_y=layer_y
+	sampled_mode=underground
 	var explored: Dictionary=game.ledger.rpg_explored
 	var changes: Dictionary=game.map_changes
-	# Scan only the bounded viewport, not the entire exploration journal.
-	var base:=Vector2i(center.floor())
-	var tiles: Array[Dictionary]=[]
-	for z in range(base.y-RADIUS,base.y+RADIUS+1):
-		for x in range(base.x-RADIUS,base.x+RADIUS+1):
-			var closest:=999
+	relief.fill(Color("#182321") if not underground else Color("#17191e"))
+	for z in range(TILES):
+		for x in range(TILES):
+			var wx:=origin.x+x
+			var wz:=origin.y+z
 			var best:=0
 			var best_y:=0
+			var closest:=999
+			# Choose the nearest known floor to the player's stratum at
+			# this X/Z. Farther floors remain independently stored.
 			for y in range(layer_y-6,layer_y+7):
-				var cell:=Vector3i(x,y,z)
+				var cell:=Vector3i(wx,y,wz)
 				var value: int=changes.get(cell,explored.get(cell,0))
 				if value==0 or (value>=EXPLORE.UNDERGROUND)!=underground:
 					continue
@@ -69,27 +85,56 @@ func _draw() -> void:
 					closest=distance
 					best=value
 					best_y=y
-			if best!=0:
-				tiles.append({"xz":Vector2(x,z),"y":best_y,"value":best})
-	for tile in tiles:
-		var p: Vector2=origin+(tile.xz-center)*scale_px
-		var depth: int=tile.y-layer_y
-		var id: int=tile.value%EXPLORE.UNDERGROUND
-		var tint:=CATALOG.tint(id)
-		if underground:
-			tint=Color("#b9b6a1") if depth==0 else Color("#709cac") if depth<0 else Color("#a58d69")
-			tint=tint.darkened(minf(0.55,absf(depth)*0.08))
-		draw_rect(Rect2(p,Vector2.ONE*(scale_px+0.35)),tint)
-	# Only mark tombstones whose floor has actually been explored.
+			if best==0:
+				continue
+			var depth:=best_y-layer_y
+			var tint:=CATALOG.tint(best%EXPLORE.UNDERGROUND)
+			if underground:
+				tint=Color("#b9b6a1") if depth==0 else Color("#709cac") if depth<0 else Color("#a58d69")
+				tint=tint.darkened(minf(0.55,absf(depth)*0.08))
+			else:
+				tint=tint.darkened(clampf(-depth*0.035,0.0,0.35))
+			# Small beveled pixels preserve the old voxel relief aesthetic
+			# without reprojecting terrain into a viewport.
+			var px:=x*PIXELS
+			var py:=z*PIXELS
+			relief.fill_rect(Rect2i(px,py,PIXELS,PIXELS),tint)
+			relief.fill_rect(Rect2i(px,py,PIXELS,1),tint.lightened(0.12))
+			relief.fill_rect(Rect2i(px,py+PIXELS-1,PIXELS,1),tint.darkened(0.20))
+	texture.update(relief)
+
+func _draw() -> void:
+	var origin:=size*0.5
+	var radius:=minf(size.x,size.y)*0.5-7.0
+	if radius<=12.0:
+		return
+	draw_circle(origin+Vector2(0,2),radius+5,Color("#211a15"))
+	draw_circle(origin,radius+3,DARK_WOOD)
+	draw_circle(origin,radius+1,RIM)
+	draw_circle(origin,radius-3,Color("#17191e"))
+	if not initialized or not is_instance_valid(game):
+		return
+	var interior:=radius-4
+	var scale_px:=interior/float(RADIUS)
+	var uv_center:=(center-Vector2(sample_origin))/float(TILES)
+	var points:=PackedVector2Array()
+	var uvs:=PackedVector2Array()
+	for i in range(80):
+		var direction:=Vector2.from_angle(float(i)*TAU/80.0)
+		points.append(origin+direction*interior)
+		uvs.append(uv_center+direction*float(RADIUS)/float(TILES))
+	draw_polygon(points,PackedColorArray([Color.WHITE]),uvs,texture)
+	# Fixed circular clipping for both surface and underground.
 	for id in game.ledger.rpg_graves:
 		var at: Vector3=game.ledger.rpg_graves[id].position
-		var cell:=Vector3i(floori(at.x),floori(at.y-0.8),floori(at.z))
-		var known: int=changes.get(cell,explored.get(cell,0))
+		var cell:=Vector3i((at-Vector3.UP*0.825).floor())
+		var known: int=game.map_changes.get(cell,game.ledger.rpg_explored.get(cell,0))
 		if known==0 or (known>=EXPLORE.UNDERGROUND)!=underground or absi(cell.y-layer_y)>3:
 			continue
 		var p:=origin+(Vector2(at.x,at.z)-center)*scale_px
-		if Rect2(Vector2(8,8),size-Vector2(16,16)).has_point(p):
-			draw_circle(p,4.0,Color("#ed9e86"))
+		if p.distance_to(origin)<interior-7:
+			draw_circle(p,5.0,DARK_WOOD)
+			draw_circle(p,3.5,Color("#ed9e86"))
 			draw_line(p-Vector2(2,0),p+Vector2(2,0),Color("#422a26"),1.5)
 	var player_at: Vector3=game.player.global_position
 	var p:=origin+(Vector2(player_at.x,player_at.z)-center)*scale_px
@@ -98,8 +143,15 @@ func _draw() -> void:
 	if direction.is_zero_approx():
 		direction=Vector2.UP
 	var side:=Vector2(-direction.y,direction.x)
-	draw_colored_polygon(PackedVector2Array([p+direction*7.0,p-direction*4.0+side*4.5,p-direction*4.0-side*4.5]),Color("#fff3cf"))
-	draw_rect(Rect2(Vector2.ZERO,size),Color("#927e58"),false,2.0)
+	draw_colored_polygon(PackedVector2Array([p+direction*8.0,p-direction*5.0+side*5.5,p-direction*5.0-side*5.5]),DARK_WOOD)
+	draw_colored_polygon(PackedVector2Array([p+direction*6.0,p-direction*3.0+side*3.5,p-direction*3.0-side*3.5]),Color("#fff3cf"))
+	draw_arc(origin,interior,0,TAU,80,RIM,1.4,true)
+	for i in range(4):
+		var tick:=Vector2.from_angle(float(i)*TAU/4.0)
+		draw_line(origin+tick*(radius-3),origin+tick*(radius+2),RIM,2.0)
 	var font:=ThemeDB.fallback_font
-	draw_string(font,Vector2(8,16),"N  •  "+("UNDERGROUND" if underground else "SURFACE"),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#f4e4c1"))
-	draw_string(font,Vector2(8,size.y-7),"Y %d" % layer_y,HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#f4e4c1"))
+	draw_string(font,origin+Vector2(-5,-interior+15),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#fff3cc"))
+	var legend:=("CAVE" if underground else "SURFACE")+"  Y %d"%layer_y
+	var width:=font.get_string_size(legend,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+	draw_rect(Rect2(origin+Vector2(-width*0.5-4,interior-21),Vector2(width+8,16)),Color("#221d18db"))
+	draw_string(font,origin+Vector2(-width*0.5,interior-9),legend,HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#fff3cc"))
