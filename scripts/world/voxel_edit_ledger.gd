@@ -210,6 +210,8 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		var reward := 1 if RPG.CARRY.can_fit(RPG.inventory(_counts(previous),expected),"hide",1) and int(expected.get("hide",0))<STACK_LIMIT else 0
 		if reward > 0:
 			expected["hide"] = int(expected.get("hide",0))+reward
+		if record.get("reward_version",1)==2:
+			expected["coins"] = int(expected.get("coins",0))+3
 		return before==0 and after==0 and _counts(record)==_counts(previous) and record.get("extra",{})==expected
 	if record.get("kind", "edit") == "rpg_equip":
 		var item = record.get("item")
@@ -392,7 +394,7 @@ func _track_rpg(record: Dictionary) -> void:
 		if int(record.extra.get("hide",0)) == int(rpg_extra.get("hide",0)):
 			rpg_overflow["hide"] = int(rpg_overflow.get("hide",0))+1
 		rpg_extra = record.extra.duplicate()
-		rpg_xp += 10
+		rpg_xp += 12 if record.get("reward_version",1)==2 else 10
 		return
 	var amount := 0
 	var id: int = record.before
@@ -525,7 +527,8 @@ func begin_rpg_kill() -> bool:
 	var extra := rpg_extra.duplicate()
 	if RPG.CARRY.can_fit(rpg_inventory(),"hide",1) and int(extra.get("hide",0))<STACK_LIMIT:
 		extra["hide"] = int(extra.get("hide",0))+1
-	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_kill","cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state),"extra":extra}
+	extra["coins"] = int(extra.get("coins",0))+3
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_kill","reward_version":2,"cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state),"extra":extra}
 	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
 		return false
 	pending = record
