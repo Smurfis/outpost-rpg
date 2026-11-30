@@ -84,24 +84,100 @@ func ore_at(p: Vector3i, veins: Array[Dictionary]) -> int:
 			return int(vein.id)
 	return CATALOG.STONE
 
+# Per-job dense lattice. No shared mutable cache; arithmetic and
+# interpolation order match interpolated_noise() exactly.
+func _dense_lattice(origin: Vector3i,size: Vector3i) -> Dictionary:
+	var low:=Vector3i((Vector3(origin)/float(LATTICE)).floor())
+	var high:=Vector3i((Vector3(origin+size-Vector3i.ONE)/float(LATTICE)).floor())+Vector3i.ONE
+	var dims:=high-low+Vector3i.ONE
+	var samples:=PackedVector2Array()
+	samples.resize(dims.x*dims.y*dims.z)
+	for z in range(dims.z):
+		for y in range(dims.y):
+			for x in range(dims.x):
+				var p: Vector3i=(low+Vector3i(x,y,z))*LATTICE
+				samples[x+dims.x*(y+dims.y*z)]=Vector2(cave_noise.get_noise_3d(p.x,p.y,p.z),tunnel_noise.get_noise_3d(p.x,p.y,p.z))
+	return {"low":low,"dims":dims,"samples":samples}
+
+func _dense_noise(p: Vector3i,low: Vector3i,dims: Vector3i,samples: PackedVector2Array) -> Vector2:
+	var scaled:=Vector3(p)/float(LATTICE)
+	var base:=Vector3i(scaled.floor())
+	var f:=scaled-Vector3(base)
+	var q:=base-low
+	var stride:=dims.x*dims.y
+	var i:=q.x+dims.x*q.y+stride*q.z
+	var a:=samples[i].lerp(samples[i+1],f.x)
+	var b:=samples[i+dims.x].lerp(samples[i+dims.x+1],f.x)
+	var c:=samples[i+stride].lerp(samples[i+stride+1],f.x)
+	var d:=samples[i+stride+dims.x].lerp(samples[i+stride+dims.x+1],f.x)
+	return a.lerp(b,f.y).lerp(c.lerp(d,f.y),f.z)
+
+# Rasterize only the ellipsoid bounding boxes instead of scanning every
+# vein for every solid voxel. Original descriptor ordering wins overlaps.
+func _ore_prepass(origin: Vector3i,size: Vector3i,veins: Array[Dictionary]) -> PackedByteArray:
+	var ores:=PackedByteArray()
+	if veins.is_empty():
+		return ores
+	ores.resize(size.x*size.y*size.z)
+	for vein in veins:
+		var center: Vector3i=vein.center
+		var radii: Vector3=vein.radii
+		var lo: Vector3i=Vector3i((Vector3(center)-radii).floor()).max(origin)
+		var hi: Vector3i=(Vector3i((Vector3(center)+radii).ceil())+Vector3i.ONE).min(origin+size)
+		for z in range(lo.z,hi.z):
+			for y in range(lo.y,hi.y):
+				for x in range(lo.x,hi.x):
+					var p:=Vector3i(x,y,z)
+					var q:=p-origin
+					var index:=q.x+size.x*(q.y+size.y*q.z)
+					if ores[index]==0 and (Vector3(p-center)/radii).length_squared()<=1.0:
+						ores[index]=int(vein.id)
+	return ores
+
 func fill_block(buffer, origin: Vector3i) -> void:
-	super.fill_block(buffer, origin)
-	var size: Vector3i = buffer.get_size()
-	var veins := veins_for_block(origin, size)
-	var entrance_y := float(column(24, 8).x) + 0.25
-	lattice_cache.clear()
+	var size: Vector3i=buffer.get_size()
+	var columns:=_column_prepass(origin,size)
+	_fill_natural_columns(buffer,origin,size,columns)
+	var max_height:=-999
+	for info in columns:
+		max_height=maxi(max_height,int(info.x))
+	if origin.y>=max_height:
+		return
+	var ores:=_ore_prepass(origin,size,veins_for_block(origin,size))
+	var entrance_y:=float(column(24,8).x)+0.25
+	var grid: Dictionary={}
+	if origin.y<=max_height-6 and origin.y+size.y> -61:
+		grid=_dense_lattice(origin,size)
+	var low: Vector3i=grid.get("low",Vector3i.ZERO)
+	var dims: Vector3i=grid.get("dims",Vector3i.ZERO)
+	var samples: PackedVector2Array=grid.get("samples",PackedVector2Array())
 	for z in range(size.z):
 		for x in range(size.x):
-			var wx := origin.x + x
-			var wz := origin.z + z
-			var height := column(wx,wz).x
-			for y in range(size.y):
-				var p := origin + Vector3i(x,y,z)
-				if p.y >= height:
-					continue
-				if is_cave(p, height, entrance_y):
-					buffer.set_voxel(CATALOG.AIR, x,y,z,0)
-				elif p.y < height - 4:
-					var ore := ore_at(p, veins)
-					if ore != CATALOG.STONE:
-						buffer.set_voxel(ore,x,y,z,0)
+			var wx:=origin.x+x
+			var wz:=origin.z+z
+			var height:=int(columns[x+z*size.x].x)
+			var end:=clampi(height-origin.y,0,size.y)
+			var entrance:=wx>=24 and wx<=51 and absf(float(wz)-8.0)<2.2
+			var center_y:=entrance_y-float(wx-24)*0.42
+			var run_id:=-1
+			var run_start:=0
+			for y in range(end):
+				var wy:=origin.y+y
+				var id:=-1
+				var cave:=entrance and Vector2(float(wy)+0.5-center_y,float(wz)+0.5-8.0).length()<2.1
+				if not cave and wy> -62 and height-wy>=6 and not samples.is_empty():
+					var n:=_dense_noise(Vector3i(wx,wy,wz),low,dims,samples)
+					cave=(absf(n.x)<0.095 and absf(n.y)<0.16) or n.x>0.48
+				if cave:
+					id=CATALOG.AIR
+				elif wy<height-4 and not ores.is_empty():
+					var ore:=int(ores[x+size.x*(y+size.y*z)])
+					if ore!=0:
+						id=ore
+				if id!=run_id:
+					if run_id>=0:
+						_fill_column(buffer,x,z,run_start,y,run_id)
+					run_id=id
+					run_start=y
+			if run_id>=0:
+				_fill_column(buffer,x,z,run_start,end,run_id)
