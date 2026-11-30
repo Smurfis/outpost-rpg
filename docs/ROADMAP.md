@@ -261,3 +261,16 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [x] Add opt-in RPG scene and recipe parity / recovery regression fixture.
 - [ ] Execute native and focused tests; integrate full inventory/equipment menu, gear quality/bags, actual player and combat, NPC/quests.
 - [ ] WFC city adapter, underground camera cutaway, renderer benchmarks and Android remain pending.
+
+
+### Consolidated native RPG/city integration and verification
+- [x] Reuse original inventory/equipment/crafting windows and actor presentation with native authoritative controller and journal.
+- [x] Implement original spear/iron blade/shield recipes, durable quality rolls/reforging, basic boar combat, overflow rewards and starter objective.
+- [x] Map existing WFC/BSP city blueprint to editable native voxels; experimental descending entrance and render-only cutaway with matching ray origin.
+- [x] Add Windows launch/test scripts and dedicated CI; 17 focused tests and native recovery/RPG/city fixtures passed at aa149540 (run 46444008287).
+- [ ] Resolve legacy Android updater changelog test failure (run 46444008037); rerun complete legacy smoke.
+- [ ] Live GL/Vulkan traversal and visual verification; forced-kill recovery; population markers to native-city actors.
+- [ ] Specialist bags, other harvestables, full player abilities/mana/HUD, NPCs, quests, death persistence and mobile interaction.
+- [ ] Native renderer/meshing/streaming and water benchmarks; Android export and device tests before production promotion.
+
+Draft PR #166 remains unmerged; historical checkpoints above reflect their original dates. See VOXEL_TOOLS_EVALUATION.md for current commands, verified scope and caveats.
