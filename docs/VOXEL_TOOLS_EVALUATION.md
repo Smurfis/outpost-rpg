@@ -309,3 +309,57 @@ Next: implement oriented ramp/slab model IDs, shape-aware support and
 height queries, physical picking and collision validation before procedural
 generation uses them. Then proceed with RPG systems, natural terrain, trees,
 caves and WFC cities. Retain the known-good cube and v2 save behavior.
+
+## Oriented shapes and layered natural terrain checkpoint
+
+In the existing v2 editable world, 1–4 select material, V cycles cube/ramp/slab
+(stone and wood), and R rotates ramps through four cardinal directions.
+Model IDs 5–9 (stone) and 10–14 (wood) are append-only. ID 15 is a grass
+surface cube that rewards dirt. Inventory continues to use base material IDs.
+The ramp/slab model uses indexed unit-cell triangles for native meshing and
+mesh collision; native ray candidates are refined against those triangles.
+Footprint placement, sand settling and underfoot hops conservatively require
+full cube support. Partial geometry still occupies one logical voxel cell.
+Stairs, combined upper/lower slabs, partial-cell stacking and sliding sand
+on ramps are not implemented.
+
+API checked against the upstream v1.7x source:
+https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelBlockyModelMesh.md
+https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelBlockyModel.md
+
+New optional scene:
+    & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_natural_voxel_playtest.tscn
+
+It uses the existing adventurer/editing/inventory bridge, but a separate SQLite
+database (outpost_natural_seed64012_v1.sqlite) and inventory_natural_v1 journal.
+The original lab and v2 editable world retain their existing generator and
+save identities. Do not downgrade worlds containing new block IDs.
+
+The natural profile uses deterministic world-space broad/detail/climate noise,
+a level starter camp, grass/soil/stone layers, dry sandy terrain and rocky
+highlands. Each worker request creates its own noise resources; no mutable
+shared cache or scene access. Each X/Z column is sampled once per requested
+block, then the native buffer receives contiguous vertical fill ranges. Vertical
+chunks reproduce the same profile independently. VoxelTerrain remains the
+stock native streaming owner (16^3 generation blocks per v1.7x docs); this is
+not a 64^3 chunk migration, binary greedy mesher or performance claim.
+The custom generator script is compiled dynamically only when the native
+class is available; this desktop experiment does not require a statically
+native-typed script in the base project.
+
+Generator API sources:
+https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelGeneratorScript.md
+https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelBuffer.md
+
+Focused tests:
+    & $godot --headless --path . --script res://tests/voxel_shape_mesh_test.gd
+    & $godot --headless --path . --script res://tests/voxel_natural_profile_test.gd
+
+Expected markers: VOXEL SHAPE MESH TEST PASS, VOXEL NATURAL PROFILE TEST PASS.
+Check ramp traversal in each direction, half-slab collision, shape picking
+through the empty half, mining/placement material counts, native chunk edges,
+camp flatness, edit/reload and both renderers. Tests were authored but not
+executed in chat; native model publication, custom generator compilation and
+runtime performance are unverified. No production RPG/world replacement yet.
+Next: deterministic 3D cave sampling and cross-chunk structure descriptors,
+prop/voxel trees, full RPG systems, native benchmarking, and Android.
