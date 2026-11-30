@@ -118,7 +118,7 @@ func _spawn_prop(root: Vector3i,desc: Dictionary) -> void:
 
 func _prop_hit() -> Dictionary:
 	var screen := get_viewport().get_mouse_position()
-	var origin := camera.project_ray_origin(screen)
+	var origin := _world_ray_origin(screen)
 	var ray := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(screen)*camera.far,1|PROP_LAYER)
 	ray.exclude = [player.get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
