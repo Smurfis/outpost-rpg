@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Run from repository root. No native extension is required for pure tests.
+set -euo pipefail
+godot="${1:?Pass the Godot executable path}"
+mode="${2:-pure}"
+logs="${VOXEL_TEST_LOG_DIR:-.voxel-test-logs}"
+mkdir -p "$logs"
+check() {
+  local name="$1" marker="$2"; shift 2
+  timeout 180 "$godot" --headless --path . "$@" 2>&1 | tee "$logs/$name.log"
+  if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' "$logs/$name.log"; then
+    echo "Script/runtime failure: $name"; return 1
+  fi
+  grep -Fq "$marker" "$logs/$name.log"
+}
+if [[ "$mode" == pure || "$mode" == all ]]; then
+  while IFS='|' read -r name marker; do
+    check "$name" "$marker" --script "res://tests/$name.gd"
+  done <<'SUITES'
+voxel_block_catalog_test|VOXEL BLOCK CATALOG TEST PASS
+voxel_block_mining_test|VOXEL MINING TEST PASS
+voxel_terrain_query_test|VOXEL TERRAIN QUERY TEST PASS
+voxel_edit_ledger_test|VOXEL EDIT LEDGER TEST PASS
+voxel_build_target_test|VOXEL BUILD TARGET TEST PASS
+voxel_gravity_test|VOXEL GRAVITY TEST PASS
+voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS
+voxel_natural_profile_test|VOXEL NATURAL PROFILE TEST PASS
+voxel_cave_profile_test|VOXEL CAVE PROFILE TEST PASS
+voxel_ore_drop_test|VOXEL ORE DROP TEST PASS
+voxel_forest_profile_test|VOXEL FOREST PROFILE TEST PASS
+voxel_tree_felling_test|VOXEL TREE FELLING TEST PASS
+voxel_settlement_profile_test|VOXEL SETTLEMENT PROFILE TEST PASS
+voxel_prop_harvest_test|VOXEL PROP HARVEST TEST PASS
+voxel_rpg_integration_test|VOXEL RPG INTEGRATION TEST PASS
+voxel_rpg_equipment_test|VOXEL RPG EQUIPMENT TEST PASS
+SUITES
+fi
+if [[ "$mode" == native || "$mode" == all ]]; then
+  for phase in intent terrain; do
+    slot="ci_${phase}_$(date +%s)_$RANDOM"
+    for step in "$phase" recover read; do
+      marker="VOXEL RECOVERY TEST PASS: $step"
+      [[ "$step" != "$phase" ]] || marker="VOXEL RECOVERY INTERRUPT: $phase"
+      check "recovery_${phase}_$step" "$marker" res://scenes/outpost_voxel_recovery_test.tscn -- "--outpost-edit-test=$step" "--outpost-edit-slot=$slot"
+    done
+  done
+  check rpg_native "VOXEL RPG NATIVE TEST PASS" res://scenes/outpost_rpg_native_test.tscn -- "--rpg-native-slot=ci_rpg_$(date +%s)_$RANDOM"
+fi
+echo "VOXEL REGRESSION SUITE PASS ($mode)"
