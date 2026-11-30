@@ -216,3 +216,10 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Verify native sand save/recovery, repeated hop/bridge, falling columns, GL/Vulkan, and performance; add animated falling presentation.
 - [ ] Add oriented slope/slab shapes and physical picking/collision parity.
 - [ ] Integrate natural generation, trees, cave and city layouts, full RPG player/HUD and mobile.
+
+### Oriented shapes and natural terrain increment
+- [x] Add oriented stone/wood ramp and half-slab IDs, indexed meshes, refined picking, shared material inventory and shape-aware surface samples.
+- [x] Add opt-in layered natural terrain with deterministic column prepass and native range fills; separate save identity.
+- [ ] Run focused geometry/profile regressions and live native collision, generation, save and dual-renderer checks. Stairs/stacked slabs and partial support remain open.
+- [ ] Add volumetric caves and cross-chunk structure planning; then prop/voxel trees and full RPG gameplay integration.
+- [ ] Benchmark native meshing, chunk sizes, renderer and fluid research separately; Android export and device testing.
