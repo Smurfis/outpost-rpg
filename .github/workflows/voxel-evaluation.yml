@@ -45,7 +45,19 @@ jobs:
           fi
           mkdir -p addons
           cp -a "${addons[0]}" addons/
+          # Occasionally the extension's editor import aborts at shutdown
+          # after finishing asset import. Retry that exact exit code once;
+          # never ignore a failed retry or any native gameplay test.
+          set +e
           "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-native.log"
+          import_status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$import_status" == 134 ]]; then
+            echo "::warning::Native editor import aborted (134); retrying once"
+            "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-native-retry.log"
+          elif [[ "$import_status" != 0 ]]; then
+            exit "$import_status"
+          fi
       - name: Native terrain recovery and RPG menu
         run: bash tools/run-voxel-regressions.sh "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" native
       - uses: actions/upload-artifact@v4
