@@ -194,9 +194,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not rotating and gesture_button == 0:
 					primary_at(event.position)
 			MOUSE_BUTTON_WHEEL_UP:
-				game.camera.size = clampf(game.camera.size - 1.5, 10.0, 32.0)
+				game.adjust_camera_zoom(-1.5)
 			MOUSE_BUTTON_WHEEL_DOWN:
-				game.camera.size = clampf(game.camera.size + 1.5, 10.0, 32.0)
+				game.adjust_camera_zoom(1.5)
 		get_viewport().set_input_as_handled()
 
 # Opt-in diagnostics. Keep raycasts, stack collection and formatting off the normal path.

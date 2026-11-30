@@ -40,19 +40,21 @@ func _ready() -> void:
 	frame.offset_bottom = -28.0
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame_style = StyleBoxFlat.new()
-	frame_style.bg_color = Color(0.02, 0.027, 0.036, 0.23)
-	frame_style.border_color = Color(0.61, 0.53, 0.36, 0.36)
-	frame_style.set_border_width_all(1)
+	frame_style.bg_color = Color.TRANSPARENT
+	frame_style.border_color = Color.TRANSPARENT
+	frame_style.set_border_width_all(0)
 	frame_style.set_corner_radius_all(0)
 	frame_style.set_content_margin_all(6.0)
 	frame_style.anti_aliasing = false
 	frame.add_theme_stylebox_override("panel", frame_style)
 	root.add_child(frame)
 	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_theme_constant_override("separation", 3)
 	frame.add_child(stack)
 	heading = Label.new()
 	heading.name = "ChatTitle"
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading.text = "CHAT    ENTER TO SEND  ·  ESC TO CLOSE"
 	heading.add_theme_font_size_override("font_size", 12)
 	heading.add_theme_color_override("font_color", Color("#f0d389"))
@@ -67,6 +69,8 @@ func _ready() -> void:
 	transcript.bbcode_enabled = false # Never evaluate player-provided markup.
 	transcript.scroll_following = true
 	transcript.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	transcript.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	transcript.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	transcript.add_theme_font_size_override("normal_font_size", 13)
 	transcript.add_theme_color_override("default_color", Color("#f0f0de"))
 	transcript.add_theme_color_override("font_outline_color", Color("#10141c"))
@@ -80,11 +84,14 @@ func _ready() -> void:
 	input.clear_button_enabled = true
 	input.add_theme_font_size_override("font_size", 13)
 	input.add_theme_color_override("font_color", Color("#f2ead9"))
-	input.add_theme_color_override("font_placeholder_color", Color("#9c9b91"))
+	input.add_theme_color_override("font_placeholder_color", Color("#e0ddcf"))
+	input.add_theme_color_override("font_outline_color", Color("#10141c"))
+	input.add_theme_constant_override("outline_size", 2)
+	input.add_theme_color_override("caret_color", Color("#f0d389"))
 	var input_style := StyleBoxFlat.new()
-	input_style.bg_color = Color(0.045, 0.054, 0.069, 0.96)
-	input_style.border_color = Color("#c2a565")
-	input_style.set_border_width_all(1)
+	input_style.bg_color = Color.TRANSPARENT
+	input_style.border_color = Color.TRANSPARENT
+	input_style.set_border_width_all(0)
 	input_style.set_corner_radius_all(0)
 	input_style.set_content_margin_all(5)
 	input.add_theme_stylebox_override("normal", input_style)
@@ -109,9 +116,9 @@ func _layout_chat() -> void:
 	frame.offset_bottom = -maxf(24.0, screen.y * 0.036)
 	var panel_height: float = minf(210.0 if chat_open else 157.0, screen.y * (0.48 if chat_open else 0.36))
 	frame.offset_top = frame.offset_bottom - panel_height
-	frame.mouse_filter = Control.MOUSE_FILTER_STOP if chat_open else Control.MOUSE_FILTER_IGNORE
-	frame_style.bg_color = Color(0.02, 0.027, 0.036, 0.83 if chat_open else 0.23)
-	frame_style.border_color = Color(0.79, 0.67, 0.42, 0.82 if chat_open else 0.32)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame_style.bg_color = Color.TRANSPARENT
+	frame_style.border_color = Color.TRANSPARENT
 	heading.visible = chat_open
 	last_chat_size = screen
 

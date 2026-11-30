@@ -8,6 +8,9 @@ on:
       - feature/consolidated-playtest
     paths:
       - playtest.ps1
+      - scripts/game.gd
+      - scripts/interaction/player_controls.gd
+      - scripts/ui/outpost_pc_chat.gd
       - scripts/debug/**
       - scripts/world/distant_terrain*.gd
       - scripts/world/continental_lod_bridge.gd
@@ -88,6 +91,8 @@ jobs:
           grep -q 'RENDERER SURFACE LEVELS RESULT: 0 failures' levels.log
           "$engine" --headless --path . -s res://tests/renderer_floor_policy.gd 2>&1 | tee floor-policy.log
           grep -q 'RENDERER FLOOR POLICY RESULT: 0 failures' floor-policy.log
+          "$engine" --headless --path . -s res://tests/renderer_camera_chat.gd 2>&1 | tee camera-chat.log
+          grep -q 'RENDERER CAMERA CHAT RESULT: 0 failures' camera-chat.log
           export OUTPOST_NATIVE_FIXTURE="$RUNNER_TEMP/outpost-native-fixture.bin"
           "$engine" --headless --path . -s res://tests/renderer_native_fixture.gd 2>&1 | tee native-fixture.log
           grep -q 'NATIVE FIXTURE RESULT: 0 failures' native-fixture.log
@@ -100,7 +105,7 @@ jobs:
           export OUTPOST_NATIVE_MESHER=1 OUTPOST_PACKED_MESH=1 OUTPOST_SECTION_VISIBILITY=1 OUTPOST_LOW_COST_TERRAIN=1 OUTPOST_VERTEX_COMPRESSION=1
           timeout 180 "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
           grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log screen.log lod-async.log levels.log floor-policy.log native-fixture.log native-fallback.log stream.log; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log screen.log lod-async.log levels.log floor-policy.log camera-chat.log native-fixture.log native-fallback.log stream.log; then exit 1; fi
 
   graphics:
     runs-on: ubuntu-latest

@@ -19,7 +19,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .renderer  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .camera/.cam [zoom|rotation] lock|unlock|toggle|status  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -32,6 +32,8 @@ static func execute(game: Node, raw: String) -> String:
 			return "Checking mine."
 		".bench":
 			return _bench(game,words)
+		".camera", ".cam":
+			return _camera_command(game,words)
 		".floors":
 			var audit:=FLOOR_AUDIT.report(game)
 			if not audit.get("available",false): return "Floor diagnostic unavailable."
@@ -44,7 +46,7 @@ static func execute(game: Node, raw: String) -> String:
 		".perf":
 			var report: String="FPS %d | process %.2fms | physics %.2fms | draw calls %d" % [Engine.get_frames_per_second(),Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
 			report += " | " + RENDERER_PROBE.frame_summary()
-			if is_instance_valid(game.camera): report+=" | camera %.1f / far %.1f / gameplay %s" % [game.camera.size,game.camera.far,game.gameplay_camera_budget]
+			if is_instance_valid(game.camera): report+=" | camera %.1f / far %.1f / rotation lock %s / zoom lock %s" % [game.camera.size,game.camera.far,game.camera_rotation_locked,game.camera_zoom_locked]
 			if is_instance_valid(game.day_night) and is_instance_valid(game.day_night.sunlight): report+=" | sun shadow %s mode %d" % [game.day_night.sunlight.shadow_enabled,game.day_night.sunlight.directional_shadow_mode]
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 			if is_instance_valid(world) and world.initialized:
@@ -320,3 +322,23 @@ static func _visibility_report(game: Node) -> String:
 	var graph:=SECTION_GRAPH.traverse(records,seeds)
 	var elapsed:=Time.get_ticks_usec()-started
 	return "Visibility diagnostic only | complete %d | fully open %d | limited %d | unknown %d | graph candidates %d/%d (%dus) | no graph culling applied" % [complete,open,limited,unknown,records.size()-graph.visible.size(),records.size(),elapsed]
+
+static func _camera_command(game: Node,words: PackedStringArray) -> String:
+	var usage: String="Usage: .cam [zoom|rotation] lock|unlock|toggle|true|false|status"
+	if not is_instance_valid(game.camera): return "Camera unavailable."
+	var target: String="both"
+	var action: String="status"
+	if words.size()==2: action=words[1].to_lower()
+	elif words.size()==3:
+		target=words[1].to_lower()
+		action=words[2].to_lower()
+		if target not in ["zoom","rotation"]: return usage
+	elif words.size()>3: return usage
+	if action not in ["lock","unlock","toggle","true","false","status"]: return usage
+	if action!="status":
+		var lock: bool=action in ["lock","true"]
+		if action=="toggle":
+			lock=not game.camera_zoom_locked if target=="zoom" else not game.camera_rotation_locked if target=="rotation" else not game.gameplay_camera_budget
+		if target in ["both","rotation"]: game.set_camera_rotation_lock(lock)
+		if target in ["both","zoom"]: game.set_camera_zoom_lock(lock)
+	return "Camera rotation %s | zoom %s | size %.1f | far %.1f" % ["locked" if game.camera_rotation_locked else "unlocked","locked" if game.camera_zoom_locked else "unlocked",game.camera.size,game.camera.far]
