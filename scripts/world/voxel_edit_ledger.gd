@@ -17,6 +17,7 @@ var harvested_props := {}
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
 var rpg_equipment := {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
+var rpg_overflow := {}
 var rpg_best_rolls := {}
 var rpg_last_roll := {}
 var rpg_last_improved := false
@@ -97,6 +98,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	ore_drops.clear()
 	harvested_props.clear()
 	rpg_extra.clear()
+	rpg_overflow.clear()
 	rpg_best_rolls.clear()
 	rpg_last_roll.clear()
 	rpg_last_improved = false
@@ -200,6 +202,9 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 			return false
 		var plan := _discard_plan(previous,record.item,record.amount)
 		return not plan.is_empty() and _counts(record)==plan.counts and record.get("extra",{})==plan.extra
+	if record.get("kind","edit") == "rpg_claim":
+		var plan := _claim_plan(previous)
+		return before==0 and after==0 and not plan.is_empty() and _counts(record)==_counts(previous) and record.get("extra",{})==plan.extra and record.get("amount",0)==plan.amount
 	if record.get("kind","edit") == "rpg_kill":
 		var expected := rpg_extra.duplicate()
 		var reward := 1 if RPG.CARRY.can_fit(RPG.inventory(_counts(previous),expected),"hide",1) and int(expected.get("hide",0))<STACK_LIMIT else 0
@@ -261,7 +266,7 @@ func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
 func _track_gravity(record: Dictionary) -> void:
-	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill"]:
+	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill", "rpg_claim"]:
 		return
 	var cell: Vector3i = record.cell
 	if record.get("kind", "") == "tree_fell":
@@ -375,7 +380,17 @@ func _track_rpg(record: Dictionary) -> void:
 		if int(rpg_extra.get(record.item,0)) == 0:
 			rpg_best_rolls.erase(record.item)
 		return
+	if kind == "rpg_claim":
+		rpg_extra = record.extra.duplicate()
+		var remaining := int(rpg_overflow.get("hide",0))-int(record.amount)
+		if remaining > 0:
+			rpg_overflow["hide"] = remaining
+		else:
+			rpg_overflow.erase("hide")
+		return
 	if kind == "rpg_kill":
+		if int(record.extra.get("hide",0)) == int(rpg_extra.get("hide",0)):
+			rpg_overflow["hide"] = int(rpg_overflow.get("hide",0))+1
 		rpg_extra = record.extra.duplicate()
 		rpg_xp += 10
 		return
@@ -511,6 +526,26 @@ func begin_rpg_kill() -> bool:
 	if RPG.CARRY.can_fit(rpg_inventory(),"hide",1) and int(extra.get("hide",0))<STACK_LIMIT:
 		extra["hide"] = int(extra.get("hide",0))+1
 	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_kill","cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state),"extra":extra}
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return false
+	pending = record
+	return true
+
+func _claim_plan(snapshot: Dictionary) -> Dictionary:
+	var extra := rpg_extra.duplicate()
+	var amount := mini(STACK_LIMIT-int(extra.get("hide",0)),RPG.CARRY.max_fit(RPG.inventory(_counts(snapshot),extra),"hide",int(rpg_overflow.get("hide",0))))
+	if amount <= 0:
+		return {}
+	extra["hide"] = int(extra.get("hide",0))+amount
+	return {"extra":extra,"amount":amount}
+
+func begin_rpg_claim() -> bool:
+	if not pending.is_empty():
+		return false
+	var plan := _claim_plan(state)
+	if plan.is_empty():
+		return false
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_claim","cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state),"extra":plan.extra,"amount":plan.amount}
 	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
 		return false
 	pending = record
