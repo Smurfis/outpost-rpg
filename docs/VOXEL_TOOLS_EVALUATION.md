@@ -458,3 +458,48 @@ wait for healing, verify shape cracks and edit invalidation, then cross
 chunk boundaries and mine logs/leaves, save and reopen. Tests authored
 but not executed in chat. Verify both renderers and measure overlay and
 generation costs before production adoption.
+
+## Structural tree felling checkpoint
+
+The existing forest scene and forest_v1 database remain in use. Mining a
+natural log with LMB runs a bounded support-connected query over its
+deterministic tree descriptor. If the upper trunk and canopy are disconnected
+by the proposed cut, the matching connected cells are removed as one
+journaled batch. Unloaded cells or player/camp obstruction defer the cut;
+external full-cube support on the trunk or connectivity back below the cut
+falls back to individual block mining. No ordinary placed wood blocks are
+removed by the tree batch. The current identity check is descriptor + model
+ID, not per-cell provenance: a player-replaced leaf at an original leaf
+coordinate is indistinguishable from the original.
+
+The batch records every removed cell before native terrain writes. Recovery
+accepts original IDs or air at each recorded coordinate, refuses unexpected
+values, and replays the entire batch before committing. The committed
+transaction creates separate durable wood and foliage bundles whose counts
+match removed logs/leaves. Collection consumes each bundle once; there is
+no immediate inventory reward. A bundle that would overflow its stack
+remains available (partial bundle collection not implemented).
+
+After commit, the forest scene waits for the native trunk colliders to clear.
+A short-lived rigid body with a simplified trunk collider and two batched
+voxel meshes topples away from the player. Canopy collision and tree damage
+to entities are not implemented. Up to four active/pending tree presentations
+are permitted. After settling or a 2.8-second presentation timeout, wood and
+foliage bundles spawn around the extraction anchor using the existing
+physical pickup path. If collision publication is delayed beyond eight
+seconds, or the game restarts, the cosmetic fall is skipped but resources
+remain journaled. Exact landing coordinates and fallen-tree persistence are
+not implemented. Cutting requires the existing mining inventory gate and
+does not yet automatically fell trees whose supporting soil was removed.
+
+Run:
+    & $godot --headless --path . --script res://tests/voxel_tree_felling_test.gd
+    & $godot --headless --path . --script res://tests/voxel_ore_drop_test.gd
+
+Expected VOXEL TREE FELLING TEST PASS and VOXEL ORE DROP TEST PASS. Check base
+and mid-trunk cuts, supporting placed blocks, unloaded chunks, obstruction,
+bundle capacity, interruptions during terrain save/collection, and both
+renderers. Tests authored but not executed here. No runtime/forced-crash or
+performance claim. Future work: independent prop trees, better trunk/branch
+physics and bundle landing placement, larger structures, underground camera,
+RPG integration, meshing and Android.
