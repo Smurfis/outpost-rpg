@@ -1,6 +1,7 @@
 extends Node3D
 ## Integration-owned, explicit tick; deliberately has no automatic processing.
 ## Attach under an identity-transform world node, never under a moving actor.
+const CAMERA_LOD=preload("res://scripts/world/renderer_camera_lod.gd")
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const BUILDER = preload("res://scripts/world/distant_terrain_lod_mesh.gd")
 const TREES = preload("res://scripts/world/distant_terrain_lod_trees.gd")
@@ -29,6 +30,7 @@ var _async_completed:=0
 var _publish_peak_usec:=0
 var _worker_peak_usec:=0
 
+var _camera_filtered:=0
 var _radius := RADIUS
 var _planned_radius := -1
 var _region_enabled := false
@@ -164,6 +166,7 @@ func retire_column(cell: Vector2i) -> void:
 
 func clear() -> void:
 	_epoch+=1
+	_camera_filtered=0
 	for cell: Vector2i in _nodes.keys():
 		_remove(cell)
 	_region_dirty.clear()
@@ -207,11 +210,11 @@ func _cache_store(key: String,entry: Dictionary) -> void:
 	_cache[key] = entry
 	while _cache.size()>CACHE_LIMIT: _cache.erase(_cache.keys()[0])
 
-func _replan(center: Vector2i, excluded: Dictionary) -> void:
+func _replan(center: Vector2i, excluded: Dictionary,desired: Dictionary) -> void:
 	_center = center
 	_excluded = excluded
 	_planned_radius=_radius
-	_wanted = plan(center, excluded,_radius)
+	_wanted = desired
 	for cell: Vector2i in _nodes.keys():
 		if not _wanted.has(cell) or _variants.get(cell,"") != _variant(cell):
 			_remove(cell)
@@ -234,7 +237,7 @@ func _replan(center: Vector2i, excluded: Dictionary) -> void:
 ## A single tile may be built/replaced per call; no background jobs survive
 ## a teleport, reseed or inactive overworld. Set build_tile=false during
 ## expensive physical publication: exclusions still take effect immediately.
-func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = []) -> void:
+func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = [],camera: Camera3D=null) -> void:
 	if not active or _source == null or not focus.is_finite() or focus.x < -HALF or focus.x >= HALF or focus.z < -HALF or focus.z >= HALF:
 		clear()
 		return
@@ -243,6 +246,10 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	for cell in physical_columns:
 		if maxi(absi(cell.x - center.x), absi(cell.y - center.y)) <= RADIUS:
 			excluded[cell] = true
+	var desired:=plan(center,excluded,_radius)
+	var unfiltered_count:=desired.size()
+	if camera!=null: desired=CAMERA_LOD.filter(desired,camera,_wanted)
+	_camera_filtered=unfiltered_count-desired.size()
 	var hidden := {}
 	var masks := {}
 	# Ready columns are a subset of excluded columns, supplied by caller
@@ -252,7 +259,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		for cell: Vector2i in natural_ready:
 			if excluded.has(cell): ready[cell]=true
 	if _vegetation or _skirts:
-		for cell: Vector2i in plan(center,excluded,_radius):
+		for cell: Vector2i in desired:
 			if _vegetation:
 				var ids := _hidden_for(cell,hidden_trees)
 				if not ids.is_empty(): hidden[cell]=ids
@@ -261,10 +268,10 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 				for side in range(SIDES.size()):
 					if ready.has(cell+SIDES[side]): mask |= 1 << side
 				if mask!=0: masks[cell]=mask
-	if _planned_radius!=_radius or center != _center or excluded != _excluded or hidden != _hidden or masks != _masks:
+	if _planned_radius!=_radius or center != _center or excluded != _excluded or hidden != _hidden or masks != _masks or desired != _wanted:
 		_hidden = hidden
 		_masks = masks
-		_replan(center, excluded)
+		_replan(center, excluded,desired)
 	if not build_tile: return
 	if _async_enabled:
 		if _collect_result(): return
@@ -415,7 +422,7 @@ func stats() -> Dictionary:
 	for entry: Dictionary in _regions.values(): batched_tiles+=entry.cells.size()
 	var tree_count := 0
 	for count: int in _tree_counts.values(): tree_count += count
-	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":pending_count(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
+	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"camera_filtered":_camera_filtered,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":pending_count(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()

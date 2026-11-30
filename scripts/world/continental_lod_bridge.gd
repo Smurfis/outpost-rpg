@@ -7,6 +7,7 @@ var world
 var lod: LOD
 var site_columns: Dictionary = {}
 var surface_sections: Dictionary = {}
+var camera_budget_enabled:=false
 var vegetation := false
 var skirts := false
 var adaptive: ADAPTIVE
@@ -17,6 +18,7 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	world=owner
 	profile_name=OS.get_environment("OUTPOST_GRAPHICS_PROFILE")
 	if profile_name.is_empty(): profile_name="legacy"
+	camera_budget_enabled=OS.get_environment("OUTPOST_CAMERA_LOD")=="1"
 	vegetation=OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
@@ -153,4 +155,7 @@ func tick(focus: Vector3,active: bool) -> void:
 	# Physical generation/publication gets first refusal on CPU time.
 	var publisher: Node=world.stream.publisher
 	var recent_expensive: bool=Engine.get_physics_frames()-int(publisher.last_publish_frame)<=1 and int(publisher.last_publish_usec)>4000
-	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty() and not recent_expensive,hidden,natural)
+	var camera: Camera3D=null
+	if camera_budget_enabled and is_instance_valid(world.game) and world.game.gameplay_camera_budget:
+		camera=world.game.camera
+	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty() and not recent_expensive,hidden,natural,camera)
