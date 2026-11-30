@@ -51,6 +51,7 @@ static func execute(game: Node, raw: String) -> String:
 				if world.lod_bridge!=null and world.lod_bridge.lod!=null:
 					var lod_stats: Dictionary=world.lod_bridge.lod.stats()
 					report+=" | LOD r%d / %d tiles / %d instances / %d regions" % [lod_stats.visual_radius,lod_stats.visible_tiles,lod_stats.render_instances,lod_stats.region_batches]
+					report+=" | LOD build peak %.2fms worker %.2fms publish %.2fms / pending %d" % [lod_stats.peak_build_usec/1000.0,lod_stats.worker_peak_usec/1000.0,lod_stats.publish_peak_usec/1000.0,world.lod_bridge.lod.pending_count()]
 				if is_instance_valid(world.encounters):
 					report+=" | NPC searches %d / peak %.2fms" % [world.encounters.route_searches,float(world.encounters.route_peak_usec)/1000.0]
 					if is_instance_valid(world.encounters.population):

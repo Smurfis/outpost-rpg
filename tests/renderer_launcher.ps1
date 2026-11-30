@@ -35,4 +35,7 @@ if (-not $native.native_mesher) { throw 'Native flag missing' }
 if ($default.screen_occlusion) { throw 'Screen occlusion must remain opt-in' }
 $screen = & $launcher -ScreenOcclusion -PrintCommand | ConvertFrom-Json
 if (-not $screen.screen_occlusion) { throw 'Screen occlusion flag missing' }
+if ($default.async_lod) { throw 'Async LOD must remain opt-in' }
+$async = & $launcher -AsyncLod -PrintCommand | ConvertFrom-Json
+if (-not $async.async_lod) { throw 'Async LOD flag missing' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

@@ -15,6 +15,20 @@ const CACHE_LIMIT := 32
 const REGION = preload("res://scripts/world/distant_terrain_region.gd")
 const SIDES := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 
+var _async_enabled:=false
+var _thread:=Thread.new()
+var _mutex:=Mutex.new()
+var _wake:=Semaphore.new()
+var _stopping:=false
+var _busy:=false
+var _job: Dictionary={}
+var _result: Dictionary={}
+var _epoch:=0
+var _async_discarded:=0
+var _async_completed:=0
+var _publish_peak_usec:=0
+var _worker_peak_usec:=0
+
 var _radius := RADIUS
 var _planned_radius := -1
 var _region_enabled := false
@@ -43,7 +57,8 @@ var _pending: Array[Vector2i] = []
 var _excluded: Dictionary = {}
 var _center := Vector2i(99999, 99999)
 
-func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false) -> bool:
+func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false, async_build: bool = false) -> bool:
+	_stop_worker()
 	clear()
 	_source = null
 	_vegetation = false
@@ -62,6 +77,12 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	_source = DATA.new(seed_value, terrain_profile)
 	_vegetation = vegetation and _source.has_v2_relief()
 	_material = _standard_material()
+	_async_enabled=async_build
+	_async_completed=0
+	_async_discarded=0
+	_worker_peak_usec=0
+	_publish_peak_usec=0
+	if _async_enabled and _thread.start(_worker.bind(seed_value,terrain_profile,_vegetation))!=OK: _async_enabled=false
 	return true
 
 static func _standard_material() -> StandardMaterial3D:
@@ -141,6 +162,7 @@ func retire_column(cell: Vector2i) -> void:
 	_center = Vector2i(99999,99999)
 
 func clear() -> void:
+	_epoch+=1
 	for cell: Vector2i in _nodes.keys():
 		_remove(cell)
 	_region_dirty.clear()
@@ -243,6 +265,9 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_masks = masks
 		_replan(center, excluded)
 	if not build_tile: return
+	if _async_enabled:
+		if _collect_result(): return
+		if _busy: return
 	if _pending.is_empty():
 		if _region_enabled: _build_one_region()
 		return
@@ -262,6 +287,9 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_cache_store(key,entry)
 		_cache_hits += 1
 	else:
+		if _async_enabled:
+			_dispatch(cell,step,key)
+			return
 		var arrays := BUILDER.build(_source, cell, step)
 		if arrays.is_empty(): return
 		var ids: PackedStringArray = _hidden.get(cell,PackedStringArray())
@@ -271,6 +299,96 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		if _region_enabled: region_arrays=arrays
 		_cache_store(key,{"mesh":mesh,"trees":trees,"arrays":region_arrays})
+	_install_tile(cell,step,mesh,trees,region_arrays)
+	if hit: return
+	var elapsed := Time.get_ticks_usec()-started
+	_builds += 1
+	_total_build_usec += elapsed
+	_peak_build_usec = maxi(_peak_build_usec,elapsed)
+
+# Worker owns its own deterministic source, never a shared world, mesh,
+# material or node. Single in-flight result bounds memory and upload work.
+func _worker(seed_value: int,profile: String,vegetation: bool) -> void:
+	var source:=DATA.new(seed_value,profile)
+	while true:
+		_wake.wait()
+		_mutex.lock()
+		if _stopping:
+			_mutex.unlock()
+			return
+		var job:=_job
+		_job={}
+		_mutex.unlock()
+		var started:=Time.get_ticks_usec()
+		var arrays:=BUILDER.build(source,job.cell,job.step)
+		var trees:=TREES.append_trees(source,job.cell,arrays,job.ids) if vegetation else 0
+		BUILDER.append_skirts(source,job.cell,arrays,job.mask)
+		job["arrays"]=arrays
+		job["trees"]=trees
+		job["usec"]=Time.get_ticks_usec()-started
+		_mutex.lock()
+		_result=job
+		_mutex.unlock()
+
+func _stop_worker() -> void:
+	if _thread.is_started():
+		_mutex.lock()
+		_stopping=true
+		_mutex.unlock()
+		_wake.post()
+		_thread.wait_to_finish()
+	_thread=Thread.new()
+	_wake=Semaphore.new()
+	_job={}
+	_result={}
+	_busy=false
+	_stopping=false
+
+func _exit_tree() -> void:
+	_stop_worker()
+
+func _dispatch(cell: Vector2i,step: int,key: String) -> void:
+	_busy=true
+	_mutex.lock()
+	_job={"cell":cell,"step":step,"key":key,"epoch":_epoch,"ids":_hidden.get(cell,PackedStringArray()).duplicate(),"mask":int(_masks.get(cell,0))}
+	_mutex.unlock()
+	_wake.post()
+
+## Called only on allowed publication ticks and after exclusions/replan.
+## Stale ownership, radius, tree suppression, curtain or teleport cannot
+## resurrect a proxy. No waits on the game thread.
+func _collect_result() -> bool:
+	if not _busy: return false
+	_mutex.lock()
+	var result:=_result
+	_result={}
+	_mutex.unlock()
+	if result.is_empty(): return false
+	_busy=false
+	_worker_peak_usec=maxi(_worker_peak_usec,int(result.usec))
+	var cell: Vector2i=result.cell
+	if result.epoch!=_epoch or not _wanted.has(cell) or int(_wanted[cell])!=int(result.step) or _cache_key(cell,result.step)!=result.key:
+		_async_discarded+=1
+		return true
+	var arrays: Array=result.arrays
+	if arrays.is_empty():
+		_async_discarded+=1
+		return true
+	var started:=Time.get_ticks_usec()
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var region_arrays: Array=arrays if _region_enabled else []
+	_cache_store(result.key,{"mesh":mesh,"trees":result.trees,"arrays":region_arrays})
+	_pending.erase(cell)
+	_install_tile(cell,result.step,mesh,result.trees,region_arrays)
+	_publish_peak_usec=maxi(_publish_peak_usec,Time.get_ticks_usec()-started)
+	_async_completed+=1
+	_builds+=1
+	_total_build_usec+=int(result.usec)
+	_peak_build_usec=maxi(_peak_build_usec,int(result.usec))
+	return true
+
+func _install_tile(cell: Vector2i,step: int,mesh: ArrayMesh,trees: int,region_arrays: Array) -> void:
 	var node := MeshInstance3D.new()
 	node.name = "LOD_%d_%d" % [cell.x, cell.y]
 	node.position = Vector3(cell.x * TILE, 0, cell.y * TILE)
@@ -288,11 +406,6 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	_steps[cell] = step
 	_tree_counts[cell] = trees
 	_variants[cell] = _variant(cell)
-	if hit: return
-	var elapsed := Time.get_ticks_usec()-started
-	_builds += 1
-	_total_build_usec += elapsed
-	_peak_build_usec = maxi(_peak_build_usec,elapsed)
 
 ## Cumulative timings since configure; CPU wall-clock, not GPU/frame time.
 func stats() -> Dictionary:
@@ -300,13 +413,13 @@ func stats() -> Dictionary:
 	for entry: Dictionary in _regions.values(): batched_tiles+=entry.cells.size()
 	var tree_count := 0
 	for count: int in _tree_counts.values(): tree_count += count
-	return {"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
+	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":_pending.size(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()
 
 func pending_count() -> int:
-	return _pending.size()
+	return _pending.size()+int(_busy)
 
 func wanted_count() -> int:
 	return _wanted.size()

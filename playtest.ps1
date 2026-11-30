@@ -12,6 +12,7 @@ param(
     [switch]$CutawayCulling,
     [switch]$ScreenOcclusion,
     [switch]$RegionBatching,
+    [switch]$AsyncLod,
     [switch]$PackedMesh,
     [switch]$LowCostTerrain,
     [switch]$SectionVisibility,
@@ -52,7 +53,7 @@ $saveRoot = Join-Path $project '.playtest-saves'
 if ($SaveSlot -ne 'default') { $saveRoot = Join-Path (Join-Path $project '.playtest-saves-slots') $SaveSlot }
 $launchArgs = @('--path', $project) + $renderArgs + @('res://scenes/main.tscn')
 if ($PrintCommand) {
-    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $requestedRenderer; probe_order = $(if ($requestedRenderer -eq 'Automatic') { @("VulkanMobile","OpenGL") } else { @() }); region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling; native_mesher = [bool]$NativeMesher; screen_occlusion = [bool]$ScreenOcclusion } | ConvertTo-Json -Compress
+    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $requestedRenderer; probe_order = $(if ($requestedRenderer -eq 'Automatic') { @("VulkanMobile","OpenGL") } else { @() }); region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling; native_mesher = [bool]$NativeMesher; screen_occlusion = [bool]$ScreenOcclusion; async_lod = [bool]$AsyncLod } | ConvertTo-Json -Compress
     return
 }
 if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) {
@@ -69,6 +70,7 @@ $env:OUTPOST_LOD_VEGETATION = '1'
 $env:OUTPOST_LOD_CURTAINS = '1'
 $env:OUTPOST_LOD_HAZE = '1'
 $env:OUTPOST_LOD_REGIONS = if ($RegionBatching) { '1' } else { '0' }
+$env:OUTPOST_ASYNC_LOD = if ($AsyncLod) { '1' } else { '0' }
 $env:OUTPOST_PACKED_MESH = if ($PackedMesh) { '1' } else { '0' }
 $env:OUTPOST_LOW_COST_TERRAIN = if ($LowCostTerrain) { '1' } else { '0' }
 $env:OUTPOST_SECTION_VISIBILITY = if ($SectionVisibility) { '1' } else { '0' }
