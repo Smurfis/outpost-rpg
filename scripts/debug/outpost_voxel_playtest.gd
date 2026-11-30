@@ -5,7 +5,11 @@ const ART = preload("res://scripts/voxel/voxel_character.gd")
 const MINING = preload("res://scripts/world/voxel_block_mining.gd")
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 # Temporary starter tools for this isolated scene; real equipment is not yet connected.
-const DEMO_TOOLS := {"pickaxe": 2.0, "axe": 2.0}
+const DEMO_TOOL_POWERS := {"pickaxe": 2.0, "axe": 2.0}
+const QUERY = preload("res://scripts/world/voxel_terrain_query.gd")
+var equipped_tools := {"tool_wood": "axe", "tool_mining": "pickaxe"}
+var tool_inventory := {"axe": 1, "pickaxe": 1}
+var terrain_query
 var mining = MINING.new()
 var mining_armed := false
 var rig: Node3D
@@ -23,6 +27,10 @@ var preview_elapsed := 0.0
 
 func _database_filename() -> String:
 	return "outpost_playtest_seed64012_v1.sqlite"
+
+func _make_world() -> void:
+	super._make_world()
+	terrain_query = QUERY.new(tool)
 
 func _make_player() -> void:
 	super._make_player()
@@ -65,6 +73,9 @@ func _show_held(tool_id: String) -> void:
 	if is_instance_valid(held_visual):
 		hand_grip.remove_child(held_visual)
 		held_visual.queue_free()
+	if tool_id == "hand":
+		held_visual = null
+		return
 	if tool_id.is_empty():
 		held_visual = MeshInstance3D.new()
 		var cube := BoxMesh.new()
@@ -124,7 +135,7 @@ func _process(delta: float) -> void:
 		return
 	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
-		held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
+		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
 		CATALOG.display_name(selected), "ON" if smart_tool else "OFF", notice]
 	preview_elapsed += delta
 	if preview_elapsed >= 0.1 and is_instance_valid(preview):
@@ -189,8 +200,8 @@ func _physics_process(delta: float) -> void:
 	if not active or failed or saving or quitting or not test_mode.is_empty():
 		return
 	_animate_adventurer(delta)
-	if not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		if mining_armed or not held_tool.is_empty():
+	if not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not get_window().has_focus():
+		if mining_armed or not held_tool.is_empty() or held_visual_key == "hand":
 			_cancel_mining()
 		return
 	_mine(delta)
@@ -216,22 +227,24 @@ func _mine(delta: float) -> void:
 		notice = "No voxel targeted"
 		return
 	var cell: Vector3i = hit.position
-	if not _in_reach(cell) or not _editable(cell):
+	var sample: Dictionary = terrain_query.sample_cell(cell)
+	if not _in_reach(cell) or sample.status != "loaded":
 		mining.reset()
 		held_tool = ""
 		_show_held("")
 		notice = "Mining target out of reach or not loaded"
 		return
-	var id: int = tool.get_voxel(cell)
+	var id: int = sample.id
 	if MINING.hardness(id) <= 0.0:
 		mining.reset()
 		held_tool = ""
 		_show_held("")
 		notice = "Block cannot be mined"
 		return
-	held_tool = CATALOG.choose_tool(id, smart_tool, DEMO_TOOLS)
-	_show_held(held_tool)
-	var progress: float = mining.advance(cell, id, CATALOG.power(id, held_tool, DEMO_TOOLS), delta)
+	var available := CATALOG.available_tools(equipped_tools, tool_inventory, DEMO_TOOL_POWERS)
+	held_tool = CATALOG.choose_tool(id, smart_tool, available)
+	_show_held(held_tool if not held_tool.is_empty() else "hand")
+	var progress: float = mining.advance(cell, id, CATALOG.power(id, held_tool, available), delta)
 	notice = "Mining %s: %d%%" % [CATALOG.display_name(id), floori(progress * 100.0)]
 	mining_phase += delta * 13.0
 	limbs[1].rotation.x = -0.95 + sin(mining_phase) * 0.9
