@@ -14,6 +14,7 @@ var gravity_candidates: Dictionary = {}
 # Outstanding ore drops are reconstructed from immutable committed records.
 var ore_drops: Dictionary = {}
 var harvested_props := {}
+var has_terrain_edits := false
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
 var rpg_equipment := {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
@@ -97,6 +98,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	gravity_candidates.clear()
 	ore_drops.clear()
 	harvested_props.clear()
+	has_terrain_edits = false
 	rpg_extra.clear()
 	rpg_overflow.clear()
 	rpg_best_rolls.clear()
@@ -268,6 +270,8 @@ func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
 func _track_gravity(record: Dictionary) -> void:
+	if record.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]:
+		has_terrain_edits = true
 	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill", "rpg_claim"]:
 		return
 	var cell: Vector3i = record.cell
