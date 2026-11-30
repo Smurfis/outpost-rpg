@@ -187,6 +187,17 @@ func _physics_process(delta: float) -> void:
 			var goblin = city_population.actors[id]
 			if not is_instance_valid(goblin) or not goblin.admitted or not goblin.alive:
 				continue
+			if is_instance_valid(goblin.render_batch):
+				var batch=goblin.render_batch
+				batch.sync_pose()
+				var writes: int=batch.pose_writes
+				var skips: int=batch.pose_skips
+				batch.sync_pose()
+				if batch.pose_writes!=writes or batch.pose_skips<=skips:
+					push_error("Unchanged goblin pose was rewritten")
+					get_tree().quit(1)
+					return
+				print("VOXEL CITY NATIVE POSE CACHE PASS")
 			var xp: int = ledger.rpg_xp
 			goblin.receive_damage(goblin.hp+1.0)
 			if not ledger.rpg_defeated_city.has(id) or ledger.rpg_xp!=xp+12 or ledger.begin_rpg_kill(id):
