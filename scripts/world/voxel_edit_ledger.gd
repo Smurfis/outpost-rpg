@@ -23,6 +23,8 @@ var rpg_best_rolls := {}
 var rpg_last_roll := {}
 var rpg_last_improved := false
 var rpg_xp := 0
+var rpg_kills := 0
+var rpg_completed_recipes := {}
 var rpg_skills := {"woodcutting":0,"mining":0,"foraging":0}
 var directory := ""
 var state: Dictionary = {}
@@ -106,6 +108,8 @@ func open(folder: String, allow_new: bool) -> bool:
 	rpg_last_improved = false
 	rpg_equipment = {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
 	rpg_xp = 0
+	rpg_kills = 0
+	rpg_completed_recipes.clear()
 	rpg_skills = {"woodcutting":0,"mining":0,"foraging":0}
 	error = ""
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
@@ -366,6 +370,7 @@ func rpg_inventory() -> Dictionary:
 func _track_rpg(record: Dictionary) -> void:
 	var kind: String = record.get("kind","edit")
 	if kind == "rpg_craft":
+		rpg_completed_recipes[record.recipe] = true
 		rpg_extra = record.extra.duplicate()
 		var result: String = RPG.RECIPES[record.recipe].result
 		rpg_last_roll = record.get("roll",{}).duplicate(true)
@@ -395,6 +400,7 @@ func _track_rpg(record: Dictionary) -> void:
 			rpg_overflow.erase("hide")
 		return
 	if kind == "rpg_kill":
+		rpg_kills += 1
 		if int(record.extra.get("hide",0)) == int(rpg_extra.get("hide",0)):
 			rpg_overflow["hide"] = int(rpg_overflow.get("hide",0))+1
 		rpg_extra = record.extra.duplicate()
@@ -557,3 +563,10 @@ func begin_rpg_claim() -> bool:
 		return false
 	pending = record
 	return true
+
+func starter_objective() -> String:
+	if not rpg_completed_recipes.has("spear") and not rpg_completed_recipes.has("iron_blade"):
+		return "Gather wood and stone, then craft a spear at the workbench"
+	if rpg_kills==0:
+		return "Hunt one wild boar in the forest"
+	return "Starter quest finished: craft new gear, explore and survive"
