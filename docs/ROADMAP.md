@@ -223,3 +223,11 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Run focused geometry/profile regressions and live native collision, generation, save and dual-renderer checks. Stairs/stacked slabs and partial support remain open.
 - [ ] Add volumetric caves and cross-chunk structure planning; then prop/voxel trees and full RPG gameplay integration.
 - [ ] Benchmark native meshing, chunk sizes, renderer and fluid research separately; Android export and device testing.
+
+### Volumetric caves and ore extraction increment
+- [x] Implement coarse-lattice 3D cave sampling, trilinear interpolation and a planned descending passage in a separate generation identity.
+- [x] Append coal, iron and copper ore IDs; deterministic cross-chunk vein descriptors.
+- [x] Implement journal-owned extraction drops, rigid-body presentation, proximity/line-of-sight collection and one-time inventory credit.
+- [ ] Execute cave/ore regression fixtures and actual dual-renderer traversal, physics and recovery checks; measure generation and save costs.
+- [ ] Build general structure placement descriptors, prop and destructible voxel trees, underground camera presentation and RPG systems.
+- [ ] Benchmark native meshing/streaming and water research; Android device/export testing.
