@@ -254,3 +254,10 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [x] Add settlement consistency and prop journal regression fixtures (execution pending).
 - [ ] Verify live prop picking/visuals, site accessibility, persistence, dual renderer performance and generation cost; add prop falling animation and stronger support/provenance.
 - [ ] Integrate actual RPG player/inventory, interactive stations, larger WFC sites, underground camera and Android.
+
+### RPG rules and crafting bridge increment
+- [x] Reuse existing RPG item naming, carry-capacity and character-level rules; avoid copper ore/wallet collision.
+- [x] Journal tool crafting, equipment ownership/toggle, iron smelting and gathering/crafting XP; reuse workbench/forge models.
+- [x] Add opt-in RPG scene and recipe parity / recovery regression fixture.
+- [ ] Execute native and focused tests; integrate full inventory/equipment menu, gear quality/bags, actual player and combat, NPC/quests.
+- [ ] WFC city adapter, underground camera cutaway, renderer benchmarks and Android remain pending.
