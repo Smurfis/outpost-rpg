@@ -47,7 +47,7 @@ class MenuFeedback extends CanvasLayer:
 	var world: Node
 	var move_vector := Vector2.ZERO
 	func toast(message: String) -> void:
-		world.notice = message
+		world.set("notice",message)
 
 func _database_filename() -> String:
 	return "outpost_rpg_seed64012_v1.sqlite"
@@ -88,6 +88,8 @@ func _sync_tools() -> void:
 		actor.set_weapon(current_weapon_id())
 		actor.set_shield(is_equipped("shield"))
 		actor.sword_mesh.visible = false
+		held_visual_key = ""
+		_show_held("")
 
 func _process(delta: float) -> void:
 	super._process(delta)
@@ -110,7 +112,7 @@ func _tool_status(item: String) -> String:
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
-	if not active or failed or quitting or saving or recovering_edit:
+	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
 	station_elapsed += delta
 	if station_elapsed >= 0.25:
@@ -337,10 +339,16 @@ func _make_player() -> void:
 	_make_preview()
 
 func _show_held(tool_id: String) -> void:
-	if is_instance_valid(actor):
+	if is_instance_valid(actor) and is_instance_valid(actor.sword_mesh) and is_instance_valid(hand_grip):
 		actor.sword_mesh.visible = false
 		hand_grip.rotation = Vector3.ZERO
 	super._show_held(tool_id)
+
+func _update_preview() -> void:
+	if is_instance_valid(menu) and menu.visible:
+		preview.hide()
+		return
+	super._update_preview()
 
 func _movement_input() -> Vector2:
 	if is_instance_valid(menu) and menu.visible:
@@ -358,7 +366,7 @@ func _mine(delta: float) -> void:
 	if is_instance_valid(menu) and menu.visible:
 		_cancel_mining()
 		return
-	var enemy := _enemy_under_cursor()
+	var enemy: Node3D = _enemy_under_cursor()
 	if is_instance_valid(enemy):
 		mining.reset()
 		_attack_enemy(enemy)
@@ -419,6 +427,8 @@ func owns_unique(id: String) -> bool:
 func craft_block_reason(id: String) -> String:
 	if not RPG_RULES.RECIPES.has(id):
 		return "Recipe unavailable"
+	if not active or quitting or not hop_state.is_empty():
+		return "World not ready"
 	if not craft_job.is_empty() or saving or recovering_edit or failed:
 		return "Another action is in progress"
 	if not near_station(RPG_RULES.RECIPES[id].station):
@@ -534,10 +544,10 @@ func has_crafting_affix(affix: String) -> bool:
 			return true
 	return false
 
-func _attack_enemy(target: Node3D) -> void:
+func _attack_enemy(target) -> void:
 	if not native_combat_ready() or attack_cooldown>0.0 or not target.alive:
 		return
-	var at := target.global_position+Vector3.UP*0.55
+	var at: Vector3 = target.global_position+Vector3.UP*0.55
 	if player.global_position.distance_to(at)>3.4 or not native_melee_clear(player.global_position,at,target.get_rid()):
 		notice = "Enemy out of reach"
 		return
@@ -556,7 +566,7 @@ func _attack_enemy(target: Node3D) -> void:
 	_show_held("hand")
 	actor.set_weapon(weapon)
 	actor.sword_mesh.visible = true
-	var facing := target.global_position-player.global_position
+	var facing: Vector3 = target.global_position-player.global_position
 	rig.rotation.y = atan2(-facing.x,-facing.z)
 	actor.swing()
 	combat_animation = 0.86
