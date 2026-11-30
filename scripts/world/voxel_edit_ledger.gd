@@ -9,6 +9,8 @@ const STARTING_BLOCKS := 16
 const STARTING_NEW_BLOCKS := 8
 # Derived from committed history; not an independent authoritative save.
 var gravity_candidates: Dictionary = {}
+# Outstanding ore drops are reconstructed from immutable committed records.
+var ore_drops: Dictionary = {}
 var directory := ""
 var state: Dictionary = {}
 var pending: Dictionary = {}
@@ -53,7 +55,7 @@ func _write_new(filename: String, value: Dictionary) -> bool:
 
 func _initial_counts() -> Dictionary:
 	return {CATALOG.STONE: STARTING_BLOCKS, CATALOG.WOOD: STARTING_BLOCKS,
-		CATALOG.SAND: STARTING_NEW_BLOCKS, CATALOG.DIRT: STARTING_NEW_BLOCKS}
+		CATALOG.SAND: STARTING_NEW_BLOCKS, CATALOG.DIRT: STARTING_NEW_BLOCKS, CATALOG.COAL_ORE: 0, CATALOG.IRON_ORE: 0, CATALOG.COPPER_ORE: 0}
 
 func _counts(value: Dictionary) -> Dictionary:
 	# Old journals have only stone/wood. Add the same one-time starter
@@ -69,7 +71,7 @@ func _valid_state(value: Dictionary) -> bool:
 	if not counts is Dictionary or not counts.has(CATALOG.STONE) or not counts.has(CATALOG.WOOD):
 		return false
 	for id in counts:
-		if typeof(id) != TYPE_INT or id not in CATALOG.IDS:
+		if typeof(id) != TYPE_INT or id not in CATALOG.INVENTORY_IDS:
 			return false
 		var n = counts[id]
 		if typeof(n) != TYPE_INT or n < 0 or n > STACK_LIMIT:
@@ -81,6 +83,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	state = {}
 	pending = {}
 	gravity_candidates.clear()
+	ore_drops.clear()
 	error = ""
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return _fail("Cannot create journal directory")
@@ -115,6 +118,7 @@ func open(folder: String, allow_new: bool) -> bool:
 			return _fail("Invalid committed edit transition")
 		if i > 0:
 			_track_gravity(record)
+			_track_drops(record)
 		previous = record
 	state = previous
 	if FileAccess.file_exists(_path("pending.bin")):
@@ -132,11 +136,11 @@ func rejection(before: int, after: int) -> String:
 	return _rejection_for(state, before, after)
 
 func _rejection_for(snapshot: Dictionary, before: int, after: int) -> String:
-	if before == CATALOG.AIR and CATALOG.is_placeable(after):
+	if before == CATALOG.AIR and CATALOG.is_placeable(after) and not CATALOG.is_ore(after):
 		if int(_counts(snapshot).get(CATALOG.material_id(after), 0)) <= 0:
 			return "No " + CATALOG.display_name(after) + " blocks left"
 	elif after == CATALOG.AIR and CATALOG.is_placeable(before):
-		if int(_counts(snapshot).get(CATALOG.material_id(before), STACK_LIMIT)) >= STACK_LIMIT:
+		if not CATALOG.is_ore(before) and int(_counts(snapshot).get(CATALOG.material_id(before), STACK_LIMIT)) >= STACK_LIMIT:
 			return "Block stack full"
 	else:
 		return "Invalid edit transition"
@@ -146,7 +150,7 @@ func _next_counts(snapshot: Dictionary, before: int, after: int) -> Dictionary:
 	var counts: Dictionary = _counts(snapshot)
 	if before == CATALOG.AIR:
 		counts[CATALOG.material_id(after)] -= 1
-	else:
+	elif not CATALOG.is_ore(before):
 		counts[CATALOG.material_id(before)] += 1
 	return counts
 
@@ -162,12 +166,25 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind", "edit") == "collect":
+		if typeof(record.get("drop_id")) != TYPE_INT:
+			return false
+		var drop: Dictionary = ore_drops.get(record.drop_id, {})
+		if drop.is_empty() or drop.cell != cell or drop.id != before or after != before or not CATALOG.is_ore(before):
+			return false
+		var expected := _counts(previous)
+		if expected[before] >= STACK_LIMIT:
+			return false
+		expected[before] += 1
+		return _counts(record) == expected
 	if record.get("kind", "edit") == "fall":
 		if typeof(record.get("destination")) != TYPE_VECTOR3I:
 			return false
 		var dest: Vector3i = record.destination
 		return CATALOG.has_gravity(before) and after == CATALOG.AIR and _valid_cell(dest) and dest.x == cell.x and dest.z == cell.z and dest.y < cell.y and _counts(record) == _counts(previous)
-	if record.get("kind", "edit") != "edit":
+	if record.get("kind", "edit") == "ore_drop":
+		return CATALOG.is_ore(before) and after == CATALOG.AIR and _counts(record) == _counts(previous)
+	if record.get("kind", "edit") != "edit" or CATALOG.is_ore(before) or CATALOG.is_ore(after):
 		return false
 	return _rejection_for(previous, before, after).is_empty() and _counts(record) == _next_counts(previous, before, after)
 
@@ -175,6 +192,8 @@ func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
 func _track_gravity(record: Dictionary) -> void:
+	if record.get("kind", "") == "collect":
+		return
 	var cell: Vector3i = record.cell
 	if record.get("kind", "edit") == "fall":
 		gravity_candidates.erase(cell)
@@ -206,12 +225,37 @@ func fall_recovery_action(source_id: int, destination_id: int) -> String:
 		return "conflict"
 	return "finish" if source_id == CATALOG.AIR and destination_id == pending.before else "apply"
 
+func _track_drops(record: Dictionary) -> void:
+	match record.get("kind", ""):
+		"ore_drop":
+			ore_drops[int(record.seq)] = {"cell": record.cell, "id": record.before}
+		"collect":
+			ore_drops.erase(int(record.drop_id))
+
+func begin_collect(drop_id: int) -> bool:
+	if not pending.is_empty() or not ore_drops.has(drop_id):
+		return _fail("Drop unavailable or another edit pending")
+	var drop: Dictionary = ore_drops[drop_id]
+	var counts := _counts(state)
+	var id: int = drop.id
+	if counts[id] >= STACK_LIMIT:
+		return _fail("Ore stack full")
+	counts[id] += 1
+	var record := {"version": VERSION, "seq": int(state.seq) + 1, "kind": "collect",
+		"cell": drop.cell, "before": id, "after": id, "drop_id": drop_id, "counts": counts}
+	if not _valid_transition(state, record) or not _write_new("pending.bin", record):
+		return _fail("Cannot journal ore collection")
+	pending = record
+	return true
+
 func begin(cell: Vector3i, before: int, after: int) -> bool:
 	var reason := rejection(before, after)
 	if not reason.is_empty():
 		return _fail(reason)
 	var record := {"version": VERSION, "seq": int(state.seq) + 1, "cell": cell,
 		"before": before, "after": after, "counts": _next_counts(state, before, after)}
+	if CATALOG.is_ore(before) and after == CATALOG.AIR:
+		record["kind"] = "ore_drop"
 	if not _valid_transition(state, record):
 		return _fail("Invalid edit coordinate")
 	if not _write_new("pending.bin", record):
@@ -237,6 +281,7 @@ func finish() -> bool:
 	if FileAccess.file_exists(destination) or DirAccess.rename_absolute(_path("pending.bin"), destination) != OK:
 		return _fail("Cannot commit inventory journal; pending edit retained")
 	_track_gravity(pending)
+	_track_drops(pending)
 	state = pending
 	pending = {}
 	error = ""
