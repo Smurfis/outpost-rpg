@@ -87,7 +87,7 @@ func _ready() -> void:
 		_make_hud()
 		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
 		return
-	if ledger.pending.get("kind", "") in ["collect", "prop_fell"] and not ledger.finish():
+	if ledger.pending.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip"] and not ledger.finish():
 		_make_hud()
 		_fail("Cannot recover journal-only transaction: " + ledger.error)
 		return
@@ -560,6 +560,8 @@ func _mine(delta: float) -> void:
 		notice = "Camp foundation protected"
 		return
 	var denial: String = ledger.rejection(id, AIR)
+	if denial.is_empty():
+		denial = _gather_denial(id)
 	if not denial.is_empty():
 		mining.reset()
 		notice = denial
@@ -607,6 +609,8 @@ func _edit(cell: Vector3i, before: int, after: int) -> bool:
 		notice = "Edit target changed or unloaded"
 		return false
 	var reason: String = ledger.rejection(before, after)
+	if reason.is_empty() and after == AIR:
+		reason = _gather_denial(before)
 	if not reason.is_empty():
 		notice = reason
 		return false
@@ -829,7 +833,7 @@ func _tick_ore(delta: float) -> void:
 			body.queue_free()
 			ore_bodies.erase(key)
 			continue
-		if body.age >= 0.45 and distance <= 1.1 and ledger.count(body.ore_id) + int(ledger.ore_drops[key].get("amount", 1)) <= LEDGER.STACK_LIMIT:
+		if body.age >= 0.45 and distance <= 1.1 and ledger.count(body.ore_id) + int(ledger.ore_drops[key].get("amount", 1)) <= LEDGER.STACK_LIMIT and _can_collect_resource(body.ore_id, body.amount):
 			var ray := PhysicsRayQueryParameters3D.create(player.global_position, body.global_position)
 			ray.exclude = [player.get_rid()]
 			ray.collision_mask = 1
@@ -839,6 +843,7 @@ func _tick_ore(delta: float) -> void:
 				_fail("Ore collection journal failed: " + ledger.error)
 				return
 			notice = "Collected %d %s" % [body.amount, CATALOG.display_name(body.ore_id)]
+			_on_resource_collected(body.ore_id, body.amount)
 			body.queue_free()
 			ore_bodies.erase(key)
 			return
@@ -942,3 +947,13 @@ func _apply_tree_removal(cells: Array, replay: bool) -> bool:
 			_fail("Tree voxel write failed; journal retained")
 			return false
 	return true
+
+# Opt-in RPG policy hooks. Existing sandbox scenes keep their original rules.
+func _gather_denial(_id: int) -> String:
+	return ""
+
+func _can_collect_resource(_id: int, _amount: int) -> bool:
+	return true
+
+func _on_resource_collected(_id: int, _amount: int) -> void:
+	pass
