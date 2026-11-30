@@ -18,6 +18,10 @@ static func plan(query, source: Vector3i, obstructed: Callable, minimum_y: int =
 		if below.status != "loaded":
 			return {"status": "defer"}
 		if below.solid:
+			# Partial geometry blocks settling until a shape-aware sand
+			# contact/slide rule exists. Never fall through it.
+			if not below.full_support:
+				return {"status": "defer"}
 			if destination == source:
 				return {"status": "supported"}
 			return {"status": "fall", "source": source, "destination": destination, "id": sample.id}
