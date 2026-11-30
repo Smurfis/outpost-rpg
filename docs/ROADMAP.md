@@ -285,3 +285,13 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [ ] Verify latest live forage, city actor activation and reward replay fixtures; inspect GL/Vulkan gameplay and continuous underground traversal.
 - [ ] Full combat abilities, mana/HUD, persistent player position and tombstones, NPC/quest dialogue, renewable resources, large encounters and terrain impacts remain open.
 - [ ] Resolve legacy updater regression, benchmark native renderer/meshing and flowing water, then Android device/export tests.
+
+
+### Native HUD, mana and weapon ability increment
+- [x] Previous bag/live forage/native city population verification passed at 18968d30 (run 46446804282).
+- [x] Reuse original HUD components and action artwork with native live health, mana, XP, bag, target and quest information; preserve construction hotkeys.
+- [x] Restore original mastery thresholds and three weapon skills with native reach/occlusion, mana, cooldowns, timed vulnerability and three-hit spin; durable mastery receipts.
+- [x] Full dedicated native CI passed at 543b26ca (run 46448421796), including live abilities and populated city fixtures; focused standalone mastery regression added subsequently.
+- [ ] Complete standalone latest mastery fixture run and interactive visual/controls review on both renderers.
+- [ ] Persistent player position, death tombstones, NPC dialogue, consumables, minimap/full mobile HUD and large encounters.
+- [ ] Legacy updater smoke remediation, native renderer/meshing/streaming and water benchmarks, Android export/device verification.
