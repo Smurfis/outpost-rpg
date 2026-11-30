@@ -24,7 +24,15 @@ var hud = null
 var recipes: Array = []
 var overflow_loot: Dictionary:
 	get: return ledger.rpg_overflow
-var death_tombstones := {}
+var death_tombstones: Dictionary:
+	get: return ledger.rpg_graves
+var grave_nodes := {}
+var grave_clock := 0.0
+var checkpoint_clock := 0.0
+var last_safe_position: Variant = null
+var restore_elapsed := 0.0
+var restore_attempted := false
+var grave_requested := false
 var bag_quality: Dictionary:
 	get: return ledger.rpg_bag_quality
 var plants := {}
@@ -139,9 +147,22 @@ func _tool_status(item: String) -> String:
 	return "Equipped" if ledger.rpg_equipment[RPG_RULES.TOOL_SLOTS[item]] == item else "In bag"
 
 func _physics_process(delta: float) -> void:
+	if not active and not failed and not recovering_edit and not restore_attempted and ledger.rpg_position != null:
+		if _restore_player(delta):
+			return
 	super._physics_process(delta)
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
+	_tick_player_checkpoint(delta)
+	if failed:
+		return
+	grave_clock += delta
+	if grave_clock>=0.5:
+		grave_clock=0.0
+		_update_graves()
+	if grave_requested:
+		grave_requested=false
+		_open_nearby_grave()
 	station_elapsed += delta
 	if station_elapsed >= 0.25:
 		station_elapsed = 0.0
@@ -245,6 +266,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if is_instance_valid(menu) and menu.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_T:
+		if native_combat_ready():
+			grave_requested = true
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_E:
 		if native_combat_ready():
@@ -535,11 +561,22 @@ func claim_overflow() -> int:
 	_refresh_menu()
 	return amount
 
-func tombstone_contents(_id: String) -> Dictionary:
-	return {}
+func tombstone_contents(id: String) -> Dictionary:
+	return ledger.rpg_graves.get(id,{}).get("contents",{}).duplicate(true)
 
-func take_tombstone_item(_id: String,_item: String) -> int:
-	return 0
+func take_tombstone_item(id: String,item: String) -> int:
+	if not native_combat_ready() or not _grave_in_reach(id):
+		return 0
+	if not ledger.begin_rpg_grave_take(id,item):
+		notice = "No room, item unavailable or already owned"
+		return 0
+	var amount: int = ledger.pending.amount
+	if not ledger.finish():
+		_fail("Tombstone recovery pending: "+ledger.error)
+		return 0
+	_sync_tools()
+	notice = "Recovered %d %s" % [amount,item.replace("_"," ")]
+	return amount
 
 func healing_for(_id: String) -> float:
 	return 0.0
@@ -558,7 +595,20 @@ func cancel_station_walk() -> void:
 		craft_job.clear()
 		_refresh_menu()
 
-func on_player_defeated(_at: Vector3) -> void:
+func on_player_defeated(at: Vector3) -> void:
+	# Commit the inventory transfer before the original actor teleports.
+	var anchor: Vector3 = last_safe_position if last_safe_position is Vector3 and at.distance_to(last_safe_position)<8.0 else at
+	anchor.y = clampf(anchor.y,-62.0,62.0)
+	if not ledger.begin_rpg_death(anchor) or not ledger.finish():
+		_fail("Death transaction failed; journal retained: "+ledger.error)
+		return
+	last_safe_position = null
+	restore_attempted = true
+	checkpoint_clock = 0.0
+	_cancel_mining()
+	if is_instance_valid(menu) and menu.visible:
+		menu.close_page()
+	_sync_tools()
 	actor.whirlwind_remaining=0.0
 	combat_animation=0.0
 	whirlwind_ticks = 0
@@ -569,7 +619,7 @@ func on_player_defeated(_at: Vector3) -> void:
 	active = false
 	elapsed = 0.0
 	player.velocity = Vector3.ZERO
-	notice = "Respawning at camp"
+	notice = "Defeated — recover your items from the tombstone (T)"
 
 func native_combat_ready() -> bool:
 	return active and not failed and not saving and not quitting and not recovering_edit and hop_state.is_empty()
@@ -876,3 +926,123 @@ func _forage_nearest() -> void:
 	actor.gather_swing("fiber")
 	notice = "+%d %s" % [RPG_RULES.plant_amount(),item.capitalize()]
 	_refresh_menu()
+
+func _safe_player_position(at: Vector3) -> bool:
+	if not native_actor_motion_ready(at):
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(at,at-Vector3.UP*1.1,1,[player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or hit.normal.y<0.65 or absf(at.y-float(hit.position.y)-0.8)>0.22:
+		return false
+	var capsule := CapsuleShape3D.new()
+	capsule.radius=0.30
+	capsule.height=1.44
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape=capsule
+	query.transform=Transform3D(Basis.IDENTITY,at)
+	query.collision_mask=1|PROP_LAYER
+	query.exclude=[player.get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func _restore_player(delta: float) -> bool:
+	var at: Vector3 = ledger.rpg_position
+	viewer.global_position=at
+	restore_elapsed += delta
+	if _safe_player_position(at):
+		player.global_position=at
+		viewer.position=Vector3.ZERO
+		player.velocity=Vector3.ZERO
+		last_safe_position=at
+		active=true
+		restore_attempted=true
+		notice="Restored saved position"
+		return true
+	if restore_elapsed>=20.0 or (restore_elapsed>=2.0 and native_actor_motion_ready(at)):
+		# A saved floor may have been destroyed since the last checkpoint.
+		# Never place a capsule inside an obstructed or unsupported cell.
+		viewer.position=Vector3.ZERO
+		restore_attempted=true
+		elapsed=0.0
+		notice="Saved position unavailable; returning to camp"
+		return false
+	return true
+
+func _tick_player_checkpoint(delta: float) -> void:
+	checkpoint_clock+=delta
+	if player.is_on_floor() and _safe_player_position(player.global_position):
+		last_safe_position=player.global_position
+	if checkpoint_clock>=30.0:
+		checkpoint_clock=0.0
+		_commit_player_position()
+
+func _commit_player_position() -> void:
+	if not active or failed or recovering_edit or saving or not ledger.pending.is_empty() or not last_safe_position is Vector3:
+		return
+	var at: Vector3=last_safe_position
+	if ledger.rpg_position is Vector3 and at.distance_to(ledger.rpg_position)<0.15:
+		return
+	if not ledger.begin_rpg_position(at) or not ledger.finish():
+		_fail("Player position checkpoint failed: "+ledger.error)
+
+func _save(exit_after: bool) -> void:
+	# Terrain edits already own pending.bin; their completion must not
+	# interleave with position writes. A normal manual/exit save may checkpoint.
+	if ledger.pending.is_empty():
+		_commit_player_position()
+	super._save(exit_after)
+
+func _grave_in_reach(id: String) -> bool:
+	if not grave_nodes.has(id) or not ledger.rpg_graves.has(id):
+		return false
+	var node: Node3D=grave_nodes[id]
+	return player.global_position.distance_to(node.global_position+Vector3.UP*0.6)<=3.0 and native_melee_clear(player.global_position,node.global_position+Vector3.UP*0.6,player.get_rid())
+
+func _update_graves() -> void:
+	for id in grave_nodes.keys():
+		var node: Node3D=grave_nodes[id]
+		if not ledger.rpg_graves.has(id) or node.global_position.distance_to(player.global_position)>34.0:
+			node.queue_free()
+			grave_nodes.erase(id)
+	for id in ledger.rpg_graves:
+		if grave_nodes.has(id) or grave_nodes.size()>=16:
+			continue
+		var at: Vector3=ledger.rpg_graves[id].position
+		if at.distance_to(player.global_position)>28.0 or not native_actor_motion_ready(at):
+			continue
+		var art := Node3D.new()
+		var stone := StandardMaterial3D.new()
+		stone.albedo_color=Color("#555864")
+		for part in [Vector3(1.0,0.22,0.76),Vector3(0.7,0.95,0.22)]:
+			var mesh := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size=part
+			mesh.mesh=box
+			mesh.material_override=stone
+			mesh.position.y=0.11 if part.y<0.3 else 0.65
+			art.add_child(mesh)
+		var title := Label3D.new()
+		title.text="Your Tombstone • T"
+		title.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		title.font_size=32
+		title.pixel_size=0.006
+		title.position.y=1.3
+		art.add_child(title)
+		add_child(art)
+		art.global_position=at-Vector3.UP*0.8
+		grave_nodes[id]=art
+
+func _open_nearby_grave() -> void:
+	var nearest := ""
+	var distance := INF
+	for id in grave_nodes:
+		if not _grave_in_reach(id):
+			continue
+		var d: float=player.global_position.distance_to(grave_nodes[id].global_position)
+		if d<distance:
+			distance=d
+			nearest=id
+	if nearest.is_empty():
+		notice="No reachable tombstone"
+		return
+	_cancel_mining()
+	menu.open_storage("Your Tombstone",tombstone_contents(nearest),nearest)
