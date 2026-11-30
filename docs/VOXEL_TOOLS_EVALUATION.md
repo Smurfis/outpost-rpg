@@ -715,3 +715,45 @@ adds a route/reward fixture, and extends the native RPG fixture to check
 loom and live forage. Their latest verification status must be checked
 against the exact source commit. Run both renderers manually before
 promotion; headless tests do not establish GPU visual/performance quality.
+
+
+## Native gameplay HUD and weapon abilities checkpoint
+
+The native RPG and City scenes now instantiate a focused subclass of the
+original HUD, reusing its actual portrait art/mask, health/mana meters,
+XP divisions, mastery orb, enemy target frame and round ability controls.
+Inventory/equipment/crafting buttons open the original menu. F4 toggles
+the old diagnostic labels; they are hidden during normal play. The full
+legacy HUD controller (minimap/world map, co-op, consumable tray, touch
+joystick and control settings) is deliberately not activated in the
+native world because those dependencies are not ported. The layout and
+art still require interactive GL/Vulkan and phone review.
+
+Native skills retain the original character_levels.gd rules: Heroic
+Strike rank 1, 6 MP, 7 s cooldown, 1.55x damage; Armour Break rank 3, 9 MP,
+10 s cooldown, 1.15x damage followed by 6 seconds of 25% vulnerability;
+Whirlwind rank 5, 12 MP, 13 s cooldown, 3.2 range, three hits (at 0,
+0.3, 0.6 s), original 0.92 multiplier * 0.40 per tick, and 0.9 s rig
+spin/trail. All hit candidates must be alive, in reach and have a clear
+native ray. Whirlwind is cancelled when equipment changes or a menu
+interrupts it. Mana is 35 max with 2.5/s regeneration. Health regen
+resumes 6 seconds after damage. Mana, cooldowns and debuffs remain
+runtime-only; mastery/skill XP are journaled. Ordinary successful
+attack admission adds 12 mastery XP; ability admission adds 18 mastery
+XP and 3 character XP. Mastery is capped at 540 (rank 10). A committed
+mastery receipt precedes damage; it is not an atomic multi-actor combat
+snapshot. Alt+1/2/3 or the radial controls cast skills; number keys
+1–5 remain construction material selection.
+
+Verification: prior bag/population checkpoint 18968d30 passed all 19 pure
+tests, native recovery, live forage and city actor activation/defeat
+receipt (run 46446804282). At 543b26ca, native evaluation run
+46448421796 job 141951972235 SUCCESS: 19 focused tests, both native
+recovery checkpoints/read, RPG live abilities/forage, and populated city.
+The preceding run 46448258744 completed pure tests but exited 134 during
+native extension import; succeeding full run did not reproduce that
+failure. Added separate mastery journal regression afterward; verify
+exact latest commit before promotion. The native abilities fixture uses
+a controlled high-HP test target, not a complete live combat balance test.
+Legacy smoke remains independently blocked by updater test; no release
+branch or default scene changes.
