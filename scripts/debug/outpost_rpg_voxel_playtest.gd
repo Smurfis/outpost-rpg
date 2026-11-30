@@ -102,6 +102,10 @@ func _ready() -> void:
 	rpg_label.visible = false
 
 func _sync_tools() -> void:
+	whirlwind_ticks=0
+	combat_animation=0.0
+	if is_instance_valid(actor):
+		actor.whirlwind_remaining=0.0
 	equipped_tools = ledger.rpg_equipment.duplicate()
 	tool_inventory = ledger.rpg_extra.duplicate()
 	if is_instance_valid(actor):
@@ -165,7 +169,19 @@ func _physics_process(delta: float) -> void:
 		actor.update_combat(delta)
 		actor.elapsed += delta
 		combat_animation = maxf(0.0,combat_animation-delta*2.5)
-		if combat_animation > 0.0:
+		if actor.elapsed-actor.last_hit>6.0:
+			actor.health=minf(100.0,actor.health+delta*2.0)
+		if actor.whirlwind_remaining>0.0:
+			actor.whirlwind_elapsed=minf(actor.WHIRLWIND_SPIN_DURATION,actor.whirlwind_elapsed+delta)
+			actor.whirlwind_remaining=maxf(0.0,actor.WHIRLWIND_SPIN_DURATION-actor.whirlwind_elapsed)
+			rig.rotation.y=actor.whirlwind_start_heading+TAU*2.0*actor.whirlwind_elapsed/actor.WHIRLWIND_SPIN_DURATION
+			actor.right_arm.rotation.x=-0.36
+			actor.right_arm.rotation.z=-0.94
+			actor.left_arm.rotation.z=0.30
+			if actor.whirlwind_remaining<=0.0:
+				hand_grip.rotation=actor.whirlwind_grip_pose
+				actor.left_arm.rotation.z=0.0
+		elif combat_animation > 0.0:
 			actor.right_arm.rotation.x = 1.75*sin(combat_animation*PI)
 			actor.right_arm.rotation.z = -0.31*sin(combat_animation*PI)
 		else:
@@ -389,6 +405,8 @@ func _make_player() -> void:
 	_make_preview()
 
 func _show_held(tool_id: String) -> void:
+	if tool_id.is_empty() and is_instance_valid(actor) and (combat_animation>0.0 or actor.whirlwind_remaining>0.0):
+		return
 	if is_instance_valid(actor) and is_instance_valid(actor.sword_mesh) and is_instance_valid(hand_grip):
 		actor.sword_mesh.visible = false
 		hand_grip.rotation = Vector3.ZERO
@@ -416,6 +434,8 @@ func _horizontal_impulse(delta: float) -> Vector3:
 	return push
 
 func _mine(delta: float) -> void:
+	if whirlwind_ticks>0 or (is_instance_valid(actor) and actor.whirlwind_remaining>0.0):
+		return
 	if is_instance_valid(menu) and menu.visible:
 		_cancel_mining()
 		return
@@ -539,6 +559,8 @@ func cancel_station_walk() -> void:
 		_refresh_menu()
 
 func on_player_defeated(_at: Vector3) -> void:
+	actor.whirlwind_remaining=0.0
+	combat_animation=0.0
 	whirlwind_ticks = 0
 	skill_requested = -1
 	mana = MAX_MANA
@@ -661,7 +683,8 @@ func _damage_enemy(target, damage: float) -> void:
 	target.receive_damage(damage*(1.0+RPG_RULES.LEVELS.ARMOR_BREAK_BONUS if vulnerable else 1.0))
 	if has_crafting_affix("Vampiric"):
 		actor.health = minf(100.0,actor.health+2.0)
-	actor.show_weapon_hit_effect(target.global_position)
+	if is_instance_valid(target):
+		actor.show_weapon_hit_effect(target.global_position)
 
 func _attack_enemy(target) -> void:
 	if not native_combat_ready() or attack_cooldown>0.0 or not _target_reachable(target):
@@ -728,6 +751,8 @@ func _tick_skills(delta: float) -> void:
 	mana = minf(MAX_MANA,mana+2.5*delta)
 	for skill in skill_cooldowns:
 		skill_cooldowns[skill] = maxf(0.0,float(skill_cooldowns[skill])-delta)
+	if is_instance_valid(menu) and menu.visible:
+		whirlwind_ticks=0
 	if whirlwind_ticks>0:
 		whirlwind_clock -= delta
 		if whirlwind_clock<=0.0:
@@ -747,7 +772,7 @@ func target_frame_data(target: Node3D) -> Dictionary:
 	var maximum = target.get("max_hp")
 	if not (raw is float or raw is int) or not (maximum is float or maximum is int):
 		return {}
-	var caption := str(target.get("map_label")) if target.get("map_label")!=null else "Wild Boar"
+	var caption := str(target.get("map_label")) if "map_label" in target else "Wild Boar"
 	var affixes: Array = []
 	if float(target.get_meta("native_armor_break_until",0.0))>combat_clock:
 		affixes.append({"text":"Armour Broken","color":Color("#e2b36a")})
