@@ -11,6 +11,10 @@ const LEDGER = preload("res://scripts/world/voxel_edit_ledger.gd")
 const PROPS = preload("res://scripts/voxel/voxel_props.gd")
 const BUILD_TARGET = preload("res://scripts/world/voxel_build_target.gd")
 const STEP_DUST = preload("res://scripts/vfx/step_dust.gd")
+const GRAVITY = preload("res://scripts/world/voxel_gravity.gd")
+var gravity_scan: Array = []
+var gravity_index := 0
+var gravity_elapsed := 0.0
 var hop_state := ""
 var hop_cell := Vector3i.ZERO
 var hop_material := 0
@@ -72,7 +76,10 @@ func _ready() -> void:
 		return
 	if not ledger.pending.is_empty():
 		recovering_edit = true
-		viewer.global_position = Vector3(ledger.pending.cell) + Vector3.ONE * 0.5
+		var recovery_center := Vector3(ledger.pending.cell) + Vector3.ONE * 0.5
+		if ledger.pending.get("kind", "") == "fall":
+			recovery_center = recovery_center.lerp(Vector3(ledger.pending.destination) + Vector3.ONE * 0.5, 0.5)
+		viewer.global_position = recovery_center
 		notice = "Recovering interrupted terrain edit"
 
 
@@ -264,7 +271,7 @@ func _tick_hop(delta: float) -> void:
 		query.exclude = [player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty() and absf(hit.position.y - float(hop_cell.y + 1)) < 0.08 and _editable(hop_cell) and tool.get_voxel(hop_cell) == hop_material:
-			var tile := 4 if hop_material == STONE else 11
+			var tile := 4 if hop_material == STONE else 11 if hop_material == WOOD else 16 if hop_material == CATALOG.SAND else 3
 			STEP_DUST.puff(self, hit.position + Vector3.UP * 0.04, Vector3.ZERO, tile)
 			_abort_hop("Built beneath player")
 		elif hop_elapsed > 8.0:
@@ -313,11 +320,11 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
 		CATALOG.display_name(selected), "ON" if smart_tool else "OFF",
-		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, notice]
+		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, ledger.count(CATALOG.SAND), ledger.count(CATALOG.DIRT), notice]
 	preview_elapsed += delta
 	if preview_elapsed >= 0.1 and is_instance_valid(preview):
 		preview_elapsed = 0.0
@@ -364,8 +371,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cancel_mining()
 				smart_tool = not smart_tool
 				notice = "Smart tool enabled" if smart_tool else "Smart tool disabled: hand mining"
-			KEY_1, KEY_2:
-				selected = STONE if event.physical_keycode == KEY_1 else WOOD
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				selected = CATALOG.IDS[event.physical_keycode - KEY_1]
 				_cancel_mining()
 				notice = "Selected " + CATALOG.display_name(selected)
 			KEY_F5:
@@ -397,6 +404,9 @@ func _physics_process(delta: float) -> void:
 	if not active or failed or saving or quitting or not test_mode.is_empty():
 		return
 	_update_camp(delta)
+	_tick_gravity(delta)
+	if saving or failed:
+		return
 	_animate_adventurer(delta)
 	if not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not get_window().has_focus():
 		if mining_armed or not held_tool.is_empty() or held_visual_key == "hand":
@@ -511,6 +521,19 @@ func _recover_edit(delta: float) -> void:
 		if recovery_elapsed > 90.0:
 			_fail("Pending edit cell did not stream in; journal retained")
 		return
+	if ledger.pending.get("kind", "") == "fall":
+		var destination: Vector3i = ledger.pending.destination
+		if not _editable(destination):
+			if recovery_elapsed > 90.0:
+				_fail("Pending fall destination did not stream in; journal retained")
+			return
+		if ledger.fall_recovery_action(tool.get_voxel(cell), tool.get_voxel(destination)) == "conflict":
+			_fail("Pending fall conflicts with terrain; journal retained")
+			return
+		if not _apply_fall(cell, destination, int(ledger.pending.before)):
+			return
+		_save(false)
+		return
 	var action: String = ledger.recovery_action(tool.get_voxel(cell))
 	if action == "conflict" or action == "none":
 		_fail("Pending edit conflicts with terrain; journal retained")
@@ -599,3 +622,55 @@ func _allow_horizontal_motion(next: Vector3) -> bool:
 			if sample.status != "loaded" or not sample.solid:
 				return false
 	return true
+
+func _gravity_obstructed(cell: Vector3i) -> bool:
+	if _camp_occupies(cell):
+		return true
+	var body := AABB(player.global_position - Vector3(0.36, 0.76, 0.36), Vector3(0.72, 1.52, 0.72))
+	return body.intersects(AABB(Vector3(cell), Vector3.ONE))
+
+func _apply_fall(source: Vector3i, destination: Vector3i, id: int) -> bool:
+	# The pending journal owns both cells until native save completion.
+	# Recovery can repeat these writes in either partially persisted state.
+	if tool.get_voxel(destination) != id:
+		tool.set_voxel(destination, id)
+	if tool.get_voxel(source) != AIR:
+		tool.set_voxel(source, AIR)
+	if tool.get_voxel(source) != AIR or tool.get_voxel(destination) != id:
+		_fail("Falling block write failed; pending intent retained")
+		return false
+	return true
+
+func _tick_gravity(delta: float) -> void:
+	gravity_elapsed += delta
+	if gravity_elapsed < 0.2 or not ledger.pending.is_empty():
+		return
+	gravity_elapsed = 0.0
+	if gravity_index >= gravity_scan.size():
+		gravity_scan = ledger.gravity_candidates.keys()
+		gravity_index = 0
+	# Check only a handful of affected columns each tick. Revisit deferred
+	# candidates when their chunks stream in or the player moves away.
+	for i in range(8):
+		if gravity_index >= gravity_scan.size():
+			break
+		var cell: Vector3i = gravity_scan[gravity_index]
+		gravity_index += 1
+		if not ledger.gravity_candidates.has(cell):
+			continue
+		if cell.y >= 64 or cell.y < -64:
+			ledger.gravity_candidates.erase(cell)
+			continue
+		if player.global_position.distance_to(Vector3(cell) + Vector3.ONE * 0.5) > 32.0:
+			continue
+		var result: Dictionary = GRAVITY.plan(terrain_query, cell, _gravity_obstructed, maxi(-64, cell.y - 24))
+		match result.status:
+			"not_gravity", "supported":
+				ledger.gravity_candidates.erase(cell)
+			"fall":
+				if not ledger.begin_fall(cell, result.destination, int(result.id)):
+					_fail("Cannot journal falling block: " + ledger.error)
+					return
+				if _apply_fall(cell, result.destination, int(result.id)):
+					_save(false)
+				return
