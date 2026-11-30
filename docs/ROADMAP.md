@@ -335,3 +335,12 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Implement camp quartermaster and persistent starter quest, dialogue and one-time reward; add focused and native fixture coverage.
 - [ ] Verify latest full CI, actual illumination semantics, NPC appearance and interactive map/controls. Health is runtime-only.
 - [ ] Minimal mobile controls and desktop playtest, renderer profiling, water, Android export/device testing and legacy updater remediation.
+
+
+### Native touch controls and torch-gated cave discovery
+- [x] 0e9536e: all 25 focused tests plus native gameplay passed (46483463367).
+- [x] Mobile joystick, independent held hit/block controls, tap-to-aim/build, jump, material/shape/rotate, edge guard, interaction, torch and save; desktop touch-preview flag.
+- [x] Touch map clipping/zoom buttons, modal/focus/death reset, Android back save handling, automatic player torch and bounded light-gated discovery.
+- [x] Add synthetic touch regression and native RPG/city assertions.
+- [ ] Exact-commit CI, desktop graphical test and physical Android multitouch/layout test. No placed torch illumination, Android export or performance measurements yet.
+- [ ] Renderer/streaming benchmarks, actual Android release path, fluids and legacy updater remediation.
