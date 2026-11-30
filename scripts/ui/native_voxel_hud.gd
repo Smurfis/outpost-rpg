@@ -3,7 +3,9 @@ extends "res://scripts/hud.gd"
 ## and enemy frame. Do not start legacy world-map, co-op or touch handlers
 ## until those controllers have a native terrain adapter.
 const EXPLORATION_MINIMAP = preload("res://scripts/ui/native_exploration_minimap.gd")
+const DIORAMA_MAP = preload("res://scripts/ui/native_diorama_world_map.gd")
 var exploration_minimap: Control
+var expanded_map: Control
 var carry_text: Label
 var notice_text: Label
 var notice_cache := ""
@@ -89,6 +91,20 @@ func _ready() -> void:
 	notice_text = _label("",16,Color("#f0e5ca"),0.25,0.72,0.75,0.78)
 	notice_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notice_text.hide()
+	var map_button:=Button.new()
+	map_button.text="M  Map"
+	map_button.focus_mode=Control.FOCUS_NONE
+	root.add_child(map_button)
+	map_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	map_button.offset_left=-84
+	map_button.offset_right=-12
+	map_button.offset_top=212
+	map_button.offset_bottom=236
+	map_button.pressed.connect(toggle_diorama)
+	expanded_map=DIORAMA_MAP.new()
+	expanded_map.setup(game)
+	root.add_child(expanded_map)
+	expanded_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func render_native() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.actor):
@@ -152,3 +168,21 @@ func _craft() -> void:
 
 func toast(message: String) -> void:
 	game.notice=message
+
+func map_open() -> bool:
+	return is_instance_valid(expanded_map) and expanded_map.visible
+
+func toggle_diorama() -> void:
+	if map_open():
+		expanded_map.close_map()
+		return
+	if not game.native_combat_ready():
+		return
+	if is_instance_valid(game.menu) and game.menu.visible:
+		game.menu.close_page()
+	game._cancel_mining()
+	game.skill_requested=-1
+	game.forage_requested=false
+	game.grave_requested=false
+	move_vector=Vector2.ZERO
+	expanded_map.open_map()
