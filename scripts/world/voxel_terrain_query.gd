@@ -35,3 +35,30 @@ func sample_ground(x: int, z: int, top: int, bottom: int) -> Dictionary:
 			# Starting inside solid is not a safe surface query.
 			return {"status": "start_inside_solid", "cell": cell}
 	return {"status": "no_ground"}
+
+## Bounded, flat cube-surface footprint for props/stations. Returns an explicit
+## unloaded/unknown/uneven/blocked result rather than inventing ground.
+func sample_footprint(origin: Vector2i, size: Vector2i, top: int, bottom: int, clearance: int) -> Dictionary:
+	if size.x <= 0 or size.y <= 0 or size.x > 8 or size.y > 8 or clearance < 1 or clearance > 8:
+		return {"status": "invalid_footprint"}
+	var height := 0
+	var first := true
+	for z in range(origin.y, origin.y + size.y):
+		for x in range(origin.x, origin.x + size.x):
+			var surface := sample_ground(x, z, top, bottom)
+			if surface.status != "ground":
+				return surface
+			var y := int(surface.height)
+			if not first and height != y:
+				return {"status": "uneven"}
+			height = y
+			first = false
+			for dy in range(clearance):
+				var sample := sample_cell(Vector3i(x, y + dy, z))
+				if sample.status != "loaded":
+					return sample
+				if sample.solid:
+					return {"status": "blocked"}
+	return {"status": "ground", "height": height,
+		"center": Vector3(float(origin.x) + size.x * 0.5, height, float(origin.y) + size.y * 0.5),
+		"protected": AABB(Vector3(origin.x, height - 1, origin.y), Vector3(size.x, clearance + 1, size.y))}
