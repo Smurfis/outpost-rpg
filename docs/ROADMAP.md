@@ -319,3 +319,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Preserve true XYZ floors and ramp/slab top geometry, hide unknown/upper strata, reuse persistent discovery, guard gameplay input.
 - [x] Add focused projection/layer fixture and native expanded-map interaction assertions.
 - [ ] Complete exact-commit CI and visual/phone verification. Previous c0d7dc2 pure suite passed 22 tests; native extension import aborted (46476218975). Full wall/ceiling volumes and touch gestures are not implemented.
+
+
+### Explored cave X-ray focus
+- [x] Prior expanded Diorama checkpoint 186712e passed native evaluation (46477278620).
+- [x] Select current or clicked explored tunnel, retain its full connected floor relief while clipping surface, dim neighboring explored caves, Fit tunnel and fixed camera focus.
+- [x] Add focused and native assertions for clip invariance and independent stacked floors.
+- [ ] Verify newest CI and interactive visual/large-map performance. Exact connectivity, vertical air volumes and chunk-indexed map batching remain future refinements.
