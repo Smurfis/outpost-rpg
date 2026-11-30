@@ -23,6 +23,14 @@ var rpg_stations := {}
 var station_elapsed := 0.0
 var quartermaster: Node3D
 var talk_requested := false
+var touch_enabled:=OS.has_feature("mobile") or "--native-touch" in OS.get_cmdline_user_args()
+var touch_aim:=Vector2.ZERO
+var touch_has_aim:=false
+var touch_mine_held:=false
+var touch_edge_guard:=false
+var touch_actions: Array[String]=[]
+var native_torch_on:=false
+var native_torch_auto:=true
 const GUIDE_SITES := [Vector2i(0,3),Vector2i(3,3),Vector2i(-3,2),Vector2i(1,-3),Vector2i(-5,-1),Vector2i(7,5),Vector2i(-6,7)]
 var craft_job := {}
 var rpg_label: Label
@@ -164,6 +172,8 @@ func _tool_status(item: String) -> String:
 	return "Equipped" if ledger.rpg_equipment[RPG_RULES.TOOL_SLOTS[item]] == item else "In bag"
 
 func _physics_process(delta: float) -> void:
+	if touch_enabled:
+		_tick_touch_actions()
 	if not active and not failed and not recovering_edit and not restore_attempted and ledger.rpg_position != null:
 		if _restore_player(delta):
 			return
@@ -171,6 +181,7 @@ func _physics_process(delta: float) -> void:
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
 	_tick_player_checkpoint(delta)
+	_update_native_torch()
 	_tick_exploration_map(delta)
 	if failed:
 		return
@@ -215,7 +226,7 @@ func _physics_process(delta: float) -> void:
 		encounter_elapsed=0.0
 		_spawn_boars()
 	if is_instance_valid(actor):
-		actor.blocking = is_equipped("shield") and Input.is_physical_key_pressed(KEY_X) and not (is_instance_valid(menu) and menu.visible)
+		actor.blocking = is_equipped("shield") and (Input.is_physical_key_pressed(KEY_X) or (touch_enabled and is_instance_valid(hud.touch_controls) and hud.touch_controls.shield_finger>=0)) and not _touch_modal()
 		actor.update_combat(delta)
 		actor.elapsed += delta
 		combat_animation = maxf(0.0,combat_animation-delta*2.5)
@@ -284,6 +295,9 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if touch_enabled and event is InputEventMouse and event.device==InputEvent.DEVICE_ID_EMULATION:
+		get_viewport().set_input_as_handled()
+		return
 	if _dialogue_open():
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ESCAPE,KEY_F]:
 			hud.quest_dialogue.close_dialogue()
@@ -318,6 +332,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if is_instance_valid(menu) and menu.visible:
+		return
+	if touch_enabled and event is InputEventScreenTouch and event.pressed and not event.canceled:
+		if native_combat_ready():
+			_set_touch_aim(event.position)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_L:
+		_toggle_native_torch()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F:
 		talk_requested=true
@@ -501,6 +524,9 @@ func _show_held(tool_id: String) -> void:
 	super._show_held(tool_id)
 
 func _update_preview() -> void:
+	if touch_enabled and not touch_has_aim:
+		preview.hide()
+		return
 	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
 		preview.hide()
 		return
@@ -509,7 +535,10 @@ func _update_preview() -> void:
 func _movement_input() -> Vector2:
 	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
 		return Vector2.ZERO
-	return super._movement_input()
+	var keys:=super._movement_input()
+	if touch_enabled and is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
+		return (keys+hud.touch_controls.movement).limit_length()
+	return keys
 
 func _movement_speed() -> float:
 	return 4.5*0.48 if bag_load()>bag_capacity() else 4.5
@@ -696,6 +725,7 @@ func cancel_station_walk() -> void:
 		_refresh_menu()
 
 func on_player_defeated(at: Vector3) -> void:
+	clear_touch_input()
 	if _dialogue_open():
 		hud.quest_dialogue.close_dialogue()
 	if _diorama_open():
@@ -756,7 +786,7 @@ func _spawn_boars() -> void:
 		boars[site] = boar
 
 func _enemy_under_cursor() -> Node3D:
-	var screen := get_viewport().get_mouse_position()
+	var screen := _aim_screen()
 	var origin := _world_ray_origin(screen)
 	var ray := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(screen)*camera.far,1|2|PROP_LAYER,[player.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
@@ -1300,3 +1330,118 @@ func _update_quartermaster_status() -> void:
 	if is_instance_valid(quartermaster):
 		var status:=0 if ledger.rpg_starter_stage==0 else 2 if ledger.rpg_starter_stage==1 and ledger.starter_quest_ready() else 1
 		quartermaster.update_quest(status)
+
+func _touch_modal() -> bool:
+	return _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible)
+
+func _set_touch_aim(at: Vector2) -> void:
+	touch_aim=at
+	touch_has_aim=true
+	if is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
+		hud.touch_controls.set_aim(at)
+
+func _aim_screen() -> Vector2:
+	return touch_aim if touch_enabled and touch_has_aim else super._aim_screen()
+
+func _mining_input_held() -> bool:
+	return touch_mine_held if touch_enabled else super._mining_input_held()
+
+func _edge_guard_enabled() -> bool:
+	return touch_edge_guard or super._edge_guard_enabled()
+
+func clear_touch_input() -> void:
+	touch_actions.clear()
+	touch_has_aim=false
+	touch_mine_held=false
+	if is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
+		hud.touch_controls.reset()
+	if is_instance_valid(mining):
+		_cancel_mining()
+
+func touch_mining(held: bool) -> void:
+	touch_mine_held=held and touch_has_aim and not _touch_modal() and native_combat_ready()
+	if touch_mine_held:
+		mining_armed=true
+	else:
+		_cancel_mining()
+
+func queue_touch_action(action: String) -> void:
+	if touch_enabled and not _touch_modal() and touch_actions.size()<8:
+		touch_actions.append(action)
+
+func _tick_touch_actions() -> void:
+	if not native_combat_ready() or _touch_modal():
+		touch_actions.clear()
+		touch_mine_held=false
+		return
+	if touch_mine_held:
+		mining_armed=true
+	if touch_actions.is_empty():
+		return
+	var action: String=touch_actions.pop_front()
+	match action:
+		"place":
+			if not touch_has_aim:
+				notice="Tap a target first"
+				return
+			_cancel_mining()
+			var target:=_build_target(touch_aim)
+			if target.is_empty():
+				notice="No voxel targeted"
+			elif target.kind=="hop":
+				_start_hop(target.cell,selected)
+			else:
+				_place(target.cell,selected)
+		"jump":
+			var now:=Time.get_ticks_msec()
+			if not player.is_on_floor() and now-last_jump<450:
+				_cancel_mining()
+				_place(Vector3i((player.global_position-Vector3.UP*1.15).floor()),selected)
+				last_jump=-10000
+			elif player.is_on_floor():
+				player.velocity.y=7.0
+				last_jump=now
+		"interact":
+			if _quartermaster_reachable():
+				_talk_quartermaster()
+			else:
+				for id in grave_nodes:
+					if _grave_in_reach(id):
+						_open_nearby_grave()
+						return
+				_forage_nearest()
+		"material":
+			var choices: Array=[STONE,WOOD,CATALOG.SAND,CATALOG.DIRT,CATALOG.LEAVES]
+			selected=choices[posmod(choices.find(CATALOG.material_id(selected))+1,choices.size())]
+			build_form="cube"
+			_refresh_selection()
+		"shape":
+			if CATALOG.material_id(selected) in [STONE,WOOD]:
+				build_form="ramp" if build_form=="cube" else "slab" if build_form=="ramp" else "cube"
+				_refresh_selection()
+		"rotate":
+			if build_form=="ramp":
+				build_rotation=posmod(build_rotation+1,4)
+				_refresh_selection()
+		"edge":
+			touch_edge_guard=not touch_edge_guard
+			notice="Bridge edge guard on" if touch_edge_guard else "Bridge edge guard off"
+		"torch":
+			_toggle_native_torch()
+		"save":
+			_cancel_mining()
+			_save(false)
+
+func _toggle_native_torch() -> void:
+	native_torch_auto=false
+	native_torch_on=not native_torch_on
+	actor.set_torch(native_torch_on)
+	notice="Torch lit" if native_torch_on else "Torch extinguished"
+
+func _update_native_torch() -> void:
+	if not native_torch_auto:
+		return
+	var below:=map_is_underground(Vector3i((player.global_position-Vector3.UP*0.825).floor()))
+	if below!=native_torch_on:
+		native_torch_on=below
+		actor.set_torch(below)
