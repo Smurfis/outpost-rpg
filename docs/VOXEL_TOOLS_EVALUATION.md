@@ -676,3 +676,42 @@ and mana/HUD, persistent death and player position, continuous underground
 traversal and raster/picking checks on both renderers, native profiling
 before mesher/chunk or water changes, Android export/input/device tests,
 and full legacy smoke remediation. No production scene or release changes.
+
+
+## Specialist carry and native city population checkpoint
+
+The City and RPG scenes now expose all six original bag recipes plus linen.
+Loom is a protected station candidate near X=-2.5, Z=8; use C near the
+appropriate station. Equip/unequip through I/G. Recrafting a bag increases
+quality to a maximum of three stars (the existing +5 capacity per star and
+specialist weight rules). Crafting, equip, discard, gathering and overflow
+claims use the same journal-authoritative bag state; overloaded movement is
+48% of the normal speed. Existing save identities are retained.
+
+Surface fibre and reeds appear at stable four-cell grid addresses on loaded
+original grass, outside the central camp. E collects the nearest reachable
+patch within 2.8 units with line-of-sight, three items per patch, subject to
+carry and stack limits. Patches are non-solid visual props, one harvest per
+address per save, not a timed regrowth system; explore more ground for more
+plants. They do not yet use LMB tool durability or the full harvesting UI.
+
+The native WFC City scene now connects existing goblin combat population
+and animated models to the native terrain. Population admission requires
+loaded mesh and physical floor, uses the original bounded 12-actor/24-shot
+population owner, and routes via bounded A* (144 visits, local 16-cell
+extent) against actual edited voxels and two-block headroom. Defeated marker
+identities are journaled once, granting 12 XP, one hide (or durable
+overflow) and three coins. The same marker cannot pay twice after replay;
+living actor HP is only retained for the current session. Original ranged
+projectiles and telegraphed combat are reused; terrain-impact effects and
+large encounters are not integrated with editable native terrain yet.
+
+At 599c77b, CI run 46445777101 / job 141942838669 emitted all 18 focused
+pass markers and native RPG, city and recovery pass markers. The run was
+cancelled by a newer commit after the pass markers, so its overall
+conclusion is cancelled, not green. Later population integration extends
+the native city fixture to actual actor activation and defeat replay,
+adds a route/reward fixture, and extends the native RPG fixture to check
+loom and live forage. Their latest verification status must be checked
+against the exact source commit. Run both renderers manually before
+promotion; headless tests do not establish GPU visual/performance quality.
