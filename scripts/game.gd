@@ -1091,25 +1091,10 @@ func gather(selected: Node3D = null) -> void:
 	_save()
 	_refresh_menu()
 
-func _show_gather_pickup(at: Vector3, resource_id: String, amount: int = 1) -> void:
-	# A single faint world-space "+1 Wood" over the player replaces the
-	# screen-corner Last Gathered card AND large resource toast.
-	var pop := Label3D.new()
-	pop.name = "FloatingGatherReceipt"
-	pop.text = "+%d %s" % [maxi(1, amount), resource_id.replace("_", " ").capitalize()]
-	pop.font_size = 37
-	pop.pixel_size = 0.005
-	pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	pop.no_depth_test = true
-	pop.position = at + Vector3(0.0, 2.45, 0.0)
-	pop.modulate = Color(0.91, 0.83, 0.63, 0.80)
-	pop.outline_modulate = Color(0.12, 0.09, 0.10, 0.65)
-	pop.outline_size = 7
-	add_child(pop)
-	var tween := create_tween()
-	tween.tween_property(pop, "position:y", pop.position.y + 0.75, 0.95)
-	tween.parallel().tween_property(pop, "modulate:a", 0.0, 0.95)
-	tween.finished.connect(pop.queue_free)
+func _show_gather_pickup(_at: Vector3, resource_id: String, amount: int = 1) -> void:
+	if is_instance_valid(hud) and is_instance_valid(hud.notifications):
+		hud.notifications.loot(resource_id, amount)
+
 
 func _load_recipes() -> void:
 	var file: FileAccess = FileAccess.open("res://data/recipes.json", FileAccess.READ)

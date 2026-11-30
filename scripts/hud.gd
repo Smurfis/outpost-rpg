@@ -14,6 +14,8 @@ const RADIAL_LEVEL = preload("res://scripts/ui/radial_level_frame.gd")
 const XP_DIVISIONS = preload("res://scripts/ui/xp_bar_divisions.gd")
 const SKILL_XP_ORB = preload("res://scripts/ui/skill_xp_orb.gd")
 const TARGET_FRAME = preload("res://scripts/ui/enemy_target_frame.gd")
+const NOTIFICATIONS = preload("res://scripts/ui/notification_service.gd")
+var notifications: CanvasLayer
 const CONTROL_PREFS := "user://outpost_controls.cfg"
 var game
 var root: Control
@@ -331,6 +333,9 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	notifications = NOTIFICATIONS.new()
+	notifications.setup(game)
+	add_child(notifications)
 	shield_block_button = Button.new()
 	shield_block_button.name = "ShieldBlockButton"
 	shield_block_button.text = "HOLD BLOCK"
@@ -3906,6 +3911,13 @@ func update_context(has_resource: bool, has_enemy: bool, at_bench: bool) -> void
 	_refresh_smart_button()
 
 func toast(message: String) -> void:
+	# Compatibility bridge for existing gameplay callers. Major messages alone use the banner.
+	if NOTIFICATIONS.is_announcement(message):
+		announce(message)
+	elif is_instance_valid(notifications):
+		notifications.feedback(message)
+
+func announce(message: String) -> void:
 	toast_label.text = message
 	toast_label.visible = true
 	toast_panel.visible = true
