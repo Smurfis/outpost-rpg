@@ -796,3 +796,35 @@ fixtures simulate interrupted transaction boundaries, not power loss.
 Run tools/test-voxel.ps1 -Native for the consolidated suite. Next:
 NPC/quest dialogue, consumables, minimap/mobile HUD, larger encounters,
 renderer and fluid benchmarking, Android verification, legacy updater.
+
+
+## Native Diorama-inspired exploration minimap
+
+The native RPG/City HUD now contains a circular bronze-rimmed relief minimap.
+The prior Diorama implementation used a projected viewport, and its separate
+underground path was not reused. This implementation uses one fixed circular
+clip and cached world-aligned floor texture, north-up, with a smoothly
+following player marker. It is a relief-style tile map, not a second 3D
+world render. Surface and underground share the same frame and scale;
+underground mode debounces for 0.35s and shows current elevation, lower
+floors in blue-grey and higher floors in warm grey. The nearest discovered
+stratum per X/Z within six vertical cells is displayed; other strata are
+retained independently. Unexplored or unloaded passages are not invented.
+
+The bounded radius-five discovery pass checks resident floor and headroom
+and physical line-of-sight every 0.3s. Descending paths reveal as approached;
+a wall or unseen bend blocks discovery. Natural surface-relative depth
+determines underground mode (not the projected city polygon). The map is
+journaled in batches every ten seconds and normal manual saves; terrain
+mutations invalidate previously discovered floor/clearance samples during
+journal replay. Known nearby tombstones appear on the matching layer.
+Discovery is local and approximate, not a complete dungeon route planner.
+
+The prior position/death checkpoint f0be86e passed native evaluation
+(run 46474086638); legacy smoke remains failed. Added pure exploration
+fixture and extended native city fixture to check known gate floor,
+unknown distant passage and underground map mode. Latest minimap CI and
+interactive GL/Vulkan visual checks are pending. No actual screenshot
+or device frame-time claim; the diamond-transition fix is architectural
+and needs live traversal review. Full expanded world map, floor selector,
+camera-relative rotation and mobile layout remain pending.
