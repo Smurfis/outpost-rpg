@@ -3,11 +3,23 @@ extends "res://scripts/debug/voxel_tools_lab.gd"
 ## collision and editing. Does not start legacy RPG systems or touch their saves.
 const ART = preload("res://scripts/voxel/voxel_character.gd")
 const MINING = preload("res://scripts/world/voxel_block_mining.gd")
+const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
+# Temporary starter tools for this isolated scene; real equipment is not yet connected.
+const DEMO_TOOLS := {"pickaxe": 2.0, "axe": 2.0}
 var mining = MINING.new()
 var mining_armed := false
 var rig: Node3D
 var limbs: Array[Node3D] = []
 var walk_phase := 0.0
+var smart_tool := true
+var held_tool := ""
+var hand_grip: Node3D
+var held_visual: MeshInstance3D
+var held_visual_key := ""
+var mining_phase := 0.0
+var preview: MeshInstance3D
+var preview_material: StandardMaterial3D
+var preview_elapsed := 0.0
 
 func _database_filename() -> String:
 	return "outpost_playtest_seed64012_v1.sqlite"
@@ -32,6 +44,11 @@ func _make_player() -> void:
 		rig.add_child(pivot)
 		limbs.append(pivot)
 		_add_art("adventurer_arm" if i < 2 else "adventurer_leg", pivot, Vector3.ZERO)
+	hand_grip = Node3D.new()
+	hand_grip.position = Vector3(0.03, -0.60, -0.11)
+	limbs[1].add_child(hand_grip)
+	_show_held("")
+	_make_preview()
 
 func _add_art(id: String, parent: Node3D, at: Vector3) -> MeshInstance3D:
 	var part := ART.create_part(id)
@@ -40,37 +57,141 @@ func _add_art(id: String, parent: Node3D, at: Vector3) -> MeshInstance3D:
 		parent.add_child(part)
 	return part
 
+func _show_held(tool_id: String) -> void:
+	var key := tool_id if not tool_id.is_empty() else "block_%d" % selected
+	if key == held_visual_key:
+		return
+	held_visual_key = key
+	if is_instance_valid(held_visual):
+		hand_grip.remove_child(held_visual)
+		held_visual.queue_free()
+	if tool_id.is_empty():
+		held_visual = MeshInstance3D.new()
+		var cube := BoxMesh.new()
+		cube.size = Vector3.ONE * 0.36
+		held_visual.mesh = cube
+		var material := StandardMaterial3D.new()
+		material.albedo_color = CATALOG.tint(selected)
+		held_visual.material_override = material
+		hand_grip.add_child(held_visual)
+	else:
+		held_visual = _add_art("hand_" + tool_id, hand_grip, Vector3.ZERO)
+		if held_visual != null:
+			held_visual.scale = Vector3.ONE * 0.64
+			held_visual.rotation = Vector3(PI + 0.52, -0.08, 0.19)
+
+func _make_preview() -> void:
+	preview = MeshInstance3D.new()
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	var corners: Array[Vector3] = [
+		Vector3(0,0,0), Vector3(1,0,0), Vector3(1,0,1), Vector3(0,0,1),
+		Vector3(0,1,0), Vector3(1,1,0), Vector3(1,1,1), Vector3(0,1,1)]
+	for edge in [Vector2i(0,1), Vector2i(1,2), Vector2i(2,3), Vector2i(3,0),
+		Vector2i(4,5), Vector2i(5,6), Vector2i(6,7), Vector2i(7,4),
+		Vector2i(0,4), Vector2i(1,5), Vector2i(2,6), Vector2i(3,7)]:
+		for index in [edge.x, edge.y]:
+			mesh.surface_add_vertex((corners[index] - Vector3.ONE * 0.5) * 1.008 + Vector3.ONE * 0.5)
+	mesh.surface_end()
+	preview.mesh = mesh
+	preview_material = StandardMaterial3D.new()
+	preview_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	preview.material_override = preview_material
+	preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(preview)
+	preview.hide()
+
+func _target(screen: Vector2):
+	return tool.raycast(camera.project_ray_origin(screen), camera.project_ray_normal(screen), camera.far)
+
+func _update_preview() -> void:
+	if not active or failed or saving or quitting or not test_mode.is_empty():
+		preview.hide()
+		return
+	var hit = _target(get_viewport().get_mouse_position())
+	if hit == null:
+		preview.hide()
+		return
+	var cell: Vector3i = hit.position if mining_armed else hit.previous_position
+	preview.position = Vector3(cell)
+	var valid: bool = _in_reach(cell) and _editable(cell) if mining_armed else _placement_error(cell, selected).is_empty()
+	preview_material.albedo_color = Color("#ffe5a0") if mining_armed and valid else Color("#8ff7ad") if valid else Color("#f47777")
+	preview.show()
+
 func _process(delta: float) -> void:
 	super._process(delta)
-	if is_instance_valid(player) and is_instance_valid(label):
-		label.text = label.text.replace("VOXEL TOOLS LAB", "OUTPOST | EDITABLE WORLD")
-		label.text = label.text.replace("RMB break/place", "Hold RMB mine / click place")
+	if not is_instance_valid(player) or not is_instance_valid(label):
+		return
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\n%s" % [
+		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
+		held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
+		CATALOG.display_name(selected), "ON" if smart_tool else "OFF", notice]
+	preview_elapsed += delta
+	if preview_elapsed >= 0.1 and is_instance_valid(preview):
+		preview_elapsed = 0.0
+		_update_preview()
+
+func _cancel_mining() -> void:
+	mining_armed = false
+	mining.reset()
+	held_tool = ""
+	_show_held("")
+	if notice.begins_with("Mining "):
+		notice = "Mining cancelled"
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not build_mode:
-		mining_armed = event.pressed and active and not failed and not saving and not quitting and test_mode.is_empty()
-		if not mining_armed:
-			mining.reset()
-			if notice.begins_with("Mining "):
-				notice = "Mining cancelled"
+	if not active or failed or saving or quitting or not test_mode.is_empty():
 		return
-	super._unhandled_input(event)
-	if build_mode:
-		mining_armed = false
-		mining.reset()
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				mining_armed = true
+			else:
+				_cancel_mining()
+			return
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			_cancel_mining()
+			var hit = _target(event.position)
+			if hit == null:
+				notice = "No voxel targeted"
+			else:
+				_place(hit.previous_position, selected)
+			return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_B:
+				_cancel_mining()
+				smart_tool = not smart_tool
+				notice = "Smart tool enabled" if smart_tool else "Smart tool disabled: hand mining"
+			KEY_1, KEY_2:
+				selected = STONE if event.physical_keycode == KEY_1 else WOOD
+				_cancel_mining()
+				notice = "Selected " + CATALOG.display_name(selected)
+			KEY_F5:
+				_cancel_mining()
+				_save(false)
+			KEY_ESCAPE:
+				_cancel_mining()
+				_save(true)
+			KEY_SPACE:
+				var now := Time.get_ticks_msec()
+				if not player.is_on_floor() and now - last_jump < 450:
+					_cancel_mining()
+					var cell := Vector3i((player.global_position - Vector3.UP * 1.15).floor())
+					_place(cell, selected)
+					last_jump = -10000
+				elif player.is_on_floor():
+					player.velocity.y = 7.0
+					last_jump = now
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not active or failed or saving or quitting or not test_mode.is_empty():
-		mining_armed = false
-		mining.reset()
 		return
 	_animate_adventurer(delta)
-	if build_mode or not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		mining_armed = false
-		mining.reset()
-		if notice.begins_with("Mining "):
-			notice = "Mining cancelled"
+	if not mining_armed or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if mining_armed or not held_tool.is_empty():
+			_cancel_mining()
 		return
 	_mine(delta)
 
@@ -87,23 +208,37 @@ func _animate_adventurer(delta: float) -> void:
 
 func _mine(delta: float) -> void:
 	var mouse := get_viewport().get_mouse_position()
-	var hit = tool.raycast(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse), camera.far)
+	var hit = _target(mouse)
 	if hit == null:
 		mining.reset()
+		held_tool = ""
+		_show_held("")
 		notice = "No voxel targeted"
 		return
 	var cell: Vector3i = hit.position
 	if not _in_reach(cell) or not _editable(cell):
 		mining.reset()
+		held_tool = ""
+		_show_held("")
 		notice = "Mining target out of reach or not loaded"
 		return
 	var id: int = tool.get_voxel(cell)
 	if MINING.hardness(id) <= 0.0:
 		mining.reset()
+		held_tool = ""
+		_show_held("")
 		notice = "Block cannot be mined"
 		return
-	var progress: float = mining.advance(cell, id, 1.0, delta)
-	notice = "Mining %s: %d%%" % ["wood" if id == WOOD else "stone", floori(progress * 100.0)]
+	held_tool = CATALOG.choose_tool(id, smart_tool, DEMO_TOOLS)
+	_show_held(held_tool)
+	var progress: float = mining.advance(cell, id, CATALOG.power(id, held_tool, DEMO_TOOLS), delta)
+	notice = "Mining %s: %d%%" % [CATALOG.display_name(id), floori(progress * 100.0)]
+	mining_phase += delta * 13.0
+	limbs[1].rotation.x = -0.95 + sin(mining_phase) * 0.9
+	var facing := Vector3(cell) + Vector3.ONE * 0.5 - player.global_position
+	facing.y = 0.0
+	if facing.length_squared() > 0.01:
+		rig.rotation.y = lerp_angle(rig.rotation.y, atan2(-facing.x, -facing.z), minf(1.0, delta * 15.0))
 	if progress >= 1.0:
 		# Recheck immediately before changing the authoritative voxel.
 		if _editable(cell) and _in_reach(cell) and tool.get_voxel(cell) == id:
