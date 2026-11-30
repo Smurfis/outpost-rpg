@@ -90,6 +90,25 @@ func _physics_process(delta: float) -> void:
 			get_tree().quit(1)
 			return
 		var known_count: int=expanded.known.size()
+		if not expanded.tunnel.has(gate):
+			push_error("Native X-ray did not select the current tunnel")
+			get_tree().quit(1)
+			return
+		var focused: Dictionary=expanded.tunnel.duplicate()
+		var camera_focus: Vector3=expanded.focus
+		expanded.step_floor(1)
+		var rendered: Dictionary={}
+		for tile in expanded.geometry:
+			rendered[tile.cell]=true
+		for cell in focused:
+			if not rendered.has(cell):
+				push_error("Focused tunnel clipped away")
+				get_tree().quit(1)
+				return
+		if expanded.focus!=camera_focus:
+			push_error("Clipping translated the Diorama camera")
+			get_tree().quit(1)
+			return
 		expanded.toggle_overview()
 		expanded.rotate_map()
 		expanded.step_floor(1)
