@@ -1,0 +1,153 @@
+name: WFC renderer foundation validation
+on:
+  push:
+    branches:
+      - feature/wfc-dual-renderer-support
+  pull_request:
+    branches:
+      - feature/consolidated-playtest
+    paths:
+      - playtest.ps1
+      - scripts/game.gd
+      - scripts/interaction/player_controls.gd
+      - scripts/ui/outpost_pc_chat.gd
+      - scripts/debug/**
+      - scripts/world/distant_terrain*.gd
+      - scripts/world/continental_lod_bridge.gd
+      - scripts/world/expansion_voxel_world.gd
+      - scripts/world/renderer_adaptive_distance.gd
+      - scripts/world/renderer_cutaway_cull.gd
+      - scripts/world/renderer_camera_lod.gd
+      - scripts/world/renderer_floor_policy.gd
+      - scripts/world/renderer_section_graph.gd
+      - scripts/world/renderer_screen_occlusion.gd
+      - scripts/world/outpost_continental_world.gd
+      - scripts/world/city_lab_mesher.gd
+      - scripts/world/voxel_section_mesher.gd
+      - scripts/world/voxel_section_publication.gd
+      - scripts/world/voxel_section_visibility.gd
+      - scripts/world/voxel_visual_compression.gd
+      - scripts/world/voxel_physical_stream.gd
+      - scripts/world/voxel_block_gradient.gdshader
+      - scripts/world/voxel_block_material.gd
+      - tests/voxel_shader_lighting.gd
+      - tests/voxel_section_publication.gd
+      - tests/voxel_physical_stream.gd
+      - tests/renderer*
+      - tools/native_mesher_lab/**
+      - .github/workflows/wfc-renderer-validation.yml
+  workflow_dispatch:
+jobs:
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./tests/renderer_launcher.ps1
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          curl --fail --location --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.7.2-stable_linux.x86_64
+      - name: Validate headless probe
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/outpost-renderer"
+          engine="$PWD/Godot_v4.7.2-stable_linux.x86_64"
+          "$engine" --headless --editor --path . --quit 2>&1 | tee import.log
+          "$engine" --headless --path . -s res://tests/renderer_probe.gd 2>&1 | tee probe.log
+          grep -q 'RENDERER PROBE RESULT: 0 failures' probe.log
+          "$engine" --headless --path . -s res://tests/renderer_mesh.gd 2>&1 | tee mesh.log
+          grep -q 'RENDERER MESH RESULT: 0 failures' mesh.log
+          "$engine" --headless --path . -s res://tests/voxel_shader_lighting.gd 2>&1 | tee lighting.log
+          grep -q 'VOXEL SHADER LIGHTING RESULT: 0 failures' lighting.log
+          "$engine" --headless --path . -s res://tests/voxel_section_publication.gd 2>&1 | tee publication.log
+          grep -q 'VOXEL SECTION PUBLICATION RESULT: 0 failures' publication.log
+          "$engine" --headless --path . -s res://tests/renderer_bench.gd 2>&1 | tee bench.log
+          grep -q 'RENDERER BENCH RESULT: 0 failures' bench.log
+          "$engine" --headless --path . -s res://tests/renderer_region.gd 2>&1 | tee region.log
+          grep -q 'RENDERER REGION RESULT: 0 failures' region.log
+          "$engine" --headless --path . -s res://tests/distant_terrain_lod.gd 2>&1 | tee lod.log
+          grep -q 'PASS distant terrain LOD geometry' lod.log
+          "$engine" --headless --path . -s res://tests/renderer_visibility.gd 2>&1 | tee visibility.log
+          grep -q 'RENDERER VISIBILITY RESULT: 0 failures' visibility.log
+          "$engine" --headless --path . -s res://tests/renderer_compression.gd 2>&1 | tee compression.log
+          grep -q 'RENDERER COMPRESSION RESULT: 0 failures' compression.log
+          "$engine" --headless --path . -s res://tests/renderer_adaptive.gd 2>&1 | tee adaptive.log
+          grep -q 'RENDERER ADAPTIVE RESULT: 0 failures' adaptive.log
+          "$engine" --headless --path . -s res://tests/renderer_cutaway.gd 2>&1 | tee cutaway.log
+          grep -q 'RENDERER CUTAWAY RESULT: 0 failures' cutaway.log
+          "$engine" --headless --path . -s res://tests/renderer_graph.gd 2>&1 | tee graph.log
+          grep -q 'RENDERER GRAPH RESULT: 0 failures' graph.log
+          "$engine" --headless --path . -s res://tests/renderer_screen.gd 2>&1 | tee screen.log
+          grep -q 'RENDERER SCREEN RESULT: 0 failures' screen.log
+          "$engine" --headless --path . -s res://tests/renderer_lod_async.gd 2>&1 | tee lod-async.log
+          grep -q 'LOD ASYNC RESULT: 0 failures' lod-async.log
+          "$engine" --headless --path . -s res://tests/renderer_surface_levels.gd 2>&1 | tee levels.log
+          grep -q 'RENDERER SURFACE LEVELS RESULT: 0 failures' levels.log
+          "$engine" --headless --path . -s res://tests/renderer_floor_policy.gd 2>&1 | tee floor-policy.log
+          grep -q 'RENDERER FLOOR POLICY RESULT: 0 failures' floor-policy.log
+          "$engine" --headless --path . -s res://tests/renderer_camera_chat.gd 2>&1 | tee camera-chat.log
+          grep -q 'RENDERER CAMERA CHAT RESULT: 0 failures' camera-chat.log
+          "$engine" --headless --path . -s res://tests/renderer_camera_lod.gd 2>&1 | tee camera-lod.log
+          grep -q 'RENDERER CAMERA LOD RESULT: 0 failures' camera-lod.log
+          export OUTPOST_NATIVE_FIXTURE="$RUNNER_TEMP/outpost-native-fixture.bin"
+          "$engine" --headless --path . -s res://tests/renderer_native_fixture.gd 2>&1 | tee native-fixture.log
+          grep -q 'NATIVE FIXTURE RESULT: 0 failures' native-fixture.log
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror tools/native_mesher_lab/greedy.cpp -o "$RUNNER_TEMP/outpost-native-greedy"
+          "$RUNNER_TEMP/outpost-native-greedy" "$OUTPOST_NATIVE_FIXTURE" | tee native-lab.log
+          grep -q 'NATIVE GREEDY RESULT: 0 failures' native-lab.log
+          export OUTPOST_REQUIRE_FALLBACK=1
+          "$engine" --headless --path . -s res://tests/renderer_native_adapter.gd 2>&1 | tee native-fallback.log
+          grep -q 'NATIVE ADAPTER RESULT: 0 failures' native-fallback.log
+          export OUTPOST_NATIVE_MESHER=1 OUTPOST_PACKED_MESH=1 OUTPOST_SECTION_VISIBILITY=1 OUTPOST_LOW_COST_TERRAIN=1 OUTPOST_VERTEX_COMPRESSION=1
+          timeout 180 "$engine" --headless --path . -s res://tests/voxel_physical_stream.gd 2>&1 | tee stream.log
+          grep -q 'VOXEL PHYSICAL STREAM RESULT: 0 failures' stream.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log probe.log mesh.log lighting.log publication.log bench.log region.log lod.log visibility.log compression.log adaptive.log cutaway.log graph.log screen.log lod-async.log levels.log floor-policy.log camera-chat.log camera-lod.log native-fixture.log native-fallback.log stream.log; then exit 1; fi
+
+  graphics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - method: gl_compatibility
+            driver: opengl3
+          - method: mobile
+            driver: vulkan
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and software graphics drivers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-vulkan-drivers
+          curl --fail --location --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.7.2-stable_linux.x86_64
+      - name: Compare compressed and original graphical terrain
+        env:
+          OUTPOST_EXPECT_RENDERER: ${{ matrix.method }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          engine="$PWD/Godot_v4.7.2-stable_linux.x86_64"
+          export XDG_DATA_HOME="$RUNNER_TEMP/outpost-graphics"
+          "$engine" --headless --editor --path . --quit 2>&1 | tee import.log
+          if [ "${{ matrix.driver }}" = vulkan ]; then
+            icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+            test -n "$icd"
+            export VK_ICD_FILENAMES="$icd"
+          fi
+          timeout 180 xvfb-run -a "$engine" --path . --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://tests/renderer_compression_graphics.gd 2>&1 | tee graphics.log
+          grep -q 'RENDERER COMPRESSION GRAPHICS RESULT: 0 failures' graphics.log
+          timeout 180 xvfb-run -a "$engine" --path . --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://tests/renderer_gpu_lab.gd 2>&1 | tee gpu-lab.log
+          grep -q 'GPU VISIBILITY LAB RESULT: 0 failures' gpu-lab.log
+          timeout 45 xvfb-run -a "$engine" --path . --rendering-method "${{ matrix.method }}" --rendering-driver "${{ matrix.driver }}" --audio-driver Dummy -s res://scripts/debug/renderer_startup_probe.gd 2>&1 | tee startup.log
+          grep -Fxq 'OUTPOST_RENDERER_PROBE_OK ${{ matrix.method }} ${{ matrix.driver }}' startup.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Shader compilation failed|Shader error' import.log graphics.log gpu-lab.log startup.log; then exit 1; fi

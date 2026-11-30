@@ -1,24 +1,38 @@
 extends RefCounted
 ## Visual-only ownership adapter. Never publishes physical state or map data.
 const LOD = preload("res://scripts/world/distant_terrain_lod.gd")
+const ADAPTIVE = preload("res://scripts/world/renderer_adaptive_distance.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 var world
 var lod: LOD
 var site_columns: Dictionary = {}
 var surface_sections: Dictionary = {}
+var camera_budget_enabled:=false
 var vegetation := false
 var skirts := false
+var adaptive: ADAPTIVE
+var profile_name := "legacy"
+var last_focus := Vector2i(99999,99999)
 
 func configure(owner,seed_value: int,profile: String) -> bool:
 	world=owner
+	profile_name=OS.get_environment("OUTPOST_GRAPHICS_PROFILE")
+	if profile_name.is_empty(): profile_name="legacy"
+	camera_budget_enabled=OS.get_environment("OUTPOST_CAMERA_LOD")=="1"
 	vegetation=OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
 	lod.name="DistantTerrainLOD"
-	if not lod.configure(seed_value,profile,vegetation,skirts):
+	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",OS.get_environment("OUTPOST_ASYNC_LOD")=="1"):
 		lod.free()
 		lod=null
 		return false
+	var initial:=3 if profile_name=="performance" else 4 if profile_name=="balanced" else 5
+	lod.set_visual_radius(initial)
+	if OS.get_environment("OUTPOST_ADAPTIVE_DISTANCE")=="1":
+		adaptive=ADAPTIVE.new()
+		var target:=int(OS.get_environment("OUTPOST_TARGET_FPS"))
+		adaptive.configure(target if target>0 else 30,initial)
 	world.add_child(lod)
 	world.stream.section_requested.connect(_on_section_requested)
 	if OS.get_environment("OUTPOST_LOD_HAZE")=="1": lod.set_haze(true)
@@ -97,22 +111,19 @@ func _ready_natural(focus: Vector3) -> Array[Vector2i]:
 	var center:=Vector2i(floori(focus.x)>>4,floori(focus.z)>>4)
 	for section: Vector3i in world.stream.visible_sections.values():
 		var cell:=Vector2i(section.x,section.z)
-		if maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=LOD.RADIUS and not blocked.has(cell): columns[cell]=true
+		if maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=LOD.RADIUS and not blocked.has(cell):
+			# Every generated vertical section carries the same natural levels.
+			# No second 256-column terrain sampling pass on the game thread.
+			var key:=STORE.section_key(section.x,section.y,section.z)
+			var snapshot: Dictionary=world.stream.streamer.world.voxels.generated.get(key,{})
+			var levels: PackedInt32Array=snapshot.get("surface_levels",PackedInt32Array())
+			if not levels.is_empty(): columns[cell]=levels
 	for cell: Vector2i in surface_sections.keys():
 		if not columns.has(cell): surface_sections.erase(cell)
-	# At most one new exact height-coverage query per tick. Curtains are
-	# optional and never depend on an approximate corner-only readiness test.
-	var built:=false
+	# Unknown metadata fails open: skip the optional curtain, never assume
+	# a physical neighbour is ready from a corner-height approximation.
 	for cell: Vector2i in columns:
-		if not surface_sections.has(cell):
-			if built: continue
-			built=true
-			var levels: Dictionary={}
-			for z in range(cell.y*16,cell.y*16+16):
-				for x in range(cell.x*16,cell.x*16+16):
-					var h:=int(world.source.column(x,z).height)
-					levels[(h-1)>>4]=true
-			surface_sections[cell]=levels.keys()
+		surface_sections[cell]=columns[cell]
 		var complete:=true
 		for sy: int in surface_sections[cell]:
 			if not world.stream.is_physics_ready(Vector3i(cell.x,sy,cell.y)):
@@ -124,14 +135,27 @@ func _ready_natural(focus: Vector3) -> Array[Vector2i]:
 func clear() -> void:
 	if lod!=null: lod.clear()
 	surface_sections.clear()
+	last_focus=Vector2i(99999,99999)
+	if adaptive!=null: adaptive.reset_window()
 
 func tick(focus: Vector3,active: bool) -> void:
 	if lod==null: return
 	if not active:
 		clear()
 		return
+	var cell:=Vector2i(floori(focus.x)>>4,floori(focus.z)>>4)
+	if adaptive!=null:
+		var jumped: bool=last_focus!=Vector2i(99999,99999) and (cell-last_focus).length_squared()>4
+		var eligible: bool=not jumped and world.stream.pending_meshes.is_empty() and lod.pending_count()==0 and DisplayServer.get_name()!="headless"
+		if adaptive.sample(Time.get_ticks_msec(),float(Engine.get_frames_per_second()),eligible): lod.set_visual_radius(adaptive.radius)
+	last_focus=cell
 	var hidden:=_hidden_trees() if vegetation else {}
 	var natural: Array[Vector2i]=[]
 	if skirts: natural=_ready_natural(focus)
 	# Physical generation/publication gets first refusal on CPU time.
-	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty(),hidden,natural)
+	var publisher: Node=world.stream.publisher
+	var recent_expensive: bool=Engine.get_physics_frames()-int(publisher.last_publish_frame)<=1 and int(publisher.last_publish_usec)>4000
+	var camera: Camera3D=null
+	if camera_budget_enabled and is_instance_valid(world.game) and world.game.gameplay_camera_budget:
+		camera=world.game.camera
+	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty() and not recent_expensive,hidden,natural,camera)

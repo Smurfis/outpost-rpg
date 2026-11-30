@@ -75,8 +75,8 @@ func _apply_light() -> void:
 	if continental_interior:
 		environment.background_mode=Environment.BG_COLOR
 		environment.background_color=Color("#242129")
-		environment.ambient_light_color=Color("#d9c8b0")
-		environment.ambient_light_energy=0.82
+		environment.ambient_light_color=Color("#aeb8ce")
+		environment.ambient_light_energy=0.58
 		sunlight.light_color=Color("#e4d6bd")
 		sunlight.light_energy=0.48
 		sunlight.rotation_degrees=Vector3(-58,-30,0)

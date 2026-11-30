@@ -60,6 +60,16 @@ var swap_context_and_orbit: bool = false
 var hero
 var hud
 var camera: Camera3D
+const QUALITY_BUDGET=preload("res://scripts/world/renderer_quality_budget.gd")
+const CAMERA_BUDGET=preload("res://scripts/world/renderer_camera_budget.gd")
+var camera_rotation_locked:=OS.get_environment("OUTPOST_GAMEPLAY_CAMERA")=="1"
+var camera_zoom_locked:=OS.get_environment("OUTPOST_GAMEPLAY_CAMERA")=="1"
+var gameplay_camera_budget: bool:
+	get: return camera_rotation_locked and camera_zoom_locked
+	set(value):
+		set_camera_rotation_lock(value)
+		set_camera_zoom_lock(value)
+var compact_sun_shadows:=OS.get_environment("OUTPOST_COMPACT_SHADOWS")=="1"
 var camera_angle: float = atan2(17.0, 20.0)
 var camera_angle_target: float = atan2(17.0, 20.0)
 var camera_occlusion_rise: float = 0.0
@@ -135,6 +145,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	QUALITY_BUDGET.configure(get_viewport())
 	_register_keys()
 	inventory.merge({"shrimp": 0, "cooked_shrimp": 0, "shrimp_net": 0})
 	equipment["tool_fishing"] = ""
@@ -152,6 +163,7 @@ func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19.0
 	camera.far = 120.0
+	CAMERA_BUDGET.apply(camera,gameplay_camera_budget)
 	camera.current = true
 	add_child(camera)
 	hud = HUD.new()
@@ -328,11 +340,27 @@ func _process(delta: float) -> void:
 	hud.update_context(resource != null, enemy != null, closest_station() != "")
 
 
+func set_camera_rotation_lock(locked: bool) -> void:
+	camera_rotation_locked=locked
+	if locked:
+		camera_angle=CAMERA_BUDGET.GAMEPLAY_YAW
+		camera_angle_target=camera_angle
+
+func set_camera_zoom_lock(locked: bool) -> void:
+	camera_zoom_locked=locked
+	if is_instance_valid(camera): CAMERA_BUDGET.apply(camera,locked)
+
+func adjust_camera_zoom(amount: float) -> void:
+	if camera_zoom_locked or not is_instance_valid(camera): return
+	camera.size=clampf(camera.size+amount,10.0,32.0)
+
 func rotate_camera(direction: int) -> void:
+	if camera_rotation_locked: return
 	# Keyboard-accessible 45 degree increments remain available on desktop.
 	camera_angle_target += float(clampi(direction, -1, 1)) * PI / 4.0
 
 func drag_camera(screen_pixels: float) -> void:
+	if camera_rotation_locked: return
 	# Continuous world-space orbit from Android one-finger drag or desktop
 	# right mouse drag. It never changes movement/chunk ownership directly.
 	# Cap pathological Android event deltas: one dropped touch frame must not
@@ -343,7 +371,12 @@ func _camera(delta: float) -> void:
 	if hero == null or camera == null:
 		return
 	var t: float = maxf(delta, 0.0)
-	camera_angle = lerp_angle(camera_angle, camera_angle_target, 1.0 - exp(-6.5 * t))
+	if camera_rotation_locked:
+		camera_angle=CAMERA_BUDGET.GAMEPLAY_YAW
+		camera_angle_target=camera_angle
+	else:
+		camera_angle = lerp_angle(camera_angle, camera_angle_target, 1.0 - exp(-6.5 * t))
+	if camera_zoom_locked: CAMERA_BUDGET.apply(camera,true)
 	var desired_focus: Vector3 = hero.global_position + Vector3(0, 0.95, 0)
 	if camera_focus_smooth == Vector3.ZERO or camera_focus_smooth.distance_to(desired_focus) > 36.0:
 		camera_focus_smooth = desired_focus # Dungeon teleport / initial spawn
@@ -441,6 +474,7 @@ func _lighting() -> void:
 	if voxel_art_enabled:
 		sun.light_color = Color("ffe0a9")
 		sun.light_energy = 1.45
+	CAMERA_BUDGET.apply_sun(sun,compact_sun_shadows)
 	sun.shadow_enabled = not OS.has_feature("mobile") # Android retains the lower-cost shadow mode.
 	add_child(sun)
 	day_night = NIGHTFALL.new()

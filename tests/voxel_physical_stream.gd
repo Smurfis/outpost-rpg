@@ -34,6 +34,20 @@ func _run() -> void:
 		quit(1)
 		return
 	check(stream.set_actor_sections([section]),"Published section could not be retained")
+	if OS.get_environment("OUTPOST_REQUIRE_NATIVE")=="1": check(stream.native_jobs>0 and stream.native_packed_jobs==stream.native_jobs and stream.gdscript_jobs==0,"Native direct worker path not used")
+	if OS.get_environment("OUTPOST_REQUIRE_FALLBACK")=="1" or OS.get_environment("OUTPOST_REQUIRE_GDSCRIPT")=="1": check(stream.native_jobs==0 and stream.gdscript_jobs>0,"GDScript fallback worker path not used")
+	check(stream.max_occupancy_usec>0 and stream.max_greedy_usec>0,"Worker stage timings missing")
+	if OS.get_environment("OUTPOST_PACKED_MESH")=="1": check(stream.max_array_usec>0,"Packed stage timing missing")
+	if OS.get_environment("OUTPOST_SECTION_VISIBILITY")=="1":
+		var resident: Node3D=stream.publisher.residents[key]
+		check(resident.has_meta("physical_visibility"),"Live worker visibility metadata missing")
+	if OS.get_environment("OUTPOST_VERTEX_COMPRESSION")=="1":
+		var resident: Node3D=stream.publisher.residents[key]
+		var visual:=resident.get_node("PhysicalVisual") as MeshInstance3D
+		check((visual.mesh.surface_get_format(0)&Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)!=0,"Live worker compressed visual missing")
+		check(bool(stream.publisher.material.get_shader_parameter("section_grid_snap")),"Grid snap flag missing")
+	if OS.get_environment("OUTPOST_LOW_COST_TERRAIN")=="1":
+		check(is_zero_approx(float(stream.publisher.material.get_shader_parameter("grain_strength"))),"Low-cost material flag ignored")
 	check(not stream.hide_section(section),"Actor's active section was unloaded")
 	await physics_frame
 	await physics_frame
@@ -116,6 +130,7 @@ func _run() -> void:
 	check(stream.save_edits(),"Committed seam did not save")
 	var saved := FileAccess.get_file_as_string(save_path)
 	check(stream.hide_section(section),"Released section did not unload")
+	print("NATIVE STREAM WORKER native=%d gdscript=%d occupancy_ms=%.3f greedy_ms=%.3f arrays_ms=%.3f" % [stream.native_jobs,stream.gdscript_jobs,stream.max_occupancy_usec/1000.0,stream.max_greedy_usec/1000.0,stream.max_array_usec/1000.0])
 	print("VOXEL PHYSICAL STREAM max worker mesh ms: %.2f | main-thread publication ms: %.2f" % [stream.max_mesh_usec/1000.0,stream.max_publication_usec/1000.0])
 	stream.queue_free()
 	await process_frame

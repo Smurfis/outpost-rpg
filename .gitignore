@@ -24,3 +24,12 @@ export_presets.cfg
 
 # Local isolated desktop playtest profiles (never commit save data).
 /.playtest-saves/
+
+.playtest-saves-slots/
+
+# Optional native builds and generated descriptor (never commit binaries).
+/addons/outpost_native_mesher/
+/tools/native_mesher_extension/godot-cpp/
+/tools/native_mesher_extension/.sconsign.dblite
+/tools/native_mesher_extension/src/*.os
+/tools/native_mesher_extension/src/*.obj

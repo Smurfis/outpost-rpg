@@ -26,12 +26,17 @@ func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
 		voxels.set_generated_uniform_xyz(sx, sy, sz, int(snapshot["uniform"]))
 	else:
 		voxels.set_generated_dense_xyz(sx, sy, sz, snapshot["data"])
+	# Immutable visual-only metadata; lifetime follows the generated section.
+	if snapshot.has("surface_levels") and voxels.generated.has(key):
+		voxels.generated[key]["surface_levels"]=snapshot.surface_levels
 
 static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var snapshot := _natural_snapshot(source,sx,sy,sz)
 	if source.underground_site != null and DATA.UNDERGROUND.intersects(sx,sy,sz):
 		if source.underground_site.build(source.geography.world_seed,func(x: int,z: int)->int: return int(source.column(x,z).height)):
+			var levels: PackedInt32Array=snapshot.surface_levels
 			snapshot=source.underground_site.apply(snapshot,sx,sy,sz)
+			snapshot["surface_levels"]=levels
 			var floors: PackedInt32Array=source.underground_site.presentation_floors(sx,sz)
 			if not floors.is_empty(): snapshot["city_floors"]=floors
 			return snapshot
@@ -41,18 +46,22 @@ static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictio
 	var bottom := sy * STORE.SIZE
 	var top := bottom + STORE.SIZE
 	var columns: Array = []
+	var levels: Dictionary={}
 	var minimum := 9223372036854775807
 	var maximum := -9223372036854775807
 	for z in STORE.SIZE:
 		for x in STORE.SIZE:
 			var sample: Dictionary = source.column(sx * STORE.SIZE + x, sz * STORE.SIZE + z)
 			columns.append(sample)
+			levels[(int(sample.height)-1)>>4]=true
 			minimum = mini(minimum, int(sample["height"]))
 			maximum = maxi(maximum, int(sample["height"]))
+	var surface_levels:=PackedInt32Array(levels.keys())
+	surface_levels.sort()
 	if bottom >= maximum:
-		return {"uniform": STORE.AIR}
+		return {"uniform": STORE.AIR,"surface_levels":surface_levels}
 	if top <= minimum - (3 if source.has_v2_relief() else 2):
-		return {"uniform": 3} # Deep rock.
+		return {"uniform": 3,"surface_levels":surface_levels} # Deep rock.
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
 	for z in STORE.SIZE:
@@ -68,7 +77,7 @@ static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictio
 				var global_y := bottom + y
 				if global_y < height:
 					cells[(y * STORE.SIZE + z) * STORE.SIZE + x] = surface_id if global_y == height - 1 else 2 if global_y >= height - 3 else 3
-	return {"data": cells}
+	return {"data": cells,"surface_levels":surface_levels}
 
 static func _surface_material(biome: String) -> int:
 	if biome in ["desert", "coast"]:

@@ -4,6 +4,11 @@ const GM=preload("res://scripts/debug/gm_commands.gd")
 const DATA=preload("res://scripts/world/expansion_terrain_data.gd")
 var failures:=0
 
+func capture(label: String) -> void:
+	if DisplayServer.get_name()=="headless" or OS.get_environment("OUTPOST_CAPTURE_WALK")!="1": return
+	await RenderingServer.frame_post_draw
+	check(root.get_texture().get_image().save_jpg("user://walk-"+label+".jpg",0.85)==OK,"Could not capture "+label)
+
 func check(ok: bool,message: String) -> void:
 	if not ok:
 		failures+=1
@@ -50,17 +55,37 @@ func _run() -> void:
 	hero.gm_speed_multiplier=1.7
 	var walked:=1
 	var lowest:=hero.global_position.y
+	var frame_times:=PackedFloat64Array()
+	var previous:=Time.get_ticks_usec()
+	await capture("gateway")
+	var waypoints:=PackedVector3Array()
+	for i in range(1,route.size()):
+		waypoints.append(Vector3(route[i])+Vector3(0.5,0,0.5))
+	hero.move_along_station_path(waypoints)
 	for i in range(1,route.size()):
 		var target:=Vector3(route[i])+Vector3(0.5,0,0.5)
-		hero.move_along_station_path(PackedVector3Array([target]))
-		var reached:=await _wait(func(): return Vector2(hero.global_position.x-target.x,hero.global_position.z-target.z).length()<0.37 and absf(hero.global_position.y-target.y)<0.65,5.0)
+		var deadline:=Time.get_ticks_msec()+10000
+		while hero.station_waypoints.size()>route.size()-1-i and Time.get_ticks_msec()<deadline:
+			await physics_frame
+			var now:=Time.get_ticks_usec()
+			frame_times.append((now-previous)/1000.0)
+			previous=now
+		var reached: bool=hero.station_waypoints.size()<=route.size()-1-i and hero.global_position.distance_to(target)<1.6
 		if not reached:
 			check(false,"Walkthrough stalled at cell %d: actual %s target %s" % [i,str(hero.global_position),str(target)])
 			break
 		walked+=1
+		if world.is_underground(hero.global_position):
+			var support:=Vector3(route[i])
+			check(not world.cutaway_hides_hit(support+Vector3(0.5,0,0.5),Vector3.UP),"Route floor clipped at "+str(i))
+		if i==int(site.plan.portal_count)+8 or i==int(site.plan.descent_count)/2 or i==route.size()-2:
+			await capture("cell-"+str(i))
 		lowest=minf(lowest,hero.global_position.y)
 		if i%80==0: print("UNDERGROUND WALK CHECKPOINT: ",i," / ",route.size()," at ",hero.global_position)
 	check(walked==route.size(),"Full entrance-to-keep traversal incomplete")
+	if not frame_times.is_empty():
+		frame_times.sort()
+		print("WALK PHYSICS INTERVAL p95 ms=",frame_times[ceili(frame_times.size()*0.95)-1]," max ms=",frame_times[-1]," aperture rebuilds=",world.aperture.rebuilds," peak rebuild ms=",world.aperture.peak_usec/1000.0)
 	var keep:=Vector3(site.plan.keep)+Vector3(0.5,0,0.5)
 	check(lowest<5.0,"Player did not descend into city")
 	check(world.update_cutaway(hero.global_position),"Underground cutaway not enabled")
@@ -78,8 +103,11 @@ func _run() -> void:
 		check(is_finite(local_floor),"City floor metadata unavailable at yaw "+str(angle))
 		sample.y=local_floor
 		check(not world.cutaway_hides_hit(sample),"Elevated walkable floor hidden")
-		check(not world.cutaway_hides_hit(sample+Vector3.UP*1.0),"City lower wall hidden")
-		check(world.cutaway_hides_hit(sample+Vector3.UP*4.0),"City roof not clipped")
+		check(world.cutaway_hides_hit(origin+Vector3.UP*4.0),"Overhead rock not opened")
+		check(not world.cutaway_hides_hit(origin-direction*12.0+Vector3.UP*4.0),"Rear geology clipped")
+		game.camera_angle_target=angle
+		await process_frame
+		await capture("keep-yaw-"+str(roundi(rad_to_deg(angle))))
 	game.camera_angle=previous_yaw
 	world.update_cutaway(hero.global_position)
 	game.map_service.observe_player()

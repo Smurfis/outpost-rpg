@@ -1,0 +1,50 @@
+extends SceneTree
+const A=preload("res://scripts/world/renderer_adaptive_distance.gd")
+const LOD=preload("res://scripts/world/distant_terrain_lod.gd")
+var failures:=0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(ok: bool,msg: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(msg)
+func _run() -> void:
+	var a:=A.new()
+	a.configure(30)
+	for i in 9: a.sample(i*1000,20,true)
+	check(a.radius==4 and a.changes==1,"Sustained pressure should reduce one tier")
+	for i in range(9,17): a.sample(i*1000,20,true)
+	check(a.radius==3 and a.changes==2,"Second tier after cooldown")
+	for i in range(17,25): a.sample(i*1000,30,true)
+	check(a.radius==4,"Recovery at target cap")
+	for i in range(25,33): a.sample(i*1000,30,true)
+	check(a.radius==5,"Full recovery")
+	a.sample(33000,2,false)
+	for i in range(34,40): a.sample(i*1000,3,true)
+	check(a.radius==5,"Warm-up or loading pressure changed tier")
+	var center:=Vector2i(-9,32)
+	check(LOD.plan(center,{},3).size()==40 and LOD.plan(center,{},4).size()==72 and LOD.plan(center,{},5).size()==112,"Visual radius budgets")
+	var lod:=LOD.new()
+	root.add_child(lod)
+	check(lod.configure(64012),"LOD configure")
+	var pos:=Vector3(-135.5,10,512.5)
+	var excluded: Array[Vector2i]=[]
+	for i in 112: lod.tick(pos,excluded)
+	check(lod.visible_cells().size()==112,"Baseline ring")
+	lod.set_visual_radius(3)
+	lod.tick(pos,excluded,true,false)
+	check(lod.visible_cells().size()==40 and lod.wanted_count()==40,"Shrink must retire outer proxies even when build paused")
+	lod.set_visual_radius(5)
+	lod.tick(pos,excluded,true,false)
+	check(lod.visible_cells().size()==40 and lod.pending_count()>0,"Expansion should respect build pause")
+	for i in 112: lod.tick(pos,excluded)
+	check(lod.visible_cells().size()==112,"Expansion settled")
+	var owned:=Vector2i(-9,30)
+	excluded.append(owned)
+	lod.set_visual_radius(3)
+	lod.tick(pos,excluded,true,false)
+	check(not lod.visible_cells().has(owned),"Physical exclusion lost on quality change")
+	lod.queue_free()
+	await process_frame
+	print("RENDERER ADAPTIVE RESULT: %d failures" % failures)
+	quit(1 if failures else 0)

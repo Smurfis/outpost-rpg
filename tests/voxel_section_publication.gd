@@ -43,10 +43,13 @@ func _run() -> void:
 	check(not hit.is_empty() and absf(hit.position.y-1.0)<0.01,"Published floor collider does not match visible floor")
 	var previous: Node3D = publisher.residents[key]
 	publisher.set_revision(key,2)
+	check(not publisher.publish_batch([{"data":data,"revision":2},{"data":data,"revision":2}]) and publisher.residents[key]==previous,"Duplicate batch changed residents")
+	check(publisher.rejected_groups==1 and publisher.publish_groups==1,"Publication counters")
 	check(not publisher.publish(data,1) and publisher.residents[key] == previous,"Stale mesh replaced the active revision")
 	store.set_edit(Vector3i(2,0,2),STORE.AIR)
 	var updated := MESHER.new().build_data(store,Vector3i.ZERO)
 	check(publisher.publish(updated,2),"Updated section failed publication")
+	check(publisher.published_sections==2 and publisher.rejected_groups==2,"Group counts after update")
 	await physics_frame
 	await physics_frame
 	hit = root.world_3d.direct_space_state.intersect_ray(query)

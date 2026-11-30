@@ -2,6 +2,9 @@ extends Node3D
 ## Main-thread publication boundary for section visuals and physical collision.
 ## Callers retain the old revision until the full replacement is prepared.
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const SCREEN_CULL = preload("res://scripts/world/renderer_screen_occlusion.gd")
+const CUTAWAY_CULL = preload("res://scripts/world/renderer_cutaway_cull.gd")
+const COMPRESSION = preload("res://scripts/world/voxel_visual_compression.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 var mesher := MESHER.new()
 var revisions: Dictionary = {}
@@ -11,20 +14,123 @@ var material: Material
 var architecture := ""
 var city_view_active:=false
 var city_material: Material
+var compress_visuals := false
+var cutaway_culling := false
+var screen_occlusion := false
+var screen_hidden := 0
+var screen_pairs := 0
+var screen_usec := 0
+var screen_peak_usec := 0
+var _screen_hidden_nodes: Array[MeshInstance3D]=[]
+var _cutaway_active := false
+var _cutaway_plane := INF
+var last_publish_frame := -100
+var last_publish_usec := 0
+var peak_publish_usec := 0
+var publish_groups := 0
+var published_sections := 0
+var rejected_groups := 0
+
+func _ready() -> void:
+	# Game._camera runs at default priority. Evaluate after its final orbit.
+	process_priority=1000
+	set_process(screen_occlusion and city_view_active)
+
+func _restore_screen_occlusion() -> void:
+	for visual in _screen_hidden_nodes:
+		if is_instance_valid(visual): visual.visible=city_view_active
+	_screen_hidden_nodes.clear()
+	screen_hidden=0
+
+func _process(_delta: float) -> void:
+	update_screen_occlusion(get_viewport().get_camera_3d())
+
+func _eligible_city_mesh(node: Node3D,camera: Camera3D) -> MeshInstance3D:
+	if not node.is_visible_in_tree(): return null
+	var visual:=node.get_node_or_null("CityVisual") as MeshInstance3D
+	if visual==null or visual.mesh==null or visual.material_override!=city_material or visual.material_overlay!=null or not is_zero_approx(visual.transparency): return null
+	if visual.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or (visual.layers&camera.cull_mask)==0: return null
+	if visual.visibility_range_begin!=0 or visual.visibility_range_end!=0 or not visual.global_transform.basis.is_equal_approx(Basis.IDENTITY): return null
+	return visual
+
+## Only capped city visuals participate: they use an opaque non-discarding
+## shader and already do not cast shadows. Physical meshes are untouched.
+## Restore first; recompute synchronously after the camera moves.
+func update_screen_occlusion(camera: Camera3D) -> void:
+	_restore_screen_occlusion()
+	screen_pairs=0
+	screen_usec=0
+	if not screen_occlusion or not city_view_active or not is_instance_valid(camera) or camera.projection!=Camera3D.PROJECTION_ORTHOGONAL: return
+	if residents.size()>SCREEN_CULL.MAX_SECTIONS or not city_material is ShaderMaterial: return
+	if city_material.shader!=preload("res://scripts/world/voxel_block_gradient.gdshader") or bool(city_material.get_shader_parameter("underground_cutaway")): return
+	var started:=Time.get_ticks_usec()
+	var targets: Array=[]
+	var faces: Array=[]
+	for node: Node3D in residents.values():
+		var visual:=_eligible_city_mesh(node,camera)
+		if visual==null: continue
+		var bounds: AABB=visual.global_transform*visual.mesh.get_aabb()
+		var target:=SCREEN_CULL.target_projection(camera,bounds)
+		if not target.is_empty(): targets.append({"visual":visual,"projection":target})
+		for local_face: Dictionary in node.get_meta("screen_faces",[]):
+			var projected:=SCREEN_CULL.face_projection(camera,local_face,visual.global_transform)
+			if not projected.is_empty(): faces.append({"visual":visual,"projection":projected})
+	# Near-to-far proof ensures a hidden occluder itself has an even nearer
+	# covering face. No cycles can hide mutually dependent sections.
+	for target: Dictionary in targets:
+		for face: Dictionary in faces:
+			if screen_pairs>=SCREEN_CULL.MAX_PAIRS: break
+			if target.visual==face.visual: continue
+			screen_pairs+=1
+			if SCREEN_CULL.covers(target.projection,face.projection):
+				var visual: MeshInstance3D=target.visual
+				visual.visible=false
+				_screen_hidden_nodes.append(visual)
+				break
+		if screen_pairs>=SCREEN_CULL.MAX_PAIRS: break
+	screen_hidden=_screen_hidden_nodes.size()
+	screen_usec=Time.get_ticks_usec()-started
+	screen_peak_usec=maxi(screen_peak_usec,screen_usec)
 
 func set_city_view(enabled: bool) -> void:
 	if city_view_active==enabled: return
+	_restore_screen_occlusion()
 	city_view_active=enabled
+	set_process(screen_occlusion and enabled)
 	for node: Node3D in residents.values(): _apply_view(node)
 
 func _apply_view(node: Node3D) -> void:
-	if not node.has_meta("has_city_view"): return
+	var has_city:=node.has_meta("has_city_view")
 	var ordinary:=node.get_node_or_null("PhysicalVisual") as MeshInstance3D
 	var sliced:=node.get_node_or_null("CityVisual") as MeshInstance3D
-	if ordinary!=null: ordinary.visible=not city_view_active
+	if ordinary!=null:
+		var hidden:=false
+		if cutaway_culling and _cutaway_active and ordinary.is_inside_tree() and ordinary.mesh!=null and ordinary.material_override==material and material is ShaderMaterial:
+			if material.shader==preload("res://scripts/world/voxel_block_gradient.gdshader") and bool(material.get_shader_parameter("underground_cutaway")):
+				hidden=CUTAWAY_CULL.fully_above(ordinary.mesh.get_aabb(),ordinary.global_transform,_cutaway_plane)
+		ordinary.set_meta("cutaway_culled",hidden)
+		ordinary.visible=not (has_city and city_view_active) and not hidden
 	if sliced!=null: sliced.visible=city_view_active
 
+## Called after shader uniforms are updated. No physics, navigation, retention
+## or actor changes. Capped city visuals are intentionally never culled.
+func sync_cutaway_culling(active: bool,plane: float) -> void:
+	if not cutaway_culling: return
+	var enabled:=active and is_finite(plane)
+	if _cutaway_active==enabled and (not enabled or _cutaway_plane==plane): return
+	_cutaway_active=enabled
+	_cutaway_plane=plane if enabled else INF
+	for node: Node3D in residents.values(): _apply_view(node)
+
+func cutaway_culled_count() -> int:
+	var count:=0
+	for node: Node3D in residents.values():
+		var ordinary:=node.get_node_or_null("PhysicalVisual") as MeshInstance3D
+		if ordinary!=null and bool(ordinary.get_meta("cutaway_culled",false)) and not (city_view_active and node.has_meta("has_city_view")): count+=1
+	return count
+
 func set_revision(key: String, revision: int) -> void:
+	if screen_hidden>0: _restore_screen_occlusion()
 	revisions[key] = revision
 
 func set_retained(keys: Array[String]) -> void:
@@ -39,7 +145,36 @@ func publish(data: Dictionary, revision: int, origin: Vector3i = Vector3i.ZERO) 
 ## Validate and allocate every replacement before changing any resident.
 ## An invalid or stale member leaves the entire previous group untouched.
 func publish_batch(entries: Array, origin: Vector3i = Vector3i.ZERO) -> bool:
+	var started:=Time.get_ticks_usec()
+	if not _preflight(entries):
+		rejected_groups+=1
+		return false
+	var ok:=_publish_validated(entries,origin)
+	last_publish_frame=Engine.get_physics_frames()
+	last_publish_usec=Time.get_ticks_usec()-started
+	peak_publish_usec=maxi(peak_publish_usec,last_publish_usec)
+	if ok:
+		publish_groups+=1
+		published_sections+=entries.size()
+	else: rejected_groups+=1
+	return ok
+
+# Reject a stale/duplicate member before allocating ANY mesh or collider.
+func _preflight(entries: Array) -> bool:
 	if entries.is_empty(): return false
+	var seen: Dictionary={}
+	for entry: Dictionary in entries:
+		if not entry.has("data") or not entry.has("revision"): return false
+		var data: Dictionary=entry.data
+		if not data.has("section") or not data.has("quads"): return false
+		var coords: Array=data.section
+		if coords.size()!=3: return false
+		var key:=STORE.section_key(int(coords[0]),int(coords[1]),int(coords[2]))
+		if seen.has(key) or int(revisions.get(key,-1))!=int(entry.revision): return false
+		seen[key]=true
+	return true
+
+func _publish_validated(entries: Array,origin: Vector3i) -> bool:
 	var prepared: Dictionary = {}
 	for entry in entries:
 		var data: Dictionary = entry.data
@@ -54,12 +189,14 @@ func publish_batch(entries: Array, origin: Vector3i = Vector3i.ZERO) -> bool:
 		if int(revisions.get(key,-1)) != int(prepared[key].revision):
 			for old in prepared.values(): old.node.free()
 			return false
+	if screen_hidden>0: _restore_screen_occlusion()
 	# No awaits or physics steps occur between these swaps.
 	for key: String in prepared:
 		var replacement: Node3D = prepared[key].node
 		var old: Node3D = residents.get(key)
 		add_child(replacement)
 		residents[key] = replacement
+		if cutaway_culling: _apply_view(replacement)
 		if is_instance_valid(old):
 			remove_child(old)
 			old.queue_free()
@@ -71,16 +208,28 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if section.size() != 3: return {}
 	var key := STORE.section_key(int(section[0]),int(section[1]),int(section[2]))
 	if int(revisions.get(key,-1)) != revision: return {}
-	var mesh: ArrayMesh = mesher.publish_mesh(data,architecture)
-	if not data.quads.is_empty() and mesh == null: return {}
-	var shape: ConcavePolygonShape3D = mesher.publish_collision(mesh) if mesh != null else null
+	var mesh: ArrayMesh
+	var shape: ConcavePolygonShape3D
+	if compress_visuals and not data.quads.is_empty():
+		var arrays:=mesher.section_arrays(data,architecture)
+		if not arrays.is_empty():
+			shape=COMPRESSION.exact_collision(arrays)
+			if shape!=null: mesh=COMPRESSION.compress_arrays(arrays)
+	# Fail open to the original exact geometry if compression is unsupported.
+	if mesh==null:
+		mesh=mesher.publish_mesh(data,architecture)
+		shape=mesher.publish_collision(mesh) if mesh!=null else null
+	if not data.quads.is_empty() and mesh==null: return {}
 	if mesh != null and shape == null: return {}
 	var replacement := Node3D.new()
 	replacement.name = "Section_%s" % key.replace(":","_")
+	if data.has("visibility"): replacement.set_meta("physical_visibility",data.visibility)
+	if data.has("city_view") and data.city_view.has("visibility"): replacement.set_meta("city_visibility",data.city_view.visibility)
 	replacement.position = Vector3(int(section[0])*STORE.SIZE-origin.x,int(section[1])*STORE.SIZE-origin.y,int(section[2])*STORE.SIZE-origin.z)
 	if mesh != null:
 		var visual := MeshInstance3D.new()
 		visual.name="PhysicalVisual"
+		# Shape came from unquantized CPU vertices (or the original fallback).
 		visual.mesh = mesh
 		visual.material_override = material
 		replacement.add_child(visual)
@@ -94,7 +243,12 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 		replacement.add_child(body)
 	if data.has("city_view"):
 		replacement.set_meta("has_city_view",true)
-		var sliced_mesh: ArrayMesh=mesher.publish_mesh(data.city_view,architecture)
+		if screen_occlusion: replacement.set_meta("screen_faces",SCREEN_CULL.faces_for(data.city_view.quads))
+		var sliced_mesh: ArrayMesh
+		if compress_visuals and not data.city_view.quads.is_empty():
+			var arrays:=mesher.section_arrays(data.city_view,architecture)
+			if not arrays.is_empty(): sliced_mesh=COMPRESSION.compress_arrays(arrays)
+		if sliced_mesh==null: sliced_mesh=mesher.publish_mesh(data.city_view,architecture)
 		if sliced_mesh!=null:
 			if city_material==null:
 				# No global-Y fragment clip on the capped city mesh.
@@ -114,7 +268,23 @@ func unload(key: String) -> bool:
 	if retained.has(key): return false
 	var old: Node3D = residents.get(key)
 	if not is_instance_valid(old): return false
+	if screen_hidden>0: _restore_screen_occlusion()
 	residents.erase(key)
 	remove_child(old)
 	old.queue_free()
 	return true
+
+## Bounded on-demand accounting of both retained physical/capped visuals.
+func compression_stats() -> Dictionary:
+	var compressed:=0
+	var surfaces:=0
+	var bytes:=0
+	for node: Node3D in residents.values():
+		for child_name: String in ["PhysicalVisual","CityVisual"]:
+			var visual:=node.get_node_or_null(child_name) as MeshInstance3D
+			if visual==null or not visual.mesh is ArrayMesh: continue
+			var mesh:=visual.mesh as ArrayMesh
+			surfaces+=1
+			if COMPRESSION.is_compressed(mesh): compressed+=1
+			bytes+=COMPRESSION.payload_bytes(mesh)
+	return {"compressed":compressed,"surfaces":surfaces,"payload_bytes":bytes}

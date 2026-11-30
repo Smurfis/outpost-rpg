@@ -1,5 +1,11 @@
 # World development TODO
 
+## Underground presentation priority — 30 November 2026
+
+The current physical-city cutaway is visually incomplete. In `voxel_section_mesher.gd:_copy_slab`, city presentation masks every voxel at or above `city_floors[x,z]+2`, which permanently removes tall building, wall and ceiling faces from the published presentation mesh. The ordinary terrain material in `voxel_block_gradient.gdshader` additionally discards all fragments above the player's global `cutaway_y`. The shader's lower foreground strip and `renderer_floor_policy.gd` picker mirror cannot restore faces already omitted by the mesh builder. `voxel_section_publication.gd` switches those meshes globally, and `outpost_continental_world.gd:cutaway_hides_hit` must stay consistent with whichever mesh owns a visible face. Existing OpenGL in-game capture `.renderer-live-gl_compatibility/Godot/app_userdata/Outpost City Lab/renderer-city-benchmark/encounter-1-baseline.png` was inspected and shows the flattened city. It is a prior checkpoint capture, not a new entrance-to-city comparison.
+
+The latest user priority is local directional, room- and stratum-aware cave presentation with enclosing geology, restored tall rear walls, foreground sightline openings, supported floors, stairs and physical picking parity. Implement and visually compare it at the real entrance, stairs and city before marking complete. This requires occupancy-derived exposed-face reconstruction and presentation ownership that distinguishes the occupied volume and multiple vertical levels, plus cache invalidation when the room, stratum or camera direction changes. Evaluate lighting and unexplored-space darkness using the actual game. Preserve collision and navigation and run OpenGL/Vulkan regression captures. The physical-city design brief is `docs/GAMEPLAY_CAMERA_AND_CITY_CORRECTION.md`; coordinate the shorter natural descent with its owner before changing generated layouts or save identities. Remote `feature/physical-underground-city` was at `ae5d2d7` when checked and contains no newer pushed work to integrate. No replacement cutaway or continuous traversal has yet been implemented or verified.
+
 Read this register and [ROADMAP.md](ROADMAP.md) at the beginning of each development session and update them before ending. Technical baseline and measurements: [WORLD_ENGINE_CONSOLIDATION.md](WORLD_ENGINE_CONSOLIDATION.md).
 
 ## 29 November 2026 — cracked voxel destruction and collectible rubble
@@ -186,3 +192,113 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Replaced global height clipping for the city proper with per-column capped presentation meshes built on the existing mesh worker from the immutable WFC floor heights and current effective voxel occupancy. Separate visual-only meshes expose internal rock faces, preserve elevated floors, and keep two blocks above the local floor for walls. Original physical mesh/collider and spiral traversal remain authoritative; the spiral retains its separate camera slice. Crater transactions rebuild both versions. Underground lighting uses a warm readable ambient level and dark rock background independent of outdoor night. This is a capped city presentation, not finished camera art.
 - Goal-directed NPC search has a 3.5ms cooperative time budget and one search per physics frame, with no unchecked route returned on expiry. Prepared main-world city plan on a worker shared by GM shortcuts and encounter population; no synchronous full layout build in `.goblins`. The generation worker still has its own deterministic source. [Combined CI at 424e603](https://github.com/Smurfis/outpost-rpg/actions/runs/46291293346) passed full 550-cell traversal, camera/map assertions, all LOD settings, GM, Goblins and six-block Cyclops recovery. Intermediate run 46291557866 later had an intermittent stair traversal stall; retain as an open stability concern.
 - Model-import logs for 559deab showed 12–49 separate mesh instances per Goblin (grunt 34, Shaman 45, Wolf Rider 49). New cached rigid-part skin batch mirrors original animated part transforms into a single render mesh grouped by material. Default on for new live faction actors; `OUTPOST_GOBLIN_BATCH=0` restores original rendering on relaunch. Original animation, physics and attacks retained. Added per-model pose and mesh-count fixture and actual capped geometry fixture. `.perf` now reports live actors, batched actors and batch surfaces. New batch CI and graphical appearance remain unverified until results complete. HUD status/tooltips are throttled to 12 Hz; gameplay clocks and controls remain full-rate, and unchanged wallet inventory no longer reloads icons. Latest combined and desktop re-test required. No Alpha/main/stable changes.
+
+## WFC dual-renderer foundation — 29 November 2026
+
+- Added opt-in OpenGL, Vulkan Mobile and Vulkan Forward+ desktop launcher modes, isolated save slots, actual renderer diagnostics and focused regression fixtures. Existing OpenGL and Android defaults retained. See [WFC renderer handoff](WFC_DUAL_RENDERER.md).
+- [ ] Execute launcher and Godot regression tests; benchmark repeated city traversal on actual hardware, audit shaders and verify cutaway, water, map and combat presentation. Player-facing settings, automatic fallback policy and Android Vulkan verification remain open. No performance improvement claimed.
+
+## Minecraft/Sodium-inspired renderer increment — 29 November 2026
+
+- Previous launcher/probe CI passed at ac88828 ([run 46310621127](https://github.com/Smurfis/outpost-rpg/actions/runs/46310621127)); broad smoke cancelled. Added indexed quad geometry and seven-slab occupancy preparation with legacy parity/timing fixtures. See [research and benchmark plan](MINECRAFT_RENDERER_RESEARCH.md).
+- [ ] Verify new CI, full streaming/underground traversal, graphical parity and actual performance; implement rolling profiler and conservative visibility/region batching after measured bottlenecks. No release merges.
+
+- Added on-demand .bench frame-time capture (p50/p95/p99/max, stutter counts, bounded ring and static memory delta); test pending. No per-frame profiler work until explicitly started in GM mode.
+
+- Mesh-focused CI passed at d31383b; indexed attribute/winding/collision/lighting/publication checks passed. Corrected extra lookup in the benchmark reference before claiming speedup. Latest sampler and corrected timing need CI.
+
+- Verified sampler and corrected occupancy benchmark at 8e571bf (16.34ms to 0.83ms isolated CPU preparation). Added opt-in distant 2x2 region batching with same-tick unbatch on ownership transfer; renderer counts and lifecycle regression. Pending CI and graphics/memory comparison; default off.
+
+- Added opt-in section air-connectivity diagnostics for physical/capped mesh, bounded flood fill and fail-open behavior; no actual occlusion applied. Added publication preflight and timings plus LOD soft budget guard. Region queue bounded by resident tiles. Verification pending.
+
+- Region fixture passed at 28aac33: 112 tiles, 35 logical instances, 34 groups; existing default LOD fixture passed. Added opt-in worker-packed mesh arrays and optional shader grain skip, preserving SurfaceTool and full visuals by default. Latest CI and real GPU measurements pending. Native C++ and GPU compression deferred until evidence.
+
+- Visibility/publication CI passed at 056a356. Added combined opt-in physical streaming regression and launcher flag/counter checks. Actual camera culling still disabled; GPU benchmarks remain open.
+
+- Previous combined stream CI passed at e4a8ebe. Added opt-in Godot GPU attribute compression for physical/capped voxel meshes with integer grid reconstruction, exact original collision, payload diagnostics and regression tests. Default off; CI and graphical verification pending.
+
+- Added actual raster comparison fixture and software-driver GL/Vulkan CI matrix for compressed vs original full/capped adjacent section geometry across four camera yaws. Hardware FPS remains unverified.
+
+- Compression headless and live stream CI passed at f5a9013: 37.2% smaller format payload, exact collision and decoded attribute tests. Added direct CPU-array upload and exact collision from original indices to avoid duplicate render allocation; new CI and graphical parity pending.
+
+- Direct compressed upload and software raster matrix passed at 821d86a. Added optional automatic/manual graphics quality profiles and hysteretic visual-only adaptive distance (3–5 tile radius); legacy default preserved. CI and hardware measurements pending.
+
+- Added optional conservative whole-section culling using existing global cutaway plane; capped city untouched and collision retained. CI and graphical shadow parity pending. General connectivity occlusion remains diagnostic only.
+
+- Adaptive graphics/profile CI passed at 43167c3. Added actual shadow-enabled cutaway raster comparison for both software graphics backends. Latest validation pending.
+
+- Added isolated Vulkan AABB visibility compute experiment with CPU fallback and parity/timing fixture; not integrated into live rendering or physics. Native C++ and GPU-driven submission still research gates.
+
+- Optimised greedy face-mask traversal (flat strides/reused mask/skip empty planes) and added per-stage worker peak diagnostics plus independent old-path parity and timing tests. Native C++ gated on live profiling. CI pending.
+
+- Greedy traversal CI passed at bff331a (7.73 to 4.31ms isolated greedy stage). Added opt-in desktop automatic API selection using isolated raster startup probes, timeout and GL fallback; defaults unchanged. CI pending.
+
+- Added bounded section connectivity traversal and live .visibility candidate diagnostics, with boundary/camera seeds and unknown/budget fail-open. No live graph hiding pending orthographic camera/picking/shadow evidence.
+
+- Added standalone C++17 greedy meshing lab and exact GDScript-generated parity/benchmark fixtures, no live dependency or binary committed. GDExtension integration remains a hardware/profiling gate.
+
+- Automatic API and section graph CI passed; added orthographic near-plane seeds to graph diagnostics and invalid-camera fallback. Live graph hiding remains disabled. Latest CI pending.
+
+- Native standalone C++ parity job passed at 4cb8b79 (7 cases, dense kernel 3.70ms vs 0.121ms). Hardened Windows API probe with isolated marker file rather than GUI stdout dependency. Latest CI pending; hardware and actual GDExtension integration remain open.
+
+- Added optional native GDExtension adapter and Linux/Windows/Android build matrix, shared exact kernel, runtime ClassDB contract/fallback and worker job diagnostics. No binary/descriptor committed; desktop ABI/stream tests and Android cross-build pending; device/export pending.
+
+- Added mandatory no-library fallback test to ordinary renderer CI, including opt-in native request on physical worker; dedicated native CI requires actual native usage. Validation pending.
+
+- First native CI exposed Windows library suffix and Android SDK availability issues; corrected platform suffix, SDK setup and upstream tag SHA verification. Rerun pending.
+
+- Clean fallback and graphics CI passed at 9448453. Android setup action obsolete package failure corrected via official checksum-pinned NDK archive; trimmed native bindings and added artifact provenance/license. New native matrix pending.
+
+- Linux native GDExtension registration, exact parity and live stream passed at 9448453 (worker peak 1.46ms). Added paired adapter/worker A/B and underground physical site verification, artifact logs. Windows/Android and latest profile matrix pending.
+
+- Reduced-binding Linux build passed. Corrected Android NDK precedence by explicitly clearing ANDROID_HOME for the standalone NDK and checking runtime linkage. Cross-build pending.
+
+- Native Windows/Linux runtime and Android cross-build passed at 8049eb2; paired physical WFC probes passed. Added native contract v2 direct packed geometry buffers (flat records, exact attribute/palette parity tests) to avoid nested Variant arrays in packed worker path. Latest CI pending.
+
+- Hardened packed geometry publication and alternate-palette reconstruction; added direct native worker counters and strict runtime integration assertions. CI pending.
+
+- Added same-process median direct versus nested-native plus GDScript array preparation benchmark; exact packed buffer path verification retained. Latest CI pending.
+
+- Native v2 Windows/Linux and Android build matrix passed at f5179fd; complete native buffer prep benchmark verified. Added opt-in live camera-space coverage proof for shadowless capped city visuals, bounded work and fail-open restoration; graphical parity and real city usefulness pending. General graph-only hiding remains disabled.
+
+- Screen culling fixture passed exact raster parity on OpenGL and Vulkan at 29cfe38. Added actual main-scene graphical city benchmark (gateway, encounters, camera rotations, keep via queued teleport), seven screenshot/JSON phases per backend; CI pending. Not a full on-foot traversal or hardware benchmark.
+
+- Actual live graphical benchmark passed both backends at 9a2f07e; gateway cold spike dominant and screen proof no candidates. Added optional asynchronous distant LOD generation with private worker, bounded queue and revision/ownership validation. CI pending; hardware profiling still required.
+
+- Added separate cold/settled gateway sync/async A/B runs with LOD telemetry and isolated saves; fixed test-side worker request race. CI pending.
+
+- Async LOD parity fixture passed at e7af274. Reused physical snapshot exact natural surface-level metadata for curtain readiness (eliminates duplicate 256-column main-thread sampling); metadata follows resident lifetime; no physical semantics change. CI pending.
+
+- First matched gateway GL run showed no settled async FPS gain (70.03 vs 70.24ms median); async upload peak 0.181ms. Added settled r5/r3 and shadow-on/off ablation with primitive/physics/process counters, no default changes. CI pending.
+
+- User 30 Nov priority correction: fixed close Diablo-style gameplay camera (extended PC debug zoom separate), visible floor/actor support and room/stratum cutaway correctness before culling, broader city streets/buildings and shorter rounded stair descent. See docs/GAMEPLAY_CAMERA_AND_CITY_CORRECTION.md. Shadow ablation CI passed; GL shadow-off 54.02->25.58ms at r5, r3 little consistent benefit. Renderer/city coordination required; no layout implementation in this documentation commit.
+
+- Renderer floor correction: preserve upward-facing steps/floors in the lower foreground slice, keep global ceiling cut unchanged; pick ray mirrors shader and uses actual resident city owner instead of neighbouring vertical metadata. Added on-demand .floors actual published mesh-top audit for player/visible Goblins, and headless/GL/Vulkan floor regression. CI pending. This is not a full multi-level stair or city cap correction; higher floors beyond global plane and missing physical owners remain diagnostic priorities.
+
+- Added opt-in gameplay camera budget (fixed existing 19-unit orthographic size, existing initial yaw/pitch, far 72 rather than 120) and optional two-split compact directional shadows; developer camera remains unchanged by default. Explicitly experimental: far plane may clip lower outdoor terrain, so capture validation required; no physical or NPC streaming changes. Full live benchmark includes actor floor audit and separate camera/compact shadow comparison. CI pending. Godot orthographic shadow distance behavior is version-dependent; measure actual camera far/split modes rather than assuming shadow max distance alone is effective.
+
+- Floor policy headless tests passed at 2769565. Initial raster test had too little geometry in the frame to satisfy the existing non-blank check on both backends, despite matching images; corrected the fixture camera size and added positive control for actual global clipping, without weakening the comparison. Rerun pending.
+
+- User requested live camera toggles and transparent chat: `.camera`/`.cam lock|unlock|toggle|true|false|status` controls both canonical yaw and gameplay zoom/far range; `.cam zoom ...` and `.cam rotation ...` independently control each. Actual rotate/drag/wheel inputs respect locks, launch flag initializes both, no save or physics changes. Chat frame and input background/border transparent in open/closed states, outlined text and focus/caret retained, passive layout click-through. Updated old opaque-frame assertions and added actual main-scene command/chat regression to CI. Verification pending.
+
+- Camera/chat regression and both graphics backends passed at 7aa1ea0 (run 46382070223). Per user request, normal chat including names, heading, input, placeholder and caret is pure white; authorized GM command responses use readable Blizzard-inspired blue #70B5FF. Blue denotes command feedback, not guaranteed success; no display-name-based coloring. Transparent styles and dark text outlines retained. Added color/eviction/clear regression; latest CI pending.
+
+- White chat/blue feedback passed full renderer CI at 3e5a5ce (46382988240). Added local GM inline ghost completion, Tab accepts suffix only (Enter executes), Up/Down or Shift+Tab cycles options, nested camera/map arguments and live inventory item IDs. No completion for normal chat, disabled GM, numeric teleport coordinates, selection or middle-of-line edits. Transparent input unchanged; no suggestion persistence or command execution. Added real main-scene UI and completion assertions; CI pending.
+
+- Autocomplete actual main-scene regression passed at 4d320cd (46383490116 probe). Resumed renderer with optional -CameraLod / OUTPOST_CAMERA_LOD=1, active only when both camera locks are set. Conservative six-plane whole-column test, broad [-8,192] height bound for current natural profiles, 16-unit prewarm / 24-unit retention hysteresis. Only shadowless distant proxy planning changes; physical ownership exclusions, pending-result validation, underground clear, and unrestricted developer planning preserved. Tests cover actual generated terrain/trees/skirts bounds, frustum inclusion, unsupported projection, ownership and unlocking. No new culling of physical floors or actors. CI pending; full-game raster and hardware benefit still to measure. Revisit bound if natural terrain generation changes.
+
+- Added a paired full-game gateway camera-LOD phase with identical locked camera and compact shadow settings, waits for tile and region work to settle, asserts plan reduction, records omitted tiles and captures. Both software graphics backends scheduled; no hardware claim. Camera bounds test uses explicit typed preloads.
+
+- Live paired camera LOD benchmark passed at d91e834 (46384146318; foundation 46384146222). 112->68 tiles, 35->24 logical instances; GL median 62.293->62.572ms, Vulkan 236.216->238.077ms; no settled FPS improvement demonstrated. Added explicit opt-in render scale and directional shadow atlas quality controls: `.render scale 50|67|75|85|100`, `.render shadows 1024|2048|4096|default`, `.render status`; completion and .perf, launcher -RenderScale/-ShadowAtlas. Godot viewport bilinear scales 3D only; directional atlas setting global, reports requested value rather than measured allocation. Source docs: https://docs.godotengine.org/en/stable/tutorials/3d/resolution_scaling.html and https://docs.godotengine.org/en/stable/classes/class_renderingserver.html#class-renderingserver-method-directional-shadow-atlas-set-size. Actual software GL/Vulkan raster verifies resampling, 2D marker and picking invariance; paired settled gateway 75%, 50%, and 1024 atlas phases. Defaults remain full scale/project shadow atlas. CI pending; quality and hardware FPS must be inspected before adopting defaults.
+
+- Added main viewport visible/shadow/canvas draw counts and visible/shadow primitive counts to paired benchmark (median per phase), and concise pass draw counts to .perf. These counters exclude the separate minimap viewport and are engine-reported counts, not GPU timing; zero may mean unsupported backend counter. Source Godot Viewport render-info types: https://docs.godotengine.org/en/stable/classes/class_viewport.html#enum-viewport-renderinfotype. CI pending.
+
+- Initial quality regression at b6f76d: launcher/headless commands and Vulkan raster passed. OpenGL failed an incorrect assertion comparing a background pixel outside the 13x11 marker (3D resampling legitimately changes it). Replaced with exact expected marker footprint and inside-pixel colour checks on both captures; rerun pending. No change to production scaling behavior or UI acceptance standard.
+
+## Local Radeon renderer verification at 40c846e
+
+- WFC foundation run 46388901967 passed launcher, probe, GL and Vulkan graphics jobs. Local Godot 4.7.2 graphics fixture also passed both backends on AMD Radeon, including resampling, UI marker footprint and picking.
+- Cancelled smoke job 141746104073 hit an invalid animator property in the creature fixture and never reached quit. Updated the fixture to test the faction Goblin attack clip through its adapter and retain legacy model checks. Local rerun passed. Full smoke CI still needs confirmation.
+- Seed 64012, 800x600, sequential graphics runs: both live-city fixtures passed seven phases. GL gateway and deeper encounter baseline p50/p95 were 57.70/87.38 and 88.86/233.35 ms. Vulkan Mobile measured 27.94/49.05 and 26.43/155.40 ms respectively. At that deeper encounter each run had 12 actors and 13 passing floor audits, with directional shadows disabled. Short windows and differing live AI/streaming state limit causal comparison. Local logs and captures are in the renderer-live test directories and logs. This route uses collision-ready checkpoints and does not cover a continuous stair walkthrough.
+- Benchmark now emits FPS, p99 and worst frame interval. Next isolate deeper encounter stalls with deterministic settled samples and independent actor/render workload controls. Run paired gateway scale/shadow settings and native/fallback comparison using a trusted CI artifact. Do not change quality defaults based on this run.
+`n- Hardware gateway quality ablation on b278dcc, 800x600 AMD Radeon, seed 64012: sequential Vulkan Mobile and OpenGL fixtures passed 11 phases each. Vulkan settled p50/p95 19.873/25.937 ms; scale 75% 19.810/26.054, 50% 19.817/25.874, atlas 1024 20.355/70.085. GL settled 20.369/43.127; scale 75% 22.420/45.511, 50% 20.192/37.211. Runs are short, sequential and exhibit drift; scale phases follow camera and shadow changes, so do not interpret them as isolated causal gains or choose defaults. Logs .renderer-quality-vulkan.log and .renderer-quality-gl.log, isolated saves. Native binary was unavailable locally and CI status for b278dcc not returned by PR-only connector. Full smoke, native comparison, continuous traversal and deeper-city profiling remain open.
