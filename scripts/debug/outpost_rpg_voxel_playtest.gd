@@ -1,6 +1,7 @@
 extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 ## First RPG rules bridge. Keeps the native terrain journal authoritative.
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
+const NATIVE_ENEMY = preload("res://scripts/world/voxel_rpg_enemy.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
@@ -17,9 +18,10 @@ var craft_job := {}
 var rpg_label: Label
 var actor
 var menu
-var hud: CanvasLayer = null
+var hud = null
 var recipes: Array = []
-var overflow_loot := {}
+var overflow_loot: Dictionary:
+	get: return ledger.rpg_overflow
 var death_tombstones := {}
 var bag_quality := {}
 var inventory: Dictionary:
@@ -35,6 +37,17 @@ var last_craft_roll: Dictionary:
 var last_craft_improved: bool:
 	get: return ledger.rpg_last_improved
 var combat_animation := 0.0
+var attack_cooldown := 0.0
+var combat_target: Node3D
+var boars := {}
+var encounter_elapsed := 0.0
+const BOAR_SITES := [Vector2i(9,8),Vector2i(-12,10),Vector2i(12,-11)]
+
+class MenuFeedback extends CanvasLayer:
+	var world: Node
+	var move_vector := Vector2.ZERO
+	func toast(message: String) -> void:
+		world.notice = message
 
 func _database_filename() -> String:
 	return "outpost_rpg_seed64012_v1.sqlite"
@@ -55,6 +68,9 @@ func _ready() -> void:
 		if recipe is Dictionary and RPG_RULES.RECIPES.has(recipe.get("id","")):
 			recipes.append(recipe)
 	_sync_tools()
+	hud = MenuFeedback.new()
+	hud.world = self
+	add_child(hud)
 	menu = RPG_MENU.new()
 	menu.setup(self)
 	add_child(menu)
@@ -80,8 +96,8 @@ func _process(delta: float) -> void:
 	var levels: Dictionary = RPG_RULES.LEVELS.level_state(ledger.rpg_xp)
 	var inv: Dictionary = ledger.rpg_inventory()
 	var weight: float = RPG_RULES.CARRY.used(inv)
-	rpg_label.text = "RPG | Level %d | XP %d/%d | Carry %.1f/%.1f\nWoodcutting %d | Mining %d | Foraging %d\nAxe: %s | Pickaxe: %s | Iron ingots: %d\nI inventory | G gear | C craft | F1/F2 tools | F3 smelt\n%s" % [
-		levels.level,levels.current,levels.required,weight,RPG_RULES.CARRY.BASE_CAPACITY,
+	rpg_label.text = "RPG | HP %d/100 | Level %d | XP %d/%d | Carry %.1f/%.1f\nWoodcutting %d | Mining %d | Foraging %d\nAxe: %s | Pickaxe: %s | Iron ingots: %d\nI bag | G gear | C craft | LMB combat/mine | X shield\n%s" % [
+		ceili(actor.health),levels.level,levels.current,levels.required,weight,RPG_RULES.CARRY.BASE_CAPACITY,
 		ledger.rpg_skills.woodcutting,ledger.rpg_skills.mining,ledger.rpg_skills.foraging,
 		_tool_status("axe"),_tool_status("pickaxe"),int(inv.get("iron_ingot",0)),
 		"Crafting %s: %d%%" % [craft_job.id,floori(float(craft_job.elapsed)/float(craft_job.duration)*100)] if not craft_job.is_empty() else "Use workbench/forge nearby"
@@ -101,7 +117,13 @@ func _physics_process(delta: float) -> void:
 		station_elapsed = 0.0
 		_spawn_stations()
 	_tick_craft(delta)
+	attack_cooldown = maxf(0.0,attack_cooldown-delta)
+	encounter_elapsed += delta
+	if encounter_elapsed>=0.5:
+		encounter_elapsed=0.0
+		_spawn_boars()
 	if is_instance_valid(actor):
+		actor.blocking = is_equipped("shield") and Input.is_physical_key_pressed(KEY_X) and not (is_instance_valid(menu) and menu.visible)
 		actor.update_combat(delta)
 		actor.elapsed += delta
 		combat_animation = maxf(0.0,combat_animation-delta*2.5)
@@ -110,6 +132,11 @@ func _physics_process(delta: float) -> void:
 			actor.right_arm.rotation.z = -0.31*sin(combat_animation*PI)
 		else:
 			actor.right_arm.rotation.z = 0.0
+			if actor.sword_mesh.visible:
+				held_visual_key = ""
+				_show_held("")
+		if actor.blocking:
+			actor.left_arm.rotation.x = 1.15
 
 func _spawn_stations() -> void:
 	for site in STATION_SITES:
@@ -331,6 +358,11 @@ func _mine(delta: float) -> void:
 	if is_instance_valid(menu) and menu.visible:
 		_cancel_mining()
 		return
+	var enemy := _enemy_under_cursor()
+	if is_instance_valid(enemy):
+		mining.reset()
+		_attack_enemy(enemy)
+		return
 	super._mine(delta)
 
 func _refresh_menu() -> void:
@@ -399,7 +431,7 @@ func can_craft(id: String) -> bool:
 	return craft_block_reason(id).is_empty()
 
 func can_discard_item(id: String) -> bool:
-	return not is_equipped(id) and id!="training_blade" and int(inventory.get(id,0))>0
+	return not is_equipped(id) and id not in ["training_blade","coins","copper","silver","gold","gems"] and int(inventory.get(id,0))>0
 
 func discard_item(id: String,amount: int) -> bool:
 	if failed or saving or quitting or recovering_edit or not can_discard_item(id):
@@ -411,7 +443,14 @@ func discard_item(id: String,amount: int) -> bool:
 	return true
 
 func claim_overflow() -> int:
-	return 0
+	if failed or saving or quitting or recovering_edit or not ledger.begin_rpg_claim():
+		return 0
+	var amount: int = ledger.pending.amount
+	if not ledger.finish():
+		_fail("Overflow claim pending: "+ledger.error)
+		return 0
+	_refresh_menu()
+	return amount
 
 func tombstone_contents(_id: String) -> Dictionary:
 	return {}
@@ -442,3 +481,93 @@ func on_player_defeated(_at: Vector3) -> void:
 	elapsed = 0.0
 	player.velocity = Vector3.ZERO
 	notice = "Respawning at camp"
+
+func native_combat_ready() -> bool:
+	return active and not failed and not saving and not quitting and not recovering_edit and hop_state.is_empty()
+
+func native_actor_motion_ready(at: Vector3) -> bool:
+	return terrain.is_area_meshed(AABB(at-Vector3(1,1,1),Vector3(2,3,2)))
+
+func native_melee_clear(from: Vector3,to: Vector3,exclude: RID) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(from,to,1|PROP_LAYER,[exclude,player.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func _spawn_boars() -> void:
+	for site in BOAR_SITES:
+		if boars.has(site):
+			continue
+		var result: Dictionary = terrain_query.sample_footprint(site,Vector2i.ONE,12,-12,2)
+		if result.status!="ground":
+			continue
+		var at: Vector3 = result.center
+		if player.global_position.distance_to(at)<5.0 or player.global_position.distance_to(at)>30.0:
+			continue
+		if not native_actor_motion_ready(at) or _camp_occupies(Vector3i(at.floor())):
+			continue
+		var boar = NATIVE_ENEMY.new()
+		add_child(boar)
+		boar.setup(self,player,at+Vector3.UP*0.05)
+		# A fresh encounter is deliberately session-local. Dead boars do
+		# not respawn into foundations the player may have removed.
+		boar.remove_on_death = true
+		boars[site] = boar
+
+func _enemy_under_cursor() -> Node3D:
+	var screen := get_viewport().get_mouse_position()
+	var origin := camera.project_ray_origin(screen)
+	var ray := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(screen)*camera.far,1|2|PROP_LAYER,[player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	var target = hit.get("collider")
+	if is_instance_valid(target) and target.is_in_group("enemies") and target.alive:
+		return target
+	return null
+
+func crafting_bonus(stat: String) -> float:
+	var result := 0.0
+	for id in equipment.values():
+		result += float(best_craft_rolls.get(id,{}).get("bonuses",{}).get(stat,0))
+	return result
+
+func has_crafting_affix(affix: String) -> bool:
+	for id in equipment.values():
+		if best_craft_rolls.get(id,{}).get("affix","")==affix:
+			return true
+	return false
+
+func _attack_enemy(target: Node3D) -> void:
+	if not native_combat_ready() or attack_cooldown>0.0 or not target.alive:
+		return
+	var at := target.global_position+Vector3.UP*0.55
+	if player.global_position.distance_to(at)>3.4 or not native_melee_clear(player.global_position,at,target.get_rid()):
+		notice = "Enemy out of reach"
+		return
+	var weapon := current_weapon_id()
+	var damage := 24.0 if weapon=="iron_blade" else 16.0 if weapon=="spear" else 8.0
+	damage += crafting_bonus("damage")
+	if has_crafting_affix("Brutal"):
+		damage *= 1.08
+	if has_crafting_affix("Titanic"):
+		damage *= 1.12
+	if randf()*100.0<minf(40.0,crafting_bonus("crit_chance")):
+		damage *= 1.5
+	var speed := crafting_bonus("attack_speed")+(6.0 if has_crafting_affix("Swift") else 0.0)-(8.0 if has_crafting_affix("Titanic") else 0.0)
+	attack_cooldown = 0.55/maxf(0.65,1.0+speed*0.01)
+	held_tool = ""
+	_show_held("hand")
+	actor.set_weapon(weapon)
+	actor.sword_mesh.visible = true
+	var facing := target.global_position-player.global_position
+	rig.rotation.y = atan2(-facing.x,-facing.z)
+	actor.swing()
+	combat_animation = 0.86
+	combat_target = target
+	target.receive_damage(damage)
+	if has_crafting_affix("Vampiric"):
+		actor.health = minf(100.0,actor.health+2.0)
+
+func on_enemy_killed(_kind: String = "boar") -> void:
+	if not ledger.begin_rpg_kill() or not ledger.finish():
+		_fail("Combat reward journal failed: "+ledger.error)
+		return
+	notice = "Boar defeated — +12 XP, hide and coins"
+	_refresh_menu()
