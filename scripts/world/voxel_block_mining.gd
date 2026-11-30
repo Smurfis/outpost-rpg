@@ -1,13 +1,13 @@
 extends RefCounted
 ## One active target; unfinished work is discarded on release or target change.
 ## Values are work units, not seconds. Tool power is work units per second.
-const HARDNESS := {1: 2.4, 2: 1.3}
+const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 var cell := Vector3i.ZERO
 var material_id := 0
 var work := 0.0
 
 static func hardness(id: int) -> float:
-	return float(HARDNESS.get(id, 0.0))
+	return CATALOG.hardness(id)
 
 func reset() -> void:
 	material_id = 0
