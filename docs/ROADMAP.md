@@ -1,5 +1,7 @@
 # Outpost roadmap
 
+Current priority is correcting underground presentation and camera occlusion before further renderer optimisation. The 30 November checkpoint in DEVELOPMENT_TODO.md identifies the mesh-height cap and global shader plane that need replacement, the physical-city coordination boundary and the required graphical traversal checks.
+
 - [x] v0.2 phone-testable Godot prototype with walking and gathering
 - [x] v0.3 inventory, recipe list, gathering tools and combat
 - [x] v0.4 10 resource types, 13 recipes, four hands-on crafting stations
