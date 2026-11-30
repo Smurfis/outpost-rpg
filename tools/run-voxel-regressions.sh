@@ -40,6 +40,7 @@ voxel_rpg_mastery_test|VOXEL RPG MASTERY TEST PASS
 voxel_rpg_death_test|VOXEL RPG DEATH TEST PASS
 voxel_exploration_map_test|VOXEL EXPLORATION MAP TEST PASS
 voxel_diorama_map_test|VOXEL DIORAMA MAP TEST PASS
+voxel_rpg_consumables_test|VOXEL RPG CONSUMABLES TEST PASS
 SUITES
 fi
 if [[ "$mode" == native || "$mode" == all ]]; then
