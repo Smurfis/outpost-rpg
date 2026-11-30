@@ -353,3 +353,12 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] F9 rolling frame-time telemetry and -Perf launcher logs; deterministic sampler/cache tests.
 - [ ] Verify exact-commit regression suite and benchmark timings; collect same-route Vulkan/OpenGL desktop and Android metrics before changing view distance/mesh settings.
 - [ ] Profile city AI, journal compaction, renderer/shadow budgets and fluids. Resolve unrelated legacy pixel UI smoke failure.
+
+
+### Optimization stage 2
+- [x] Stage 1 c995ec4: 28 focused tests and native suite passed; 3.54x faster generation microbenchmark, identical 24 buffers (46538335111).
+- [x] Per-request A* voxel memoization, one route search per physics frame and AI timing telemetry.
+- [x] Skip unchanged Goblin pose writes, native-only distant render-pose sampling; preserve near animation and combat timing.
+- [x] Batch WFC chamber generation and skip discarded terrain in fully overridden chunks; equivalence fixture.
+- [x] Explicit 40/48/64 streaming radius profiling options (48 default).
+- [ ] Exact-commit CI and actual device route/render comparisons, then distance/lighting budgets, LOD handoff, journal compaction, water and Android.
