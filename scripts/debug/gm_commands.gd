@@ -44,6 +44,8 @@ static func execute(game: Node, raw: String) -> String:
 		".perf":
 			var report: String="FPS %d | process %.2fms | physics %.2fms | draw calls %d" % [Engine.get_frames_per_second(),Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
 			report += " | " + RENDERER_PROBE.frame_summary()
+			if is_instance_valid(game.camera): report+=" | camera %.1f / far %.1f / gameplay %s" % [game.camera.size,game.camera.far,game.gameplay_camera_budget]
+			if is_instance_valid(game.day_night) and is_instance_valid(game.day_night.sunlight): report+=" | sun shadow %s mode %d" % [game.day_night.sunlight.shadow_enabled,game.day_night.sunlight.directional_shadow_mode]
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 			if is_instance_valid(world) and world.initialized:
 				report+=" | sections %d / pending %d" % [world.stream.visible_sections.size(),world.stream.pending_meshes.size()]

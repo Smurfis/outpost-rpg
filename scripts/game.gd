@@ -60,6 +60,9 @@ var swap_context_and_orbit: bool = false
 var hero
 var hud
 var camera: Camera3D
+const CAMERA_BUDGET=preload("res://scripts/world/renderer_camera_budget.gd")
+var gameplay_camera_budget:=OS.get_environment("OUTPOST_GAMEPLAY_CAMERA")=="1"
+var compact_sun_shadows:=OS.get_environment("OUTPOST_COMPACT_SHADOWS")=="1"
 var camera_angle: float = atan2(17.0, 20.0)
 var camera_angle_target: float = atan2(17.0, 20.0)
 var camera_occlusion_rise: float = 0.0
@@ -152,6 +155,7 @@ func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19.0
 	camera.far = 120.0
+	CAMERA_BUDGET.apply(camera,gameplay_camera_budget)
 	camera.current = true
 	add_child(camera)
 	hud = HUD.new()
@@ -343,7 +347,12 @@ func _camera(delta: float) -> void:
 	if hero == null or camera == null:
 		return
 	var t: float = maxf(delta, 0.0)
-	camera_angle = lerp_angle(camera_angle, camera_angle_target, 1.0 - exp(-6.5 * t))
+	if gameplay_camera_budget:
+		camera_angle=CAMERA_BUDGET.GAMEPLAY_YAW
+		camera_angle_target=camera_angle
+		CAMERA_BUDGET.apply(camera,true)
+	else:
+		camera_angle = lerp_angle(camera_angle, camera_angle_target, 1.0 - exp(-6.5 * t))
 	var desired_focus: Vector3 = hero.global_position + Vector3(0, 0.95, 0)
 	if camera_focus_smooth == Vector3.ZERO or camera_focus_smooth.distance_to(desired_focus) > 36.0:
 		camera_focus_smooth = desired_focus # Dungeon teleport / initial spawn
@@ -441,6 +450,7 @@ func _lighting() -> void:
 	if voxel_art_enabled:
 		sun.light_color = Color("ffe0a9")
 		sun.light_energy = 1.45
+	CAMERA_BUDGET.apply_sun(sun,compact_sun_shadows)
 	sun.shadow_enabled = not OS.has_feature("mobile") # Android retains the lower-cost shadow mode.
 	add_child(sun)
 	day_night = NIGHTFALL.new()

@@ -38,4 +38,7 @@ if (-not $screen.screen_occlusion) { throw 'Screen occlusion flag missing' }
 if ($default.async_lod) { throw 'Async LOD must remain opt-in' }
 $async = & $launcher -AsyncLod -PrintCommand | ConvertFrom-Json
 if (-not $async.async_lod) { throw 'Async LOD flag missing' }
+if ($default.gameplay_camera -or $default.compact_shadows) { throw 'Camera/shadow budget must remain opt-in' }
+$camera = & $launcher -GameplayCamera -CompactShadows -PrintCommand | ConvertFrom-Json
+if (-not $camera.gameplay_camera -or -not $camera.compact_shadows) { throw 'Camera/shadow flag missing' }
 Write-Output 'RENDERER LAUNCHER RESULT: 0 failures'

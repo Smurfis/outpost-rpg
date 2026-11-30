@@ -18,6 +18,8 @@ param(
     [switch]$SectionVisibility,
     [switch]$VertexCompression,
     [switch]$NativeMesher,
+    [switch]$GameplayCamera,
+    [switch]$CompactShadows,
     [switch]$PrintCommand
 )
 $ErrorActionPreference = 'Stop'
@@ -53,7 +55,7 @@ $saveRoot = Join-Path $project '.playtest-saves'
 if ($SaveSlot -ne 'default') { $saveRoot = Join-Path (Join-Path $project '.playtest-saves-slots') $SaveSlot }
 $launchArgs = @('--path', $project) + $renderArgs + @('res://scenes/main.tscn')
 if ($PrintCommand) {
-    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $requestedRenderer; probe_order = $(if ($requestedRenderer -eq 'Automatic') { @("VulkanMobile","OpenGL") } else { @() }); region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling; native_mesher = [bool]$NativeMesher; screen_occlusion = [bool]$ScreenOcclusion; async_lod = [bool]$AsyncLod } | ConvertTo-Json -Compress
+    [pscustomobject]@{ executable = $godot; arguments = $launchArgs; save_root = $saveRoot; requested_renderer = $requestedRenderer; probe_order = $(if ($requestedRenderer -eq 'Automatic') { @("VulkanMobile","OpenGL") } else { @() }); region_batching = [bool]$RegionBatching; packed_mesh = [bool]$PackedMesh; low_cost_terrain = [bool]$LowCostTerrain; section_visibility = [bool]$SectionVisibility; vertex_compression = [bool]$VertexCompression; graphics_profile = $GraphicsProfile; adaptive_distance = [bool]$AdaptiveDistance; target_fps = $TargetFps; cutaway_culling = [bool]$CutawayCulling; native_mesher = [bool]$NativeMesher; screen_occlusion = [bool]$ScreenOcclusion; async_lod = [bool]$AsyncLod; gameplay_camera = [bool]$GameplayCamera; compact_shadows = [bool]$CompactShadows } | ConvertTo-Json -Compress
     return
 }
 if (-not (Test-Path -LiteralPath $godot -PathType Leaf)) {
@@ -80,6 +82,8 @@ $env:OUTPOST_GRAPHICS_PROFILE = $GraphicsProfile.ToLowerInvariant()
 $env:OUTPOST_ADAPTIVE_DISTANCE = if ($AdaptiveDistance) { '1' } else { '0' }
 $env:OUTPOST_CUTAWAY_CULLING = if ($CutawayCulling) { '1' } else { '0' }
 $env:OUTPOST_SCREEN_OCCLUSION = if ($ScreenOcclusion) { '1' } else { '0' }
+$env:OUTPOST_GAMEPLAY_CAMERA = if ($GameplayCamera) { '1' } else { '0' }
+$env:OUTPOST_COMPACT_SHADOWS = if ($CompactShadows) { '1' } else { '0' }
 $env:OUTPOST_TARGET_FPS = [string]$TargetFps
 $env:OUTPOST_PLAYABLE_WORLD = '0'
 Write-Host "Outpost requested renderer: $Renderer (verify actual API with .renderer)"

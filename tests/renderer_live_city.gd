@@ -1,6 +1,8 @@
 extends SceneTree
 ## Full game graphical benchmark. No synthetic actors or alternate city lab.
 ## Isolated user:// directory is supplied by the launcher/CI.
+const CAMERA_BUDGET=preload("res://scripts/world/renderer_camera_budget.gd")
+const FLOOR_AUDIT=preload("res://scripts/debug/renderer_floor_audit.gd")
 const GM=preload("res://scripts/debug/gm_commands.gd")
 const VISUAL=preload("res://scripts/world/goblin_city_visual.gd")
 var failures:=0
@@ -72,10 +74,13 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	samples.sort()
 	draws.sort()
 	var row: Dictionary={"phase":label,"screen_occlusion":occlusion,"frames":samples.size(),"p50_ms":samples[ceili(samples.size()*0.5)-1],"p95_ms":samples[ceili(samples.size()*0.95)-1],"draw_calls_median":draws[ceili(draws.size()*0.5)-1],"screen_hidden_peak":hidden_peak,"screen_pairs_peak":pairs_peak,"screen_cpu_peak_ms":float(occlusion_peak)/1000.0,"resident_peak":sections_peak,"actors_peak":actors_peak,"worker_peak_ms":world.stream.max_mesh_usec/1000.0,"publication_peak_ms":world.stream.max_publication_usec/1000.0,"native_jobs":world.stream.native_jobs,"native_direct_jobs":world.stream.native_packed_jobs,"gdscript_jobs":world.stream.gdscript_jobs,"position":str(game.hero.global_position),"city_view":publisher.city_view_active,"static_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0}
-	row.merge({"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
+	row.merge({"camera_size":game.camera.size,"camera_far":game.camera.far,"shadow_mode":game.day_night.sunlight.directional_shadow_mode,"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
 	if world.lod_bridge!=null:
 		var ls: Dictionary=world.lod_bridge.lod.stats()
 		row.merge({"lod_radius":ls.visual_radius,"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
+	if publisher.city_view_active or world.is_underground(game.hero.global_position):
+		var audit:=FLOOR_AUDIT.report(game)
+		row["floor_audit"]=audit
 	reports.append(row)
 	print("LIVE CITY BENCH "+JSON.stringify(row))
 	await RenderingServer.frame_post_draw
@@ -141,6 +146,25 @@ func _run() -> void:
 			await sample(game,world,"gateway-r3-no-shadows",false)
 			game.shadow_light_budget=original_budget
 			lod.set_visual_radius(original_radius)
+			await physics_frame
+			await physics_frame
+			check(await wait_for(func(): return lod.pending_count()==0 and int(lod.stats().region_pending)==0 and world.stream.pending_meshes.is_empty(),90.0),"Restored LOD did not settle")
+			var sun: DirectionalLight3D=game.day_night.sunlight
+			var previous_mode:=sun.directional_shadow_mode
+			var previous_far: float=game.camera.far
+			var previous_distance:=sun.directional_shadow_max_distance
+			var previous_split:=sun.directional_shadow_split_1
+			var previous_fade:=sun.directional_shadow_fade_start
+			game.gameplay_camera_budget=true
+			await sample(game,world,"gateway-gameplay-camera",false)
+			CAMERA_BUDGET.apply_sun(sun,true)
+			await sample(game,world,"gateway-gameplay-compact-shadows",false)
+			game.gameplay_camera_budget=false
+			game.camera.far=previous_far
+			sun.directional_shadow_mode=previous_mode
+			sun.directional_shadow_max_distance=previous_distance
+			sun.directional_shadow_split_1=previous_split
+			sun.directional_shadow_fade_start=previous_fade
 		await finish(game)
 		return
 	var target:=Vector3.INF
