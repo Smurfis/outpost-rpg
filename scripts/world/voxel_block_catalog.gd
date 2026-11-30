@@ -7,15 +7,23 @@ const WOOD := 2
 const SAND := 3
 const DIRT := 4
 const GRASS := 15
+const COAL_ORE := 16
+const IRON_ORE := 17
+const COPPER_ORE := 18
+const ORE_IDS := [COAL_ORE, IRON_ORE, COPPER_ORE]
+const INVENTORY_IDS := [STONE, WOOD, SAND, DIRT, COAL_ORE, IRON_ORE, COPPER_ORE]
 const IDS := [STONE, WOOD, SAND, DIRT]
 # Append-only native model IDs. Ramp orientation 0 rises toward +Z,
 # then +X, -Z, -X. Slabs are lower half cells.
-const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS]
+const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, GRASS, COAL_ORE, IRON_ORE, COPPER_ORE]
 const BLOCKS := {
 	STONE: {"name": "Stone", "hardness": 2.4, "tool": "pickaxe", "color": Color("#819368"), "shape": "cube", "gravity": false},
 	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false},
 	SAND: {"name": "Sand", "hardness": 0.5, "tool": "", "color": Color("#dfc18a"), "shape": "cube", "gravity": true},
-	DIRT: {"name": "Dirt", "hardness": 0.8, "tool": "", "color": Color("#8b6546"), "shape": "cube", "gravity": false}
+	DIRT: {"name": "Dirt", "hardness": 0.8, "tool": "", "color": Color("#8b6546"), "shape": "cube", "gravity": false},
+	COAL_ORE: {"name": "Coal ore", "hardness": 3.2, "tool": "pickaxe", "color": Color("#41454b"), "shape": "cube", "gravity": false},
+	IRON_ORE: {"name": "Iron ore", "hardness": 4.5, "tool": "pickaxe", "color": Color("#a78c7b"), "shape": "cube", "gravity": false},
+	COPPER_ORE: {"name": "Copper ore", "hardness": 3.6, "tool": "pickaxe", "color": Color("#bc7650"), "shape": "cube", "gravity": false}
 }
 
 static func is_placeable(id: int) -> bool:
@@ -104,3 +112,6 @@ static func surface_height(id: int, local_x: float, local_z: float) -> float:
 				2: return 1.0 - clampf(local_z, 0.0, 1.0)
 				3: return 1.0 - clampf(local_x, 0.0, 1.0)
 	return 1.0
+
+static func is_ore(id: int) -> bool:
+	return id in ORE_IDS
