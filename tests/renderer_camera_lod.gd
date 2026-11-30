@@ -2,6 +2,8 @@ extends SceneTree
 const C=preload("res://scripts/world/renderer_camera_lod.gd")
 const LOD=preload("res://scripts/world/distant_terrain_lod.gd")
 const DATA=preload("res://scripts/world/expansion_terrain_data.gd")
+const BUILDER=preload("res://scripts/world/distant_terrain_lod_mesh.gd")
+const TREES=preload("res://scripts/world/distant_terrain_lod_trees.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -31,13 +33,11 @@ func _run() -> void:
 	var retained:=C.filter(candidates,camera,candidates)
 	check(retained.size()>=filtered.size(),"Hysteresis retention")
 	var source:=DATA.new(64012,DATA.UNDERGROUND_PROFILE)
-	var builder=preload("res://scripts/world/distant_terrain_lod_mesh.gd")
-	var trees=preload("res://scripts/world/distant_terrain_lod_trees.gd")
 	var checked_vertices:=0
 	for cell: Vector2i in candidates:
-		var arrays:=builder.build(source,cell,candidates[cell])
-		trees.append_trees(source,cell,arrays)
-		builder.append_skirts(source,cell,arrays,15)
+		var arrays:=BUILDER.build(source,cell,candidates[cell])
+		TREES.append_trees(source,cell,arrays)
+		BUILDER.append_skirts(source,cell,arrays,15)
 		for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 			var point:=vertex+Vector3(cell.x*16,0,cell.y*16)
 			var bounds:=C.column_bounds(cell)

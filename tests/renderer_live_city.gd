@@ -77,7 +77,7 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	row.merge({"camera_size":game.camera.size,"camera_far":game.camera.far,"shadow_mode":game.day_night.sunlight.directional_shadow_mode,"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
 	if world.lod_bridge!=null:
 		var ls: Dictionary=world.lod_bridge.lod.stats()
-		row.merge({"lod_radius":ls.visual_radius,"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
+		row.merge({"lod_camera_filtered":ls.camera_filtered,"lod_radius":ls.visual_radius,"lod_tiles_peak":lod_tiles_peak,"lod_pending_peak":lod_pending_peak,"lod_instances_peak":lod_instances_peak,"lod_build_peak_ms":ls.peak_build_usec/1000.0,"lod_worker_peak_ms":ls.worker_peak_usec/1000.0,"lod_publish_peak_ms":ls.publish_peak_usec/1000.0,"lod_async":ls.async_enabled,"lod_completed":ls.async_completed,"lod_discarded":ls.async_discarded})
 	if publisher.city_view_active or world.is_underground(game.hero.global_position):
 		var audit:=FLOOR_AUDIT.report(game)
 		row["floor_audit"]=audit
@@ -159,6 +159,16 @@ func _run() -> void:
 			await sample(game,world,"gateway-gameplay-camera",false)
 			CAMERA_BUDGET.apply_sun(sun,true)
 			await sample(game,world,"gateway-gameplay-compact-shadows",false)
+			# Keep the camera and shadow configuration identical. The only
+			# policy change is distant visual proxy admission.
+			var original_count: int=lod.wanted_count()
+			world.lod_bridge.camera_budget_enabled=true
+			await physics_frame
+			await physics_frame
+			check(await wait_for(func(): return lod.pending_count()==0 and int(lod.stats().region_pending)==0 and world.stream.pending_meshes.is_empty(),90.0),"Camera LOD did not settle")
+			check(lod.wanted_count()<original_count and int(lod.stats().camera_filtered)>0,"Camera LOD did not reduce the plan")
+			await sample(game,world,"gateway-gameplay-camera-lod",false)
+			world.lod_bridge.camera_budget_enabled=false
 			game.gameplay_camera_budget=false
 			game.camera.far=previous_far
 			sun.directional_shadow_mode=previous_mode
