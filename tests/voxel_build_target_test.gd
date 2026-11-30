@@ -1,0 +1,22 @@
+extends SceneTree
+const TARGET = preload("res://scripts/world/voxel_build_target.gd")
+
+func _initialize() -> void:
+	var support := Vector3i(0, 3, 0)
+	assert(TARGET.feet_cell(Vector3(0.5, 4.75, 0.5)) == Vector3i(0, 4, 0))
+	assert(TARGET.feet_cell(Vector3(-0.5, 4.75, -0.5)) == Vector3i(-1, 4, -1))
+	assert(TARGET.cardinal_neighbor(Vector3i(1, 3, 0), support))
+	assert(TARGET.cardinal_neighbor(Vector3i(0, 3, -1), support))
+	assert(not TARGET.cardinal_neighbor(Vector3i(1, 3, 1), support))
+	assert(not TARGET.cardinal_neighbor(Vector3i(1, 4, 0), support))
+	var bridge := TARGET.bridge_cell(Vector3(1.5, 8.0, 0.5), Vector3.DOWN, support, 10.0)
+	assert(not bridge.is_empty() and bridge.cell == Vector3i(1, 3, 0))
+	var west := TARGET.bridge_cell(Vector3(-0.5, 8.0, 0.5), Vector3.DOWN, support, 10.0)
+	assert(not west.is_empty() and west.cell == Vector3i(-1, 3, 0))
+	assert(TARGET.bridge_cell(Vector3(1.5, 8.0, 1.5), Vector3.DOWN, support, 10.0).is_empty())
+	assert(TARGET.bridge_cell(Vector3(2.5, 8.0, 0.5), Vector3.DOWN, support, 10.0).is_empty())
+	assert(TARGET.bridge_cell(Vector3(1.5, 8.0, 0.5), Vector3.DOWN, support, 2.0).is_empty())
+	assert(TARGET.bridge_cell(Vector3(1.5, 8.0, 0.5), Vector3.UP, support, 10.0).is_empty())
+	assert(TARGET.bridge_cell(Vector3(1.5, 8.0, 0.5), Vector3.RIGHT, support, 10.0).is_empty())
+	print("VOXEL BUILD TARGET TEST PASS")
+	quit(0)
