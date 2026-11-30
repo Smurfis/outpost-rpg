@@ -16,6 +16,10 @@ var yaw := 0
 var zoom := 9.0
 var pan := Vector2.ZERO
 var dragging := false
+var drag_distance := 0.0
+var selected_seed: Variant = null
+var tunnel := {}
+var tunnel_label: Label
 var geometry: Array[Dictionary] = []
 var floor_label: Label
 var overview_button: Button
@@ -42,6 +46,9 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size",22)
 	title.add_theme_color_override("font_color",GOLD)
 	header.add_child(title)
+	tunnel_label=Label.new()
+	tunnel_label.add_theme_color_override("font_color",Color("#9ec7d2"))
+	header.add_child(tunnel_label)
 	var space:=Control.new()
 	space.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(space)
@@ -69,6 +76,7 @@ func _ready() -> void:
 	overview_button=_button(bar,"Overview",toggle_overview)
 	_button(bar,"Rotate",rotate_map)
 	_button(bar,"Center",recenter)
+	_button(bar,"Fit tunnel",_fit_tunnel)
 	resized.connect(queue_redraw)
 
 func _button(parent: Control,label: String,action: Callable) -> Button:
@@ -83,6 +91,8 @@ func open_map() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.player):
 		return
 	known=MODEL.snapshot(game.ledger.rpg_explored,game.map_changes)
+	selected_seed=null
+	tunnel.clear()
 	overview=false
 	zoom=9.0
 	recenter()
@@ -95,12 +105,16 @@ func close_map() -> void:
 func recenter() -> void:
 	var at: Vector3=game.player.global_position
 	focus=Vector3(at.x,floorf(at.y-0.825),at.z)
+	selected_seed=MODEL.nearby_tunnel(known,Vector3i(focus.floor()))
+	_refresh_tunnel()
 	pan=Vector2.ZERO
 	_rebuild_region(int(focus.y))
 
 func _rebuild_region(preferred_y: int) -> void:
 	local=MODEL.local_tiles(known,Vector2(focus.x,focus.z))
-	floors=MODEL.levels(local)
+	var elevations:=local.duplicate()
+	elevations.merge(tunnel,true)
+	floors=MODEL.levels(elevations)
 	floor_index=0
 	var distance:=999999
 	for i in range(floors.size()):
@@ -118,7 +132,7 @@ func step_floor(direction: int) -> void:
 		pan=Vector2.ZERO
 	overview=false
 	floor_index=clampi(floor_index+direction,0,floors.size()-1)
-	focus.y=floors[floor_index]
+	# Clip surrounding terrain without translating the camera or tunnel.
 	_rebuild_geometry()
 
 func toggle_overview() -> void:
@@ -139,16 +153,29 @@ func rotate_map() -> void:
 func _rebuild_geometry() -> void:
 	geometry.clear()
 	var ceiling: int=floors[floor_index] if not floors.is_empty() else int(focus.y)
-	var selected:=MODEL.visible_tiles(local,ceiling,overview)
+	var selected:=MODEL.xray_tiles(local,tunnel,ceiling,overview)
 	for cell in selected:
 		var value: int=selected[cell]
 		var corners:=MODEL.surface_corners(cell,value)
 		var tint:=CATALOG.tint(value%EXPLORE.UNDERGROUND)
-		if value>=EXPLORE.UNDERGROUND:
-			tint=Color("#bfbba7") if cell.y==ceiling else Color("#789fae") if cell.y<ceiling else Color("#a7906c")
-			tint=tint.darkened(minf(0.35,absf(cell.y-ceiling)*0.025))
-		geometry.append({"cell":cell,"corners":corners,"tint":tint,"key":MODEL.depth_key(Vector3(cell)+Vector3(0.5,0.5,0.5),yaw)})
-	geometry.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return a.key<b.key)
+		var underground:=MODEL.is_underground(value)
+		var focused:=tunnel.has(cell)
+		if underground:
+			tint=Color("#c4d4d2") if focused else Color("#66818e")
+			if focused and cell.y<ceiling:
+				tint=Color("#86c7da")
+			elif focused and cell.y>ceiling:
+				tint=Color("#b6c2bd")
+		elif not tunnel.is_empty():
+			tint=tint.darkened(0.48)
+		# Draw surrounding terrain first, dim other caves, then the
+		# selected connected tunnel as an unobstructed X-ray overlay.
+		var group:=2 if focused else 1 if underground else 0
+		geometry.append({"cell":cell,"corners":corners,"tint":tint,"group":group,"key":MODEL.depth_key(Vector3(cell)+Vector3(0.5,0.5,0.5),yaw)})
+	geometry.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		return a.group<b.group if a.group!=b.group else a.key<b.key)
+	if is_instance_valid(tunnel_label):
+		tunnel_label.text="Selected tunnel · %d explored tiles"%tunnel.size() if not tunnel.is_empty() else "Click an explored tunnel"
 	if is_instance_valid(floor_label):
 		floor_label.text="Y %d%s" % [ceiling," · ALL" if overview else ""]
 		up_button.disabled=floors.is_empty() or floor_index==0
@@ -167,9 +194,16 @@ func _gui_input(event: InputEvent) -> void:
 				step_floor(direction)
 			accept_event()
 		elif event.button_index==MOUSE_BUTTON_LEFT:
-			dragging=event.pressed
+			if event.pressed:
+				drag_distance=0.0
+				dragging=true
+			else:
+				if dragging and drag_distance<5.0:
+					_select_tunnel_at(event.position)
+				dragging=false
 			accept_event()
 	elif event is InputEventMouseMotion and dragging:
+		drag_distance+=event.relative.length()
 		pan+=event.relative
 		# Rebase the region only after dragging a substantial distance.
 		# Invert the horizontal isometric projection at the selected Y.
@@ -179,7 +213,8 @@ func _gui_input(event: InputEvent) -> void:
 			focus.x-=xz.x
 			focus.z-=xz.y
 			pan=Vector2.ZERO
-			_rebuild_region(int(focus.y))
+			var ceiling: int=floors[floor_index] if not floors.is_empty() else int(focus.y)
+			_rebuild_region(ceiling)
 		queue_redraw()
 		accept_event()
 
@@ -189,8 +224,8 @@ func _screen(point: Vector3) -> Vector2:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#151a20fa"))
 	var font:=ThemeDB.fallback_font
-	draw_string(font,Vector2(24,84),"Scroll: change floor  •  Ctrl + scroll: zoom  •  Drag: pan  •  Rotate: turn relief",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
-	draw_string(font,Vector2(24,108),"Known floors only  |  Blue-grey: lower  •  Warm grey: higher  •  Darkness: unexplored",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#a9b8bc"))
+	draw_string(font,Vector2(24,84),"Scroll: clip terrain  •  Ctrl + scroll: zoom  •  Click tunnel: focus  •  Drag: pan",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
+	draw_string(font,Vector2(24,108),"Bright: selected tunnel  •  Dim: other explored caves  •  Darkness: unexplored",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#a9b8bc"))
 	if geometry.is_empty():
 		draw_string(font,size*0.5-Vector2(110,0),"Explore to reveal your map",HORIZONTAL_ALIGNMENT_LEFT,-1,17,GOLD)
 		return
@@ -216,7 +251,7 @@ func _draw() -> void:
 		return
 	var at: Vector3=game.player.global_position
 	var player_cell:=Vector3i((at-Vector3.UP*0.825).floor())
-	if overview or (not floors.is_empty() and player_cell.y<=floors[floor_index] and player_cell.y>=floors[floor_index]-MODEL.DEPTH_WINDOW):
+	if overview or tunnel.has(player_cell) or (not floors.is_empty() and player_cell.y<=floors[floor_index]) or MODEL.is_underground(int(known.get(player_cell,0))):
 		var p:=_screen(at-Vector3.UP*0.7)
 		draw_circle(p,7.0,Color("#382719"))
 		draw_circle(p,4.5,GOLD)
@@ -224,16 +259,21 @@ func _draw() -> void:
 	for id in game.ledger.rpg_graves:
 		var pos: Vector3=game.ledger.rpg_graves[id].position
 		var cell:=Vector3i((pos-Vector3.UP*0.825).floor())
-		if not local.has(cell) or (not overview and (floors.is_empty() or cell.y>floors[floor_index] or cell.y<floors[floor_index]-MODEL.DEPTH_WINDOW)):
+		if not tunnel.has(cell) and (not local.has(cell) or (not overview and not MODEL.is_underground(int(local.get(cell,0))) and (floors.is_empty() or cell.y>floors[floor_index]))):
 			continue
 		draw_circle(_screen(pos-Vector3.UP*0.7),4.5,Color("#ed9e86"))
 
 func _fit_overview() -> void:
+	_fit_geometry(false)
+
+func _fit_geometry(only_tunnel: bool) -> void:
 	if geometry.is_empty():
 		return
 	var lo:=Vector2(INF,INF)
 	var hi:=Vector2(-INF,-INF)
 	for tile in geometry:
+		if only_tunnel and not tunnel.has(tile.cell):
+			continue
 		for corner in tile.corners:
 			var point:=MODEL.project(corner,focus,yaw,1.0)
 			lo=lo.min(point)
@@ -242,3 +282,29 @@ func _fit_overview() -> void:
 	zoom=clampf(minf(maxf(100.0,size.x-80.0)/maxf(1.0,extent.x),maxf(100.0,size.y-220.0)/maxf(1.0,extent.y)),1.0,20.0)
 	pan=-(lo+hi)*0.5*zoom
 	queue_redraw()
+
+func _refresh_tunnel() -> void:
+	tunnel.clear()
+	if selected_seed is Vector3i:
+		tunnel=MODEL.tunnel_component(known,selected_seed)
+
+func _select_tunnel_at(point: Vector2) -> void:
+	for i in range(geometry.size()-1,-1,-1):
+		var tile: Dictionary=geometry[i]
+		var cell: Vector3i=tile.cell
+		if not MODEL.is_underground(int(known.get(cell,0))):
+			continue
+		var polygon:=PackedVector2Array()
+		for corner in tile.corners:
+			polygon.append(_screen(corner))
+		if Geometry2D.is_point_in_polygon(point,polygon):
+			var ceiling: int=floors[floor_index] if not floors.is_empty() else int(focus.y)
+			selected_seed=cell
+			_refresh_tunnel()
+			_rebuild_region(ceiling)
+			return
+
+func _fit_tunnel() -> void:
+	if tunnel.is_empty():
+		return
+	_fit_geometry(true)
