@@ -255,6 +255,16 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_M:
+		if is_instance_valid(hud):
+			hud.toggle_diorama()
+		get_viewport().set_input_as_handled()
+		return
+	if _diorama_open():
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_ESCAPE:
+			hud.expanded_map.close_map()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode==KEY_F4:
 			debug_chrome = not debug_chrome
@@ -449,13 +459,13 @@ func _show_held(tool_id: String) -> void:
 	super._show_held(tool_id)
 
 func _update_preview() -> void:
-	if is_instance_valid(menu) and menu.visible:
+	if _diorama_open() or (is_instance_valid(menu) and menu.visible):
 		preview.hide()
 		return
 	super._update_preview()
 
 func _movement_input() -> Vector2:
-	if is_instance_valid(menu) and menu.visible:
+	if _diorama_open() or (is_instance_valid(menu) and menu.visible):
 		return Vector2.ZERO
 	return super._movement_input()
 
@@ -470,6 +480,9 @@ func _horizontal_impulse(delta: float) -> Vector3:
 	return push
 
 func _mine(delta: float) -> void:
+	if _diorama_open():
+		_cancel_mining()
+		return
 	if whirlwind_ticks>0 or (is_instance_valid(actor) and actor.whirlwind_remaining>0.0):
 		return
 	if is_instance_valid(menu) and menu.visible:
@@ -606,6 +619,8 @@ func cancel_station_walk() -> void:
 		_refresh_menu()
 
 func on_player_defeated(at: Vector3) -> void:
+	if _diorama_open():
+		hud.expanded_map.close_map()
 	# Commit the inventory transfer before the original actor teleports.
 	var anchor: Vector3 = last_safe_position if last_safe_position is Vector3 and at.distance_to(last_safe_position)<8.0 else at
 	anchor.y = clampf(anchor.y,-62.0,62.0)
@@ -1131,3 +1146,6 @@ func _map_invalidate_edit(record: Dictionary) -> void:
 			var tile:=cell-Vector3i.UP*y
 			if _map_value(tile)!=0:
 				_map_set(tile,0)
+
+func _diorama_open() -> bool:
+	return is_instance_valid(hud) and hud.map_open()
