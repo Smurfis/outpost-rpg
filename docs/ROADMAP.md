@@ -274,3 +274,14 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Native renderer/meshing/streaming and water benchmarks; Android export and device tests before production promotion.
 
 Draft PR #166 remains unmerged; historical checkpoints above reflect their original dates. See VOXEL_TOOLS_EVALUATION.md for current commands, verified scope and caveats.
+
+
+### Specialist bags, surface resources and city population increment
+- [x] Restore all six original specialist bag recipes, linen and loom, journal-backed 1–3 star bag upgrades, carry policy and overload slowdown.
+- [x] Add loaded-ground fibre/reed harvesting with stable one-time plant receipts.
+- [x] Connect original Goblin population and combat to native city markers, bounded loaded-cell navigation, projectile readiness and permanent defeated IDs.
+- [x] Add specialist bag and navigation/receipt regressions; extend native fixtures to live forage and city population.
+- [x] At 599c77b, all 18 focused and previous native fixture pass markers observed (CI run 46445777101 cancelled after markers by a newer push).
+- [ ] Verify latest live forage, city actor activation and reward replay fixtures; inspect GL/Vulkan gameplay and continuous underground traversal.
+- [ ] Full combat abilities, mana/HUD, persistent player position and tombstones, NPC/quest dialogue, renewable resources, large encounters and terrain impacts remain open.
+- [ ] Resolve legacy updater regression, benchmark native renderer/meshing and flowing water, then Android device/export tests.
