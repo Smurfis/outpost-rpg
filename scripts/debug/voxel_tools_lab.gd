@@ -62,6 +62,7 @@ func _make_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	label = Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.position = Vector2(12, 10)
 	label.add_theme_color_override("font_outline_color", Color.BLACK)
 	label.add_theme_constant_override("outline_size", 5)
@@ -221,16 +222,18 @@ func _process(delta: float) -> void:
 			quitting = false
 			_fail("Voxel save timed out; restart not requested")
 	if is_instance_valid(player):
-		label.text = "VOXEL TOOLS LAB | %s | %d FPS\nWASD move | Space jump | B build mode | RMB break/place | 1/2 material | F5 save | Esc save & quit\n%s | %s\n%s" % [
+		label.text = "VOXEL TOOLS LAB | %s | %d FPS\nWASD move | Space jump | B build mode | RMB break/place | LMB place in build | 1/2 material | F5 save | Esc save & quit\n%s | %s\n%s" % [
 			RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
-			"BUILD" if build_mode else "BREAK", str(player.global_position.snapped(Vector3(0.1, 0.1, 0.1))), notice]
+			("BUILD: " + ("WOOD" if selected == WOOD else "STONE")) if build_mode else "BREAK", str(player.global_position.snapped(Vector3(0.1, 0.1, 0.1))), notice]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if failed or not active or saving or quitting or not test_mode.is_empty():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_B: build_mode = not build_mode
+			KEY_B:
+				build_mode = not build_mode
+				notice = "Build mode: click a nearby block face" if build_mode else "Break mode"
 			KEY_1: selected = STONE
 			KEY_2: selected = WOOD
 			KEY_F5: _save(false)
@@ -239,12 +242,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				var now := Time.get_ticks_msec()
 				if build_mode and not player.is_on_floor() and now - last_jump < 450:
 					var cell := Vector3i((player.global_position - Vector3.UP * 1.15).floor())
-					notice = "Placed beneath player" if _place(cell, selected) else "No valid placement beneath player"
+					_place(cell, selected)
 					last_jump = -10000
 				elif player.is_on_floor():
 					player.velocity.y = 7.0
 					last_jump = now
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+	if event is InputEventMouseButton and event.pressed and (event.button_index == MOUSE_BUTTON_RIGHT or (build_mode and event.button_index == MOUSE_BUTTON_LEFT)):
 		var origin := camera.project_ray_origin(event.position)
 		var direction := camera.project_ray_normal(event.position)
 		var hit = tool.raycast(origin, direction, camera.far)
@@ -254,7 +257,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var cell: Vector3i = hit.position
 		if build_mode:
 			cell = hit.previous_position
-			notice = "Placed " + str(cell) if _place(cell, selected) else "Placement blocked or out of reach"
+			_place(cell, selected)
 		elif _in_reach(cell) and _editable(cell) and tool.get_voxel(cell) != AIR:
 			tool.set_voxel(cell, AIR)
 			notice = "Removed " + str(cell)
@@ -267,23 +270,35 @@ func _editable(cell: Vector3i) -> bool:
 func _in_reach(cell: Vector3i) -> bool:
 	return player.global_position.distance_to(Vector3(cell) + Vector3.ONE * 0.5) <= EDIT_REACH
 
-func _place(cell: Vector3i, id: int) -> bool:
-	if not _in_reach(cell) or not _editable(cell) or tool.get_voxel(cell) != AIR:
-		return false
+func _placement_error(cell: Vector3i, id: int) -> String:
+	if id not in [STONE, WOOD]:
+		return "Invalid block material"
+	if not _in_reach(cell):
+		return "Outside reach (7 blocks)"
+	if not _editable(cell):
+		return "Target chunk not editable yet"
+	if tool.get_voxel(cell) != AIR:
+		return "Target already occupied"
 	# Conservative player bounds; no placement inside the body.
 	var body_box := AABB(player.global_position - Vector3(0.36, 0.76, 0.36), Vector3(0.72, 1.52, 0.72))
 	if body_box.intersects(AABB(Vector3(cell), Vector3.ONE)):
-		return false
-	# Only attached blocks, including horizontal bridges.
-	var attached := false
+		return "Would intersect player"
 	for offset in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
 		if _editable(cell + offset) and tool.get_voxel(cell + offset) != AIR:
-			attached = true
-			break
-	if not attached:
+			return ""
+	return "No adjacent solid block"
+
+func _place(cell: Vector3i, id: int) -> bool:
+	var reason := _placement_error(cell, id)
+	if not reason.is_empty():
+		notice = "Cannot place %s: %s" % [cell, reason]
+		print("VOXEL LAB: " + notice)
 		return false
 	tool.set_voxel(cell, id)
-	return tool.get_voxel(cell) == id
+	var written: bool = tool.get_voxel(cell) == id
+	notice = "Placed " + str(cell) if written else "Voxel write did not persist in memory: " + str(cell)
+	print("VOXEL LAB: " + notice)
+	return written
 
 func _run_test() -> void:
 	# Separate database and deterministic sentinels: no production save edits.
