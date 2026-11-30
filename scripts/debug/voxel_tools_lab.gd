@@ -210,7 +210,7 @@ func _physics_process(delta: float) -> void:
 	right.y = 0
 	forward.y = 0
 	var direction := (right.normalized() * horizontal.x + forward.normalized() * horizontal.y).limit_length()
-	var velocity_xz := direction * 4.5 + _horizontal_impulse(delta)
+	var velocity_xz := direction * _movement_speed() + _horizontal_impulse(delta)
 	var next := player.global_position + velocity_xz * delta
 	# Never advance into unmeshed space. Viewer follows physical player, not camera.
 	if not terrain.is_area_meshed(AABB(next - Vector3(1, 2, 1), Vector3(2, 4, 2))) or not _allow_horizontal_motion(next):
@@ -384,3 +384,6 @@ func _make_terrain_material() -> Material:
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 1.0
 	return material
+
+func _movement_speed() -> float:
+	return 4.5
