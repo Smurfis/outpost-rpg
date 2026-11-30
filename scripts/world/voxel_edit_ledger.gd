@@ -17,6 +17,8 @@ var harvested_props := {}
 var has_terrain_edits := false
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
+var rpg_position: Variant = null
+var rpg_graves := {}
 var rpg_equipment := {"tool_wood":"","tool_mining":"","weapon":"training_blade","offhand":"","back":"","bag":"","tool_forage":"","tool_fishing":""}
 var rpg_overflow := {}
 var rpg_bag_quality := {}
@@ -106,6 +108,8 @@ func open(folder: String, allow_new: bool) -> bool:
 	harvested_props.clear()
 	has_terrain_edits = false
 	rpg_extra.clear()
+	rpg_position = null
+	rpg_graves.clear()
 	rpg_overflow.clear()
 	rpg_bag_quality.clear()
 	rpg_harvested_plants.clear()
@@ -152,6 +156,7 @@ func open(folder: String, allow_new: bool) -> bool:
 		elif not _valid_transition(previous, record):
 			return _fail("Invalid committed edit transition")
 		if i > 0:
+			state = previous
 			_track_rpg(record)
 			_track_gravity(record)
 			_track_drops(record)
@@ -202,6 +207,15 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind","edit") == "rpg_position":
+		return before==0 and after==0 and _valid_position(record.get("position")) and _counts(record)==_counts(previous)
+	if record.get("kind","edit") == "rpg_death":
+		return before==0 and after==0 and _valid_position(record.get("position")) and _counts(record)==_empty_counts() and record.get("extra",{})=={} 
+	if record.get("kind","edit") == "rpg_grave_take":
+		if before!=0 or after!=0 or not record.get("grave") is String or not record.get("item") is String:
+			return false
+		var plan := _grave_plan(previous,record.grave,record.item)
+		return not plan.is_empty() and record.get("amount")==plan.amount and _counts(record)==plan.counts and record.get("extra",{})==plan.extra
 	if record.get("kind","edit") == "rpg_mastery":
 		var weapon = record.get("weapon")
 		var amount = record.get("amount")
@@ -299,7 +313,7 @@ func _valid_cell(cell: Vector3i) -> bool:
 func _track_gravity(record: Dictionary) -> void:
 	if record.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]:
 		has_terrain_edits = true
-	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip", "rpg_discard", "rpg_kill", "rpg_claim"]:
+	if str(record.get("kind","")).begins_with("rpg_") or record.get("kind","") in ["collect","prop_fell"]:
 		return
 	var cell: Vector3i = record.cell
 	if record.get("kind", "") == "tree_fell":
@@ -392,6 +406,40 @@ func rpg_inventory() -> Dictionary:
 
 func _track_rpg(record: Dictionary) -> void:
 	var kind: String = record.get("kind","edit")
+	if kind == "rpg_position":
+		rpg_position = record.position
+		return
+	if kind == "rpg_death":
+		var carried := RPG.inventory(_counts(state),rpg_extra)
+		# During replay state is set to the preceding record by open().
+		for item in carried.keys():
+			if int(carried[item])<=0:
+				carried.erase(item)
+		if not carried.is_empty():
+			rpg_graves["grave_%d" % int(record.seq)] = {"position":record.position,"contents":carried,"bag_quality":rpg_bag_quality.duplicate(true),"rolls":rpg_best_rolls.duplicate(true)}
+		rpg_extra.clear()
+		rpg_bag_quality.clear()
+		rpg_best_rolls.clear()
+		rpg_last_roll.clear()
+		rpg_last_improved = false
+		for slot in rpg_equipment:
+			rpg_equipment[slot] = "training_blade" if slot=="weapon" else ""
+		rpg_position = null
+		return
+	if kind == "rpg_grave_take":
+		var grave: Dictionary = rpg_graves[record.grave]
+		var item: String = record.item
+		rpg_extra = record.extra.duplicate()
+		grave.contents[item] -= int(record.amount)
+		if int(grave.contents[item])==0:
+			grave.contents.erase(item)
+			if grave.bag_quality.has(item):
+				rpg_bag_quality[item] = grave.bag_quality[item]
+			if grave.rolls.has(item):
+				rpg_best_rolls[item] = grave.rolls[item].duplicate(true)
+		if grave.contents.is_empty():
+			rpg_graves.erase(record.grave)
+		return
 	if kind == "rpg_mastery":
 		rpg_weapon_mastery[record.weapon] = mini(540,int(rpg_weapon_mastery.get(record.weapon,0))+int(record.amount))
 		if record.amount==18:
@@ -658,3 +706,61 @@ func begin_rpg_mastery(weapon: String,amount: int) -> bool:
 		return false
 	pending = record
 	return true
+
+func _valid_position(value: Variant) -> bool:
+	return value is Vector3 and value.is_finite() and absf(value.x)<1048575 and absf(value.z)<1048575 and value.y>=-63.0 and value.y<63.0
+
+func _empty_counts() -> Dictionary:
+	var result := _initial_counts()
+	for id in result:
+		result[id] = 0
+	return result
+
+func _begin_player_record(kind: String, fields: Dictionary) -> bool:
+	if not pending.is_empty():
+		return _fail("Previous transaction pending")
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":kind,"cell":Vector3i.ZERO,"before":0,"after":0,"counts":_counts(state)}
+	record.merge(fields,true)
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return _fail("Invalid player transaction")
+	pending = record
+	return true
+
+func begin_rpg_position(at: Vector3) -> bool:
+	return _begin_player_record("rpg_position",{"position":at})
+
+func begin_rpg_death(at: Vector3) -> bool:
+	return _begin_player_record("rpg_death",{"position":at,"counts":_empty_counts(),"extra":{}})
+
+func _grave_plan(snapshot: Dictionary,id: String,item: String) -> Dictionary:
+	var grave: Dictionary = rpg_graves.get(id,{})
+	var available: int = int(grave.get("contents",{}).get(item,0))
+	if available<=0:
+		return {}
+	var counts := _counts(snapshot)
+	var extra := rpg_extra.duplicate()
+	var model := RPG.material_id(item)
+	var existing: int = int(RPG.inventory(counts,extra).get(item,0))
+	# One unique item per type. Keep the older item in the grave if
+	# the player has crafted another; never overwrite quality metadata.
+	if RPG.TOOL_SLOTS.has(item) and existing>0:
+		return {}
+	var amount := available if item=="coins" else mini(available,STACK_LIMIT-existing)
+	amount = RPG.CARRY.max_fit(RPG.inventory(counts,extra),item,amount,rpg_bag(),rpg_bag_stars())
+	if amount<=0:
+		return {}
+	if model!=0:
+		counts[model] += amount
+	elif item=="coins" or item in RPG.EXTRA_IDS:
+		extra[item] = existing+amount
+	else:
+		return {}
+	return {"counts":counts,"extra":extra,"amount":amount}
+
+func begin_rpg_grave_take(id: String,item: String) -> bool:
+	var plan := _grave_plan(state,id,item)
+	if plan.is_empty():
+		return false
+	plan["grave"] = id
+	plan["item"] = item
+	return _begin_player_record("rpg_grave_take",plan)
