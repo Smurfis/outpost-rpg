@@ -4,6 +4,8 @@ extends CanvasLayer
 const COMMANDS = preload("res://scripts/debug/gm_commands.gd")
 const MAX_LINES: int = 24
 const SHOW_SECONDS: float = 12.0
+const CHAT_COLOR:=Color.WHITE
+const GM_FEEDBACK_COLOR:=Color("#70B5FF")
 var game
 var root: Control
 var frame: PanelContainer
@@ -14,6 +16,7 @@ var transcript: RichTextLabel
 var input: LineEdit
 var chat_open: bool = false
 var lines: Array[String] = []
+var command_feedback: Array[bool] = []
 var last_line_time: float = -9999.0
 
 func setup(owner: Node) -> void:
@@ -57,7 +60,7 @@ func _ready() -> void:
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading.text = "CHAT    ENTER TO SEND  ·  ESC TO CLOSE"
 	heading.add_theme_font_size_override("font_size", 12)
-	heading.add_theme_color_override("font_color", Color("#f0d389"))
+	heading.add_theme_color_override("font_color", CHAT_COLOR)
 	heading.add_theme_color_override("font_outline_color", Color("#12141c"))
 	heading.add_theme_constant_override("outline_size", 2)
 	heading.visible = false
@@ -72,7 +75,7 @@ func _ready() -> void:
 	transcript.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	transcript.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	transcript.add_theme_font_size_override("normal_font_size", 13)
-	transcript.add_theme_color_override("default_color", Color("#f0f0de"))
+	transcript.add_theme_color_override("default_color", CHAT_COLOR)
 	transcript.add_theme_color_override("font_outline_color", Color("#10141c"))
 	transcript.add_theme_constant_override("outline_size", 2)
 	transcript.add_theme_constant_override("line_separation", 1)
@@ -83,11 +86,11 @@ func _ready() -> void:
 	input.max_length = 180
 	input.clear_button_enabled = true
 	input.add_theme_font_size_override("font_size", 13)
-	input.add_theme_color_override("font_color", Color("#f2ead9"))
-	input.add_theme_color_override("font_placeholder_color", Color("#e0ddcf"))
+	input.add_theme_color_override("font_color", CHAT_COLOR)
+	input.add_theme_color_override("font_placeholder_color", CHAT_COLOR)
 	input.add_theme_color_override("font_outline_color", Color("#10141c"))
 	input.add_theme_constant_override("outline_size", 2)
-	input.add_theme_color_override("caret_color", Color("#f0d389"))
+	input.add_theme_color_override("caret_color", CHAT_COLOR)
 	var input_style := StyleBoxFlat.new()
 	input_style.bg_color = Color.TRANSPARENT
 	input_style.border_color = Color.TRANSPARENT
@@ -168,37 +171,36 @@ func _submit(message: String) -> void:
 			var result: String = COMMANDS.execute(game, clean)
 			if result == "__CHAT_CLEAR__":
 				lines.clear()
+				command_feedback.clear()
 				transcript.clear()
 			else:
-				add_line("GM", result)
+				add_line("GM", result, COMMANDS.enabled())
 		else:
 			var display: String = str(game.hud.player_display_name).substr(0, 24)
 			add_line(display, clean)
 	close_chat()
 
-func add_line(author: String, message: String) -> void:
+func add_line(author: String, message: String, is_command_feedback: bool = false) -> void:
 	var safe_author: String = author.replace("\n", " ").replace("\r", " ").substr(0, 24)
 	var safe_text: String = message.replace("\n", " ").replace("\r", " ").substr(0, 320)
 	lines.append("%s: %s" % [safe_author, safe_text])
+	command_feedback.append(is_command_feedback)
 	while lines.size() > MAX_LINES:
 		lines.pop_front()
+		command_feedback.pop_front()
 	_render_lines()
 	last_line_time = Time.get_ticks_msec() / 1000.0
 	_refresh_visibility()
 
+func line_color(index: int) -> Color:
+	# Command origin, not a player's display name, determines the colour.
+	return GM_FEEDBACK_COLOR if index>=0 and index<command_feedback.size() and command_feedback[index] else CHAT_COLOR
+
 func _render_lines() -> void:
 	transcript.clear()
-	for line in lines:
-		var colon: int = line.find(": ")
-		var sender: String = line.substr(0, colon) if colon >= 0 else ""
-		var message: String = line.substr(colon + 2) if colon >= 0 else line
-		# Cube World-like, pixel-sharp coloured speakers and light chat text.
-		var sender_colour: Color = Color("#efcb78") if sender == "GM" else Color("#94d6fb")
-		transcript.push_color(sender_colour)
-		transcript.add_text(sender + ": " if colon >= 0 else "")
-		transcript.pop()
-		transcript.push_color(Color("#f3f4e1"))
-		transcript.add_text(message + "\n")
+	for i in lines.size():
+		transcript.push_color(line_color(i))
+		transcript.add_text(lines[i] + "\n")
 		transcript.pop()
 
 func _refresh_visibility() -> void:

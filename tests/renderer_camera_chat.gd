@@ -38,6 +38,9 @@ func _run() -> void:
 	check(GM.execute(game,".cam lock").begins_with("GM mode disabled") and not game.gameplay_camera_budget,"GM authorization")
 	OS.set_environment("OUTPOST_GM_MODE","1")
 	var chat: Node=game.chat
+	chat.add_line("Player","Normal chat")
+	chat.add_line("GM","A player with this display name")
+	check(chat.line_color(0)==Color.WHITE and chat.line_color(1)==Color.WHITE,"All ordinary chat stays white regardless of name")
 	chat.open_chat()
 	check(chat.chat_open and chat.input.has_focus() and game.controls.modal_open(),"Chat input focus retained")
 	var panel: StyleBoxFlat=chat.frame_style
@@ -47,6 +50,13 @@ func _run() -> void:
 	chat._submit(".cam lock")
 	check(not chat.chat_open and game.gameplay_camera_budget and chat.lines.back().contains("locked"),"Real chat submission")
 	check(chat.frame.mouse_filter==Control.MOUSE_FILTER_IGNORE and not chat.input.visible,"Closed chat click-through")
+	check(chat.line_color(chat.lines.size()-1)==Color("#70B5FF"),"Authorized command feedback is blue")
+	check(chat.heading.get_theme_color("font_color")==Color.WHITE and chat.input.get_theme_color("font_color")==Color.WHITE and chat.input.get_theme_color("font_placeholder_color")==Color.WHITE,"Chat heading and input white")
+	for i in 26: chat.add_line("Player",str(i))
+	check(chat.lines.size()==24 and chat.command_feedback.size()==24 and chat.line_color(0)==Color.WHITE,"History colour metadata evicts with lines")
+	chat.open_chat()
+	chat._submit(".clear")
+	check(chat.lines.is_empty() and chat.command_feedback.is_empty(),"Clear removes colour metadata")
 	game.queue_free()
 	await process_frame
 	print("RENDERER CAMERA CHAT RESULT: %d failures"%failures)
