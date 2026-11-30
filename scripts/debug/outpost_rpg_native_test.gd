@@ -2,6 +2,9 @@ extends "res://scripts/debug/outpost_rpg_voxel_playtest.gd"
 var fixture_slot := ""
 var fixture_phase := 0
 var fixture_elapsed := 0.0
+var death_at := Vector3.ZERO
+var grave_id := ""
+var original_xp := 0
 
 class SkillDummy extends CharacterBody3D:
 	var alive := true
@@ -114,6 +117,55 @@ func _physics_process(delta: float) -> void:
 				return
 			print("VOXEL RPG NATIVE ABILITIES PASS")
 			print("VOXEL RPG NATIVE FORAGE PASS")
+			fixture_phase=6
+		6:
+			if not _safe_player_position(player.global_position):
+				return
+			death_at=player.global_position
+			last_safe_position=death_at
+			_commit_player_position()
+			if ledger.rpg_position!=death_at:
+				push_error("Native position checkpoint not committed")
+				get_tree().quit(1)
+				return
+			# Exercise saved-position admission without restarting the runtime.
+			active=false
+			restore_attempted=false
+			restore_elapsed=0.0
+			player.global_position=Vector3(0.5,14,0.5)
+			fixture_phase=7
+		7:
+			if player.global_position.distance_to(death_at)>0.25:
+				push_error("Native saved position not restored")
+				get_tree().quit(1)
+				return
+			original_xp=ledger.rpg_xp
+			actor.take_hit(10000.0)
+			if ledger.rpg_graves.size()!=1 or int(inventory.get("axe",0))!=0 or ledger.rpg_position!=null:
+				push_error("Native death did not commit grave transfer")
+				get_tree().quit(1)
+				return
+			grave_id=str(ledger.rpg_graves.keys()[0])
+			fixture_phase=8
+		8:
+			if not _safe_player_position(death_at):
+				return
+			player.global_position=death_at
+			player.velocity=Vector3.ZERO
+			_update_graves()
+			if not grave_nodes.has(grave_id):
+				return
+			_open_nearby_grave()
+			if not menu.visible or menu.current_page!="storage" or take_tombstone_item(grave_id,"axe")!=1:
+				push_error("Native tombstone storage recovery failed")
+				get_tree().quit(1)
+				return
+			var reopened := LEDGER.new()
+			if not reopened.open(_journal_folder(),false) or int(reopened.rpg_inventory().get("axe",0))!=1 or reopened.rpg_xp!=original_xp or reopened.rpg_graves[grave_id].contents.has("axe"):
+				push_error("Native grave replay mismatch")
+				get_tree().quit(1)
+				return
+			print("VOXEL RPG NATIVE DEATH PASS")
 			print("VOXEL RPG NATIVE TEST PASS")
 			get_tree().quit(0)
 
