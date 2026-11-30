@@ -239,3 +239,10 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Verify crack rendering, timer behavior, cross-chunk generation, persistence and dual-renderer performance.
 - [ ] Implement support-connected tree felling, recoverable multi-cell removal, physical log/branch drops and prop-tree representation.
 - [ ] Continue general large structures, WFC cities, underground camera and RPG player/inventory integration, renderer benchmarks and mobile.
+
+### Structural tree felling increment
+- [x] Implement bounded descriptor-based support connectivity and journaled multi-cell natural tree removal.
+- [x] Implement temporary falling-tree rigid body, native collider readiness, batched foliage and durable wood/leaf bundles.
+- [x] Add planner and journal recovery regression fixtures (execution pending).
+- [ ] Verify real native felling, forced interruption, bundle collection, both renderers and performance; improve provenance, soil-triggered felling, exact landing and partial collection.
+- [ ] Independent prop trees, general large structures, WFC cities, underground camera, full RPG integration and mobile remain next.
