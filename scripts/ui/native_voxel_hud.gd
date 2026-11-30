@@ -2,6 +2,8 @@ extends "res://scripts/hud.gd"
 ## Reuse production action art, meters, portrait, XP divisions, skill orb
 ## and enemy frame. Do not start legacy world-map, co-op or touch handlers
 ## until those controllers have a native terrain adapter.
+const EXPLORATION_MINIMAP = preload("res://scripts/ui/native_exploration_minimap.gd")
+var exploration_minimap: Control
 var carry_text: Label
 var notice_text: Label
 var notice_cache := ""
@@ -51,7 +53,20 @@ func _ready() -> void:
 	enemy_target_frame = TARGET_FRAME.new()
 	root.add_child(enemy_target_frame)
 	_anchors(enemy_target_frame,0.35,0.017,0.65,0.10)
+	exploration_minimap = EXPLORATION_MINIMAP.new()
+	exploration_minimap.name = "NativeExplorationMinimap"
+	exploration_minimap.setup(game)
+	root.add_child(exploration_minimap)
+	exploration_minimap.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	exploration_minimap.offset_left=-220
+	exploration_minimap.offset_right=-12
+	exploration_minimap.offset_top=12
+	exploration_minimap.offset_bottom=220
 	quest = _label("",16,Color("#f8e4b9"),0.74,0.12,0.98,0.25)
+	quest.anchor_top=0.0
+	quest.anchor_bottom=0.0
+	quest.offset_top=232
+	quest.offset_bottom=320
 	quest.name = "NativeQuestTracker"
 	for i in range(3):
 		var key := "skill_%d" % (i+1)
@@ -90,7 +105,7 @@ func render_native() -> void:
 	carry_text.text="BAG %.1f / %.1f" % [game.bag_load(),game.bag_capacity()]
 	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
 	quest.text="OBJECTIVE\n"+game.ledger.starter_objective()
-	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
+	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
 	_update_enemy_target_frame()
 	for i in range(3):
 		var button: Button=quick_buttons["skill_%d" % (i+1)]
