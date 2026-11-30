@@ -313,7 +313,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge / hop | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1/2 block | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Smart tool: %s\nStone: %d/%d | Wood: %d/%d\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
 		CATALOG.display_name(selected), "ON" if smart_tool else "OFF",
@@ -344,6 +344,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			_cancel_mining()
 			var target := _build_target(event.position)
+			if event.ctrl_pressed:
+				var standing := _standing_support()
+				if standing.is_empty():
+					notice = "Stand on a solid voxel first"
+					return
+				_start_hop(standing.feet, selected)
+				return
 			if target.is_empty():
 				notice = "No voxel targeted"
 			elif target.kind == "hop":
@@ -574,3 +581,21 @@ func _update_camp(delta: float) -> void:
 		camp_resolved[id] = "placed"
 		print("VOXEL CAMP: placed %s at %s" % [id, prop.position])
 		return
+
+# Optional slow, conservative edge guard for deliberate bridge construction.
+# Check only while grounded on voxel terrain; normal movement is unchanged.
+func _allow_horizontal_motion(next: Vector3) -> bool:
+	if not Input.is_physical_key_pressed(KEY_SHIFT):
+		return true
+	var standing := _standing_support()
+	if standing.is_empty():
+		return true
+	var support: Vector3i = standing.support
+	# Sample inset corners so the capsule does not walk off a narrow bridge.
+	for dx in [-0.18, 0.18]:
+		for dz in [-0.18, 0.18]:
+			var cell := Vector3i(floori(next.x + dx), support.y, floori(next.z + dz))
+			var sample: Dictionary = terrain_query.sample_cell(cell)
+			if sample.status != "loaded" or not sample.solid:
+				return false
+	return true
