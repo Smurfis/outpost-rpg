@@ -7,6 +7,9 @@ const WOOD := 2
 const SAND := 3
 const DIRT := 4
 const IDS := [STONE, WOOD, SAND, DIRT]
+# Append-only native model IDs. Ramp orientation 0 rises toward +Z,
+# then +X, -Z, -X. Slabs are lower half cells.
+const MODEL_IDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 const BLOCKS := {
 	STONE: {"name": "Stone", "hardness": 2.4, "tool": "pickaxe", "color": Color("#819368"), "shape": "cube", "gravity": false},
 	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false},
@@ -15,19 +18,20 @@ const BLOCKS := {
 }
 
 static func is_placeable(id: int) -> bool:
-	return BLOCKS.has(id)
+	return id in MODEL_IDS
 
 static func display_name(id: int) -> String:
-	return str(BLOCKS.get(id, {}).get("name", "Unknown"))
+	var name := str(BLOCKS.get(material_id(id), {}).get("name", "Unknown"))
+	return name if shape(id) == "cube" else name + (" slab" if shape(id) == "slab" else " ramp")
 
 static func hardness(id: int) -> float:
-	return float(BLOCKS.get(id, {}).get("hardness", 0.0))
+	return float(BLOCKS.get(material_id(id), {}).get("hardness", 0.0))
 
 static func tint(id: int) -> Color:
-	return BLOCKS.get(id, {}).get("color", Color.WHITE)
+	return BLOCKS.get(material_id(id), {}).get("color", Color.WHITE)
 
 static func preferred_tool(id: int) -> String:
-	return str(BLOCKS.get(id, {}).get("tool", ""))
+	return str(BLOCKS.get(material_id(id), {}).get("tool", ""))
 
 static func choose_tool(id: int, smart: bool, available: Dictionary) -> String:
 	var preferred := preferred_tool(id)
@@ -51,4 +55,47 @@ static func available_tools(equipment: Dictionary, inventory: Dictionary, powers
 	return result
 
 static func has_gravity(id: int) -> bool:
-	return bool(BLOCKS.get(id, {}).get("gravity", false))
+	return bool(BLOCKS.get(material_id(id), {}).get("gravity", false))
+
+static func material_id(id: int) -> int:
+	if id >= 5 and id <= 9:
+		return STONE
+	if id >= 10 and id <= 14:
+		return WOOD
+	return id
+
+static func shape(id: int) -> String:
+	if id == 9 or id == 14:
+		return "slab"
+	if id in MODEL_IDS and id >= 5:
+		return "ramp"
+	return "cube"
+
+static func orientation(id: int) -> int:
+	return (id - 5) % 5 if shape(id) == "ramp" else 0
+
+static func model_id(material: int, form: String, rotation: int) -> int:
+	if material not in [STONE, WOOD] or form == "cube":
+		return material
+	var start := 5 if material == STONE else 10
+	if form == "ramp":
+		return start + posmod(rotation, 4)
+	if form == "slab":
+		return start + 4
+	return material
+
+static func full_support(id: int) -> bool:
+	return is_placeable(id) and shape(id) == "cube"
+
+static func surface_height(id: int, local_x: float, local_z: float) -> float:
+	if not is_placeable(id):
+		return 0.0
+	match shape(id):
+		"slab": return 0.5
+		"ramp":
+			match orientation(id):
+				0: return clampf(local_z, 0.0, 1.0)
+				1: return clampf(local_x, 0.0, 1.0)
+				2: return 1.0 - clampf(local_z, 0.0, 1.0)
+				3: return 1.0 - clampf(local_x, 0.0, 1.0)
+	return 1.0
