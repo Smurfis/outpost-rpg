@@ -38,3 +38,15 @@ static func configure(viewport: Viewport) -> void:
 static func status(viewport: Viewport) -> String:
 	var atlas:=atlas_request(viewport)
 	return "3D scale %d%% | directional shadow atlas %s" % [roundi(viewport.scaling_3d_scale*100.0),str(atlas) if atlas!=0 else "project default (%d)"%default_atlas()]
+
+## Per-viewport render counts, unlike engine-global totals which also
+## include the minimap. Some renderer implementations report zero for
+## unsupported counters; these are not GPU timing measurements.
+static func pass_counts(viewport: Viewport) -> Dictionary:
+	return {
+		"visible_draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"shadow_draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"canvas_draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"visible_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+		"shadow_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+	}

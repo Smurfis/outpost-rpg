@@ -50,6 +50,8 @@ static func execute(game: Node, raw: String) -> String:
 			var report: String="FPS %d | process %.2fms | physics %.2fms | draw calls %d" % [Engine.get_frames_per_second(),Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
 			report += " | " + RENDERER_PROBE.frame_summary()
 			report+=" | "+QUALITY_BUDGET.status(game.get_viewport())
+			var counts:=QUALITY_BUDGET.pass_counts(game.get_viewport())
+			report+=" | main viewport draws visible %d shadow %d canvas %d" % [counts.visible_draws,counts.shadow_draws,counts.canvas_draws]
 			if is_instance_valid(game.camera): report+=" | camera %.1f / far %.1f / rotation lock %s / zoom lock %s" % [game.camera.size,game.camera.far,game.camera_rotation_locked,game.camera_zoom_locked]
 			if is_instance_valid(game.day_night) and is_instance_valid(game.day_night.sunlight): report+=" | sun shadow %s mode %d" % [game.day_night.sunlight.shadow_enabled,game.day_night.sunlight.directional_shadow_mode]
 			var world: Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null

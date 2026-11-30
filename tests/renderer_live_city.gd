@@ -35,6 +35,7 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	for i in 4: await process_frame
 	var samples: Array[float]=[]
 	var draws: Array[float]=[]
+	var pass_samples: Dictionary={"visible_draws":[],"shadow_draws":[],"canvas_draws":[],"visible_primitives":[],"shadow_primitives":[]}
 	var process_peak:=0.0
 	var physics_peak:=0.0
 	var primitives_peak:=0
@@ -55,6 +56,8 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 		samples.append(float(now-previous)/1000.0)
 		previous=now
 		draws.append(float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
+		var pass_counts:=QUALITY.pass_counts(root)
+		for key: String in pass_samples: pass_samples[key].append(pass_counts[key])
 		process_peak=maxf(process_peak,Performance.get_monitor(Performance.TIME_PROCESS)*1000.0)
 		physics_peak=maxf(physics_peak,Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0)
 		primitives_peak=maxi(primitives_peak,int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
@@ -75,6 +78,10 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 	samples.sort()
 	draws.sort()
 	var row: Dictionary={"phase":label,"screen_occlusion":occlusion,"frames":samples.size(),"p50_ms":samples[ceili(samples.size()*0.5)-1],"p95_ms":samples[ceili(samples.size()*0.95)-1],"draw_calls_median":draws[ceili(draws.size()*0.5)-1],"screen_hidden_peak":hidden_peak,"screen_pairs_peak":pairs_peak,"screen_cpu_peak_ms":float(occlusion_peak)/1000.0,"resident_peak":sections_peak,"actors_peak":actors_peak,"worker_peak_ms":world.stream.max_mesh_usec/1000.0,"publication_peak_ms":world.stream.max_publication_usec/1000.0,"native_jobs":world.stream.native_jobs,"native_direct_jobs":world.stream.native_packed_jobs,"gdscript_jobs":world.stream.gdscript_jobs,"position":str(game.hero.global_position),"city_view":publisher.city_view_active,"static_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0}
+	for key: String in pass_samples:
+		var values: Array=pass_samples[key]
+		values.sort()
+		row[key+"_median"]=values[ceili(values.size()*0.5)-1]
 	row.merge({"render_scale":root.scaling_3d_scale,"shadow_atlas_request":QUALITY.atlas_request(root),"camera_size":game.camera.size,"camera_far":game.camera.far,"shadow_mode":game.day_night.sunlight.directional_shadow_mode,"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
 	if world.lod_bridge!=null:
 		var ls: Dictionary=world.lod_bridge.lod.stats()
