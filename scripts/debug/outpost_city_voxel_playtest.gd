@@ -49,6 +49,7 @@ var city_population
 var city_navigation
 var city_route_budget:=ROUTE_BUDGET.new()
 var city_perf_clock:=0.0
+var city_pose_clock:=0.0
 var city_actor_state := {}
 var city_registered := {}
 
@@ -102,6 +103,12 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if failed or not active:
 		return
+	city_pose_clock+=delta
+	if city_pose_clock>=0.2 and is_instance_valid(city_population):
+		city_pose_clock=0.0
+		for body in city_population.actors.values():
+			if is_instance_valid(body) and is_instance_valid(body.render_batch):
+				body.render_batch.observer=player
 	city_sample_clock += delta
 	if city_sample_clock>=0.1:
 		city_sample_clock=0.0
@@ -227,4 +234,12 @@ func _tick_perf(delta: float) -> void:
 	city_perf_clock+=delta
 	if city_perf_clock>=2.0:
 		city_perf_clock=0.0
-		print("NATIVE CITY AI ",city_route_budget.take_stats()," actors=",city_population.actors.size()," shots=",city_population.projectiles.get_child_count())
+		var writes:=0
+		var skips:=0
+		for body in city_population.actors.values():
+			if is_instance_valid(body) and is_instance_valid(body.render_batch):
+				writes+=int(body.render_batch.pose_writes)
+				skips+=int(body.render_batch.pose_skips)
+				body.render_batch.pose_writes=0
+				body.render_batch.pose_skips=0
+		print("NATIVE CITY AI ",city_route_budget.take_stats()," actors=",city_population.actors.size()," shots=",city_population.projectiles.get_child_count()," pose_writes=",writes," pose_skips=",skips)
