@@ -44,6 +44,11 @@ func _initialize() -> void:
 	ok=ok and clipped.size()==5 and not clipped.has(entry) and clipped.has(first) and clipped.has(remote) and clipped.has(separate)
 	ok=ok and not clipped.has(deep)
 	ok=ok and MAP.xray_tiles({entry:CATALOG.GRASS},component,2,false).has(entry)
+	# Only the player's current underground floor selects a cave.
+	ok=ok and MAP.current_tunnel(xray_known,first,true)==first
+	ok=ok and MAP.current_tunnel(xray_known,first,false)==null
+	ok=ok and MAP.current_tunnel(xray_known,Vector3i(3,-1,2),true)==null
+	ok=ok and MAP.current_tunnel(xray_known,Vector3i(1,-4,2),true)==separate
 	if not ok:
 		push_error("VOXEL DIORAMA MAP TEST FAILED")
 		quit(1)
