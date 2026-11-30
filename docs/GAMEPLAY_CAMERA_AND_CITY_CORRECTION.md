@@ -27,3 +27,5 @@ User feedback, 30 November 2026. Renderer branch coordination brief, not a compl
 3. Short rounded stair prototype + real bidirectional traversal.
 4. Larger city modules and streets, collision/nav and deterministic generation; rework local dollhouse views.
 5. Outdoor shadow tuning, then integrated camera/route hardware playtest. Keep experimental CPU/GPU culling gated by actual benefit.
+
+- Renderer floor correction: preserve upward-facing steps/floors in the lower foreground slice, keep global ceiling cut unchanged; pick ray mirrors shader and uses actual resident city owner instead of neighbouring vertical metadata. Added on-demand .floors actual published mesh-top audit for player/visible Goblins, and headless/GL/Vulkan floor regression. CI pending. This is not a full multi-level stair or city cap correction; higher floors beyond global plane and missing physical owners remain diagnostic priorities.

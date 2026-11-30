@@ -210,6 +210,24 @@ func _run() -> void:
 	check(occlusion.screen_hidden==0 and occlusion.residents["0:0:0"].get_node("CityVisual").visible,"Revision immediately restores visibility")
 	occlusion.set_city_view(false)
 	check(occlusion.screen_hidden==0,"Exit clears screen proof")
+	occlusion.queue_free()
+	await process_frame
+	# An actual elevated horizontal floor inside the foreground corridor
+	# must render identically with foreground cut enabled/disabled.
+	var floor_mesh:=MeshInstance3D.new()
+	floor_mesh.mesh=MESHER.new().publish_mesh({"quads":[[Vector3i(2,0,0),0,0,4,4]]},"terrain")
+	floor_mesh.position=Vector3(6,0,6)
+	var floor_material:=MATERIAL.create()
+	floor_mesh.material_override=floor_material
+	viewport.add_child(floor_mesh)
+	camera.position=Vector3(8,12,24)
+	camera.look_at(Vector3(8,1,8))
+	var intact:=await capture()
+	floor_material.set_shader_parameter("underground_cutaway",true)
+	floor_material.set_shader_parameter("cutaway_y",1.45)
+	floor_material.set_shader_parameter("cutaway_focus",Vector2(8,4))
+	floor_material.set_shader_parameter("cutaway_direction",Vector2.DOWN)
+	compare(intact,await capture(),"raised foreground floor preserved")
 	viewport.queue_free()
 	await process_frame
 	print("RENDERER COMPRESSION GRAPHICS RESULT: %d failures" % failures)

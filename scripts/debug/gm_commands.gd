@@ -2,6 +2,7 @@ extends RefCounted
 ## Local developer console, disabled by default. This is not multiplayer authorization.
 const MAX_TELEPORT: float = 380.0
 const MAX_GIVE: int = 99
+const FLOOR_AUDIT=preload("res://scripts/debug/renderer_floor_audit.gd")
 const SECTION_GRAPH = preload("res://scripts/world/renderer_section_graph.gd")
 const FRAME_SAMPLER = preload("res://scripts/debug/renderer_frame_sampler.gd")
 const RENDERER_PROBE = preload("res://scripts/debug/renderer_probe.gd")
@@ -18,7 +19,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .renderer  .visibility  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -31,6 +32,11 @@ static func execute(game: Node, raw: String) -> String:
 			return "Checking mine."
 		".bench":
 			return _bench(game,words)
+		".floors":
+			var audit:=FLOOR_AUDIT.report(game)
+			if not audit.get("available",false): return "Floor diagnostic unavailable."
+			print("OUTPOST FLOOR AUDIT "+JSON.stringify(audit))
+			return "Floor audit (mesh tops, not physics ray): "+str(audit.counts)+" | details in console"
 		".visibility":
 			return _visibility_report(game)
 		".renderer":

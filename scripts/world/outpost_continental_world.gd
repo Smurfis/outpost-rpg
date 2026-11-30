@@ -35,6 +35,7 @@ var clock := 0.0
 var save_clock := 0.0
 var last_ready := false
 var _surface_cache: Dictionary={}
+const CUTAWAY_POLICY=preload("res://scripts/world/renderer_floor_policy.gd")
 var _cutaway_floor:=0.0
 var _cutaway_focus:=Vector2.ZERO
 var _cutaway_direction:=Vector2(0,1)
@@ -171,23 +172,26 @@ func update_cutaway(at: Vector3) -> bool:
 		_cutaway_floor=floorf(at.y+0.15)
 		_cutaway_focus=Vector2(at.x,at.z)
 		_cutaway_direction=Vector2(sin(float(game.camera_angle)),cos(float(game.camera_angle)))
-		material.set_shader_parameter("cutaway_y",_cutaway_floor+1.45)
+		material.set_shader_parameter("cutaway_y",_cutaway_floor+CUTAWAY_POLICY.CEILING)
 		material.set_shader_parameter("cutaway_focus",_cutaway_focus)
 		material.set_shader_parameter("cutaway_direction",_cutaway_direction)
-	stream.publisher.sync_cutaway_culling(enabled,_cutaway_floor+1.45)
+	stream.publisher.sync_cutaway_culling(enabled,_cutaway_floor+CUTAWAY_POLICY.CEILING)
 	return enabled
 
 ## Match shader visibility; keep physical collision independent.
 func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
 	if not is_underground(game.hero.global_position): return false
 	if city_view_active:
-		var floor_height:=city_floor_at(point-normal*0.025)
-		if is_finite(floor_height): return point.y>floor_height+2.001
-	if point.y>_cutaway_floor+1.45: return true
-	var offset:=Vector2(point.x,point.z)-_cutaway_focus
-	var ahead:=offset.dot(_cutaway_direction)
-	var lateral:=absf(offset.cross(_cutaway_direction))
-	return point.y>_cutaway_floor+0.08 and ahead>=-0.18 and ahead<9.0 and lateral<2.25
+		# Select the actual published owner of this face, not metadata
+		# from a neighbouring vertical section at the same X/Z.
+		var inside:=point-normal*0.025
+		var key:=STORE.section_key_at(floori(inside.x),floori(inside.y),floori(inside.z))
+		var resident: Node3D=stream.publisher.residents.get(key)
+		if is_instance_valid(resident) and resident.has_meta("has_city_view"):
+			var floors: PackedInt32Array=stream.streamer.world.voxels.city_floors.get(key,PackedInt32Array())
+			if floors.size()==256:
+				return point.y>float(floors[(floori(inside.z)&15)*16+(floori(inside.x)&15)])+2.001
+	return CUTAWAY_POLICY.hides(point,normal,_cutaway_floor,_cutaway_focus,_cutaway_direction)
 
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at

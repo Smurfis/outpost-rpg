@@ -45,7 +45,7 @@ void fragment() {
 		float ahead = dot(offset, cutaway_direction);
 		float lateral = abs(offset.x * cutaway_direction.y - offset.y * cutaway_direction.x);
 		// Lower foreground walls; keep floor and rear/side context.
-		if (world_voxel_position.y > cutaway_y - 1.37 && ahead >= -0.18 && ahead < 9.0 && lateral < 2.25) discard;
+		if (normalize(voxel_normal).y <= 0.7 && world_voxel_position.y > cutaway_y - 1.37 && ahead >= -0.18 && ahead < 9.0 && lateral < 2.25) discard;
 	}
 	vec3 n = normalize(voxel_normal);
 	float material = voxel_material;
