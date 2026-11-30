@@ -10,6 +10,12 @@ var skeleton: Skeleton3D
 var output: MeshInstance3D
 var original_layers: Array[int]=[]
 var poses: Array[Transform3D]=[]
+var pose_visible: Array[bool]=[]
+var pose_initialized: Array[bool]=[]
+var observer: Node3D
+var pose_elapsed:=0.0
+var pose_writes:=0
+var pose_skips:=0
 
 static func _scan(node: Node, result: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D and node.mesh!=null: result.append(node)
@@ -118,6 +124,8 @@ func configure(root: Node3D,id: String) -> bool:
 		skeleton.add_bone("Part%d" % i)
 		skeleton.set_bone_rest(i,Transform3D.IDENTITY)
 		poses.append(Transform3D.IDENTITY)
+		pose_visible.append(false)
+		pose_initialized.append(false)
 	output=MeshInstance3D.new()
 	output.name="BatchedGoblin"
 	output.mesh=asset.mesh
@@ -142,12 +150,26 @@ func sync_pose() -> void:
 		var part:=parts[i]
 		if not is_instance_valid(part): continue
 		var at:=inverse*part.global_transform
+		var part_visible:=part.is_visible_in_tree()
+		if pose_initialized[i] and pose_visible[i]==part_visible and poses[i].is_equal_approx(at):
+			pose_skips+=1
+			continue
 		var scale_by:=at.basis.get_scale()
-		if not part.is_visible_in_tree(): scale_by=Vector3.ONE*0.0001
+		if not part_visible: scale_by=Vector3.ONE*0.0001
 		skeleton.set_bone_pose_position(i,at.origin)
 		skeleton.set_bone_pose_rotation(i,at.basis.get_rotation_quaternion())
 		skeleton.set_bone_pose_scale(i,scale_by)
 		poses[i]=at
+		pose_visible[i]=part_visible
+		pose_initialized[i]=true
+		pose_writes+=1
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	# Only the render mirror is throttled; source animation and attack
+	# timing remain unchanged. Close actors retain full-rate poses.
+	if is_instance_valid(observer) and is_instance_valid(rig) and observer.global_position.distance_squared_to(rig.global_position)>14.0*14.0:
+		pose_elapsed+=delta
+		if pose_elapsed<0.05:
+			return
+	pose_elapsed=0.0
 	sync_pose()
