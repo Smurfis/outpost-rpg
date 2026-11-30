@@ -4,9 +4,14 @@ extends RefCounted
 const AIR := 0
 const STONE := 1
 const WOOD := 2
+const SAND := 3
+const DIRT := 4
+const IDS := [STONE, WOOD, SAND, DIRT]
 const BLOCKS := {
 	STONE: {"name": "Stone", "hardness": 2.4, "tool": "pickaxe", "color": Color("#819368"), "shape": "cube", "gravity": false},
-	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false}
+	WOOD: {"name": "Wood", "hardness": 1.3, "tool": "axe", "color": Color("#ba8c56"), "shape": "cube", "gravity": false},
+	SAND: {"name": "Sand", "hardness": 0.5, "tool": "", "color": Color("#dfc18a"), "shape": "cube", "gravity": true},
+	DIRT: {"name": "Dirt", "hardness": 0.8, "tool": "", "color": Color("#8b6546"), "shape": "cube", "gravity": false}
 }
 
 static func is_placeable(id: int) -> bool:
@@ -44,3 +49,6 @@ static func available_tools(equipment: Dictionary, inventory: Dictionary, powers
 			if value > 0.0:
 				result[tool_id] = value
 	return result
+
+static func has_gravity(id: int) -> bool:
+	return bool(BLOCKS.get(id, {}).get("gravity", false))
