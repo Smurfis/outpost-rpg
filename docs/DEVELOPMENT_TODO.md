@@ -321,3 +321,10 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - aa149540: dedicated CI run 46444008287 passed all 17 focused tests plus native recovery at both intent/terrain checkpoints, RPG and city fixtures. Native city prepass 78,458 cells / 149.907 ms on Linux CI only; not renderer or Android performance evidence.
 - Legacy smoke run 46444008037 failed Android updater changelog visibility assertions and Nil access at tests/android_updater.gd:72; remaining steps skipped. Compare against baseline and fix before promotion. No claim of full legacy pass.
 - Launch City with tools/play-voxel.ps1; regression runner tools/test-voxel.ps1 -Native. Next integrate outstanding bags/resources, NPCs/inhabitants, combat abilities/HUD and death persistence; verify continuous underground traversal, both renderers, native performance and Android. Keep release branches untouched.
+
+
+### Native specialist bags and populated city
+- Original six bags and linen recipes now use authoritative journal state, bag-quality and capacity rules. Loom plus one-time fibre/reed patches make the recipes obtainable without debug grants; E forages a nearby visible patch.
+- Original goblin population now consumes WFC markers with native floor/mesh admission, bounded navigation and unique defeat receipts. Living HP remains session-local; no terrain-impact integration or large special encounters yet.
+- CI 46445777101 at 599c77b emitted 18 focused and native fixture PASS markers, but was superseded before workflow completion. Later live forage/population fixtures and navigation/receipt test require exact-commit verification. See VOXEL_TOOLS_EVALUATION.md.
+- Continue HUD/mana/abilities, NPC/quest dialogue and durable death/position; both renderer playtests, legacy updater smoke, native benchmarks, water and Android still required.
