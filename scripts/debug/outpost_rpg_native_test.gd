@@ -115,6 +115,11 @@ func _physics_process(delta: float) -> void:
 				push_error("VOXEL RPG NATIVE ABILITIES TEST FAILED: "+notice)
 				get_tree().quit(1)
 				return
+			if not _exercise_native_consumables():
+				push_error("VOXEL RPG NATIVE CONSUMABLE TEST FAILED: "+notice)
+				get_tree().quit(1)
+				return
+			print("VOXEL RPG NATIVE CONSUMABLE PASS")
 			print("VOXEL RPG NATIVE ABILITIES PASS")
 			print("VOXEL RPG NATIVE FORAGE PASS")
 			fixture_phase=6
@@ -209,3 +214,22 @@ func _exercise_native_abilities() -> bool:
 	ok = ok and reopened.open(_journal_folder(),false) and int(reopened.rpg_weapon_mastery.training_blade)==282
 	dummy.queue_free()
 	return ok
+
+func _exercise_native_consumables() -> bool:
+	# Seed ingredients through real persistent harvest receipts; this test
+	# exercises the actual crafting journal and HUD consumption paths.
+	for site in [Vector2i(120,0),Vector2i(6,122)]:
+		if not ledger.begin_rpg_plant(site) or not ledger.finish():
+			return false
+	if not ledger.begin_rpg_craft("meal",true) or not ledger.finish():
+		return false
+	if not set_quick_consumable("consumable","meal"):
+		return false
+	actor.health=100.0
+	if use_quick_consumable("consumable") or int(inventory.get("meal",0))!=1:
+		return false
+	actor.health=35.0
+	if not use_quick_consumable("consumable") or not is_equal_approx(actor.health,75.0) or int(inventory.get("meal",0))!=0:
+		return false
+	hud.render_native()
+	return hud.quick_buttons["consumable"].disabled and quick_slots.consumable=="meal"
