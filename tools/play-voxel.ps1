@@ -3,7 +3,8 @@ param(
     [string]$World = "City",
     [ValidateSet("Vulkan","OpenGL")]
     [string]$Renderer = "Vulkan",
-    [string]$Godot = $env:GODOT_EXE
+    [string]$Godot = $env:GODOT_EXE,
+    [switch]$Touch
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,4 +26,9 @@ $scenes = @{
 }
 $method = if ($Renderer -eq "Vulkan") { "mobile" } else { "gl_compatibility" }
 $driver = if ($Renderer -eq "Vulkan") { "vulkan" } else { "opengl3" }
-& $Godot --path $root --rendering-method $method --rendering-driver $driver "res://scenes/$($scenes[$World]).tscn"
+if ($Touch) {
+    if ($World -notin @("City","Rpg")) { throw "Touch controls are available in the City and Rpg integration worlds." }
+    & $Godot --path $root --rendering-method $method --rendering-driver $driver "res://scenes/$($scenes[$World]).tscn" -- --native-touch
+} else {
+    & $Godot --path $root --rendering-method $method --rendering-driver $driver "res://scenes/$($scenes[$World]).tscn"
+}
