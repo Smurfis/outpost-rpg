@@ -246,3 +246,11 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [x] Add planner and journal recovery regression fixtures (execution pending).
 - [ ] Verify real native felling, forced interruption, bundle collection, both renderers and performance; improve provenance, soil-triggered felling, exact landing and partial collection.
 - [ ] Independent prop trees, general large structures, WFC cities, underground camera, full RPG integration and mobile remain next.
+
+### Mixed vegetation and surface settlement increment
+- [x] Implement deterministic mutually exclusive voxel/prop vegetation descriptors and bounded native-terrain-aware prop streaming.
+- [x] Reuse existing oak/pine artwork and trunk collision; implement Smart Tool chopping and journal-only permanent harvest with collectible wood.
+- [x] Add regional editable courtyard/watchtower descriptor, clipped into horizontal and vertical native chunks, with separate settlement save identity.
+- [x] Add settlement consistency and prop journal regression fixtures (execution pending).
+- [ ] Verify live prop picking/visuals, site accessibility, persistence, dual renderer performance and generation cost; add prop falling animation and stronger support/provenance.
+- [ ] Integrate actual RPG player/inventory, interactive stations, larger WFC sites, underground camera and Android.
