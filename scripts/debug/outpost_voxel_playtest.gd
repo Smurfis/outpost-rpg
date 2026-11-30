@@ -41,6 +41,9 @@ var preview_elapsed := 0.0
 func _database_filename() -> String:
 	return "outpost_playtest_seed64012_v2.sqlite"
 
+func _journal_folder() -> String:
+	return "user://voxel_tools_lab/inventory_v2"
+
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--voxel-lab-"):
@@ -49,9 +52,13 @@ func _ready() -> void:
 			return
 	var folder := "user://voxel_tools_lab"
 	var existing := FileAccess.file_exists(folder.path_join(_database_filename()))
-	if not ledger.open(folder.path_join("inventory_v2"), not existing):
+	if not ledger.open(_journal_folder(), not existing):
 		_make_hud()
 		_fail("Inventory journal: " + ledger.error)
+		return
+	if not existing and (int(ledger.state.seq) > 0 or not ledger.pending.is_empty()):
+		_make_hud()
+		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
 		return
 	super._ready()
 	if failed:
@@ -159,7 +166,9 @@ func _update_preview() -> void:
 		return
 	var cell: Vector3i = hit.position if mining_armed else hit.previous_position
 	preview.position = Vector3(cell)
-	var valid: bool = _in_reach(cell) and _editable(cell) if mining_armed else _placement_error(cell, selected).is_empty()
+	var valid: bool = _placement_error(cell, selected).is_empty() if not mining_armed else false
+	if mining_armed and _in_reach(cell) and _editable(cell) and not _camp_occupies(cell):
+		valid = ledger.rejection(tool.get_voxel(cell), AIR).is_empty()
 	preview_material.albedo_color = Color("#ffe5a0") if mining_armed and valid else Color("#8ff7ad") if valid else Color("#f47777")
 	preview.show()
 
