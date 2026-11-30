@@ -119,3 +119,15 @@ static func xray_tiles(local: Dictionary, tunnel: Dictionary, ceiling: int, over
 	for cell in tunnel:
 		result[cell]=tunnel[cell]
 	return result
+
+# Surface players must not automatically select caves below them.
+# If a ramp shifts the sampled floor cell by one, allow only the same
+# column and one-cell vertical tolerance, never a neighboring cave.
+static func current_tunnel(known: Dictionary, floor_cell: Vector3i, underground: bool) -> Variant:
+	if not underground:
+		return null
+	for offset in [0,-1,1]:
+		var cell:=floor_cell+Vector3i.UP*offset
+		if is_underground(int(known.get(cell,0))):
+			return cell
+	return null
