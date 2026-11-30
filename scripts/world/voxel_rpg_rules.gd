@@ -14,10 +14,17 @@ const RECIPES := {
 	"iron_ingot":{"station":"forge","ingredients":{"iron":3,"coal":1},"result":"iron_ingot","amount":1,"seconds":2.8},
 	"spear":{"station":"workbench","ingredients":{"wood":3,"stone":2},"result":"spear","amount":1,"seconds":2.0},
 	"iron_blade":{"station":"forge","ingredients":{"iron_ingot":2,"wood":2},"result":"iron_blade","amount":1,"seconds":3.4},
-	"shield":{"station":"workbench","ingredients":{"wood":3,"hide":2},"result":"shield","amount":1,"seconds":2.4}
+	"shield":{"station":"workbench","ingredients":{"wood":3,"hide":2},"result":"shield","amount":1,"seconds":2.4},
+	"linen":{"station":"loom","ingredients":{"fiber":3,"reeds":2},"result":"linen","amount":1,"seconds":2.5},
+	"backpack_t1":{"station":"loom","ingredients":{"fiber":7,"hide":3},"result":"backpack_t1","amount":1,"seconds":2.4},
+	"backpack_t2":{"station":"loom","ingredients":{"linen":4,"hide":4,"iron_ingot":1},"result":"backpack_t2","amount":1,"seconds":3.1},
+	"wood_satchel_t1":{"station":"workbench","ingredients":{"wood":5,"hide":3,"fiber":3},"result":"wood_satchel_t1","amount":1,"seconds":2.4},
+	"wood_satchel_t2":{"station":"workbench","ingredients":{"wood":8,"linen":3,"hide":3,"iron_ingot":1},"result":"wood_satchel_t2","amount":1,"seconds":3.2},
+	"ore_satchel_t1":{"station":"forge","ingredients":{"stone":5,"hide":3,"fiber":3},"result":"ore_satchel_t1","amount":1,"seconds":2.5},
+	"ore_satchel_t2":{"station":"forge","ingredients":{"iron_ingot":3,"hide":3,"linen":3,"coal":2},"result":"ore_satchel_t2","amount":1,"seconds":3.3}
 }
-const EXTRA_IDS := ["axe","pickaxe","iron_ingot","spear","iron_blade","shield","hide"]
-const TOOL_SLOTS := {"axe":"tool_wood","pickaxe":"tool_mining","spear":"weapon","iron_blade":"weapon","shield":"offhand"}
+const EXTRA_IDS := ["axe","pickaxe","iron_ingot","spear","iron_blade","shield","hide","fiber","reeds","linen","backpack_t1","backpack_t2","wood_satchel_t1","wood_satchel_t2","ore_satchel_t1","ore_satchel_t2"]
+const TOOL_SLOTS := {"axe":"tool_wood","pickaxe":"tool_mining","spear":"weapon","iron_blade":"weapon","shield":"offhand","backpack_t1":"bag","backpack_t2":"bag","wood_satchel_t1":"bag","wood_satchel_t2":"bag","ore_satchel_t1":"bag","ore_satchel_t2":"bag"}
 
 static func item_id(model: int) -> String:
 	return str(ITEM_IDS.get(CATALOG.material_id(model),""))
@@ -57,12 +64,14 @@ static func recipe_data_matches(data: Array) -> bool:
 			return false
 	return true
 
-static func craft_plan(id: String, counts: Dictionary, extra: Dictionary, allow_reforge: bool = false) -> Dictionary:
+static func craft_plan(id: String, counts: Dictionary, extra: Dictionary, allow_reforge: bool = false, equipped_bag: String = "", bag_quality: Dictionary = {}) -> Dictionary:
 	if not RECIPES.has(id):
 		return {}
 	var recipe: Dictionary = RECIPES[id]
 	var result: String = recipe.result
 	if TOOL_SLOTS.has(result) and int(extra.get(result,0)) > 0 and not allow_reforge:
+		return {}
+	if CARRY.is_bag(result) and int(bag_quality.get(result,0)) >= 3 and int(extra.get(result,0)) > 0:
 		return {}
 	var next_counts := counts.duplicate()
 	var next_extra := extra.duplicate()
@@ -78,9 +87,13 @@ static func craft_plan(id: String, counts: Dictionary, extra: Dictionary, allow_
 				return {}
 			next_extra[ingredient] -= amount
 	next_extra[result] = 1 if TOOL_SLOTS.has(result) else int(next_extra.get(result,0))+int(recipe.amount)
-	if int(next_extra[result]) > 99 or CARRY.used(inventory(next_counts,next_extra)) > CARRY.BASE_CAPACITY + 0.0001:
+	var next_bag := result if CARRY.is_bag(result) else equipped_bag
+	var stars := int(bag_quality.get(next_bag,0))
+	if CARRY.is_bag(result):
+		stars = mini(3,stars+1) if int(extra.get(result,0))>0 else 1
+	if int(next_extra[result]) > 99 or CARRY.used(inventory(next_counts,next_extra),next_bag,stars) > CARRY.capacity(next_bag,stars) + 0.0001:
 		return {}
-	return {"counts":next_counts,"extra":next_extra}
+	return {"counts":next_counts,"extra":next_extra,"bag_stars":stars if CARRY.is_bag(result) else 0}
 
 static func skill_for(id: int) -> String:
 	var item := item_id(id)
@@ -98,3 +111,13 @@ static func roll_valid(raw: Variant) -> bool:
 	if not raw is Dictionary or not raw.has("rarity") or not raw.has("bonuses") or not raw.has("affix") or not raw.has("score"):
 		return false
 	return QUALITY.sanitise_roll(raw) == raw
+
+# Stable, coordinate-owned renewable-world resource sites. Each site may
+# be harvested once per save; new regions supply more plants.
+static func plant_kind(site: Vector2i) -> String:
+	if posmod(site.x,4)!=2 or posmod(site.y,4)!=2:
+		return ""
+	return "reeds" if posmod(floori(site.x/4.0)+floori(site.y/4.0),3)==0 else "fiber"
+
+static func plant_amount() -> int:
+	return 3
