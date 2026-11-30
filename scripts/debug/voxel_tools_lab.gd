@@ -127,7 +127,7 @@ func _make_world() -> void:
 	terrain = ClassDB.instantiate("VoxelTerrain")
 	terrain.name = "VoxelTerrain"
 	terrain.bounds = AABB(Vector3(-1048576, -64, -1048576), Vector3(2097152, 128, 2097152))
-	terrain.max_view_distance = VIEW_DISTANCE
+	terrain.max_view_distance = _native_view_distance()
 	terrain.generate_collisions = true
 	terrain.generator = generator
 	terrain.mesher = mesher
@@ -167,7 +167,7 @@ func _make_player() -> void:
 	visual.material_override = material
 	player.add_child(visual)
 	viewer = ClassDB.instantiate("VoxelViewer") as Node3D
-	viewer.set("view_distance", VIEW_DISTANCE)
+	viewer.set("view_distance", _native_view_distance())
 	viewer.set("requires_collisions", true)
 	viewer.set("requires_visuals", true)
 	player.add_child(viewer)
@@ -390,3 +390,6 @@ func _make_terrain_material() -> Material:
 
 func _movement_speed() -> float:
 	return 4.5
+
+func _native_view_distance() -> int:
+	return VIEW_DISTANCE
