@@ -312,3 +312,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add focused fog/strata/replay regression and live city minimap assertion.
 - [ ] Complete latest CI and interactive surface-to-tunnel/city visual checks on both renderers; profile map costs on Android.
 - [ ] Expanded world map and explicit floor selector, NPC/consumable and remaining mobile/renderer integration.
+
+
+### Expanded layered Diorama map
+- [x] M and minimap button open full-screen explored relief, wheel selects floor elevations, Ctrl+wheel zoom, drag pan, rotation, fitted overview.
+- [x] Preserve true XYZ floors and ramp/slab top geometry, hide unknown/upper strata, reuse persistent discovery, guard gameplay input.
+- [x] Add focused projection/layer fixture and native expanded-map interaction assertions.
+- [ ] Complete exact-commit CI and visual/phone verification. Previous c0d7dc2 pure suite passed 22 tests; native extension import aborted (46476218975). Full wall/ceiling volumes and touch gestures are not implemented.
