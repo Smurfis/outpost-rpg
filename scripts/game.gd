@@ -719,7 +719,7 @@ func visit_crafting_station(station_id: String) -> bool:
 		return true
 	var path: PackedVector3Array = STATION_PATH.plan(hero.global_position, station_id, station_positions, terrain_surface)
 	if path.is_empty():
-		hud.toast("No safe route to this Crafting Station.")
+		hud.feedback_error("No safe route to this Crafting Station.")
 		return false
 	station_walk_target = station_id
 	station_walk_timeout = 22.0
@@ -956,7 +956,7 @@ func focus_nearest_enemy() -> void:
 	focus_target = nearest
 	recent_target_seconds = 0.0
 	if nearest == null:
-		hud.toast("No enemy nearby to focus.")
+		hud.feedback_warning("No enemy nearby to focus.")
 
 func perform_action(action: String) -> void:
 	match action:
@@ -1059,7 +1059,7 @@ func gather(selected: Node3D = null) -> void:
 	if selected != null and int(inventory.get(tool, 0)) > 0 and not is_equipped(tool):
 		equip_item(tool)
 	if expected_item == "shrimp" and (str(equipment.get("tool_fishing", "")) != "shrimp_net" or int(inventory.get("shrimp_net", 0)) < 1):
-		hud.toast("Craft a Shrimp net from 6 fibre at the Workbench first.")
+		hud.feedback_warning("Craft a Shrimp net from 6 fibre at the Workbench first.")
 		return
 	if tool in ["axe", "pickaxe", "shrimp_net"] and is_equipped(tool):
 		hero.set_held_tool(tool)
@@ -1072,7 +1072,7 @@ func gather(selected: Node3D = null) -> void:
 		desired = 2
 	# Do not deplete a resource node when there is literally no bag room.
 	if CARRY.max_fit(inventory, expected_item, desired, equipped_bag_id(), equipped_bag_stars()) <= 0:
-		hud.toast("Bag full! Equip a larger bag or unload materials.")
+		hud.feedback_warning("Bag full! Equip a larger bag or unload materials.")
 		return
 	gather_delay = 1.0 if expected_item == "shrimp" else 0.33
 	var item: String = resource.harvest()
@@ -1083,7 +1083,7 @@ func gather(selected: Node3D = null) -> void:
 	if amount > 0 and hud != null:
 		hud.record_gather(item, amount)
 	if amount <= 0:
-		hud.toast("Bag full — gathering stopped.")
+		hud.feedback_warning("Bag full — gathering stopped.")
 		return
 	_show_gather_pickup(hero.global_position, item, amount)
 	gain_experience(2 * amount)
@@ -1372,7 +1372,7 @@ func equip_item(item_id: String) -> bool:
 	_save()
 	_refresh_menu()
 	if slot == "bag" and bag_load() > bag_capacity() and hud != null:
-		hud.toast("Overloaded! Change bag or unload materials.")
+		hud.feedback_warning("Overloaded! Change bag or unload materials.")
 	return true
 
 func _apply_equipment() -> void:
@@ -1415,7 +1415,7 @@ func begin_craft(id: String) -> bool:
 func craft_item(id: String) -> void:
 	# Compatibility entrypoint; now begins interactive crafting, not instant delivery.
 	if not begin_craft(id):
-		hud.toast("Cannot begin this recipe at the current station.")
+		hud.feedback_error("Cannot begin this recipe at the current station.")
 
 func work_craft() -> bool:
 	# Compatibility with legacy station actions; no repeated tapping required.
@@ -1448,17 +1448,17 @@ func _try_finish_craft() -> void:
 	var ingredients: Dictionary = recipe.get("ingredients", {})
 	for ingredient in ingredients:
 		if int(inventory.get(str(ingredient), 0)) < int(ingredients[ingredient]):
-			hud.toast("Craft cancelled: ingredients are no longer available.")
+			hud.feedback_warning("Craft cancelled: ingredients are no longer available.")
 			_refresh_menu()
 			return
 	if not _craft_fits(recipe):
-		hud.toast("Craft cancelled: not enough free bag capacity.")
+		hud.feedback_warning("Craft cancelled: not enough free bag capacity.")
 		_refresh_menu()
 		return
 	if str(recipe.get("id", "")) == "fiery_weapon":
 		var chosen_weapon: String = str(equipment.get("weapon", "training_blade"))
 		if chosen_weapon not in ["spear", "iron_blade"] or weapon_enchants.get(chosen_weapon, "") == "fire" or character_level() < 3:
-			hud.toast("Enchant cancelled: equip a valid weapon at level 3+.")
+			hud.feedback_warning("Enchant cancelled: equip a valid weapon at level 3+.")
 			return
 		for ingredient in ingredients:
 			inventory[str(ingredient)] = int(inventory.get(str(ingredient), 0)) - int(ingredients[ingredient])
@@ -1681,24 +1681,34 @@ func apply_crafted_lifesteal() -> void:
 		hero.health = minf(100.0, hero.health + 2.0)
 
 func use_weapon_skill(slot: int) -> bool:
-	if slot < 0 or slot >= unlocked_skill_slots() or hero == null or (menu != null and menu.visible):
+	if hero == null or (menu != null and menu.visible):
+		return false
+	if slot < 0 or slot >= unlocked_skill_slots():
+		if hud != null:
+			hud.feedback_warning("Ability not unlocked")
 		return false
 	# LAN dungeon combat remains host-authoritative; never apply local
 	# ability damage that could desynchronise an encounter.
 	if coop != null and coop.in_party_dungeon():
 		if hud != null:
-			hud.toast("Skills in co-op dungeons require host combat support.")
+			hud.feedback_error("Skills in co-op dungeons require host combat support.")
 		return false
 	var skill: String = LEVELS.skill_for_slot(slot)
-	if skill == "" or float(skill_cooldowns.get(skill, 0.0)) > 0.0 or attack_delay > 0.0:
+	if skill == "":
+		return false
+	if float(skill_cooldowns.get(skill, 0.0)) > 0.0 or attack_delay > 0.0:
+		if hud != null:
+			hud.feedback_warning("Ability not ready")
 		return false
 	var target: Node3D = focus_target if valid_focus() else _nearest_enemy()
 	if skill != "whirlwind" and (target == null or not target_in_range(target)):
+		if hud != null:
+			hud.feedback_error("No target" if target == null else "Target out of range")
 		return false
 	var mana_cost: float = 6.0 + 3.0 * float(slot)
 	if mana < mana_cost:
 		if hud != null:
-			hud.toast("Need %d MP for this ability." % int(mana_cost))
+			hud.feedback_warning("Not enough mana")
 		return false
 	var weapon: String = current_weapon_id()
 	var base: float = 24.0 if weapon == "iron_blade" else 16.0 if weapon == "spear" else 8.0
@@ -1762,15 +1772,19 @@ func use_quick_consumable(slot: String) -> bool:
 	if slot not in ["potion", "consumable"]:
 		return false
 	if float(quick_use_cooldowns.get(slot, 0.0)) > 0.0:
+		hud.feedback_warning("Consumable not ready")
 		return false
 	var item: String = str(quick_slots.get(slot, ""))
 	if item == "" and slot == "potion" and int(inventory.get("tonic", 0)) > 0:
 		item = "tonic"
 		quick_slots[slot] = item
 	if item == "" or int(inventory.get(item, 0)) <= 0:
-		hud.toast("No healing potion available." if slot == "potion" else "No food equipped. Assign food from Inventory.")
+		hud.feedback_warning("No healing potion available" if slot == "potion" else "No food equipped")
 		return false
-	if hero == null or hero.health >= 99.9:
+	if hero == null:
+		return false
+	if hero.health >= 99.9:
+		hud.feedback_warning("Health already full")
 		return false
 	var amount: float = healing_for(item)
 	consume(item, amount)
@@ -1872,7 +1886,7 @@ func receive_coop_reward(receipt: String, reward: Dictionary) -> bool:
 func toggle_torch() -> void:
 	if int(inventory.get("torch", 0)) < 1:
 		if hud != null:
-			hud.toast("Craft a torch at the workbench to light the dark.")
+			hud.feedback_warning("Craft a torch at the workbench to light the dark.")
 		return
 	equip_item("torch")
 

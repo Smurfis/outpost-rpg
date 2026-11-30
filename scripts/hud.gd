@@ -3917,6 +3917,14 @@ func toast(message: String) -> void:
 	elif is_instance_valid(notifications):
 		notifications.feedback(message)
 
+func feedback_error(message: String) -> void:
+	if is_instance_valid(notifications):
+		notifications.error(message)
+
+func feedback_warning(message: String) -> void:
+	if is_instance_valid(notifications):
+		notifications.warning(message)
+
 func announce(message: String) -> void:
 	toast_label.text = message
 	toast_label.visible = true
