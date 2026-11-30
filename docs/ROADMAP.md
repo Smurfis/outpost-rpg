@@ -141,3 +141,5 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 - Async LOD parity fixture passed at e7af274. Reused physical snapshot exact natural surface-level metadata for curtain readiness (eliminates duplicate 256-column main-thread sampling); metadata follows resident lifetime; no physical semantics change. CI pending.
 
 - First matched gateway GL run showed no settled async FPS gain (70.03 vs 70.24ms median); async upload peak 0.181ms. Added settled r5/r3 and shadow-on/off ablation with primitive/physics/process counters, no default changes. CI pending.
+
+- User 30 Nov priority correction: fixed close Diablo-style gameplay camera (extended PC debug zoom separate), visible floor/actor support and room/stratum cutaway correctness before culling, broader city streets/buildings and shorter rounded stair descent. See docs/GAMEPLAY_CAMERA_AND_CITY_CORRECTION.md. Shadow ablation CI passed; GL shadow-off 54.02->25.58ms at r5, r3 little consistent benefit. Renderer/city coordination required; no layout implementation in this documentation commit.
