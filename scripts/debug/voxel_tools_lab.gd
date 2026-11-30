@@ -3,6 +3,7 @@ extends Node3D
 ## the existing Outpost project must still parse without the optional extension.
 
 const BLOCK_CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
+const SHAPE_MESH = preload("res://scripts/world/voxel_shape_mesh.gd")
 const SEED := 64012
 const TYPE_CHANNEL := 0
 const AIR := 0
@@ -13,7 +14,7 @@ const EDIT_REACH := 7.0
 const TEST_ADD := Vector3i(3, 12, 3)
 const TEST_REMOVE := Vector3i(3, -8, 3)
 const REQUIRED := ["VoxelTerrain", "VoxelViewer", "VoxelMesherBlocky",
-	"VoxelBlockyLibrary", "VoxelBlockyModelEmpty", "VoxelBlockyModelCube",
+	"VoxelBlockyLibrary", "VoxelBlockyModelEmpty", "VoxelBlockyModelCube", "VoxelBlockyModelMesh",
 	"VoxelGeneratorNoise2D", "VoxelStreamSQLite", "VoxelBuffer"]
 
 var terrain
@@ -92,12 +93,22 @@ func _make_world() -> void:
 	material.roughness = 1.0
 	var library = ClassDB.instantiate("VoxelBlockyLibrary")
 	library.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
-	for id in BLOCK_CATALOG.IDS:
-		var cube = ClassDB.instantiate("VoxelBlockyModelCube")
-		cube.color = BLOCK_CATALOG.tint(id)
-		cube.set_material_override(0, material)
-		cube.set_mesh_collision_enabled(0, true)
-		library.add_model(cube)
+	for id in BLOCK_CATALOG.MODEL_IDS:
+		var model
+		if BLOCK_CATALOG.shape(id) == "cube":
+			model = ClassDB.instantiate("VoxelBlockyModelCube")
+		else:
+			model = ClassDB.instantiate("VoxelBlockyModelMesh")
+			model.mesh = SHAPE_MESH.make_mesh(id)
+			# Native raycast provides conservative candidates; the playtest
+			# refines these against the same triangles used for collision.
+			var boxes: Array[AABB] = [AABB(Vector3.ZERO, Vector3.ONE)]
+			model.collision_aabbs = boxes
+			model.culls_neighbors = false
+		model.color = BLOCK_CATALOG.tint(id)
+		model.set_material_override(0, material)
+		model.set_mesh_collision_enabled(0, true)
+		library.add_model(model)
 	library.bake()
 	var mesher = ClassDB.instantiate("VoxelMesherBlocky")
 	mesher.library = library
