@@ -5,8 +5,10 @@ const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 var drop_id := -1
 var ore_id := 0
 var age := 0.0
+var amount := 1
 
-func configure(key: int, material: int) -> void:
+func configure(key: int, material: int, quantity: int = 1) -> void:
+	amount = quantity
 	drop_id = key
 	ore_id = material
 	mass = 0.35
@@ -36,6 +38,9 @@ func configure(key: int, material: int) -> void:
 		mesh.material_override = tint
 		mesh.position = [Vector3.ZERO, Vector3(0.09, 0.09, 0.05), Vector3(-0.09, -0.06, 0.08)][i]
 		mesh.rotation = Vector3(0.15 * i, 0.24 * i, 0.11 * i)
+		if material == CATALOG.WOOD:
+			cube.size = Vector3(0.16, 0.42, 0.16)
+			mesh.rotation.z += PI * 0.5
 		add_child(mesh)
 
 func launch(direction: Vector3) -> void:
