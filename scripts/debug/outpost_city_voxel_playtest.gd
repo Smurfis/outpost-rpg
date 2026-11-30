@@ -14,9 +14,11 @@ func _generate_block(out_buffer: VoxelBuffer, origin_in_voxels: Vector3i, lod: i
 	if lod != 0:
 		out_buffer.fill(0,0)
 		return
-	var profile := PROFILE.new()
-	profile.fill_block(out_buffer,origin_in_voxels)
-	if city_snapshot.intersects(origin_in_voxels,out_buffer.get_size()):
+	var size: Vector3i=out_buffer.get_size()
+	if not city_snapshot.fully_overrides(origin_in_voxels,size):
+		var profile := PROFILE.new()
+		profile.fill_block(out_buffer,origin_in_voxels)
+	if city_snapshot.intersects(origin_in_voxels,size):
 		city_snapshot.fill_block(out_buffer,origin_in_voxels)
 """
 const CUT_SHADER := """shader_type spatial;
