@@ -208,3 +208,11 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Execute runtime tests, forced interruption tests, save performance measurements and ledger compaction/batching design.
 - [ ] Connect real RPG player/inventory/XP and interactive camp assets; persist anchor identity.
 - [ ] Implement sand physics, oriented ramps, natural caves, trees, city and mobile; benchmark research candidates separately.
+
+### Bridge construction and gravity-material increment
+- [x] Implement contextual edge bridging, Shift edge guard, physical underfoot hop and existing step dust reuse (runtime validation pending).
+- [x] Append sand/dirt material IDs, preserve original palette and legacy journal compatibility.
+- [x] Implement bounded sand settling and recoverable paired-cell transfer with no inventory delta.
+- [ ] Verify native sand save/recovery, repeated hop/bridge, falling columns, GL/Vulkan, and performance; add animated falling presentation.
+- [ ] Add oriented slope/slab shapes and physical picking/collision parity.
+- [ ] Integrate natural generation, trees, cave and city layouts, full RPG player/HUD and mobile.
