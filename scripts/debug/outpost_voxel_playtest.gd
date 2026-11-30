@@ -193,7 +193,7 @@ func _make_preview() -> void:
 	preview.hide()
 
 func _target(screen: Vector2):
-	var origin := camera.project_ray_origin(screen)
+	var origin := _world_ray_origin(screen)
 	var direction := camera.project_ray_normal(screen).normalized()
 	var travelled := 0.0
 	# Native raycast supplies full-cell candidates. Refine non-cube hits
@@ -238,7 +238,7 @@ func _build_target(screen: Vector2) -> Dictionary:
 	var hit = _target(screen)
 	var standing := _standing_support()
 	if not standing.is_empty():
-		var origin := camera.project_ray_origin(screen)
+		var origin := _world_ray_origin(screen)
 		var direction := camera.project_ray_normal(screen)
 		var bridge := BUILD_TARGET.bridge_cell(origin, direction, standing.support, camera.far)
 		if not bridge.is_empty() and _placement_error(bridge.cell, selected).is_empty():
@@ -957,3 +957,6 @@ func _can_collect_resource(_id: int, _amount: int) -> bool:
 
 func _on_resource_collected(_id: int, _amount: int) -> void:
 	pass
+
+func _world_ray_origin(screen: Vector2) -> Vector3:
+	return camera.project_ray_origin(screen)
