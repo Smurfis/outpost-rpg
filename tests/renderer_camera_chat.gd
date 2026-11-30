@@ -1,4 +1,5 @@
 extends SceneTree
+const COMPLETION=preload("res://scripts/debug/gm_completion.gd")
 const GM=preload("res://scripts/debug/gm_commands.gd")
 var failures:=0
 func _initialize() -> void:
@@ -47,6 +48,42 @@ func _run() -> void:
 	var normal: StyleBoxFlat=chat.input.get_theme_stylebox("normal")
 	var focused: StyleBoxFlat=chat.input.get_theme_stylebox("focus")
 	check(panel.bg_color.a==0 and panel.border_width_left==0 and normal.bg_color.a==0 and focused.bg_color.a==0 and focused.border_width_left==0,"No chat box background or border")
+	check(COMPLETION.suffixes(".c",game)[0]=="am","Partial command suffix")
+	check(COMPLETION.suffixes(".cam",game).has(" unlock"),"Camera argument alternatives")
+	check(COMPLETION.suffixes(".cam zoom",game)[0]==" lock","Nested argument completion")
+	check(COMPLETION.suffixes(".cam zoom un",game)==PackedStringArray(["lock"]),"Partial nested argument")
+	check(COMPLETION.suffixes(".map islands ",game)==PackedStringArray(["true","false"]),"Map boolean completion")
+	check(COMPLETION.suffixes(".give wo",game).has("od"),"Live inventory completion")
+	check(COMPLETION.suffixes("hello",game).is_empty() and COMPLETION.suffixes(".tp 1 ",game).is_empty(),"No ordinary chat or invented coordinates")
+	chat.input.text=".c"
+	chat.input.caret_column=2
+	await process_frame
+	chat._refresh_completion()
+	check(chat.completion_ghost.visible and chat.completion_ghost.text=="am","Visible inline ghost")
+	var tab:=InputEventKey.new()
+	tab.keycode=KEY_TAB
+	tab.pressed=true
+	chat._input(tab)
+	check(chat.input.text==".cam" and chat.chat_open and not game.gameplay_camera_budget,"Tab inserts without executing")
+	chat._refresh_completion()
+	check(chat.completion_ghost.text==" lock","Argument ghost after name acceptance")
+	var down:=InputEventKey.new()
+	down.keycode=KEY_DOWN
+	down.pressed=true
+	chat._input(down)
+	check(chat.completion_ghost.text==" unlock","Cycle alternatives")
+	chat._input(tab)
+	check(chat.input.text==".cam unlock" and chat.chat_open,"Accept alternative without submit")
+	chat.input.text=".cam zoom un"
+	chat.input.caret_column=chat.input.text.length()
+	chat._refresh_completion()
+	check(chat.completion_ghost.text=="lock","Nested partial ghost")
+	chat.input.caret_column=3
+	chat._refresh_completion()
+	check(not chat.completion_ghost.visible,"No ghost while editing inside text")
+	OS.set_environment("OUTPOST_GM_MODE","0")
+	check(COMPLETION.suffixes(".c",game).is_empty(),"Disabled GM has no suggestions")
+	OS.set_environment("OUTPOST_GM_MODE","1")
 	chat._submit(".cam lock")
 	check(not chat.chat_open and game.gameplay_camera_budget and chat.lines.back().contains("locked"),"Real chat submission")
 	check(chat.frame.mouse_filter==Control.MOUSE_FILTER_IGNORE and not chat.input.visible,"Closed chat click-through")
