@@ -100,8 +100,8 @@ remain unverified. The original lab remains available unchanged in behaviour.
 
 The opt-in `res://scenes/outpost_voxel_playtest.tscn` uses the tested lab's
 terrain, viewer, placement and save flow with the original Outpost adventurer
-meshes and a lightweight walk rig. It uses its own SQLite file
-`user://voxel_tools_lab/outpost_playtest_seed64012_v1.sqlite`. It is NOT the full
+meshes and a lightweight walk rig. It initially used its own SQLite file
+`user://voxel_tools_lab/outpost_playtest_seed64012_v1.sqlite`; see the v2 checkpoint below. It is NOT the full
 RPG scene and does not load old player or world saves. Existing terrain, city
 generation, controls and main scene are unchanged.
 
@@ -113,8 +113,7 @@ inventory and tool powers (hand 1, suitable starter tool 2 work units/sec).
 Stone requires 2.4 work units, wood 1.3. Target change, release, focus loss or
 placement cancels unfinished mining. The selected block returns to the main hand
 after mining. Green/red outline previews placement validity; gold outlines the
-mining target. Placement remains free in this sandbox; no RPG inventory debit or
-reward is implemented. The old isolated lab still uses its original controls.
+mining target. At this earlier checkpoint placement was free; the v2 checkpoint below replaces that behavior with finite experimental inventory. The old isolated lab still uses its original controls.
 
     & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_voxel_playtest.tscn
     & $godot --headless --path . --script res://tests/voxel_block_mining_test.gd
@@ -175,3 +174,68 @@ ground queries through the new adapter, and integrate player/camp systems.
 Sand gravity, rotated slope collision, procedural caves/trees, WFC city and
 Android are still open. Do not change production terrain ownership until
 these gates pass.
+
+## Finite inventory and terrain-aware camp checkpoint
+
+The interactive scene now opens a new paired experimental world:
+`user://voxel_tools_lab/outpost_playtest_seed64012_v2.sqlite` and
+`user://voxel_tools_lab/inventory_v2/`. Keep both together. The earlier v1
+world is untouched; no automatic conversion or deletion. The starter loadout
+has 16 stone and 16 wood, maximum 99 per material. Mining adds one matching
+block and placement spends one, including jump placement. A full stack prevents
+mining; an empty stack prevents placement. Tool ownership still uses the
+temporary loadout; the production inventory has not been wired.
+
+The ledger writes a pending intent before the voxel mutation, then waits for
+the native asynchronous terrain save tracker to complete before renaming the
+record as committed and updating the visible inventory. On reopening with a
+pending intent, the viewer streams the pending coordinate, then replays the
+edit if the old block is present, or completes it if the new block is present.
+A third value or missing/corrupt paired state is an explicit failure, not a
+silent reset. Initial implementation permits only one outstanding edit.
+Each edit triggers a save and briefly pauses movement/editing; measure latency
+before adopting this for normal play. Numbered records grow linearly; journal
+compaction, batching, cross-process locking and power-loss guarantees remain
+open. Use only one instance per world. No claim of crash safety until tested.
+
+Upstream API: https://voxel-tools.readthedocs.io/en/latest/api/VoxelTerrain/
+and https://voxel-tools.readthedocs.io/en/latest/api/VoxelSaveCompletionTracker/.
+Tracker completion is the integration boundary; native cache/I/O failure
+handling and actual abrupt termination require separate verification.
+
+The camp uses existing tent/crate assets at three fixed candidate footprints.
+The adapter requires loaded level ground and headroom; it skips uneven sites
+rather than levelling or burying terrain. Box colliders and protected foundation
+cells are prototype policy. Camps are not yet the actual interactive RPG
+stations/chests/NPCs, and anchor persistence is not implemented.
+
+### Regression commands (Windows)
+
+    & $godot --headless --path . --script res://tests/voxel_edit_ledger_test.gd
+    & $godot --headless --path . --script res://tests/voxel_terrain_query_test.gd
+
+Native recovery fixture: use a fresh slot for each interrupted checkpoint.
+Run from the same worktree with the native extension imported.
+
+    foreach ($phase in @("intent", "terrain")) {
+        $slot = "test_" + [Guid]::NewGuid().ToString("N")
+        foreach ($step in @($phase, "recover", "read")) {
+            & $godot --headless --path . res://scenes/outpost_voxel_recovery_test.tscn -- "--outpost-edit-test=$step" "--outpost-edit-slot=$slot"
+            if ($LASTEXITCODE -ne 0) { throw "Recovery test failed: $step" }
+        }
+    }
+
+Expected output per slot: VOXEL RECOVERY INTERRUPT (intent or terrain), then
+VOXEL RECOVERY TEST PASS: recover, then VOXEL RECOVERY TEST PASS: read.
+The fixture deliberately exits before applying an intent or before inventory
+commit after a completed terrain save. These are orderly process exits at
+interrupted transaction checkpoints, not a forced kill or simulated power loss.
+The ledger regression tests record validation, both recovery decisions,
+one-time counts, empty/full stacks and corruption detection. Tests are not
+executed in the chat environment. The original lab sentinel test remains
+separate. Do not share recovery slots or use production save paths.
+
+Next: run the native and focused regressions; compare save latency and frame
+times; integrate actual inventory/tool/XP and interactive camp systems; then
+add sand support/settling, shape-aware ramps, caves, trees and cities. Research
+ideas in VOXEL_ENGINE_RESEARCH_NOTES.md remain benchmark candidates.
