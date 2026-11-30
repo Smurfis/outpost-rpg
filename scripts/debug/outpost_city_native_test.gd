@@ -68,6 +68,21 @@ func _physics_process(delta: float) -> void:
 			push_error("Cutaway changed actual voxel data")
 			get_tree().quit(1)
 			return
+		# Real underground floor discovery, independent of cutaway state.
+		_tick_exploration_map(0.31)
+		_flush_exploration_map()
+		if int(ledger.rpg_explored.get(gate,0))<EXPLORE_MAP.UNDERGROUND or ledger.rpg_explored.has(gate+Vector3i(20,0,0)):
+			push_error("Native underground exploration revealed wrong strata or distant fog")
+			get_tree().quit(1)
+			return
+		var map = hud.exploration_minimap
+		map._process(0.4)
+		map._process(0.4)
+		if not map.underground or map.texture==null:
+			push_error("Native Diorama minimap failed underground mode")
+			get_tree().quit(1)
+			return
+		print("VOXEL CITY NATIVE MINIMAP PASS")
 		if city_population.rows.is_empty():
 			push_error("Native city has no supported population markers")
 			get_tree().quit(1)
