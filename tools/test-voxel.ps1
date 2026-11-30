@@ -72,7 +72,7 @@ if ($Native) {
         }
     }
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
-    Invoke-CheckedGodot "rpg_native" "VOXEL RPG NATIVE TEST PASS" @("res://scenes/outpost_rpg_native_test.tscn","--","--rpg-native-slot=$slot")
+    Invoke-CheckedGodot "rpg_native" "VOXEL RPG NATIVE TEST PASS" @("res://scenes/outpost_rpg_native_test.tscn","--","--rpg-native-slot=$slot","--native-touch")
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
     Invoke-CheckedGodot "city_native" "VOXEL CITY NATIVE TEST PASS" @("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot")
 }
