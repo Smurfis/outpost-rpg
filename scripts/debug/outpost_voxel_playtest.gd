@@ -12,6 +12,13 @@ const PROPS = preload("res://scripts/voxel/voxel_props.gd")
 const BUILD_TARGET = preload("res://scripts/world/voxel_build_target.gd")
 const STEP_DUST = preload("res://scripts/vfx/step_dust.gd")
 const GRAVITY = preload("res://scripts/world/voxel_gravity.gd")
+const ORE_PICKUP = preload("res://scripts/world/voxel_ore_pickup.gd")
+const MAX_LIVE_ORE := 24
+var ore_bodies := {}
+var ore_scan: Array = []
+var ore_cursor := 0
+var ore_elapsed := 0.0
+var recent_ore := {}
 var gravity_scan: Array = []
 var gravity_index := 0
 var gravity_elapsed := 0.0
@@ -74,6 +81,10 @@ func _ready() -> void:
 	if not existing and (int(ledger.state.seq) > 0 or not ledger.pending.is_empty()):
 		_make_hud()
 		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
+		return
+	if ledger.pending.get("kind", "") == "collect" and not ledger.finish():
+		_make_hud()
+		_fail("Cannot recover ore collection: " + ledger.error)
 		return
 	super._ready()
 	if failed:
@@ -366,11 +377,14 @@ func _process(delta: float) -> void:
 	# Finish the inventory commit BEFORE the base scene announces save success
 	# or exits. During recovery, the viewer is pinned to the pending cell.
 	if saving and not ledger.pending.is_empty() and save_tracker.is_complete() and not save_tracker.is_aborted():
+		var committed: Dictionary = ledger.pending.duplicate()
 		if not ledger.finish():
 			saving = false
 			quitting = false
 			_fail("Terrain saved; inventory commit pending: " + ledger.error)
 			return
+		if committed.get("kind", "") == "ore_drop" and not recovering_edit:
+			recent_ore[int(committed.seq)] = true
 		if recovering_edit:
 			recovering_edit = false
 			viewer.position = Vector3.ZERO
@@ -378,11 +392,11 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 material | V shape | R rotate | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Rotation: %d | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 material | V shape | R rotate | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Rotation: %d | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\nOre: coal %d | iron %d | copper %d | walk near to collect\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
 		CATALOG.display_name(selected), CATALOG.orientation(selected) * 90, "ON" if smart_tool else "OFF",
-		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, ledger.count(CATALOG.SAND), ledger.count(CATALOG.DIRT), notice]
+		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, ledger.count(CATALOG.SAND), ledger.count(CATALOG.DIRT), ledger.count(CATALOG.COAL_ORE), ledger.count(CATALOG.IRON_ORE), ledger.count(CATALOG.COPPER_ORE), notice]
 	preview_elapsed += delta
 	if preview_elapsed >= 0.1 and is_instance_valid(preview):
 		preview_elapsed = 0.0
@@ -478,6 +492,9 @@ func _physics_process(delta: float) -> void:
 	if not active or failed or saving or quitting or not test_mode.is_empty():
 		return
 	_update_camp(delta)
+	_tick_ore(delta)
+	if failed:
+		return
 	_tick_gravity(delta)
 	if saving or failed:
 		return
@@ -748,3 +765,87 @@ func _tick_gravity(delta: float) -> void:
 				if _apply_fall(cell, result.destination, int(result.id)):
 					_save(false)
 				return
+
+func _ore_spawn_position(anchor: Vector3i) -> Dictionary:
+	# Check the actual published physics shape: native terrain data can
+	# already be edited while the old collider is still present.
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.24
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = sphere
+	query.collision_mask = 1
+	query.exclude = [player.get_rid()]
+	for offset in [Vector3i.ZERO, Vector3i.UP, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+		var cell: Vector3i = anchor + offset
+		var sample: Dictionary = terrain_query.sample_cell(cell)
+		if sample.status != "loaded" or sample.solid or _camp_occupies(cell):
+			continue
+		var at := Vector3(cell) + Vector3.ONE * 0.5
+		if not terrain.is_area_meshed(AABB(Vector3(cell), Vector3.ONE)):
+			continue
+		query.transform = Transform3D(Basis.IDENTITY, at)
+		if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+			return {"position": at}
+	return {}
+
+func _tick_ore(delta: float) -> void:
+	for key in ore_bodies.keys():
+		var body = ore_bodies[key]
+		if not is_instance_valid(body):
+			ore_bodies.erase(key)
+			continue
+		var distance: float = body.global_position.distance_to(player.global_position)
+		# Physics is presentation only. Out-of-range/unloaded bodies are
+		# removed; their extraction anchor remains in the ledger.
+		if distance > 40.0 or body.global_position.y < -63.0 or not ledger.ore_drops.has(key):
+			body.queue_free()
+			ore_bodies.erase(key)
+			continue
+		if not _editable(Vector3i(body.global_position.floor())):
+			body.queue_free()
+			ore_bodies.erase(key)
+			continue
+		if body.age >= 0.45 and distance <= 1.1 and ledger.count(body.ore_id) < LEDGER.STACK_LIMIT:
+			var ray := PhysicsRayQueryParameters3D.create(player.global_position, body.global_position)
+			ray.exclude = [player.get_rid()]
+			ray.collision_mask = 1
+			if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+				continue
+			if not ledger.begin_collect(int(key)) or not ledger.finish():
+				_fail("Ore collection journal failed: " + ledger.error)
+				return
+			notice = "Collected " + CATALOG.display_name(body.ore_id)
+			body.queue_free()
+			ore_bodies.erase(key)
+			return
+	ore_elapsed += delta
+	if ore_elapsed < 0.15 or ore_bodies.size() >= MAX_LIVE_ORE:
+		return
+	ore_elapsed = 0.0
+	if ore_cursor >= ore_scan.size():
+		ore_scan = ledger.ore_drops.keys()
+		ore_cursor = 0
+	for _i in range(12):
+		if ore_cursor >= ore_scan.size() or ore_bodies.size() >= MAX_LIVE_ORE:
+			break
+		var key: int = ore_scan[ore_cursor]
+		ore_cursor += 1
+		if ore_bodies.has(key) or not ledger.ore_drops.has(key):
+			continue
+		var drop: Dictionary = ledger.ore_drops[key]
+		var anchor: Vector3i = drop.cell
+		if player.global_position.distance_to(Vector3(anchor) + Vector3.ONE * 0.5) > 30.0:
+			continue
+		var spawn := _ore_spawn_position(anchor)
+		if spawn.is_empty():
+			continue
+		var body = ORE_PICKUP.new()
+		body.configure(key, int(drop.id))
+		add_child(body)
+		body.global_position = spawn.position
+		ore_bodies[key] = body
+		if recent_ore.has(key):
+			recent_ore.erase(key)
+			var direction := player.global_position - body.global_position
+			direction.y = 0.0
+			body.launch(direction.normalized())
