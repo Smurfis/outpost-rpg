@@ -14,11 +14,11 @@ func sample_cell(cell: Vector3i) -> Dictionary:
 	var id: int = voxel_tool.get_voxel(cell)
 	if id != CATALOG.AIR and not CATALOG.is_placeable(id):
 		return {"status": "unknown", "cell": cell, "id": id}
-	return {"status": "loaded", "cell": cell, "id": id, "solid": id != CATALOG.AIR}
+	return {"status": "loaded", "cell": cell, "id": id, "solid": id != CATALOG.AIR, "full_support": CATALOG.full_support(id), "shape": CATALOG.shape(id)}
 
-func sample_ground(x: int, z: int, top: int, bottom: int) -> Dictionary:
+func sample_ground(x: int, z: int, top: int, bottom: int, local_x: float = 0.5, local_z: float = 0.5) -> Dictionary:
 	# Search downwards from the caller's stratum, not a global heightmap.
-	# Initial cube-only adapter. Ramps need a shape-aware height contract.
+	# Sample the surface at the caller-specified local coordinates.
 	if top < bottom or top - bottom >= MAX_COLUMN_HEIGHT:
 		return {"status": "invalid_range"}
 	var open_above := false
@@ -30,7 +30,7 @@ func sample_ground(x: int, z: int, top: int, bottom: int) -> Dictionary:
 		if not sample.solid:
 			open_above = true
 		elif open_above:
-			return {"status": "ground", "cell": cell, "height": float(y + 1), "id": sample.id}
+			return {"status": "ground", "cell": cell, "height": float(y) + CATALOG.surface_height(sample.id, local_x, local_z), "id": sample.id}
 		else:
 			# Starting inside solid is not a safe surface query.
 			return {"status": "start_inside_solid", "cell": cell}
@@ -48,6 +48,8 @@ func sample_footprint(origin: Vector2i, size: Vector2i, top: int, bottom: int, c
 			var surface := sample_ground(x, z, top, bottom)
 			if surface.status != "ground":
 				return surface
+			if not CATALOG.full_support(int(surface.id)):
+				return {"status": "partial_support"}
 			var y := int(surface.height)
 			if not first and height != y:
 				return {"status": "uneven"}
