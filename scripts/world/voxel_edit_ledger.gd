@@ -3,6 +3,7 @@ extends RefCounted
 ## commit files and at most one pending intent. Native terrain save must finish
 ## before finish() is called. No cross-process or power-loss guarantee.
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
+const RPG = preload("res://scripts/world/voxel_rpg_rules.gd")
 const VERSION := 1
 const STACK_LIMIT := 99
 const MAX_TREE_CELLS := 160
@@ -13,6 +14,11 @@ var gravity_candidates: Dictionary = {}
 # Outstanding ore drops are reconstructed from immutable committed records.
 var ore_drops: Dictionary = {}
 var harvested_props := {}
+# Derived RPG state is rebuilt exactly once from committed records.
+var rpg_extra := {}
+var rpg_equipment := {"tool_wood":"","tool_mining":""}
+var rpg_xp := 0
+var rpg_skills := {"woodcutting":0,"mining":0,"foraging":0}
 var directory := ""
 var state: Dictionary = {}
 var pending: Dictionary = {}
@@ -87,6 +93,10 @@ func open(folder: String, allow_new: bool) -> bool:
 	gravity_candidates.clear()
 	ore_drops.clear()
 	harvested_props.clear()
+	rpg_extra.clear()
+	rpg_equipment = {"tool_wood":"","tool_mining":""}
+	rpg_xp = 0
+	rpg_skills = {"woodcutting":0,"mining":0,"foraging":0}
 	error = ""
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return _fail("Cannot create journal directory")
@@ -120,6 +130,7 @@ func open(folder: String, allow_new: bool) -> bool:
 		elif not _valid_transition(previous, record):
 			return _fail("Invalid committed edit transition")
 		if i > 0:
+			_track_rpg(record)
 			_track_gravity(record)
 			_track_drops(record)
 		previous = record
@@ -169,6 +180,14 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind", "edit") == "rpg_craft":
+		if before != 0 or after != 0 or typeof(record.get("recipe")) != TYPE_STRING:
+			return false
+		var plan := RPG.craft_plan(record.recipe,_counts(previous),rpg_extra)
+		return not plan.is_empty() and _counts(record) == plan.counts and record.get("extra",{}) == plan.extra
+	if record.get("kind", "edit") == "rpg_equip":
+		var item = record.get("item")
+		return before == 0 and after == 0 and item is String and RPG.TOOL_SLOTS.has(item) and int(rpg_extra.get(item,0)) == 1 and _counts(record) == _counts(previous)
 	if record.get("kind", "edit") == "collect":
 		if typeof(record.get("drop_id")) != TYPE_INT:
 			return false
@@ -221,7 +240,7 @@ func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
 func _track_gravity(record: Dictionary) -> void:
-	if record.get("kind", "") in ["collect", "prop_fell"]:
+	if record.get("kind", "") in ["collect", "prop_fell", "rpg_craft", "rpg_equip"]:
 		return
 	var cell: Vector3i = record.cell
 	if record.get("kind", "") == "tree_fell":
@@ -309,6 +328,60 @@ func begin_prop_fell(root: Vector3i) -> bool:
 	pending = record
 	return true
 
+func rpg_inventory() -> Dictionary:
+	return RPG.inventory(_counts(state),rpg_extra)
+
+func _track_rpg(record: Dictionary) -> void:
+	var kind: String = record.get("kind","edit")
+	if kind == "rpg_craft":
+		rpg_extra = record.extra.duplicate()
+		var result: String = RPG.RECIPES[record.recipe].result
+		if RPG.TOOL_SLOTS.has(result):
+			rpg_equipment[RPG.TOOL_SLOTS[result]] = result
+		rpg_xp += 8
+		return
+	if kind == "rpg_equip":
+		var item: String = record.item
+		var slot: String = RPG.TOOL_SLOTS[item]
+		rpg_equipment[slot] = "" if rpg_equipment[slot] == item else item
+		return
+	var amount := 0
+	var id: int = record.before
+	if kind == "collect":
+		# Called before the drop index is modified.
+		amount = int(ore_drops.get(record.drop_id,{}).get("amount",1))
+	elif kind == "edit" and int(record.after) == 0 and id != 0:
+		amount = 1
+	if amount > 0:
+		rpg_xp += 2 * amount
+		var skill := RPG.skill_for(id)
+		rpg_skills[skill] = int(rpg_skills.get(skill,0))+2*amount
+
+func begin_rpg_craft(id: String) -> bool:
+	if not pending.is_empty():
+		return _fail("Previous edit is still saving")
+	var plan := RPG.craft_plan(id,_counts(state),rpg_extra)
+	if plan.is_empty():
+		return _fail("Recipe unavailable, ingredients missing, bag full or tool already owned")
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_craft",
+		"cell":Vector3i.ZERO,"before":0,"after":0,"recipe":id,"counts":plan.counts,"extra":plan.extra}
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return _fail("Cannot record craft")
+	pending = record
+	return true
+
+func begin_rpg_equip(item: String) -> bool:
+	if not pending.is_empty():
+		return _fail("Previous edit is still saving")
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"rpg_equip",
+		"cell":Vector3i.ZERO,"before":0,"after":0,"item":item,"counts":_counts(state)}
+	if not _valid_transition(state,record):
+		return _fail("Tool not owned")
+	if not _write_new("pending.bin",record):
+		return false
+	pending = record
+	return true
+
 func begin_collect(drop_id: int) -> bool:
 	if not pending.is_empty() or not ore_drops.has(drop_id):
 		return _fail("Drop unavailable or another edit pending")
@@ -358,6 +431,7 @@ func finish() -> bool:
 	var destination := _path(_name(int(pending.seq)))
 	if FileAccess.file_exists(destination) or DirAccess.rename_absolute(_path("pending.bin"), destination) != OK:
 		return _fail("Cannot commit inventory journal; pending edit retained")
+	_track_rpg(pending)
 	_track_gravity(pending)
 	_track_drops(pending)
 	state = pending
