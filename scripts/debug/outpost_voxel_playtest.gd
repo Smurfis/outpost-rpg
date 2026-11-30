@@ -83,7 +83,8 @@ func _ready() -> void:
 		_make_hud()
 		_fail("Inventory journal: " + ledger.error)
 		return
-	if not existing and (int(ledger.state.seq) > 0 or not ledger.pending.is_empty()):
+	var pending_terrain: bool = not ledger.pending.is_empty() and ledger.pending.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]
+	if not existing and (ledger.has_terrain_edits or pending_terrain):
 		_make_hud()
 		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
 		return
