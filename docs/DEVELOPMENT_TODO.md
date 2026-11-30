@@ -309,3 +309,8 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Source fork submodule pinned at 4b29b078, initial runtime planned as official v1.7x (different source revision). Isolated lab script and scene added, no main scene changes. See [evaluation instructions](VOXEL_TOOLS_EVALUATION.md).
 - Lab implements seeded block heightmap, bounded viewer streaming, placeholder fixed-isometric character, raycast editing, attached placement and experimental double-tap jump placement, separate SQLite save and two-process sentinel test. Runtime tests NOT executed: Godot/extension unavailable in chat environment. First run must check actual extension API, collision and save completion on both renderers.
 - Next: install extension and run persistence fixture, manual GL/Vulkan playtest, then matched stock vs existing greedy mesher benchmarks. Caves, trees, existing actor, mobile controls, structural physics and city integration remain open. No fork modifications, release branches or default changes.
+
+
+### Latest voxel integration gate
+
+- Optional RPG scene now uses existing carry/level rules, versioned original tool and smelting recipes, original workbench/forge assets, and journal-backed crafting/equipment/XP. Production player/HUD and saves remain separate. Run `tests/voxel_rpg_integration_test.gd` plus the existing voxel fixtures and live GL/Vulkan scenes before promoting. No runtime results yet. See `docs/VOXEL_TOOLS_EVALUATION.md` for exact commands and remaining integration gates.
