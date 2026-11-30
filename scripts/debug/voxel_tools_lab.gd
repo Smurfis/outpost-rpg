@@ -92,7 +92,7 @@ func _make_world() -> void:
 	material.roughness = 1.0
 	var library = ClassDB.instantiate("VoxelBlockyLibrary")
 	library.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
-	for id in [STONE, WOOD]:
+	for id in BLOCK_CATALOG.IDS:
 		var cube = ClassDB.instantiate("VoxelBlockyModelCube")
 		cube.color = BLOCK_CATALOG.tint(id)
 		cube.set_material_override(0, material)
