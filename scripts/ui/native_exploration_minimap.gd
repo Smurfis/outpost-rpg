@@ -32,34 +32,55 @@ func setup(world) -> void:
 	relief.fill(Color("#182321"))
 	texture=ImageTexture.create_from_image(relief)
 
+var sampled_revision:=-1
+var last_floor:=Vector3i(0,-999,0)
+var last_draw_center:=Vector2(INF,INF)
+var last_heading:=Vector3.ZERO
+var last_seq:=-1
+var relief_builds:=0
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.player):
 		return
 	var at: Vector3=game.player.global_position
-	var next := Vector2(at.x,at.z)
+	var next:=Vector2(at.x,at.z)
 	if not initialized or center.distance_to(next)>12.0:
 		center=next
 		initialized=true
 	else:
 		center=center.lerp(next,1.0-exp(-delta*16.0))
 	var floor_cell:=Vector3i((at-Vector3.UP*0.825).floor())
-	var mode: bool=game.map_is_underground(floor_cell)
-	if mode!=requested_mode:
-		requested_mode=mode
-		transition_clock=0.0
-	else:
-		transition_clock+=delta
+	if floor_cell!=last_floor:
+		last_floor=floor_cell
+		var mode: bool=game.map_is_underground(floor_cell)
+		if mode!=requested_mode:
+			requested_mode=mode
+			transition_clock=0.0
+	transition_clock+=delta
 	if transition_clock>=0.35:
 		underground=requested_mode
 	layer_y=floor_cell.y
 	refresh_clock+=delta
 	var desired:=Vector2i(center.floor())-Vector2i.ONE*(RADIUS+PAD)
-	if desired!=sample_origin or sampled_y!=layer_y or sampled_mode!=underground or refresh_clock>=0.30:
+	var shift:=desired-sample_origin
+	var moved:=absi(shift.x)>1 or absi(shift.y)>1
+	var revision: int=game.map_revision
+	var geometry_dirty:=sampled_y!=layer_y or sampled_mode!=underground or moved
+	if geometry_dirty or (sampled_revision!=revision and refresh_clock>=0.20):
 		_refresh_relief(desired)
+		sampled_revision=revision
 		refresh_clock=0.0
-	queue_redraw()
+		queue_redraw()
+	var heading: Vector3=-game.rig.global_basis.z
+	var seq: int=game.ledger.state.get("seq",0)
+	if center.distance_squared_to(last_draw_center)>0.0004 or heading.distance_squared_to(last_heading)>0.0004 or seq!=last_seq:
+		last_draw_center=center
+		last_heading=heading
+		last_seq=seq
+		queue_redraw()
 
 func _refresh_relief(origin: Vector2i) -> void:
+	relief_builds+=1
 	sample_origin=origin
 	sampled_y=layer_y
 	sampled_mode=underground
@@ -72,19 +93,16 @@ func _refresh_relief(origin: Vector2i) -> void:
 			var wz:=origin.y+z
 			var best:=0
 			var best_y:=0
-			var closest:=999
-			# Choose the nearest known floor to the player's stratum at
-			# this X/Z. Farther floors remain independently stored.
-			for y in range(layer_y-6,layer_y+7):
+			# Nearest first; lower elevation wins ties as before.
+			for offset in [0,-1,1,-2,2,-3,3,-4,4,-5,5,-6,6]:
+				var y: int=layer_y+int(offset)
 				var cell:=Vector3i(wx,y,wz)
 				var value: int=changes.get(cell,explored.get(cell,0))
 				if value==0 or (value>=EXPLORE.UNDERGROUND)!=underground:
 					continue
-				var distance:=absi(y-layer_y)
-				if distance<closest:
-					closest=distance
-					best=value
-					best_y=y
+				best=value
+				best_y=y
+				break
 			if best==0:
 				continue
 			var depth:=best_y-layer_y
