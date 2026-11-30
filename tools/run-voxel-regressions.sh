@@ -46,5 +46,6 @@ if [[ "$mode" == native || "$mode" == all ]]; then
     done
   done
   check rpg_native "VOXEL RPG NATIVE TEST PASS" res://scenes/outpost_rpg_native_test.tscn -- "--rpg-native-slot=ci_rpg_$(date +%s)_$RANDOM"
+  check city_native "VOXEL CITY NATIVE TEST PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_city_$(date +%s)_$RANDOM"
 fi
 echo "VOXEL REGRESSION SUITE PASS ($mode)"
