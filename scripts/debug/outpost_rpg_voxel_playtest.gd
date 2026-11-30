@@ -98,10 +98,10 @@ func _process(delta: float) -> void:
 	var levels: Dictionary = RPG_RULES.LEVELS.level_state(ledger.rpg_xp)
 	var inv: Dictionary = ledger.rpg_inventory()
 	var weight: float = RPG_RULES.CARRY.used(inv)
-	rpg_label.text = "RPG | HP %d/100 | Level %d | XP %d/%d | Carry %.1f/%.1f\nWoodcutting %d | Mining %d | Foraging %d\nAxe: %s | Pickaxe: %s | Iron ingots: %d\nI bag | G gear | C craft | LMB combat/mine | X shield\n%s" % [
+	rpg_label.text = "RPG | HP %d/100 | Level %d | XP %d/%d | Carry %.1f/%.1f\nWoodcutting %d | Mining %d | Foraging %d\nAxe: %s | Pickaxe: %s | Iron ingots: %d\nI bag | G gear | C craft | LMB combat/mine | X shield\nObjective: %s\n%s" % [
 		ceili(actor.health),levels.level,levels.current,levels.required,weight,RPG_RULES.CARRY.BASE_CAPACITY,
 		ledger.rpg_skills.woodcutting,ledger.rpg_skills.mining,ledger.rpg_skills.foraging,
-		_tool_status("axe"),_tool_status("pickaxe"),int(inv.get("iron_ingot",0)),
+		_tool_status("axe"),_tool_status("pickaxe"),int(inv.get("iron_ingot",0)),ledger.starter_objective(),
 		"Crafting %s: %d%%" % [craft_job.id,floori(float(craft_job.elapsed)/float(craft_job.duration)*100)] if not craft_job.is_empty() else "Use workbench/forge nearby"
 	]
 
