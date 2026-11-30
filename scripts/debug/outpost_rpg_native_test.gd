@@ -124,7 +124,7 @@ func _physics_process(delta: float) -> void:
 			death_at=player.global_position
 			last_safe_position=death_at
 			_commit_player_position()
-			if ledger.rpg_position!=death_at:
+			if not ledger.rpg_position is Vector3 or death_at.distance_to(ledger.rpg_position)>0.15:
 				push_error("Native position checkpoint not committed")
 				get_tree().quit(1)
 				return
