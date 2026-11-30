@@ -113,6 +113,9 @@ func _rebuild_region(preferred_y: int) -> void:
 func step_floor(direction: int) -> void:
 	if floors.is_empty():
 		return
+	if overview:
+		zoom=9.0
+		pan=Vector2.ZERO
 	overview=false
 	floor_index=clampi(floor_index+direction,0,floors.size()-1)
 	focus.y=floors[floor_index]
@@ -120,11 +123,18 @@ func step_floor(direction: int) -> void:
 
 func toggle_overview() -> void:
 	overview=not overview
+	if not overview:
+		zoom=9.0
+		pan=Vector2.ZERO
 	_rebuild_geometry()
+	if overview:
+		_fit_overview()
 
 func rotate_map() -> void:
 	yaw=posmod(yaw+1,4)
 	_rebuild_geometry()
+	if overview:
+		_fit_overview()
 
 func _rebuild_geometry() -> void:
 	geometry.clear()
@@ -217,3 +227,18 @@ func _draw() -> void:
 		if not local.has(cell) or (not overview and (floors.is_empty() or cell.y>floors[floor_index] or cell.y<floors[floor_index]-MODEL.DEPTH_WINDOW)):
 			continue
 		draw_circle(_screen(pos-Vector3.UP*0.7),4.5,Color("#ed9e86"))
+
+func _fit_overview() -> void:
+	if geometry.is_empty():
+		return
+	var lo:=Vector2(INF,INF)
+	var hi:=Vector2(-INF,-INF)
+	for tile in geometry:
+		for corner in tile.corners:
+			var point:=MODEL.project(corner,focus,yaw,1.0)
+			lo=lo.min(point)
+			hi=hi.max(point)
+	var extent:=hi-lo
+	zoom=clampf(minf(maxf(100.0,size.x-80.0)/maxf(1.0,extent.x),maxf(100.0,size.y-220.0)/maxf(1.0,extent.y)),1.0,20.0)
+	pan=-(lo+hi)*0.5*zoom
+	queue_redraw()
