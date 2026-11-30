@@ -200,3 +200,11 @@ See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep 
 - [ ] Execute focused tests and live dual-renderer checks; verify persistence.
 - [ ] Wire real inventory, equipment and reward/debit transaction; replace legacy surface query consumers incrementally, then real player/camp.
 - [ ] Sand gravity and slope shapes, cave/tree/city generation and Android remain unimplemented.
+
+### Finite inventory and camp adapter increment
+- [x] Implement finite experimental block stacks, edit intent/commit ledger, recovery of pending voxel edits, separate v2 save identity.
+- [x] Add pure ledger and native restart checkpoint fixtures; execution pending.
+- [x] Add loaded flat footprint/clearance query, fixed camp tent/crates with collision and protected support cells.
+- [ ] Execute runtime tests, forced interruption tests, save performance measurements and ledger compaction/batching design.
+- [ ] Connect real RPG player/inventory/XP and interactive camp assets; persist anchor identity.
+- [ ] Implement sand physics, oriented ramps, natural caves, trees, city and mobile; benchmark research candidates separately.
