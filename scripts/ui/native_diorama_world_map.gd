@@ -51,6 +51,9 @@ func _ready() -> void:
 	var space:=Control.new()
 	space.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(space)
+	if game.touch_enabled:
+		_button(header,"−",func():_zoom_by(1.0/1.2))
+		_button(header,"+",func():_zoom_by(1.2))
 	var close:=Button.new()
 	close.text="Close  [M]"
 	close.focus_mode=Control.FOCUS_NONE
@@ -218,7 +221,8 @@ func _screen(point: Vector3) -> Vector2:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#151a20fa"))
 	var font:=ThemeDB.fallback_font
-	draw_string(font,Vector2(24,84),"Scroll: clip terrain  •  Ctrl + scroll: zoom  •  Drag: pan",HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
+	var hint: String="Higher / Lower: clip terrain  •  + / −: zoom  •  Drag: pan" if game.touch_enabled else "Scroll: clip terrain  •  Ctrl + scroll: zoom  •  Drag: pan"
+	draw_string(font,Vector2(24,84),hint,HORIZONTAL_ALIGNMENT_LEFT,-1,15,GOLD)
 	draw_string(font,Vector2(24,108),"Bright: current cave  •  Dim: other explored caves  •  Darkness: unexplored",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#a9b8bc"))
 	if geometry.is_empty():
 		draw_string(font,size*0.5-Vector2(110,0),"Explore to reveal your map",HORIZONTAL_ALIGNMENT_LEFT,-1,17,GOLD)
@@ -286,3 +290,7 @@ func _fit_tunnel() -> void:
 	if tunnel.is_empty():
 		return
 	_fit_geometry(true)
+
+func _zoom_by(factor: float) -> void:
+	zoom=clampf(zoom*factor,1.0,24.0)
+	queue_redraw()
