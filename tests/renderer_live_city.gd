@@ -82,6 +82,9 @@ func sample(game: Node,world: Node,label: String,occlusion: bool) -> void:
 		var values: Array=pass_samples[key]
 		values.sort()
 		row[key+"_median"]=values[ceili(values.size()*0.5)-1]
+	row["p99_ms"]=samples[ceili(samples.size()*0.99)-1]
+	row["max_ms"]=samples[-1]
+	row["fps"]=float(samples.size())*1000000.0/float(previous-started)
 	row.merge({"render_scale":root.scaling_3d_scale,"shadow_atlas_request":QUALITY.atlas_request(root),"camera_size":game.camera.size,"camera_far":game.camera.far,"shadow_mode":game.day_night.sunlight.directional_shadow_mode,"shadow_budget":game.shadow_light_budget,"sun_shadow":game.day_night.sunlight.shadow_enabled,"process_monitor_peak_ms":process_peak,"physics_monitor_peak_ms":physics_peak,"primitives_peak":primitives_peak})
 	if world.lod_bridge!=null:
 		var ls: Dictionary=world.lod_bridge.lod.stats()

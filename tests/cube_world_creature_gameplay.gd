@@ -4,6 +4,7 @@ extends SceneTree
 const GUARD = preload("res://scripts/dungeons/dungeon_guardian.gd")
 const INSTANCE = preload("res://scripts/dungeons/dungeon_instance.gd")
 const VISUAL = preload("res://scripts/creatures/cube_world_visual.gd")
+const GOBLIN_VISUAL = preload("res://scripts/world/goblin_guardian_visual.gd")
 var failures: int = 0
 
 func _initialize() -> void:
@@ -91,9 +92,17 @@ func _run() -> void:
 		for guard in guards:
 			if tier <= 2:
 				check(guard.appearance in ["skeleton", "goblin"], "Tier %d uses Skeleton / Goblin: %s" % [tier, guard.appearance])
-				check(guard.avatar != null and guard.avatar.animator != null, "Animated guardian meshes on tier %d" % tier)
-				if guard.avatar != null:
+				if guard.avatar is GOBLIN_VISUAL:
+					var animation: AnimationPlayer = guard.avatar.animation
+					check(guard.appearance == "goblin" and animation != null and animation.has_animation("attack"), "Faction Goblin guardian has its attack animation")
+					if animation != null:
+						guard.avatar.play_event("Attack")
+						check(animation.current_animation == "attack", "Faction Goblin guardian plays its attack animation")
+				elif guard.avatar is VISUAL:
+					check(guard.avatar.animator != null, "Animated guardian meshes on tier %d" % tier)
 					check(is_equal_approx(guard.avatar.model.rotation.y, PI), "Dungeon imported guardian forward is corrected")
+				else:
+					check(false, "Missing supported animated guardian on tier %d" % tier)
 			else:
 				check(guard.appearance == "", "Epic/Legendary original guardian not overridden")
 		dungeon.queue_free()
