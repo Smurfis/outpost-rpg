@@ -5,7 +5,9 @@ param(
     [string]$Renderer = "Vulkan",
     [string]$Godot = $env:GODOT_EXE,
     [switch]$Touch,
-    [switch]$Perf
+    [switch]$Perf,
+    [ValidateSet(40,48,64)]
+    [int]$ViewDistance = 48
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -28,16 +30,17 @@ $scenes = @{
 $method = if ($Renderer -eq "Vulkan") { "mobile" } else { "gl_compatibility" }
 $driver = if ($Renderer -eq "Vulkan") { "vulkan" } else { "opengl3" }
 $userArgs = @()
-if ($Touch -or $Perf) {
+if ($Touch -or $Perf -or $ViewDistance -ne 48) {
     if ($World -notin @("City","Rpg")) { throw "Touch and performance controls are available in City and Rpg integration worlds." }
     if ($Touch) { $userArgs += "--native-touch" }
     if ($Perf) { $userArgs += "--native-perf" }
+    $userArgs += "--native-view-distance=$ViewDistance"
 }
 $launchArgs = @("--path",$root,"--rendering-method",$method,"--rendering-driver",$driver)
 if ($Perf) {
     $logDirectory = Join-Path $root ".voxel-test-logs"
     New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
-    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
     Write-Host "Performance log: $log"
     $launchArgs += @("--log-file",$log)
 }
