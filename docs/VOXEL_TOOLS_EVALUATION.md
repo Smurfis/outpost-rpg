@@ -415,3 +415,46 @@ collection, chunk unload and restart, extraction and collection interruption,
 and passage traversal. Tests authored, not executed here. The cave shader,
 underground visibility, real RPG inventory/ore refinement, exact pickup
 position persistence, and native performance remain pending.
+
+## Remembered block damage and cross-chunk forest checkpoint
+
+Mining now retains work by voxel coordinate and model ID for 12 seconds
+after the last hit. Releasing LMB, moving the cursor or switching tools
+does not erase it. Returning to the same block resumes its progress.
+After timeout the block heals fully; replacement, removal and falling
+block transfers invalidate the affected entries. Damage is temporary
+session state, not written to SQLite. Cache limit: 128 damaged cells,
+oldest expiry evicted first. At most 32 nearby loaded crack overlays
+are rendered, using four progressive stages and cached meshes on the
+actual cube/ramp/slab faces. No terrain remesh or extra collision shape
+is requested for visual damage. Overlay refresh is 10 Hz. Timing, contrast
+and stage appearance are initial tuning, not runtime-verified.
+
+A new optional scene adds deterministic voxel trees to cave terrain:
+    & $godot --path . --rendering-method mobile --rendering-driver vulkan res://scenes/outpost_forest_voxel_playtest.tscn
+
+It uses outpost_forest_seed64012_v1.sqlite and inventory_forest_v1.
+The original natural and cave world identities remain unchanged.
+Integer descriptor bounds and clipping are reusable for larger structures.
+Each tree has one deterministic 12-cell planning-region owner, a surface
+anchor, trunk height and bounded canopy. Workers independently enumerate
+intersecting regions, sample the same world-space ground and write only
+their local intersection, including neighboring horizontal/vertical chunks.
+Grass terrain outside the starter area and cave entrance corridor is
+eligible. Natural log ID 19 yields the existing wood material; leaf ID 20
+yields a leaf block (key 5 selects leaves for placement). Existing journals
+default the leaf stack to zero. Trees are editable per voxel, not yet
+whole-tree falling rigid bodies; support connectivity, transactional
+multi-block felling, physical log drops and independent prop trees remain
+open. No WFC city or global shared planner integration yet.
+
+Focused tests:
+    & $godot --headless --path . --script res://tests/voxel_block_mining_test.gd
+    & $godot --headless --path . --script res://tests/voxel_forest_profile_test.gd
+
+Expected markers: VOXEL MINING TEST PASS, VOXEL FOREST PROFILE TEST PASS.
+Manually mine two blocks alternately, release LMB, resume within 12 seconds,
+wait for healing, verify shape cracks and edit invalidation, then cross
+chunk boundaries and mine logs/leaves, save and reopen. Tests authored
+but not executed in chat. Verify both renderers and measure overlay and
+generation costs before production adoption.
