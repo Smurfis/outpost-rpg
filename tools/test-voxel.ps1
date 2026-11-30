@@ -1,0 +1,68 @@
+param(
+    [string]$Godot = $env:GODOT_EXE,
+    [switch]$Native
+)
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+if (-not $Godot) {
+    $Godot = Join-Path (Split-Path -Parent $root) "godot-runtime\Godot_v4.7.2-stable_win64_console.exe"
+    if (-not (Test-Path -LiteralPath $Godot)) {
+        $Godot = $Godot.Replace("_console.exe",".exe")
+    }
+}
+if (-not (Test-Path -LiteralPath $Godot -PathType Leaf)) {
+    throw "Godot not found: $Godot. Pass -Godot or set GODOT_EXE."
+}
+$logs = Join-Path $root ".voxel-test-logs"
+New-Item -ItemType Directory -Path $logs -Force | Out-Null
+function Invoke-CheckedGodot([string]$Name,[string]$Marker,[string[]]$SceneArgs) {
+    $stdout = Join-Path $logs "$Name.log"
+    $stderr = Join-Path $logs "$Name.stderr.log"
+    $process = Start-Process -FilePath $Godot -ArgumentList (@("--headless","--path",('"' + $root + '"')) + $SceneArgs) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
+    if (-not $process.WaitForExit(180000)) {
+        $process.Kill()
+        throw "Timed out: $Name. Check $logs."
+    }
+    $process.Refresh()
+    $output = (Get-Content -LiteralPath $stdout -Raw) + "`n" + (Get-Content -LiteralPath $stderr -Raw)
+    if ($process.ExitCode -ne 0 -or $output -match 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' -or -not $output.Contains($Marker)) {
+        Write-Host $output
+        throw "Failed: $Name. Check $logs."
+    }
+    Write-Host $Marker
+}
+$suites = @(
+    "voxel_block_catalog_test|VOXEL BLOCK CATALOG TEST PASS",
+    "voxel_block_mining_test|VOXEL MINING TEST PASS",
+    "voxel_terrain_query_test|VOXEL TERRAIN QUERY TEST PASS",
+    "voxel_edit_ledger_test|VOXEL EDIT LEDGER TEST PASS",
+    "voxel_build_target_test|VOXEL BUILD TARGET TEST PASS",
+    "voxel_gravity_test|VOXEL GRAVITY TEST PASS",
+    "voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS",
+    "voxel_natural_profile_test|VOXEL NATURAL PROFILE TEST PASS",
+    "voxel_cave_profile_test|VOXEL CAVE PROFILE TEST PASS",
+    "voxel_ore_drop_test|VOXEL ORE DROP TEST PASS",
+    "voxel_forest_profile_test|VOXEL FOREST PROFILE TEST PASS",
+    "voxel_tree_felling_test|VOXEL TREE FELLING TEST PASS",
+    "voxel_settlement_profile_test|VOXEL SETTLEMENT PROFILE TEST PASS",
+    "voxel_prop_harvest_test|VOXEL PROP HARVEST TEST PASS",
+    "voxel_rpg_integration_test|VOXEL RPG INTEGRATION TEST PASS",
+    "voxel_rpg_equipment_test|VOXEL RPG EQUIPMENT TEST PASS",
+    "voxel_native_city_plan_test|VOXEL NATIVE CITY PLAN TEST PASS"
+)
+foreach ($entry in $suites) {
+    $name,$marker = $entry.Split("|",2)
+    Invoke-CheckedGodot $name $marker @("--script","res://tests/$name.gd")
+}
+if ($Native) {
+    foreach ($phase in @("intent","terrain")) {
+        $slot = "test_" + [Guid]::NewGuid().ToString("N")
+        foreach ($step in @($phase,"recover","read")) {
+            $marker = if ($step -eq $phase) { "VOXEL RECOVERY INTERRUPT: $phase" } else { "VOXEL RECOVERY TEST PASS: $step" }
+            Invoke-CheckedGodot "recovery_$($phase)_$step" $marker @("res://scenes/outpost_voxel_recovery_test.tscn","--","--outpost-edit-test=$step","--outpost-edit-slot=$slot")
+        }
+    }
+    $slot = "test_" + [Guid]::NewGuid().ToString("N")
+    Invoke-CheckedGodot "rpg_native" "VOXEL RPG NATIVE TEST PASS" @("res://scenes/outpost_rpg_native_test.tscn","--","--rpg-native-slot=$slot")
+}
+Write-Host "VOXEL REGRESSION SUITE PASS"
