@@ -1233,11 +1233,11 @@ func _map_set(cell: Vector3i,value: int) -> void:
 func _tick_exploration_map(delta: float) -> void:
 	if map_sampler==null:
 		return
-	_update_native_torch()
 	map_sample_clock+=delta
 	map_flush_clock+=delta
 	if map_sample_clock>=0.30:
 		map_sample_clock=0.0
+		_update_native_torch()
 		var at:=player.global_position
 		var ray:=PhysicsRayQueryParameters3D.create(at,at-Vector3.UP*1.6,1,[player.get_rid()])
 		var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
