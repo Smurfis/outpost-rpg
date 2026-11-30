@@ -5,6 +5,7 @@ extends RefCounted
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 const VERSION := 1
 const STACK_LIMIT := 99
+const MAX_TREE_CELLS := 160
 const STARTING_BLOCKS := 16
 const STARTING_NEW_BLOCKS := 8
 # Derived from committed history; not an independent authoritative save.
@@ -170,13 +171,37 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		if typeof(record.get("drop_id")) != TYPE_INT:
 			return false
 		var drop: Dictionary = ore_drops.get(record.drop_id, {})
-		if drop.is_empty() or drop.cell != cell or drop.id != before or after != before or not CATALOG.is_ore(before):
+		if drop.is_empty() or drop.cell != cell or drop.id != before or after != before or before not in CATALOG.INVENTORY_IDS:
 			return false
+		var amount: int = drop.get("amount", 1)
 		var expected := _counts(previous)
-		if expected[before] >= STACK_LIMIT:
+		if amount <= 0 or expected[before] + amount > STACK_LIMIT:
 			return false
-		expected[before] += 1
+		expected[before] += amount
 		return _counts(record) == expected
+	if record.get("kind", "edit") == "tree_fell":
+		if before != CATALOG.LOG or after != CATALOG.AIR or not record.get("cells") is Array:
+			return false
+		var cells: Array = record.cells
+		if cells.size() < 2 or cells.size() > MAX_TREE_CELLS:
+			return false
+		var seen := {}
+		var logs := 0
+		var leaves := 0
+		for entry in cells:
+			if not entry is Dictionary or typeof(entry.get("cell")) != TYPE_VECTOR3I or typeof(entry.get("id")) != TYPE_INT:
+				return false
+			var p: Vector3i = entry.cell
+			if not _valid_cell(p) or seen.has(p) or p.y < cell.y or p.y > cell.y + 9 or absi(p.x-cell.x)>3 or absi(p.z-cell.z)>3:
+				return false
+			if entry.id == CATALOG.LOG:
+				logs += 1
+			elif entry.id == CATALOG.LEAVES:
+				leaves += 1
+			else:
+				return false
+			seen[p] = entry.id
+		return seen.get(cell,0) == CATALOG.LOG and logs >= 2 and logs <= STACK_LIMIT and leaves <= STACK_LIMIT and _counts(record) == _counts(previous)
 	if record.get("kind", "edit") == "fall":
 		if typeof(record.get("destination")) != TYPE_VECTOR3I:
 			return false
@@ -195,6 +220,12 @@ func _track_gravity(record: Dictionary) -> void:
 	if record.get("kind", "") == "collect":
 		return
 	var cell: Vector3i = record.cell
+	if record.get("kind", "") == "tree_fell":
+		for entry in record.cells:
+			var p: Vector3i = entry.cell
+			gravity_candidates.erase(p)
+			gravity_candidates[p + Vector3i.UP] = true
+		return
 	if record.get("kind", "edit") == "fall":
 		gravity_candidates.erase(cell)
 		gravity_candidates[record.destination] = true
@@ -229,8 +260,35 @@ func _track_drops(record: Dictionary) -> void:
 	match record.get("kind", ""):
 		"ore_drop":
 			ore_drops[int(record.seq)] = {"cell": record.cell, "id": record.before}
+		"tree_fell":
+			var wood := 0
+			var leaves := 0
+			for entry in record.cells:
+				if entry.id == CATALOG.LOG:
+					wood += 1
+				else:
+					leaves += 1
+			# Negative keys cannot collide with the positive ore extraction sequence.
+			ore_drops[tree_drop_key(int(record.seq), 0)] = {"cell":record.cell,"id":CATALOG.WOOD,"amount":wood}
+			if leaves > 0:
+				ore_drops[tree_drop_key(int(record.seq), 1)] = {"cell":record.cell,"id":CATALOG.LEAVES,"amount":leaves}
 		"collect":
 			ore_drops.erase(int(record.drop_id))
+
+static func tree_drop_key(seq: int, part: int) -> int:
+	return -(seq * 2 + part + 1)
+
+func begin_tree_fell(cut: Vector3i, cells: Array) -> bool:
+	if not pending.is_empty():
+		return _fail("Previous edit is still saving")
+	var record := {"version":VERSION,"seq":int(state.seq)+1,"kind":"tree_fell",
+		"cell":cut,"before":CATALOG.LOG,"after":CATALOG.AIR,"cells":cells.duplicate(true),"counts":_counts(state)}
+	if not _valid_transition(state, record):
+		return _fail("Invalid tree felling intent")
+	if not _write_new("pending.bin", record):
+		return false
+	pending = record
+	return true
 
 func begin_collect(drop_id: int) -> bool:
 	if not pending.is_empty() or not ore_drops.has(drop_id):
@@ -238,9 +296,10 @@ func begin_collect(drop_id: int) -> bool:
 	var drop: Dictionary = ore_drops[drop_id]
 	var counts := _counts(state)
 	var id: int = drop.id
-	if counts[id] >= STACK_LIMIT:
-		return _fail("Ore stack full")
-	counts[id] += 1
+	var amount: int = drop.get("amount", 1)
+	if amount <= 0 or counts[id] + amount > STACK_LIMIT:
+		return _fail("Resource stack full")
+	counts[id] += amount
 	var record := {"version": VERSION, "seq": int(state.seq) + 1, "kind": "collect",
 		"cell": drop.cell, "before": id, "after": id, "drop_id": drop_id, "counts": counts}
 	if not _valid_transition(state, record) or not _write_new("pending.bin", record):
