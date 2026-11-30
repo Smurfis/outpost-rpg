@@ -32,3 +32,15 @@ static func power(id: int, equipped: String, available: Dictionary) -> float:
 	if equipped.is_empty() or equipped != preferred_tool(id):
 		return 1.0
 	return maxf(1.0, float(available.get(equipped, 0.0)))
+
+## Read the existing Outpost equipment slot names. The caller owns inventory
+## and balancing; this adapter never invents a tool the player does not own.
+static func available_tools(equipment: Dictionary, inventory: Dictionary, powers: Dictionary) -> Dictionary:
+	var result := {}
+	for tool_id in ["axe", "pickaxe"]:
+		var slot := "tool_wood" if tool_id == "axe" else "tool_mining"
+		if str(equipment.get(slot, "")) == tool_id and int(inventory.get(tool_id, 0)) > 0:
+			var value := float(powers.get(tool_id, 0.0))
+			if value > 0.0:
+				result[tool_id] = value
+	return result
