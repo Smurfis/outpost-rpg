@@ -392,11 +392,11 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if not is_instance_valid(player) or not is_instance_valid(label):
 		return
-	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 material | V shape | R rotate | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Rotation: %d | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\nOre: coal %d | iron %d | copper %d | walk near to collect\n%s" % [
+	label.text = "OUTPOST | EDITABLE WORLD | %s | %d FPS\nWASD move | Space jump | Hold LMB mine | RMB place / bridge | Ctrl+RMB hop | Shift edge guard | 1-4 material | V shape | R rotate | B smart tool | F5 save | Esc save & quit\nMain hand: %s | Selected block: %s | Rotation: %d | Smart tool: %s\nStone: %d/%d | Wood: %d/%d | Sand: %d | Dirt: %d\nOre: coal %d | iron %d | copper %d | walk near to collect\nPosition: %s\n%s" % [
 		RenderingServer.get_current_rendering_method(), Engine.get_frames_per_second(),
 		"Hand" if held_visual_key == "hand" else held_tool.capitalize() if not held_tool.is_empty() else CATALOG.display_name(selected),
 		CATALOG.display_name(selected), CATALOG.orientation(selected) * 90, "ON" if smart_tool else "OFF",
-		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, ledger.count(CATALOG.SAND), ledger.count(CATALOG.DIRT), ledger.count(CATALOG.COAL_ORE), ledger.count(CATALOG.IRON_ORE), ledger.count(CATALOG.COPPER_ORE), notice]
+		ledger.count(STONE), LEDGER.STACK_LIMIT, ledger.count(WOOD), LEDGER.STACK_LIMIT, ledger.count(CATALOG.SAND), ledger.count(CATALOG.DIRT), ledger.count(CATALOG.COAL_ORE), ledger.count(CATALOG.IRON_ORE), ledger.count(CATALOG.COPPER_ORE), str(player.global_position.snapped(Vector3(0.1, 0.1, 0.1))), notice]
 	preview_elapsed += delta
 	if preview_elapsed >= 0.1 and is_instance_valid(preview):
 		preview_elapsed = 0.0
@@ -846,6 +846,6 @@ func _tick_ore(delta: float) -> void:
 		ore_bodies[key] = body
 		if recent_ore.has(key):
 			recent_ore.erase(key)
-			var direction := player.global_position - body.global_position
+			var direction: Vector3 = player.global_position - body.global_position
 			direction.y = 0.0
 			body.launch(direction.normalized())
