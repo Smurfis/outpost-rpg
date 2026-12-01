@@ -1273,3 +1273,29 @@ Compare on the same save or isolated walk slot, default vs:
     .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -Perf -LocalCutaway
 Repeat on OpenGL. Pure projection and native city tests check boundary
 and picker behavior; headless checks cannot establish raster quality.
+
+
+## Lossless native ledger packing (experimental maintenance API)
+
+Ordinary gameplay still writes immutable numbered commit files and one
+pending intent. The new explicit compact_history(max_batches=1) method
+can pack complete 64-record batches of old history into checksummed
+immutable pack files. The genesis record and newest loose commit remain.
+It validates the entire history before deleting files, writes via the
+existing temp-and-rename path, verifies the published pack and only then
+removes identical loose records. An interrupted process can leave both
+forms: the loader compares duplicate records and rejects mismatches,
+invalid checksums, missing batches and gaps. Every transition is still
+replayed in order, including all derived RPG state and pending intent.
+This reduces file count and potentially file-open overhead, not replay
+algorithm complexity or necessarily bytes on disk. No automatic gameplay
+caller and no production migration. Back up the entire SQLite/journal
+pair before any manual maintenance; do not invoke while another writer
+is running. Old builds cannot read packed saves and fail on sequence
+gaps. No cross-process/power-loss guarantee beyond the existing contract.
+
+The focused pack test simulates multiple batches, exploration, position,
+interrupted cleanup, conflicting duplicates, pending recovery and invalid
+pack data. Both platform runners run it. CI and performance unverified.
+The previous aperture test compile failure was corrected by explicitly
+typing the direction loop and derived points (46555428408).

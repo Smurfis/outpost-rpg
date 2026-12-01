@@ -21,6 +21,7 @@ voxel_block_catalog_test|VOXEL BLOCK CATALOG TEST PASS
 voxel_block_mining_test|VOXEL MINING TEST PASS
 voxel_terrain_query_test|VOXEL TERRAIN QUERY TEST PASS
 voxel_edit_ledger_test|VOXEL EDIT LEDGER TEST PASS
+voxel_journal_pack_test|VOXEL JOURNAL PACK TEST PASS
 voxel_build_target_test|VOXEL BUILD TARGET TEST PASS
 voxel_gravity_test|VOXEL GRAVITY TEST PASS
 voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS

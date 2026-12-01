@@ -6,6 +6,8 @@ const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 const EXPLORE = preload("res://scripts/world/voxel_exploration_map.gd")
 const RPG = preload("res://scripts/world/voxel_rpg_rules.gd")
 const VERSION := 1
+const PACK_VERSION := 1
+const PACK_SIZE := 64
 const STACK_LIMIT := 99
 const MAX_TREE_CELLS := 160
 const STARTING_BLOCKS := 16
@@ -137,43 +139,172 @@ func open(folder: String, allow_new: bool) -> bool:
 	if dir == null:
 		return _fail("Cannot open journal directory")
 	var commits: Array[String] = []
+	var packs: Array[String] = []
 	for filename in dir.get_files():
 		if filename.begins_with("commit_") and filename.ends_with(".bin"):
 			commits.append(filename)
+		elif filename.begins_with("pack_") and filename.ends_with(".bin"):
+			packs.append(filename)
 	commits.sort()
+	packs.sort()
 	if commits.is_empty():
-		if not allow_new or FileAccess.file_exists(_path("pending.bin")):
+		if not packs.is_empty() or not allow_new or FileAccess.file_exists(_path("pending.bin")):
 			return _fail("World exists but inventory journal is missing")
 		var initial := {"version": VERSION, "seq": 0, "counts": _initial_counts()}
 		if not _write_new(_name(0), initial):
 			return false
 		commits.append(_name(0))
-	# Validate the full sequence and count transitions. No silent fallback on a
-	# corrupt newest record. Future checkpoint/compaction must preserve this.
-	var previous: Dictionary = {}
-	for i in range(commits.size()):
-		if commits[i] != _name(i):
+	# Keep commit zero and at least one loose tail record. Older readers
+	# reject a compacted history as a gap rather than starting a new world.
+	if commits[0]!=_name(0) or not _replay_record(_read(commits[0]),0):
+		return _fail("Invalid initial inventory")
+	var loose := {}
+	for filename in commits:
+		if filename!=_name(0):
+			loose[filename]=true
+	# Replay every transition, even in packs. During interrupted deletion
+	# the old loose file may coexist with its packed record; compare it
+	# exactly instead of applying it twice or silently ignoring a conflict.
+	for filename in packs:
+		var start := int(state.seq)+1
+		if filename!=_pack_name(start):
+			return _fail("Journal pack sequence gap")
+		var records := _read_pack(filename,start)
+		if records.size()!=PACK_SIZE:
+			return _fail("Invalid committed journal pack")
+		for record in records:
+			var seq := int(state.seq)+1
+			if not record is Dictionary or not _replay_record(record,seq):
+				return _fail("Invalid packed edit transition")
+			var name := _name(seq)
+			if loose.has(name):
+				if _read(name)!=record:
+					return _fail("Packed and loose journal records disagree")
+				loose.erase(name)
+	for filename in commits:
+		if not loose.has(filename):
+			continue
+		var seq := int(state.seq)+1
+		if filename!=_name(seq):
 			return _fail("Journal sequence gap")
-		var record := _read(commits[i])
-		if not _valid_state(record) or record.seq != i:
-			return _fail("Invalid committed inventory record")
-		if i == 0:
-			if _counts(record) != _initial_counts():
-				return _fail("Invalid initial inventory")
-		elif not _valid_transition(previous, record):
+		if not _replay_record(_read(filename),seq):
 			return _fail("Invalid committed edit transition")
-		if i > 0:
-			state = previous
-			_track_rpg(record)
-			_track_gravity(record)
-			_track_drops(record)
-		previous = record
-	state = previous
 	if FileAccess.file_exists(_path("pending.bin")):
 		pending = _read("pending.bin")
 		if not _valid_transition(state, pending):
 			return _fail("Invalid pending edit; do not discard journal")
 	return true
+
+func _replay_record(record: Dictionary, seq: int) -> bool:
+	if not _valid_state(record) or record.seq!=seq:
+		return false
+	if seq==0:
+		if _counts(record)!=_initial_counts():
+			return false
+	else:
+		if not _valid_transition(state,record):
+			return false
+		_track_rpg(record)
+		_track_gravity(record)
+		_track_drops(record)
+	state=record
+	return true
+
+func _pack_name(first: int) -> String:
+	return "pack_%012d.bin" % first
+
+func _digest(bytes: PackedByteArray) -> String:
+	var context := HashingContext.new()
+	if context.start(HashingContext.HASH_SHA256)!=OK or context.update(bytes)!=OK:
+		return ""
+	return context.finish().hex_encode()
+
+func _read_pack(filename: String,first: int) -> Array:
+	var envelope := _read(filename)
+	var bytes = envelope.get("payload")
+	if envelope.get("pack_version")!=PACK_VERSION or envelope.get("first")!=first or not bytes is PackedByteArray:
+		return []
+	var digest := _digest(bytes)
+	if digest.is_empty() or envelope.get("sha256")!=digest:
+		return []
+	var records = bytes_to_var(bytes)
+	if not records is Array or records.size()!=PACK_SIZE:
+		return []
+	return records
+
+## Explicit maintenance only: no live gameplay caller. Caller must own
+## the journal exclusively, have a backup, and have no pending transaction.
+## Returns newly packed batches, or -1 on failure. Immutable packs are
+## published and read back before deleting matching loose records.
+## A process interruption may leave duplicates; open() validates those.
+## This reduces file opens, not the number of validated transitions.
+func compact_history(max_batches: int=1) -> int:
+	if max_batches<1 or max_batches>16 or state.is_empty() or not pending.is_empty() or FileAccess.file_exists(_path("pending.bin")):
+		_fail("Cannot compact an unopened or pending journal")
+		return -1
+	# Full validation before any deletion, including all RPG receipts.
+	var verified = get_script().new()
+	if not verified.open(directory,false) or verified.state!=state or not verified.pending.is_empty():
+		_fail("Journal changed or failed validation before packing: "+str(verified.error))
+		return -1
+	var dir := DirAccess.open(directory)
+	if dir==null:
+		_fail("Cannot open journal for packing")
+		return -1
+	var packs: Array[String]=[]
+	for filename in dir.get_files():
+		if filename.begins_with("pack_") and filename.ends_with(".bin"):
+			packs.append(filename)
+	packs.sort()
+	# Resume interrupted cleanup. Only remove a loose record when its
+	# identical packed copy has been validated by the replay above.
+	var first:=1
+	for filename in packs:
+		var records := _read_pack(filename,first)
+		if records.size()!=PACK_SIZE:
+			_fail("Pack changed during maintenance")
+			return -1
+		if not _remove_packed_duplicates(first,records):
+			return -1
+		first+=PACK_SIZE
+	var completed:=0
+	# Leave the newest commit loose, so a pre-pack reader fails closed
+	# on the sequence gap rather than accepting only the initial record.
+	while completed<max_batches and first+PACK_SIZE-1<int(state.seq):
+		var records: Array=[]
+		for seq in range(first,first+PACK_SIZE):
+			var record := _read(_name(seq))
+			if not _valid_state(record) or record.seq!=seq:
+				_fail("Loose record changed before packing")
+				return -1
+			records.append(record)
+		var bytes := var_to_bytes(records)
+		var digest := _digest(bytes)
+		var filename := _pack_name(first)
+		if digest.is_empty() or not _write_new(filename,{"pack_version":PACK_VERSION,"first":first,"payload":bytes,"sha256":digest}):
+			_fail("Unable to publish journal pack")
+			return -1
+		if _read_pack(filename,first)!=records:
+			_fail("Published journal pack failed readback; loose records retained")
+			return -1
+		if not _remove_packed_duplicates(first,records):
+			return -1
+		completed+=1
+		first+=PACK_SIZE
+	return completed
+
+func _remove_packed_duplicates(first: int,records: Array) -> bool:
+	# Validate the whole batch before removing even one duplicate.
+	for i in range(records.size()):
+		var name := _name(first+i)
+		if FileAccess.file_exists(_path(name)) and _read(name)!=records[i]:
+			return _fail("Loose record changed during pack cleanup")
+	for i in range(records.size()):
+		var path := _path(_name(first+i))
+		if FileAccess.file_exists(path) and DirAccess.remove_absolute(path)!=OK:
+			return _fail("Pack published; duplicate cleanup incomplete")
+	return true
+
 
 func count(id: int) -> int:
 	return int(_counts(state).get(CATALOG.material_id(id), 0)) if not state.is_empty() else 0

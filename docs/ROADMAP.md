@@ -405,3 +405,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Diagnose global height discard in native City and independent explored-floor X-ray model on M. User clarified these are separate cameras. Do not rewrite cave generation or change map semantics before visual comparison.
 - [x] Opt-in camera-ray aperture (entry radius 8, city 13) clips overburden only on orthographic rays whose plane projection lies in the player-centered disc. CPU picking uses the same predicate. F8 and original global default remain; no save or voxel modifications. Add pure geometry and native city tests, PowerShell -LocalCutaway.
 - [ ] Verify actual GL/Vulkan entrance and gate screenshots, aiming outside/inside the boundary, unrelated cave exposure and wall silhouette. If useful, refine with connected supported floor mask and cap exposed geology; aperture alone cannot guarantee connected-only visibility. Reassess generator density separately with versioned saves.
+
+
+### Native voxel journal: lossless history packing
+- [x] 0894caa native CI failed at camera test type inference (46555428408); legacy smoke and Alpha Diorama checks passed. Correct loop/point types; do not weaken aperture assertions.
+- [x] Add explicit single-writer compact_history(max_batches) to native edit ledger: immutable SHA256-checked 64-record packs, full transition replay, genesis and newest loose record retained, publish/readback before deletion, identical duplicate recovery and conflict/gap rejection. No automatic compaction or format change on ordinary play.
+- [x] Focused synthetic tests for inventory, derived map/position, pending/recovery, interrupted cleanup, corrupt or missing pack; both platform runners include them.
+- [ ] Exact-commit CI and large history I/O measurements; only then design a user-facing backed-up maintenance command. Older builds reject compacted saves, so do not pack a production save or share it with older builds. No power-loss or concurrent writer guarantee.
