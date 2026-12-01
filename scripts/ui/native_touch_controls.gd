@@ -12,6 +12,7 @@ var stick_center:=Vector2.ZERO
 var stick_radius:=56.0
 var aim_valid:=false
 var aim:=Vector2.ZERO
+var travel_mode:=false
 
 func setup(world) -> void:
 	game=world
@@ -26,7 +27,7 @@ func _layout() -> void:
 	stick_radius=unit*0.88
 	stick_center=Vector2(unit*1.38,size.y-unit*1.55)
 	buttons.clear()
-	var keys:=["mine","place","jump","shield","interact","material","shape","rotate","edge","torch","save"]
+	var keys:=["ascend","descend"] if travel_mode else ["mine","place","jump","shield","interact","material","shape","rotate","edge","torch","save"]
 	# Two rows of building and combat controls above the shared RPG bar.
 	for i in range(keys.size()):
 		var column:=i%4
@@ -83,13 +84,17 @@ func handle_event(event: InputEvent) -> bool:
 				return true
 			held_buttons[index]=action
 			if action=="mine":
-				if aim_valid:
+				if game.build_mode:
+					game.queue_touch_action("break")
+				elif aim_valid:
 					mine_finger=index
 					game.touch_mining(true)
 				else:
 					game.notice="Tap a target first"
 			elif action=="shield":
 				shield_finger=index
+			elif action in ["ascend","descend"]:
+				pass # Held fingers drive travel directly; never queue gameplay.
 			else:
 				game.queue_touch_action(action)
 			queue_redraw()
@@ -114,15 +119,27 @@ func _draw() -> void:
 	draw_arc(stick_center,stick_radius,0,TAU,48,Color("#ad9569bb"),2.0,true)
 	draw_circle(stick_center+movement*stick_radius*0.65,stick_radius*0.36,Color("#cbb78bbb"))
 	var font:=ThemeDB.fallback_font
-	var labels: Dictionary={"mine":"HIT","place":"BUILD","jump":"JUMP","shield":"BLOCK","interact":"USE","material":"MAT","shape":"FORM","rotate":"TURN","edge":"EDGE","torch":"LIGHT","save":"SAVE"}
+	var labels: Dictionary={"mine":"HIT","place":"BUILD","jump":"JUMP","shield":"BLOCK","interact":"USE","material":"MAT","shape":"FORM","rotate":"TURN","edge":"EDGE","torch":"LIGHT","save":"SAVE","ascend":"UP","descend":"DOWN"}
 	for action in buttons:
 		var rect: Rect2=buttons[action]
-		var pressed: bool=held_buttons.values().has(action) or (action=="edge" and game.touch_edge_guard)
+		var pressed: bool=held_buttons.values().has(action) or (action=="edge" and game.touch_edge_guard) or (action=="place" and game.build_mode)
 		draw_rect(rect,Color("#977b49bb") if pressed else Color("#1c252bcc"))
 		draw_rect(rect,Color("#c8aa75bb"),false,1.5)
-		var title: String=labels[action]
+		var title: String="BREAK" if action=="mine" and game.build_mode else labels[action]
 		var width:=font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
 		draw_string(font,rect.get_center()+Vector2(-width*0.5,5),title,HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#f7e4ba"))
 	if aim_valid:
 		draw_arc(aim,11.0,0,TAU,24,Color("#ffe9a6"),1.5,true)
 		draw_circle(aim,2.0,Color("#ffe9a6"))
+
+func set_travel_mode(value:bool)->void:
+	if travel_mode==value:
+		return
+	reset()
+	travel_mode=value
+	_layout()
+
+func travel_vertical()->float:
+	if not travel_mode:
+		return 0.0
+	return float(held_buttons.values().has("ascend"))-float(held_buttons.values().has("descend"))

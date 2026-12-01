@@ -20,3 +20,15 @@ static func bridge_cell(origin: Vector3, direction: Vector3, support: Vector3i, 
 	if hit.is_empty() or not cardinal_neighbor(hit.cell, support):
 		return {}
 	return hit
+
+## Continuous bridge requests are cardinal and remain on the supporting
+## voxel's exact Y. The caller supplies a camera-relative world direction.
+static func forward_cell(support:Vector3i,direction:Vector3)->Dictionary:
+	if Vector2(direction.x,direction.z).length_squared()<0.04:
+		return {}
+	var offset:=Vector3i.ZERO
+	if absf(direction.x)>=absf(direction.z):
+		offset.x=1 if direction.x>0.0 else -1
+	else:
+		offset.z=1 if direction.z>0.0 else -1
+	return {"cell":support+offset,"offset":offset}

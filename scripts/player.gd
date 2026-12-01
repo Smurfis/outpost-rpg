@@ -782,6 +782,9 @@ func apply_knockback(source: Vector3, force: float = 6.0) -> void:
 	stop_interaction_move()
 
 func take_hit(amount: float, source: Vector3 = Vector3.ZERO) -> void:
+	# Native local admin inspection cannot participate in combat.
+	if is_instance_valid(game) and game.has_method("admin_travelling") and game.admin_travelling():
+		return
 	if source != Vector3.ZERO:
 		apply_knockback(source, 6.3)
 	var protection: float = 1.0

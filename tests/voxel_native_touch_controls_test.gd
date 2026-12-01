@@ -3,6 +3,7 @@ const TOUCH=preload("res://scripts/ui/native_touch_controls.gd")
 
 class FakeWorld extends Node:
 	var touch_edge_guard:=false
+	var build_mode:=false
 	var notice:=""
 	var mine:=false
 	var actions: Array[String]=[]
@@ -46,6 +47,15 @@ func _run() -> void:
 	var shield_at: Vector2=controls.buttons.shield.get_center()
 	ok=ok and controls.handle_event(_touch(3,shield_at,true)) and controls.shield_finger==3
 	controls.reset()
+	world.build_mode=true
+	ok=ok and controls.handle_event(_touch(4,mine_at,true)) and world.actions.back()=="break"
+	ok=ok and controls.handle_event(_touch(4,mine_at,false))
+	controls.set_travel_mode(true)
+	var up_at:Vector2=controls.buttons.ascend.get_center()
+	ok=ok and controls.handle_event(_touch(5,up_at,true)) and controls.travel_vertical()==1.0
+	ok=ok and controls.handle_event(_touch(5,up_at,false)) and controls.travel_vertical()==0.0
+	controls.set_travel_mode(false)
+	ok=ok and controls.buttons.has("place")
 	ok=ok and controls.shield_finger==-1 and controls.joystick_finger==-1 and not controls.aim_valid
 	if not ok:
 		push_error("VOXEL NATIVE TOUCH CONTROLS TEST FAILED")

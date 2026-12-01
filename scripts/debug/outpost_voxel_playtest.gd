@@ -64,6 +64,9 @@ var mining_phase := 0.0
 var preview: MeshInstance3D
 var preview_material: StandardMaterial3D
 var preview_elapsed := 0.0
+var preview_solid:MeshInstance3D
+var preview_fill:StandardMaterial3D
+var preview_solid_meshes:Dictionary={}
 var editable_label_clock:=0.0
 
 func _database_filename() -> String:
@@ -84,7 +87,7 @@ func _ready() -> void:
 		_make_hud()
 		_fail("Inventory journal: " + ledger.error)
 		return
-	var pending_terrain: bool = not ledger.pending.is_empty() and ledger.pending.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]
+	var pending_terrain: bool = not ledger.pending.is_empty() and ledger.pending.get("kind","edit") in ["edit","fall","ore_drop","tree_fell","creator_edit"]
 	if not existing and (ledger.has_terrain_edits or pending_terrain):
 		_make_hud()
 		_fail("Terrain database missing for existing inventory journal; refusing to regenerate")
@@ -192,6 +195,16 @@ func _make_preview() -> void:
 	preview.material_override = preview_material
 	preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(preview)
+	preview_solid=MeshInstance3D.new()
+	preview_fill=StandardMaterial3D.new()
+	preview_fill.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	preview_fill.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	preview_fill.cull_mode=BaseMaterial3D.CULL_DISABLED
+	preview_solid.material_override=preview_fill
+	preview_solid.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	preview_solid.position=Vector3.ONE*-0.005
+	preview_solid.scale=Vector3.ONE*1.01
+	preview.add_child(preview_solid)
 	preview.hide()
 
 func _target(screen: Vector2):
@@ -349,6 +362,9 @@ func _shape_preview(id: int) -> void:
 		wire.surface_end()
 		preview_meshes[id] = wire
 	preview.mesh = preview_meshes[id]
+	if not preview_solid_meshes.has(id):
+		preview_solid_meshes[id]=SHAPE_MESH.make_mesh(id)
+	preview_solid.mesh=preview_solid_meshes[id]
 
 func _update_preview() -> void:
 	if not active or failed or saving or quitting or not hop_state.is_empty() or not test_mode.is_empty():
@@ -356,7 +372,8 @@ func _update_preview() -> void:
 		return
 	var cell: Vector3i
 	var valid := false
-	if mining_armed:
+	var breaking:=_preview_break_mode()
+	if breaking:
 		var hit = _target(_aim_screen())
 		if hit == null:
 			preview.hide()
@@ -372,12 +389,14 @@ func _update_preview() -> void:
 		cell = target.cell
 		valid = _hop_error(cell, selected).is_empty() if target.kind == "hop" else _placement_error(cell, selected).is_empty()
 	preview.position = Vector3(cell)
-	var model: int = tool.get_voxel(cell) if mining_armed else selected
+	var model: int = tool.get_voxel(cell) if breaking else selected
 	if not CATALOG.is_placeable(model):
 		preview.hide()
 		return
 	_shape_preview(model)
-	preview_material.albedo_color = Color("#ffe5a0") if mining_armed and valid else Color("#8ff7ad") if valid else Color("#f47777")
+	preview_material.albedo_color = Color("#ffe5a0") if breaking and valid else Color("#78d5ff") if valid else Color("#f47777")
+	preview_fill.albedo_color=Color(0.22,0.65,1.0,0.22) if valid else Color(1.0,0.18,0.22,0.23)
+	preview_solid.visible=not breaking
 	preview.show()
 
 func _process(delta: float) -> void:
@@ -633,6 +652,12 @@ func _edit(cell: Vector3i, before: int, after: int) -> bool:
 func _recover_edit(delta: float) -> void:
 	recovery_elapsed += delta
 	var cell: Vector3i = ledger.pending.cell
+	if ledger.pending.get("kind","")=="creator_edit":
+		if _apply_creator_edits(ledger.pending.cells,true):
+			_save(false)
+		elif not failed and recovery_elapsed>90.0:
+			_fail("Creator batch did not stream in; intent retained")
+		return
 	if ledger.pending.get("kind", "") == "tree_fell":
 		if _apply_tree_removal(ledger.pending.cells, true):
 			_save(false)
@@ -975,3 +1000,25 @@ func _mining_input_held() -> bool:
 
 func _edge_guard_enabled() -> bool:
 	return Input.is_physical_key_pressed(KEY_SHIFT)
+
+func _apply_creator_edits(cells:Array,replay:bool)->bool:
+	for entry in cells:
+		var cell:Vector3i=entry.cell
+		if not _editable(cell):
+			return false
+		var actual:int=tool.get_voxel(cell)
+		if actual!=entry.before and not (replay and actual==entry.after):
+			_fail("Creator edit terrain conflict; intent retained")
+			return false
+	for entry in cells:
+		var cell:Vector3i=entry.cell
+		mining.clear(cell)
+		if tool.get_voxel(cell)!=entry.after:
+			tool.set_voxel(cell,entry.after)
+		if tool.get_voxel(cell)!=entry.after:
+			_fail("Creator edit write failed; intent retained")
+			return false
+	return true
+
+func _preview_break_mode()->bool:
+	return mining_armed

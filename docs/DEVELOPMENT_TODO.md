@@ -349,3 +349,15 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - At b47baa4 all 24 focused tests passed; native editor import aborted (134). Retry exactly once, preserve logs and fail on repeat.
 - Camp quartermaster, F dialogue, journaled accept/claim, existing spear/iron blade and boar accomplishments, 20 XP/10 coins reward implemented. New replay/native fixture requires exact commit CI.
 - Continue native mobile controls and playtest preparation, renderer/streaming and water benchmarking, Android export, legacy updater failure.
+
+
+### Creator editing and building
+- Native PC GM .edit family, ID tooltip, blue/red holograms, percentage patterns and runtime .speed 1–10 implemented on dedicated feature branch. Validate exact CI and graphical playtest. Keep existing Android package unchanged until verified. Next ordinary build/break toggle, explicit jump-build, horizontal hold-to-bridge only and mobile radial selector.
+
+
+### Admin traversal
+- Native creator branch dedicated CI at e37221a passed (46700179810). Add GM movement tools and safe return, then verify new native fixture and graphical desktop travel. Keep current phone APK unchanged.
+
+
+### Mobile building follow-through
+- Complete mode toggle, exposed-face placement, deliberate jump pillars and horizontal-only held bridging before additional creator tooling. Five-material wheel and existing shape control, preserve journal/physical terrain. Mobile GM Tools opt-in testing only. Run native regression plus graphical and phone validation before publication.

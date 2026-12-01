@@ -6,8 +6,11 @@ const EXPLORATION_MINIMAP = preload("res://scripts/ui/native_exploration_minimap
 const DIORAMA_MAP = preload("res://scripts/ui/native_diorama_world_map.gd")
 const QUEST_DIALOGUE = preload("res://scripts/ui/native_quest_dialogue.gd")
 const TOUCH_CONTROLS = preload("res://scripts/ui/native_touch_controls.gd")
+const BLOCK_WHEEL = preload("res://scripts/ui/native_block_wheel.gd")
+var block_wheel:Control
 var touch_controls: Control
 var native_map_button: Button
+var native_admin_button:Button
 var water_panel: HBoxContainer
 var touch_layout_active:=false
 var quest_dialogue: Control
@@ -140,6 +143,10 @@ func _ready() -> void:
 	expanded_map.setup(game)
 	root.add_child(expanded_map)
 	expanded_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	block_wheel=BLOCK_WHEEL.new()
+	block_wheel.setup(game)
+	root.add_child(block_wheel)
+	block_wheel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	quest_dialogue=QUEST_DIALOGUE.new()
 	quest_dialogue.setup(game)
 	root.add_child(quest_dialogue)
@@ -161,17 +168,22 @@ func render_native() -> void:
 	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
 	quest.text="OBJECTIVE\n"+game.ledger.starter_quest_text()
 	if is_instance_valid(touch_controls):
-		var allowed: bool=not game._touch_modal() and game.native_combat_ready()
+		var allowed: bool=not game._touch_modal() and game.active and not game.failed and not game.quitting and not game.recovering_edit and not game.admin_travel.returning
+		touch_controls.set_travel_mode(game.admin_travelling())
 		if touch_controls.visible and not allowed:
 			game.clear_touch_input()
 		touch_controls.visible=allowed
+	if is_instance_valid(native_admin_button):
+		native_admin_button.visible=not game._touch_modal() and game._admin_command_ready() and game.creator_editor.enabled
 	if is_instance_valid(water_panel):
-		water_panel.visible=not game._touch_modal()
+		water_panel.visible=not game._touch_modal() and not game.admin_travelling()
 		for button: Button in water_panel.get_children():
 			button.disabled=not game.native_combat_ready()
-	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
-	if game.touch_enabled:
-		block_text.text="%s ×%d | %s"%[game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),game.build_form.capitalize()]
+	block_text.text="%s ×%d | %s\nTab materials · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
+	if game.admin_travelling():
+		block_text.text="GM "+game.admin_travel.status()+("\nHold UP / DOWN · GM Tools" if game.touch_enabled else "\nSpace up · Ctrl down · M admin panel")
+	elif game.touch_enabled:
+		block_text.text="%s  |  %s ×%d"%["BUILD" if game.build_mode else "BREAK",game.CATALOG.display_name(game.selected),game.ledger.count(game.selected)]
 	_update_enemy_target_frame()
 	for i in range(3):
 		var button: Button=quick_buttons["skill_%d" % (i+1)]
@@ -218,14 +230,20 @@ func _use_skill(index: int) -> void:
 	game.request_skill(index)
 
 func _bag() -> void:
+	if game.admin_travelling():
+		return
 	game._cancel_mining()
 	game.menu.open("bag")
 
 func _gear() -> void:
+	if game.admin_travelling():
+		return
 	game._cancel_mining()
 	game.menu.open("equipment")
 
 func _craft() -> void:
+	if game.admin_travelling():
+		return
 	game._cancel_mining()
 	game.menu.open("craft")
 
@@ -236,10 +254,11 @@ func map_open() -> bool:
 	return is_instance_valid(expanded_map) and expanded_map.visible
 
 func toggle_diorama() -> void:
+	close_block_wheel()
 	if map_open():
 		expanded_map.close_map()
 		return
-	if not game.native_combat_ready() or dialogue_open():
+	if not game._admin_command_ready() or dialogue_open():
 		return
 	if is_instance_valid(game.menu) and game.menu.visible:
 		game.menu.close_page()
@@ -253,7 +272,7 @@ func toggle_diorama() -> void:
 	expanded_map.open_map()
 
 func _request_heal(slot: String) -> void:
-	if not map_open() and not dialogue_open():
+	if game.native_combat_ready() and not map_open() and not dialogue_open():
 		game.quick_requested=slot
 
 func dialogue_open() -> bool:
@@ -291,3 +310,38 @@ func _layout_touch() -> void:
 	block_text.anchor_top=0.47
 	block_text.anchor_bottom=0.52
 	block_text.add_theme_font_size_override("font_size",13)
+
+func install_mobile_admin_button()->void:
+	if not game.touch_enabled or not game.creator_editor.enabled or is_instance_valid(native_admin_button):
+		return
+	native_admin_button=Button.new()
+	native_admin_button.text="GM Tools"
+	native_admin_button.focus_mode=Control.FOCUS_NONE
+	root.add_child(native_admin_button)
+	native_admin_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	native_admin_button.offset_left=-110
+	native_admin_button.offset_right=-12
+	native_admin_button.offset_top=12
+	native_admin_button.offset_bottom=54
+	native_admin_button.pressed.connect(_open_mobile_admin)
+
+func _open_mobile_admin()->void:
+	if not game.creator_editor.enabled or not game._admin_command_ready() or game._touch_modal():
+		return
+	toggle_diorama()
+	if map_open() and not expanded_map.admin_panel.visible:
+		expanded_map._toggle_admin_panel()
+
+func block_wheel_open()->bool:
+	return is_instance_valid(block_wheel) and block_wheel.visible
+
+func open_block_wheel()->void:
+	if not game.native_combat_ready() or game._touch_modal():
+		return
+	game.clear_touch_input()
+	block_wheel.show()
+	block_wheel.queue_redraw()
+
+func close_block_wheel()->void:
+	if is_instance_valid(block_wheel):
+		block_wheel.hide()

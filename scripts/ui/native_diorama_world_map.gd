@@ -24,6 +24,16 @@ var floor_label: Label
 var overview_button: Button
 var up_button: Button
 var down_button: Button
+var admin_editor:Node3D
+var admin_toggle:Button
+var admin_panel:PanelContainer
+var admin_status:Label
+var admin_feedback:Label
+var admin_fly:Button
+var admin_noclip:Button
+var admin_return:Button
+var admin_land:Button
+var admin_cancel:Button
 
 func setup(world) -> void:
 	game=world
@@ -101,6 +111,8 @@ func open_map() -> void:
 	show()
 
 func close_map() -> void:
+	if is_instance_valid(admin_panel):
+		admin_panel.hide()
 	dragging=false
 	hide()
 
@@ -294,3 +306,117 @@ func _fit_tunnel() -> void:
 func _zoom_by(factor: float) -> void:
 	zoom=clampf(zoom*factor,1.0,24.0)
 	queue_redraw()
+
+## Installed after the native creator editor is authorized, never created
+## for ordinary players. The collapsed entry exists only inside this map.
+func install_admin_panel(editor:Node3D)->void:
+	if not editor.enabled or is_instance_valid(admin_toggle):
+		return
+	admin_editor=editor
+	admin_toggle=_button(self,"GM Tools",_toggle_admin_panel)
+	admin_toggle.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	admin_toggle.offset_left=-120
+	admin_toggle.offset_right=-24
+	admin_toggle.offset_top=66
+	admin_toggle.offset_bottom=98
+	admin_panel=PanelContainer.new()
+	admin_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(admin_panel)
+	admin_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	admin_panel.offset_left=-310
+	admin_panel.offset_right=-24
+	admin_panel.offset_top=104
+	admin_panel.anchor_bottom=1.0
+	admin_panel.offset_bottom=-80
+	var style:=StyleBoxFlat.new()
+	style.bg_color=Color(0.09,0.12,0.16,0.97)
+	style.border_color=Color("#536d85")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left=12
+	style.content_margin_right=12
+	style.content_margin_top=10
+	style.content_margin_bottom=10
+	admin_panel.add_theme_stylebox_override("panel",style)
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	admin_panel.add_child(scroll)
+	var stack:=VBoxContainer.new()
+	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	stack.add_theme_constant_override("separation",8)
+	scroll.add_child(stack)
+	var title:=Label.new()
+	title.text="ADMIN  /  MOVEMENT"
+	title.add_theme_color_override("font_color",Color("#a9d9ff"))
+	stack.add_child(title)
+	admin_status=Label.new()
+	stack.add_child(admin_status)
+	var modes:=HBoxContainer.new()
+	stack.add_child(modes)
+	admin_fly=_button(modes,"Fly",func():_admin_action("fly"))
+	admin_noclip=_button(modes,"Noclip",func():_admin_action("noclip"))
+	admin_fly.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	admin_noclip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var speed_title:=Label.new()
+	speed_title.text="Movement multiplier"
+	stack.add_child(speed_title)
+	var speeds:=HBoxContainer.new()
+	stack.add_child(speeds)
+	for multiplier in [1,2,5,10]:
+		var button:=_button(speeds,"%dx"%multiplier,_admin_action.bind("speed",str(multiplier)))
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	admin_land=_button(stack,"Land safely",func():_admin_action("land"))
+	admin_return=_button(stack,"Return to grounded start",func():_admin_action("return"))
+	admin_cancel=_button(stack,"Cancel return",func():_admin_action("cancel"))
+	var hint:=Label.new()
+	hint.text="Close map to move. Hold UP / DOWN." if game.touch_enabled else "Close map to move. Space ↑ · Ctrl ↓"
+	hint.add_theme_font_size_override("font_size",12)
+	hint.add_theme_color_override("font_color",Color("#aebbc8"))
+	stack.add_child(hint)
+	admin_feedback=Label.new()
+	admin_feedback.custom_minimum_size.x=220
+	admin_feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	admin_feedback.add_theme_font_size_override("font_size",13)
+	admin_feedback.add_theme_color_override("font_color",Color("#a9d9ff"))
+	stack.add_child(admin_feedback)
+	if game.touch_enabled:
+		admin_toggle.custom_minimum_size.y=36
+		for button in [admin_fly,admin_noclip,admin_land,admin_return,admin_cancel]:
+			button.custom_minimum_size.y=44
+		for button in speeds.get_children():
+			button.custom_minimum_size.y=44
+	admin_panel.hide()
+
+func _toggle_admin_panel()->void:
+	if not is_instance_valid(admin_editor) or not admin_editor.enabled:
+		return
+	admin_panel.visible=not admin_panel.visible
+	_update_admin_panel()
+
+func _admin_action(action:String,argument:String="")->void:
+	if not is_instance_valid(admin_editor) or not admin_editor.enabled:
+		return
+	admin_feedback.text=admin_editor.map_admin_action(action,argument)
+	_update_admin_panel()
+
+func _update_admin_panel()->void:
+	if not is_instance_valid(admin_panel) or not admin_panel.visible:
+		return
+	if not is_instance_valid(admin_editor) or not admin_editor.enabled:
+		admin_panel.hide()
+		admin_toggle.hide()
+		return
+	var travel=game.admin_travel
+	admin_status.text=travel.status()
+	admin_fly.text="Fly on" if travel.mode=="walk" else "Fly off"
+	admin_noclip.text="Noclip off" if travel.mode=="noclip" else "Noclip on"
+	admin_fly.disabled=travel.returning or not game._admin_command_ready()
+	admin_noclip.disabled=admin_fly.disabled
+	admin_land.disabled=not travel.active() or travel.returning
+	admin_return.disabled=admin_land.disabled
+	admin_cancel.visible=travel.returning
+
+func _process(_delta:float)->void:
+	if visible and is_instance_valid(admin_panel) and admin_panel.visible:
+		_update_admin_panel()

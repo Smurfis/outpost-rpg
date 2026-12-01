@@ -11,6 +11,7 @@ param(
     [switch]$DistantLod,
     [switch]$FlowingWater,
     [switch]$NativeHub,
+    [switch]$GM,
     [ValidateSet(40,48,64)]
     [int]$ViewDistance = 48,
     [ValidateSet("Default","Off")]
@@ -58,6 +59,10 @@ if ($DistantLod) {
 if ($FlowingWater) {
     if ($World -notin @("City","Rpg","Outpost")) { throw "-FlowingWater is available in City and Rpg; use -World Water for the separate lab." }
     $userArgs += "--native-water"
+}
+if ($GM) {
+    if ($World -notin @("City","Rpg","Outpost")) { throw "-GM requires City, Rpg or Outpost." }
+    $userArgs += "--native-gm"
 }
 if ($NativeHub) {
     if ($World -notin @("City","Rpg","Outpost")) { throw "-NativeHub requires City or Rpg." }

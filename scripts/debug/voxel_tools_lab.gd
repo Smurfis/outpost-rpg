@@ -225,7 +225,7 @@ func _physics_process(delta: float) -> void:
 	var velocity_xz := direction * _movement_speed() + _horizontal_impulse(delta)
 	var next := player.global_position + velocity_xz * delta
 	# Never advance into unmeshed space. Viewer follows physical player, not camera.
-	if not terrain.is_area_meshed(AABB(next - Vector3(1, 2, 1), Vector3(2, 4, 2))) or not _allow_horizontal_motion(next):
+	if not _motion_path_ready(player.global_position,next):
 		velocity_xz = Vector3.ZERO
 	player.velocity.x = velocity_xz.x
 	player.velocity.z = velocity_xz.z
@@ -404,3 +404,13 @@ func _movement_speed() -> float:
 
 func _native_view_distance() -> int:
 	return VIEW_DISTANCE
+
+## Sweep the streamed footprint and sample the edge policy at high speed.
+## Normal-speed path retains the original single sample.
+func _motion_path_ready(start:Vector3,finish:Vector3)->bool:
+	var steps:=maxi(1,ceili(start.distance_to(finish)/0.25))
+	for i in range(1,steps+1):
+		var at:=start.lerp(finish,float(i)/float(steps))
+		if not terrain.is_area_meshed(AABB(at-Vector3(1,2,1),Vector3(2,4,2))) or not _allow_horizontal_motion(at):
+			return false
+	return true

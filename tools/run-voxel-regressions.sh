@@ -51,6 +51,7 @@ voxel_native_camera_aperture_test|VOXEL NATIVE CAMERA APERTURE TEST PASS
 voxel_native_distant_lod_test|VOXEL NATIVE DISTANT LOD TEST PASS
 voxel_rpg_consumables_test|VOXEL RPG CONSUMABLES TEST PASS
 voxel_rpg_starter_quest_test|VOXEL RPG STARTER QUEST TEST PASS
+voxel_creator_editor_test|VOXEL CREATOR EDITOR TEST PASS
 voxel_native_touch_controls_test|VOXEL NATIVE TOUCH CONTROLS TEST PASS
 voxel_generation_benchmark_test|VOXEL GENERATION BENCHMARK TEST PASS
 voxel_native_perf_test|VOXEL NATIVE PERF TEST PASS

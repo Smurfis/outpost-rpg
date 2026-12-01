@@ -10,6 +10,7 @@ const PACK_VERSION := 1
 const PACK_SIZE := 64
 const STACK_LIMIT := 99
 const MAX_TREE_CELLS := 160
+const MAX_CREATOR_CELLS := 128
 const STARTING_BLOCKS := 16
 const STARTING_NEW_BLOCKS := 8
 # Derived from committed history; not an independent authoritative save.
@@ -348,6 +349,21 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 		return false
 	var before: int = record.before
 	var after: int = record.after
+	if record.get("kind","edit") == "creator_edit":
+		var cells=record.get("cells")
+		if before!=0 or after!=0 or _counts(record)!=_counts(previous) or not cells is Array or cells.is_empty() or cells.size()>MAX_CREATOR_CELLS:
+			return false
+		var seen:Dictionary={}
+		for entry in cells:
+			if not entry is Dictionary or typeof(entry.get("cell"))!=TYPE_VECTOR3I or typeof(entry.get("before"))!=TYPE_INT or typeof(entry.get("after"))!=TYPE_INT:
+				return false
+			var p:Vector3i=entry.cell
+			if not _valid_cell(p) or seen.has(p) or absi(p.x-cell.x)>12 or absi(p.y-cell.y)>12 or absi(p.z-cell.z)>12:
+				return false
+			if entry.before==entry.after or (entry.before!=0 and not CATALOG.is_placeable(entry.before)) or (entry.after!=0 and not CATALOG.is_placeable(entry.after)):
+				return false
+			seen[p]=true
+		return cells[0].cell==cell
 	if record.get("kind","edit") == "rpg_starter_quest":
 		var plan:=_starter_quest_plan(str(record.get("action","")))
 		return before==0 and after==0 and _counts(record)==_counts(previous) and not plan.is_empty() and record.get("stage")==plan.stage and record.get("extra",{})==plan.extra
@@ -477,6 +493,16 @@ func _mark_lod_edit(cell: Vector3i) -> void:
 	edited_lod_columns[Vector2i(floori(float(cell.x)/16.0),floori(float(cell.z)/16.0))]=true
 
 func _track_gravity(record: Dictionary) -> void:
+	if record.get("kind","")=="creator_edit":
+		has_terrain_edits=true
+		for entry in record.cells:
+			var p:Vector3i=entry.cell
+			_mark_lod_edit(p)
+			gravity_candidates.erase(p)
+			if CATALOG.has_gravity(entry.after):
+				gravity_candidates[p]=true
+			gravity_candidates[p+Vector3i.UP]=true
+		return
 	if record.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]:
 		_mark_lod_edit(record.cell)
 		if record.get("kind","edit")=="fall":
@@ -579,11 +605,11 @@ func rpg_inventory() -> Dictionary:
 
 func _track_rpg(record: Dictionary) -> void:
 	var kind: String = record.get("kind","edit")
-	if kind in ["edit","fall","ore_drop","tree_fell"]:
+	if kind in ["edit","fall","ore_drop","tree_fell","creator_edit"]:
 		var changed: Array[Vector3i]=[record.cell]
 		if kind=="fall":
 			changed.append(record.destination)
-		if kind=="tree_fell":
+		if kind in ["tree_fell","creator_edit"]:
 			for entry in record.cells:
 				changed.append(entry.cell)
 		for cell in changed:
@@ -1009,3 +1035,14 @@ func begin_rpg_starter_quest(action: String) -> bool:
 		return false
 	plan["action"]=action
 	return _begin_player_record("rpg_starter_quest",plan)
+
+## Creator edits conserve inventory and award no drops/XP. The pending record
+## owns every cell until the native save tracker completes.
+func begin_creator_edit(cells:Array)->bool:
+	if not pending.is_empty() or cells.is_empty() or cells.size()>MAX_CREATOR_CELLS or not cells[0] is Dictionary:
+		return false
+	var record:Dictionary={"version":VERSION,"seq":int(state.seq)+1,"kind":"creator_edit","cell":cells[0].get("cell"),"before":0,"after":0,"counts":_counts(state),"cells":cells.duplicate(true)}
+	if not _valid_transition(state,record) or not _write_new("pending.bin",record):
+		return false
+	pending=record
+	return true

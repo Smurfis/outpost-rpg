@@ -467,3 +467,19 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Use existing Quaternius Cube World Kit Wolf.gltf (CC0, rigged, Idle/Walk/Run/Headbutt/Death). Native wolf setup never invokes pig/boar setup or fallback. Three exterior encounter slots, shared combat and loot, no respawn in session. Native collision admission and protected hub guard; padded frustum hides visual and sleeps animation only, not authoritative state. Existing city Goblins unchanged.
 - [x] Starter quest accepts wolf or Goblin defeat, preserving anonymous legacy receipts and city reward identities. Correct previous failing test to use the actual validated city:<64 hex> ID contract. Fixture subclasses disable surface wildlife for unrelated tests. No terrain or save migration.
 - [ ] Verify exact CI and new Android artifact; earlier no-boar CI failed on invalid fixture ID. Actual device appearance/performance unverified. Alpha/main/stable unchanged.
+
+
+### Native creator editing stage 1
+- [x] Stable block command names, Shift tooltip, translucent blue/red shape preview, blue/red corners and faint selected volume. Local GM .edit command family (weighted fills, walls, replacement, session undo) and 1–10x speed cap with sampled motion admission. Bounded inventory-neutral journal record, replay and map/LOD/gravity tracking. See docs/NATIVE_CREATOR_EDITING.md.
+- [ ] Exact native CI, real edit/recovery, visual and high-speed traversal tests. Mobile command UI and ordinary build-mode/hold bridge redesign remain pending. Do not downgrade creator-edited saves.
+
+
+### Native admin traversal
+- [x] Local GM-only fly/noclip toggles, bounded loaded movement, collision-safe landing and streamed return anchor. Share 1–10x speed. Persist only grounded position; disable combat, edits and exploration discovery during travel. Collapsed GM Tools in expanded map with mode, speed presets, land/return. Dedicated native fixture extended.
+- [ ] Exact CI and long-distance renderer/device testing; mobile admin travel not enabled. No release branch/phone package changes.
+
+
+### Native mobile construction and optional admin tools
+- [x] Mobile diagnostic GM shortcut, scrollable map menu and held vertical travel controls. Existing authorized desktop regression passed at 5bcc8f4 (46701250873). New touch fixture pending.
+- [x] Separate Build/Break mode, real face tap, explicit jump pillar using collision-ready hop, cardinal horizontal hold-to-bridge, radial selection of five existing materials. Touch holds survive brief terrain saves. No automatic stairwell; no new material IDs. Preserve protected hub and normal inventory. See NATIVE_CREATOR_EDITING.md.
+- [ ] Exact native tests and actual Android UI, prolonged bridging/collision tests, package diagnostic export separately; next remaining native voxel performance, city encounters and persistence/renewal.
