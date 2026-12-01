@@ -2067,7 +2067,11 @@ func save_and_return_to_title() -> void:
 	if coop != null:
 		coop.disconnect_session()
 	_save()
-	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		get_tree().root.remove_meta("outpost_classic_restoration")
+		get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
+	else:
+		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 func _save() -> void:
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
