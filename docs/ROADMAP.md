@@ -1,5 +1,9 @@
 # Outpost roadmap
 
+## 1 December — Native 06 Android crash follow-up
+
+Native 06 (36f23cd, CI run 46732989991) passed the headless generator-isolation, gameplay, ARM64 signed export, and the first Android 11 emulator startup (30 seconds after world reveal). The second launch was falsely rejected by the repeat-launch harness: its progress log retained the previous PID 3434's success marker while new PID 6052 was starting; exit-info records a requested force-stop, not a second native crash. The harness now waits for a fresh PID and requires all success markers from that same live process, rather than trusting globally cleared logcat. The original symbol workflow also excluded the actual official symbol archive filenames; broadened discovery while preserving strict Build ID matching. No matching debug symbols or physical ARM64 success have yet been demonstrated. Keep all three emulator launches as a gate; no release merge, no publication or save migration. Native 06's baked finite world is a diagnostic isolation of scripted worker callbacks, not a production replacement for procedural generation. Upstream Godot #120796 (related first-call virtual dispatch race) and #122291 (editor-only follow-up) are useful leads, not attribution of the original fault.
+
 Current priority is correcting underground presentation and camera occlusion before further renderer optimisation. The 30 November checkpoint in DEVELOPMENT_TODO.md identifies the mesh-height cap and global shader plane that need replacement, the physical-city coordination boundary and the required graphical traversal checks.
 
 - [x] v0.2 phone-testable Godot prototype with walking and gathering
