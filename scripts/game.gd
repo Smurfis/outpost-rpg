@@ -125,6 +125,8 @@ var spear_crafted: bool = false
 var attack_delay: float = 0.0
 var gather_delay: float = 0.0
 var world_time: float = 0.0
+var restoration_survival:=0.0
+var restoration_survival_reported:=false
 var status_refresh_clock:=0.1
 var day_night
 var night_quote_seen: bool = false
@@ -285,6 +287,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	pass # Shared controller routes InputMap actions after GUI consumption.
 
 func _process(delta: float) -> void:
+	if OS.has_feature("voxel_classic_emulator_probe") and not restoration_survival_reported and get_tree().current_scene==self and visible and is_instance_valid(hero) and is_instance_valid(hud):
+		restoration_survival+=delta
+		if restoration_survival>=30.0:
+			restoration_survival_reported=true
+			print("CLASSIC WORLD AND HUD ALIVE 30 SECONDS")
 	_update_station_walk(delta)
 	_update_crafting(delta)
 	attack_delay = maxf(0.0, attack_delay - delta)
