@@ -362,3 +362,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Batch WFC chamber generation and skip discarded terrain in fully overridden chunks; equivalence fixture.
 - [x] Explicit 40/48/64 streaming radius profiling options (48 default).
 - [ ] Exact-commit CI and actual device route/render comparisons, then distance/lighting budgets, LOD handoff, journal compaction, water and Android.
+
+
+### Optimization stage 3: bounded opaque visual geometry
+- [x] Replace falling-tree cube instances with one indexed, material-coloured exposed-surface mesh. Greedy rectangles merge coplanar same-material faces; remove internal faces across both opaque materials. Rigid-body proxy and journal unchanged.
+- [x] Extend tree regression with exact unit-face coverage, negative coordinates, material boundaries, winding, and triangle counts. Solid 3x3x3 fixture target: 324 naive triangles to 12.
+- [ ] Exact-commit CI and GL/Vulkan visual comparison, including falling foliage and shadows. No streamed-terrain or FPS improvement claimed. Benchmark native VoxelMesherBlocky versus legacy greedy kernel before replacing native terrain geometry; partial shapes, AO, cutaway, physics and edits must remain correct.

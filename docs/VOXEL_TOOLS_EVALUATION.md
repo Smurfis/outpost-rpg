@@ -1046,3 +1046,23 @@ Latest stage 2 tests require exact-commit CI. Next: compare actual
 Vulkan/OpenGL logs at identical locations, inspect actor/stream spikes,
 then consider distant terrain LOD handoff, lighting budgets, journal
 compaction and fluid simulation. Legacy pixel UI smoke failures remain.
+
+
+## Optimization stage 3: opaque falling-tree mesh
+
+The transient falling tree previously instanced a complete BoxMesh per
+log/leaf, including all internal faces. It now builds one indexed visual
+surface, removing adjacent opaque faces and merging coplanar rectangular
+faces only when material IDs match. Catalog tint is retained as vertex
+color with sRGB conversion. The existing trunk collision, mass, motion,
+resource drops, save schema and native terrain mesher are unchanged.
+This helper is intentionally limited to small opaque, untextured cube
+sets, not partial shapes or the streamed terrain's AO/UV/cutaway rules.
+
+The tree regression compares every emitted unit face against independent
+neighbor checks, checks triangle winding and mesh index counts, and logs
+naive/exposed/greedy triangle counts for a solid prism, mixed materials,
+actual forest descriptor and isolated negative-coordinate cube. A solid
+3x3x3 prism has 324 naive triangles and 12 greedy triangles by design.
+Execution and live rendering remain pending. This reduces transient
+geometry only; do not infer sustained city FPS or native terrain gains.

@@ -1,22 +1,22 @@
 extends RigidBody3D
 ## Short-lived visual/physics representation. The ledger owns all resources.
 const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
+const SURFACE = preload("res://scripts/world/voxel_opaque_surface_mesh.gd")
 var age := 0.0
 var sequence := 0
 
 func configure(record: Dictionary) -> void:
 	sequence = int(record.seq)
-	var origin := Vector3(record.cell) + Vector3.ONE * 0.5
+	var origin := Vector3i(record.cell)
 	var logs: Array[Vector3] = []
-	var leaves: Array[Vector3] = []
+	var cells := {}
 	for entry in record.cells:
-		var point := Vector3(entry.cell) + Vector3.ONE * 0.5 - origin
-		if entry.id == CATALOG.LOG:
-			logs.append(point)
-		else:
-			leaves.append(point)
-	_add_mesh(logs,CATALOG.LOG)
-	_add_mesh(leaves,CATALOG.LEAVES)
+		var point := Vector3i(entry.cell) - origin
+		var id := int(entry.id)
+		cells[point] = id
+		if id == CATALOG.LOG:
+			logs.append(Vector3(point))
+	_add_mesh(cells)
 	# One compound proxy for the trunk. The canopy is visual to keep the
 	# body affordable and avoid colliding with the player's capsule.
 	var height := 0.0
@@ -39,22 +39,17 @@ func configure(record: Dictionary) -> void:
 	material.bounce = 0.1
 	physics_material_override = material
 
-func _add_mesh(points: Array[Vector3], id: int) -> void:
-	if points.is_empty():
+func _add_mesh(cells: Dictionary) -> void:
+	if cells.is_empty():
 		return
-	var cube := BoxMesh.new()
-	cube.size = Vector3.ONE
+	var mesh := SURFACE.make_mesh(cells, -Vector3.ONE * 0.5)
 	var material := StandardMaterial3D.new()
-	material.albedo_color = CATALOG.tint(id)
-	cube.material = material
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.mesh = cube
-	batch.instance_count = points.size()
-	for i in range(points.size()):
-		batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,points[i]))
-	var visual := MultiMeshInstance3D.new()
-	visual.multimesh = batch
+	material.vertex_color_use_as_albedo = true
+	# Catalog tints were formerly assigned as sRGB material albedo.
+	material.vertex_color_is_srgb = true
+	mesh.surface_set_material(0, material)
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
 	add_child(visual)
 
 func topple(direction: Vector3) -> void:
