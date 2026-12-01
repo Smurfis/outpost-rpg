@@ -1,6 +1,6 @@
 extends SceneTree
 ## Combined title/voxel UI smoke: PNG import, nine-slice styles and actual
-## Select Recipe -> Prepare Materials -> Work -> collected-item receipt.
+## Touch controls and timed station crafting through the collected-item receipt.
 var failed: int = 0
 
 func _initialize() -> void:
@@ -60,6 +60,7 @@ func _run() -> void:
 	# Previous regression tests persist a saved spear in user://. Force a fresh
 	# run using the title menu's existing one-shot flag; never delete real saves.
 	root.set_meta("outpost_new_adventure", true)
+	root.set_meta("outpost_input_mode", "touch")
 	var game = game_scene.instantiate()
 	root.add_child(game)
 	await process_frame
@@ -94,14 +95,15 @@ func _run() -> void:
 	game.menu._recipe_change("spear")
 	verify(game.menu.left_scroll.visible and game.menu.right_scroll.visible, "Albion-style recipe list and item details stay visible together")
 	game.menu._craft_selected()
-	verify(not game.crafting.is_empty(), "Single Craft tap begins the same existing manual work service")
+	verify(not game.crafting.is_empty(), "Single Craft tap begins timed station work")
 	verify(game.menu.progress_bar != null and game.menu.progress_bar.get_theme_stylebox("fill") is StyleBoxFlat, "Craft progress has visible styled green fill")
 	verify(int(game.inventory.get("wood", 0)) == 7, "Starting production does not prematurely consume ingredients")
-	game._update_crafting(10.0)
-	verify(int(game.inventory.get("spear", 0)) == 0, "Timer cannot produce equipment without work actions")
-	for i in range(3):
-		game.craft_work_cooldown = 0.0
-		game.work_craft()
+	var duration := float(game.crafting.duration)
+	game._update_crafting(duration * 0.5)
+	verify(not game.crafting.is_empty() and int(game.inventory.get("spear", 0)) == 0, "Partial station work cannot grant equipment")
+	verify(int(game.inventory.get("wood", 0)) == 7 and int(game.inventory.get("stone", 0)) == 5, "Partial station work preserves ingredients")
+	game._update_crafting(duration * 0.5)
+	game._update_crafting(duration)
 	verify(game.crafting.is_empty(), "Craft action completes when all station work is done")
 	verify(game.menu.completed_id == "spear", "Collect receipt displays the crafted result")
 	verify(int(game.inventory.get("spear", 0)) == 1, "Exactly one spear enters inventory")
