@@ -40,6 +40,10 @@ var touch_has_aim:=false
 var touch_mine_held:=false
 var touch_edge_guard:=false
 var touch_actions: Array[String]=[]
+var touch_place_screen:Variant=null
+var bridge_clock:=0.0
+var bridge_target_cell:Variant=null
+var bridge_target_elapsed:=0.0
 var native_torch_on:=false
 var native_torch_auto:=true
 const GUIDE_SITES := [Vector2i(0,3),Vector2i(3,3),Vector2i(-3,2),Vector2i(1,-3),Vector2i(-5,-1),Vector2i(7,5),Vector2i(-6,7)]
@@ -309,6 +313,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if touch_enabled:
 		_tick_touch_actions()
+	_tick_smart_bridge(delta)
 	if not active and not failed and not recovering_edit and not restore_attempted and ledger.rpg_position != null:
 		if _restore_player(delta):
 			return
@@ -508,9 +513,36 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if is_instance_valid(menu) and menu.visible:
 		return
+	if is_instance_valid(hud) and hud.block_wheel_open():
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ESCAPE,KEY_TAB]:
+			hud.close_block_wheel()
+		get_viewport().set_input_as_handled()
+		return
+	if not touch_enabled and event is InputEventKey and event.pressed and not event.echo and native_combat_ready():
+		if event.physical_keycode==KEY_TAB:
+			hud.open_block_wheel()
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode==KEY_SPACE and build_mode:
+			_request_build_jump()
+			get_viewport().set_input_as_handled()
+			return
+	if not touch_enabled and event is InputEventMouseButton and native_combat_ready():
+		if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
+			_set_build_mode(true)
+			if event.ctrl_pressed:
+				_request_build_jump()
+			else:
+				_place_face(event.position)
+			get_viewport().set_input_as_handled()
+			return
+		if event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+			_set_build_mode(false)
 	if touch_enabled and event is InputEventScreenTouch and event.pressed and not event.canceled:
 		if native_combat_ready():
 			_set_touch_aim(event.position)
+			if build_mode:
+				touch_place_screen=event.position
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_L:
@@ -714,7 +746,7 @@ func _update_preview() -> void:
 	if touch_enabled and not touch_has_aim:
 		preview.hide()
 		return
-	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
+	if _touch_modal():
 		preview.hide()
 		return
 	super._update_preview()
@@ -733,7 +765,7 @@ func _movement_input() -> Vector2:
 		forward.y=0.0
 		var direction:=toward.normalized()
 		return Vector2(direction.dot(right.normalized()),direction.dot(forward.normalized()))*minf(0.65,toward.length())
-	if _portal_modal():
+	if _portal_modal() or (is_instance_valid(hud) and hud.block_wheel_open()):
 		return Vector2.ZERO
 	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
 		return Vector2.ZERO
@@ -753,6 +785,9 @@ func _horizontal_impulse(delta: float) -> Vector3:
 	return push
 
 func _mine(delta: float) -> void:
+	if _touch_modal():
+		_cancel_mining()
+		return
 	if is_instance_valid(creator_editor) and creator_editor.is_open():
 		_cancel_mining()
 		return
@@ -1574,7 +1609,7 @@ func _update_quartermaster_status() -> void:
 		quartermaster.update_quest(status)
 
 func _touch_modal() -> bool:
-	return _portal_modal() or not portal_channel.is_empty() or _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible)
+	return (is_instance_valid(hud) and hud.block_wheel_open()) or _portal_modal() or not portal_channel.is_empty() or _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible)
 
 func _set_touch_aim(at: Vector2) -> void:
 	touch_aim=at
@@ -1589,11 +1624,12 @@ func _mining_input_held() -> bool:
 	return touch_mine_held if touch_enabled else super._mining_input_held()
 
 func _edge_guard_enabled() -> bool:
-	return touch_edge_guard or super._edge_guard_enabled()
+	return touch_edge_guard or _bridge_held() or bridge_target_cell!=null or super._edge_guard_enabled()
 
 func clear_touch_input() -> void:
 	native_water_action=""
 	touch_actions.clear()
+	touch_place_screen=null
 	touch_has_aim=false
 	touch_mine_held=false
 	if is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
@@ -1602,48 +1638,41 @@ func clear_touch_input() -> void:
 		_cancel_mining()
 
 func touch_mining(held: bool) -> void:
-	touch_mine_held=held and touch_has_aim and not _touch_modal() and native_combat_ready()
+	touch_mine_held=held and touch_has_aim and not _touch_modal() and native_combat_ready() and not build_mode
 	if touch_mine_held:
 		mining_armed=true
 	else:
 		_cancel_mining()
 
 func queue_touch_action(action: String) -> void:
-	if touch_enabled and not _touch_modal() and touch_actions.size()<8:
+	if touch_enabled and native_combat_ready() and not _touch_modal() and touch_actions.size()<8:
 		touch_actions.append(action)
 
 func _tick_touch_actions() -> void:
 	if not native_combat_ready() or _touch_modal():
 		touch_actions.clear()
+		touch_place_screen=null
 		touch_mine_held=false
 		return
-	if touch_mine_held:
+	if touch_mine_held and not build_mode:
 		mining_armed=true
+	if touch_place_screen!=null:
+		var at:Vector2=touch_place_screen
+		touch_place_screen=null
+		if build_mode:
+			_place_face(at)
+			if saving:
+				return
 	if touch_actions.is_empty():
 		return
 	var action: String=touch_actions.pop_front()
 	match action:
 		"place":
-			if not touch_has_aim:
-				notice="Tap a target first"
-				return
-			_cancel_mining()
-			var target:=_build_target(touch_aim)
-			if target.is_empty():
-				notice="No voxel targeted"
-			elif target.kind=="hop":
-				_start_hop(target.cell,selected)
-			else:
-				_place(target.cell,selected)
+			_set_build_mode(true)
+		"break":
+			_set_build_mode(false)
 		"jump":
-			var now:=Time.get_ticks_msec()
-			if not player.is_on_floor() and now-last_jump<450:
-				_cancel_mining()
-				_place(Vector3i((player.global_position-Vector3.UP*1.15).floor()),selected)
-				last_jump=-10000
-			elif player.is_on_floor():
-				player.velocity.y=7.0
-				last_jump=now
+			_request_build_jump()
 		"interact":
 			if _try_nearby_hub_portal():
 				return
@@ -1656,10 +1685,7 @@ func _tick_touch_actions() -> void:
 						return
 				_forage_nearest()
 		"material":
-			var choices: Array=[STONE,WOOD,CATALOG.SAND,CATALOG.DIRT,CATALOG.LEAVES]
-			selected=choices[posmod(choices.find(CATALOG.material_id(selected))+1,choices.size())]
-			build_form="cube"
-			_refresh_selection()
+			hud.open_block_wheel()
 		"shape":
 			if CATALOG.material_id(selected) in [STONE,WOOD]:
 				build_form="ramp" if build_form=="cube" else "slab" if build_form=="ramp" else "cube"
@@ -1986,3 +2012,123 @@ func creator_batch(cells:Array)->String:
 ## Future encounter renewal can extend this policy without granting a force bypass.
 func _creator_reserved(_cell:Vector3i)->bool:
 	return false
+
+## Build and break are explicit modes. A face tap never triggers an
+## implicit hop. The jump action alone is allowed to rise a pillar.
+func _set_build_mode(value:bool)->void:
+	if build_mode==value:
+		return
+	_cancel_mining()
+	touch_mine_held=false
+	touch_place_screen=null
+	build_mode=value
+	notice="Build: tap a face, jump to pillar, hold BUILD to bridge" if value else "Break: aim and hold HIT"
+	if touch_enabled and is_instance_valid(hud.touch_controls):
+		hud.touch_controls.queue_redraw()
+
+func select_build_material(id:int)->void:
+	if not native_combat_ready() or id not in [STONE,WOOD,CATALOG.SAND,CATALOG.DIRT,CATALOG.LEAVES]:
+		return
+	selected=id
+	build_form="cube"
+	_refresh_selection()
+	_set_build_mode(true)
+
+func _preview_break_mode()->bool:
+	return not build_mode
+
+func _build_target(screen:Vector2)->Dictionary:
+	var hit=_target(screen)
+	return {} if hit==null else {"cell":hit.previous_position,"kind":"normal"}
+
+func _place_face(screen:Vector2)->bool:
+	if not native_combat_ready() or _touch_modal() or not build_mode:
+		return false
+	_cancel_mining()
+	var target:=_build_target(screen)
+	if target.is_empty():
+		notice="No block face targeted"
+		return false
+	return _place(target.cell,selected)
+
+func _request_build_jump()->void:
+	if not native_combat_ready() or _touch_modal() or not player.is_on_floor():
+		return
+	_cancel_mining()
+	if build_mode:
+		var standing:=_standing_support()
+		if not standing.is_empty():
+			var reason:=_hop_error(standing.feet,selected)
+			if reason.is_empty() and not CATALOG.has_gravity(selected):
+				_start_hop(standing.feet,selected)
+				return
+			if reason.is_empty():
+				reason="Use a non-falling cube for pillars"
+			notice=reason
+	# Jump normally if a pillar is unavailable, including the protected hub.
+	player.velocity.y=7.0
+	last_jump=Time.get_ticks_msec()
+
+func _bridge_held()->bool:
+	if not build_mode or admin_travelling() or _touch_modal() or (is_instance_valid(creator_editor) and creator_editor.is_open()):
+		return false
+	if touch_enabled:
+		return is_instance_valid(hud) and is_instance_valid(hud.touch_controls) and hud.touch_controls.held_buttons.values().has("place")
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not Input.is_physical_key_pressed(KEY_CTRL)
+
+func _bridge_direction()->Vector3:
+	var axes:=_movement_input()
+	var right:=camera.global_basis.x
+	var forward:=camera.global_basis.z
+	right.y=0.0
+	forward.y=0.0
+	return (right.normalized()*axes.x+forward.normalized()*axes.y).limit_length()
+
+func _bridge_collision_ready(cell:Vector3i)->bool:
+	if not _editable(cell) or not CATALOG.full_support(tool.get_voxel(cell)):
+		return false
+	var at:=Vector3(cell)+Vector3(0.5,1.15,0.5)
+	var ray:=PhysicsRayQueryParameters3D.create(at,at-Vector3.UP*0.35,1,[player.get_rid()])
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	return not hit.is_empty() and hit.normal.y>0.65 and absf(hit.position.y-float(cell.y+1))<0.06
+
+func _tick_smart_bridge(delta:float)->void:
+	if bridge_target_cell!=null and not saving:
+		bridge_target_elapsed+=delta
+		if _bridge_collision_ready(bridge_target_cell) or bridge_target_elapsed>8.0:
+			bridge_target_cell=null
+	if not native_combat_ready() or not _bridge_held() or bridge_target_cell!=null or not get_window().has_focus():
+		return
+	bridge_clock+=delta
+	if bridge_clock<0.08:
+		return
+	bridge_clock=0.0
+	var standing:=_standing_support()
+	if standing.is_empty() or not CATALOG.full_support(selected) or CATALOG.has_gravity(selected):
+		return
+	var choice:=BUILD_TARGET.forward_cell(standing.support,_bridge_direction())
+	if choice.is_empty():
+		return
+	var center:=Vector3(standing.support)+Vector3(0.5,0.5,0.5)
+	if (player.global_position-center).dot(Vector3(choice.offset))<0.16:
+		return
+	var cell:Vector3i=choice.cell
+	if _editable(cell) and tool.get_voxel(cell)==AIR and _place(cell,selected):
+		bridge_target_cell=cell
+		bridge_target_elapsed=0.0
+
+func _allow_horizontal_motion(next:Vector3)->bool:
+	if not super._allow_horizontal_motion(next):
+		return false
+	if not _bridge_held() and bridge_target_cell==null:
+		return true
+	var standing:=_standing_support()
+	if standing.is_empty():
+		return true
+	var support:Vector3i=standing.support
+	for dx:float in [-0.18,0.18]:
+		for dz:float in [-0.18,0.18]:
+			var cell:=Vector3i(floori(next.x+dx),support.y,floori(next.z+dz))
+			if cell!=support and not _bridge_collision_ready(cell):
+				return false
+	return true

@@ -6,6 +6,8 @@ const EXPLORATION_MINIMAP = preload("res://scripts/ui/native_exploration_minimap
 const DIORAMA_MAP = preload("res://scripts/ui/native_diorama_world_map.gd")
 const QUEST_DIALOGUE = preload("res://scripts/ui/native_quest_dialogue.gd")
 const TOUCH_CONTROLS = preload("res://scripts/ui/native_touch_controls.gd")
+const BLOCK_WHEEL = preload("res://scripts/ui/native_block_wheel.gd")
+var block_wheel:Control
 var touch_controls: Control
 var native_map_button: Button
 var native_admin_button:Button
@@ -141,6 +143,10 @@ func _ready() -> void:
 	expanded_map.setup(game)
 	root.add_child(expanded_map)
 	expanded_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	block_wheel=BLOCK_WHEEL.new()
+	block_wheel.setup(game)
+	root.add_child(block_wheel)
+	block_wheel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	quest_dialogue=QUEST_DIALOGUE.new()
 	quest_dialogue.setup(game)
 	root.add_child(quest_dialogue)
@@ -162,7 +168,7 @@ func render_native() -> void:
 	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
 	quest.text="OBJECTIVE\n"+game.ledger.starter_quest_text()
 	if is_instance_valid(touch_controls):
-		var allowed: bool=not game._touch_modal() and game._admin_command_ready() and not game.admin_travel.returning
+		var allowed: bool=not game._touch_modal() and game.active and not game.failed and not game.quitting and not game.recovering_edit and not game.admin_travel.returning
 		touch_controls.set_travel_mode(game.admin_travelling())
 		if touch_controls.visible and not allowed:
 			game.clear_touch_input()
@@ -173,11 +179,11 @@ func render_native() -> void:
 		water_panel.visible=not game._touch_modal() and not game.admin_travelling()
 		for button: Button in water_panel.get_children():
 			button.disabled=not game.native_combat_ready()
-	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
+	block_text.text="%s ×%d | %s\nTab materials · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
 	if game.admin_travelling():
 		block_text.text="GM "+game.admin_travel.status()+("\nHold UP / DOWN · GM Tools" if game.touch_enabled else "\nSpace up · Ctrl down · M admin panel")
 	elif game.touch_enabled:
-		block_text.text="%s ×%d | %s"%[game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),game.build_form.capitalize()]
+		block_text.text="%s  |  %s ×%d"%["BUILD" if game.build_mode else "BREAK",game.CATALOG.display_name(game.selected),game.ledger.count(game.selected)]
 	_update_enemy_target_frame()
 	for i in range(3):
 		var button: Button=quick_buttons["skill_%d" % (i+1)]
@@ -248,6 +254,7 @@ func map_open() -> bool:
 	return is_instance_valid(expanded_map) and expanded_map.visible
 
 func toggle_diorama() -> void:
+	close_block_wheel()
 	if map_open():
 		expanded_map.close_map()
 		return
@@ -324,3 +331,17 @@ func _open_mobile_admin()->void:
 	toggle_diorama()
 	if map_open() and not expanded_map.admin_panel.visible:
 		expanded_map._toggle_admin_panel()
+
+func block_wheel_open()->bool:
+	return is_instance_valid(block_wheel) and block_wheel.visible
+
+func open_block_wheel()->void:
+	if not game.native_combat_ready() or game._touch_modal():
+		return
+	game.clear_touch_input()
+	block_wheel.show()
+	block_wheel.queue_redraw()
+
+func close_block_wheel()->void:
+	if is_instance_valid(block_wheel):
+		block_wheel.hide()

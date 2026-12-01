@@ -372,7 +372,8 @@ func _update_preview() -> void:
 		return
 	var cell: Vector3i
 	var valid := false
-	if mining_armed:
+	var breaking:=_preview_break_mode()
+	if breaking:
 		var hit = _target(_aim_screen())
 		if hit == null:
 			preview.hide()
@@ -388,14 +389,14 @@ func _update_preview() -> void:
 		cell = target.cell
 		valid = _hop_error(cell, selected).is_empty() if target.kind == "hop" else _placement_error(cell, selected).is_empty()
 	preview.position = Vector3(cell)
-	var model: int = tool.get_voxel(cell) if mining_armed else selected
+	var model: int = tool.get_voxel(cell) if breaking else selected
 	if not CATALOG.is_placeable(model):
 		preview.hide()
 		return
 	_shape_preview(model)
-	preview_material.albedo_color = Color("#ffe5a0") if mining_armed and valid else Color("#78d5ff") if valid else Color("#f47777")
+	preview_material.albedo_color = Color("#ffe5a0") if breaking and valid else Color("#78d5ff") if valid else Color("#f47777")
 	preview_fill.albedo_color=Color(0.22,0.65,1.0,0.22) if valid else Color(1.0,0.18,0.22,0.23)
-	preview_solid.visible=not mining_armed
+	preview_solid.visible=not breaking
 	preview.show()
 
 func _process(delta: float) -> void:
@@ -1018,3 +1019,6 @@ func _apply_creator_edits(cells:Array,replay:bool)->bool:
 			_fail("Creator edit write failed; intent retained")
 			return false
 	return true
+
+func _preview_break_mode()->bool:
+	return mining_armed

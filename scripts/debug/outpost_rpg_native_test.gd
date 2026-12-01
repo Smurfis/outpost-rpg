@@ -290,7 +290,13 @@ func _exercise_touch_bridge() -> bool:
 	var original:=selected
 	queue_touch_action("material")
 	_tick_touch_actions()
-	ok=ok and selected!=original
+	ok=ok and hud.block_wheel_open()
+	hud.close_block_wheel()
+	select_build_material(WOOD if CATALOG.material_id(original)!=WOOD else STONE)
+	ok=ok and selected!=original and build_mode
+	queue_touch_action("break")
+	_tick_touch_actions()
+	ok=ok and not build_mode
 	selected=original
 	_refresh_selection()
 	var previous_guard:=touch_edge_guard

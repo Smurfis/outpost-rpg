@@ -357,3 +357,7 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 
 ### Admin traversal
 - Native creator branch dedicated CI at e37221a passed (46700179810). Add GM movement tools and safe return, then verify new native fixture and graphical desktop travel. Keep current phone APK unchanged.
+
+
+### Mobile building follow-through
+- Complete mode toggle, exposed-face placement, deliberate jump pillars and horizontal-only held bridging before additional creator tooling. Five-material wheel and existing shape control, preserve journal/physical terrain. Mobile GM Tools opt-in testing only. Run native regression plus graphical and phone validation before publication.

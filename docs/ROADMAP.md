@@ -477,3 +477,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 ### Native admin traversal
 - [x] Local GM-only fly/noclip toggles, bounded loaded movement, collision-safe landing and streamed return anchor. Share 1–10x speed. Persist only grounded position; disable combat, edits and exploration discovery during travel. Collapsed GM Tools in expanded map with mode, speed presets, land/return. Dedicated native fixture extended.
 - [ ] Exact CI and long-distance renderer/device testing; mobile admin travel not enabled. No release branch/phone package changes.
+
+
+### Native mobile construction and optional admin tools
+- [x] Mobile diagnostic GM shortcut, scrollable map menu and held vertical travel controls. Existing authorized desktop regression passed at 5bcc8f4 (46701250873). New touch fixture pending.
+- [x] Separate Build/Break mode, real face tap, explicit jump pillar using collision-ready hop, cardinal horizontal hold-to-bridge, radial selection of five existing materials. Touch holds survive brief terrain saves. No automatic stairwell; no new material IDs. Preserve protected hub and normal inventory. See NATIVE_CREATOR_EDITING.md.
+- [ ] Exact native tests and actual Android UI, prolonged bridging/collision tests, package diagnostic export separately; next remaining native voxel performance, city encounters and persistence/renewal.

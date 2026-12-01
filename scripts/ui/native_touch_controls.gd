@@ -84,7 +84,9 @@ func handle_event(event: InputEvent) -> bool:
 				return true
 			held_buttons[index]=action
 			if action=="mine":
-				if aim_valid:
+				if game.build_mode:
+					game.queue_touch_action("break")
+				elif aim_valid:
 					mine_finger=index
 					game.touch_mining(true)
 				else:
@@ -120,10 +122,10 @@ func _draw() -> void:
 	var labels: Dictionary={"mine":"HIT","place":"BUILD","jump":"JUMP","shield":"BLOCK","interact":"USE","material":"MAT","shape":"FORM","rotate":"TURN","edge":"EDGE","torch":"LIGHT","save":"SAVE","ascend":"UP","descend":"DOWN"}
 	for action in buttons:
 		var rect: Rect2=buttons[action]
-		var pressed: bool=held_buttons.values().has(action) or (action=="edge" and game.touch_edge_guard)
+		var pressed: bool=held_buttons.values().has(action) or (action=="edge" and game.touch_edge_guard) or (action=="place" and game.build_mode)
 		draw_rect(rect,Color("#977b49bb") if pressed else Color("#1c252bcc"))
 		draw_rect(rect,Color("#c8aa75bb"),false,1.5)
-		var title: String=labels[action]
+		var title: String="BREAK" if action=="mine" and game.build_mode else labels[action]
 		var width:=font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
 		draw_string(font,rect.get_center()+Vector2(-width*0.5,5),title,HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#f7e4ba"))
 	if aim_valid:
