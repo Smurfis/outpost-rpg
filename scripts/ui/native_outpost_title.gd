@@ -42,7 +42,7 @@ func _ready()->void:
 	if is_instance_valid(_download_button):
 		_download_button.disabled=true
 	if is_instance_valid(_update_status):
-		_update_status.text="Native development build — separate from Alpha releases."
+		_update_status.text="Native 03 • Android GM playtest" if OS.has_feature("voxel_admin_test") else "Native development build — separate from Alpha releases."
 
 func _build_adventure_panel()->void:
 	_adventure_dim=ColorRect.new()
