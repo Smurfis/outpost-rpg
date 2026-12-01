@@ -862,7 +862,7 @@ func starter_objective() -> String:
 	if not rpg_completed_recipes.has("spear") and not rpg_completed_recipes.has("iron_blade"):
 		return "Gather wood and stone, then craft a spear at the workbench"
 	if rpg_kills==0 and rpg_defeated_city.is_empty():
-		return "Defeat a goblin in the underground city"
+		return "Defeat a wild wolf or a goblin in the underground city"
 	return "Starter quest finished: craft new gear, explore and survive"
 
 func rpg_bag() -> String:

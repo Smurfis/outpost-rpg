@@ -33,7 +33,7 @@ func _ready() -> void:
 		return
 	super._ready()
 
-func _spawn_boars() -> void:
+func _spawn_surface_wildlife() -> void:
 	pass # This fixture isolates the menu/crafting and native world.
 
 func _physics_process(delta: float) -> void:
