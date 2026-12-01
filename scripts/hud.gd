@@ -864,6 +864,17 @@ func _ready() -> void:
 	_anchors(exit_entry, 0.895, 0.500, 0.984, 0.575)
 	exit_entry.pressed.connect(_open_leave_menu)
 	top_menu_actions.append(exit_entry)
+	if game.experimental_building_enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+		var build_entry:=Button.new()
+		build_entry.name="BuildMenuButton"
+		build_entry.text="BUILD / MATERIAL"
+		SKIN.apply_translucent_button(build_entry,"wood")
+		root.add_child(build_entry)
+		build_entry.pressed.connect(func()->void:
+			_set_top_menu(false)
+			if is_instance_valid(game.building): game.building.cycle_mode()
+		)
+		top_menu_actions.append(build_entry)
 	# Integrate approved matching art into each real menu action, without
 	# creating fake extra tabs or sacrificing their existing pressed signals.
 	for option in top_menu_actions:
@@ -2366,7 +2377,8 @@ func _layout_touch_hud() -> void:
 			Vector2.ONE * 41.0 * scale))
 	var gutter: float = 16.0 * scale
 	var menu_col_width: float = (menu_width - 48.0 * scale - gutter) * 0.5
-	var row_height: float = (menu_height - 152.0 * scale) / 3.0
+	var rows:=ceili(float(top_menu_actions.size())/2.0)
+	var row_height: float = (menu_height - (130.0+11.0*float(rows-1)) * scale) / float(rows)
 	for index in range(top_menu_actions.size()):
 		var column: int = index % 2
 		var row_index: int = index / 2
@@ -3398,7 +3410,10 @@ func _process(delta: float) -> void:
 		camera_hold_seconds += delta
 		if camera_hold_seconds >= 0.50 and not world_touch_dragged and not world_touch_inspected and game.controls != null:
 			world_touch_inspected = true
-			game.controls.inspect_at(camera_hold_origin)
+			if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+				game.building.break_at(camera_hold_origin)
+			else:
+				game.controls.inspect_at(camera_hold_origin)
 		if camera_hold_seconds >= 0.82:
 			camera_hold_ready = true
 	if (quick_hold_finger >= 0 or quick_hold_mouse) and not quick_tray_open:
@@ -3737,12 +3752,16 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		elif not event.pressed and event.index == camera_drag_finger:
-			var tapped: bool = not world_touch_dragged and not world_touch_inspected and event.position.distance_to(camera_hold_origin) < 16.0
+			var tapped: bool = not event.canceled and not world_touch_dragged and not world_touch_inspected and event.position.distance_to(camera_hold_origin) < 16.0
 			camera_drag_finger = -1
 			camera_hold_seconds = 0.0
 			camera_hold_ready = false
 			if tapped and game.controls != null:
-				game.controls.primary_at(event.position, false)
+				if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+					game.building.update_preview(event.position)
+					if not game.building.place_preview(): game.hud.toast("Cannot place: check materials, reach and space")
+				else:
+					game.controls.primary_at(event.position, false)
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and event.index == camera_drag_finger and game != null:
