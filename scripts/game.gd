@@ -50,6 +50,7 @@ const EXPERIMENTAL_BUILDING = preload("res://scripts/interaction/experimental_bu
 @export var experimental_building_enabled: bool = false
 var building: Node3D
 var saved_blocks: Array = []
+var saved_block_drops:Array=[]
 var player_save_valid_for_mine := false
 var mine_started_without_saves := false
 var natural_cave_encounters: Dictionary = {}
@@ -221,7 +222,7 @@ func _ready() -> void:
 	controls.setup(self)
 	building = EXPERIMENTAL_BUILDING.new()
 	add_child(building)
-	building.setup(self, saved_blocks)
+	building.setup(self, saved_blocks, saved_block_drops)
 	if terrain_surface != null and terrain_surface.get("archipelago") != null:
 		terrain_surface.archipelago.finish_mine_loading(self)
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1":
@@ -2084,6 +2085,7 @@ func _save() -> void:
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
+	data["block_drops"] = building.drops.serialize() if building != null and is_instance_valid(building.drops) else saved_block_drops
 	if map_service != null:
 		data["map_state"] = map_service.export_state()
 	if continuous_world_enabled:
@@ -2122,17 +2124,19 @@ func _load() -> void:
 	player_save_valid_for_mine = saved_constructions is Array and saved_constructions.size() <= EXPERIMENTAL_BUILDING.MAX_BLOCKS
 	if player_save_valid_for_mine:
 		for entry in saved_constructions:
-			if not entry is Array or entry.size() != 3:
+			if not entry is Array or entry.size() not in [3,4] or (entry.size()==4 and entry[3] not in ["wood","stone"]):
 				player_save_valid_for_mine = false
 				break
 			for index in 3:
 				var value: Variant = entry[index]
-				var limit := 128 if index == 1 else 384
+				var limit := 128 if index == 1 else 1024
 				if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or absf(float(value)) > limit or int(value) != value:
 					player_save_valid_for_mine = false
 					break
 	if data.get("natural_cave_encounters") is Dictionary:
 		natural_cave_encounters = data.natural_cave_encounters.duplicate()
+	if data.get("block_drops") is Array:
+		saved_block_drops=data["block_drops"].duplicate(true)
 	if data.get("placed_blocks") is Array:
 		saved_blocks = data["placed_blocks"].duplicate(true)
 	if map_service != null:
