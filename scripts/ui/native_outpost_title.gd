@@ -1,6 +1,8 @@
 extends "res://scripts/ui/title_screen.gd"
 ## Restore the established Adventure menu and loading screen. Native
 ## terrain is local-only; do not pretend the legacy LAN transport works here.
+const BOOT=preload("res://scripts/debug/native_startup_trace.gd")
+var startup_report:=""
 const NATIVE_LOADING:="res://scenes/ui/native_outpost_loading.tscn"
 
 func _title_updates_allowed()->bool:
@@ -17,10 +19,25 @@ func _ready()->void:
 	if is_instance_valid(_download_button):
 		_download_button.disabled=true
 	if is_instance_valid(_update_status):
-		_update_status.text="Native 04 • Android GM playtest"
+		_update_status.text="Native 05 • Android GM playtest"
 	var version:Label=_canvas.get_node_or_null("Version") as Label
 	if version!=null:
-		version.text="NATIVE 04\nPLAYTEST"
+		version.text="NATIVE 05\nPLAYTEST"
+	startup_report=BOOT.previous()
+	if not startup_report.is_empty():
+		var report_button:=_menu_button("COPY LAST STARTUP REPORT",_copy_startup_report)
+		report_button.position=Vector2(18,660)
+		report_button.size=Vector2(275,44)
+		report_button.custom_minimum_size=Vector2(275,44)
+		report_button.add_theme_font_size_override("font_size",13)
+		_canvas.add_child(report_button)
+	if OS.has_feature("voxel_emulator_probe"):
+		await get_tree().create_timer(2.0).timeout
+		if is_inside_tree():
+			_open_adventure_panel(false)
+			await get_tree().create_timer(1.0).timeout
+			if is_inside_tree():
+				_launch_game(false)
 
 func _build_adventure_panel()->void:
 	super._build_adventure_panel()
@@ -43,3 +60,8 @@ func _launch_game(_new_adventure:bool,_lan_mode:String="solo",_address:String=""
 		return
 	get_tree().root.set_meta("outpost_native_unified",true)
 	get_tree().change_scene_to_file(NATIVE_LOADING)
+
+func _copy_startup_report()->void:
+	DisplayServer.clipboard_set(startup_report)
+	if is_instance_valid(_update_status):
+		_update_status.text="Startup report copied — paste it into ChatGPT"

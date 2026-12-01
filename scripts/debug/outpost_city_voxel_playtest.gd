@@ -102,11 +102,13 @@ func _make_terrain_material() -> Material:
 func _create_generator():
 	if not ClassDB.class_exists("VoxelGeneratorScript"):
 		return null
+	_boot_mark("building city blueprint")
 	var start := Time.get_ticks_usec()
 	if not city_snapshot.build(settlement_profile):
 		push_error("Native WFC blueprint failed validation")
 		return null
 	print("NATIVE WFC PLAN READY cells=",city_snapshot.cells.size()," prepass_ms=",float(Time.get_ticks_usec()-start)/1000.0)
+	_boot_mark("compiling native city generator")
 	var script := GDScript.new()
 	script.source_code = CITY_GENERATOR.replace("voxel_settlement_profile.gd","voxel_outpost_portal_profile.gd") if hub_enabled else CITY_GENERATOR
 	if script.reload()!=OK or not script.can_instantiate():
@@ -126,6 +128,7 @@ func _ready() -> void:
 	city_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(city_label)
 	city_navigation = CITY_NAVIGATION.new(terrain_query)
+	_boot_mark("creating city population controller")
 	city_population = CITY_POPULATION.new()
 	add_child(city_population)
 	var hooks := {"register":_city_register,"unregister":_city_unregister,"admit":_city_admit,"route":_city_route,"spawn_ready":_city_spawn_ready,"segment_ready":_city_segment_ready,"restore_state":_city_restore,"retire_state":_city_retire,"is_defeated":_city_defeated,"death":_city_death}

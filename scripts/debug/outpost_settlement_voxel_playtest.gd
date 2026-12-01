@@ -51,6 +51,8 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not active or failed or saving or quitting or recovering_edit:
 		return
+	if bool(get_tree().root.get_meta("outpost_native_loading",false)):
+		return
 	prop_clock += delta
 	for root in prop_work.keys():
 		if float(prop_work[root].expiry) <= prop_clock:

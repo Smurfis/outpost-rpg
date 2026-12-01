@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   graphical:
-    if: github.head_ref == 'feature/native-android-crash-diagnostics' || github.ref == 'refs/heads/feature/native-android-crash-diagnostics'
+    if: github.head_ref == 'feature/native-outpost-05-startup' || github.ref == 'refs/heads/feature/native-outpost-05-startup'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -67,9 +67,11 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1
           export OUTPOST_GL_EVIDENCE="$RUNNER_TEMP/native-world.png"
           engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-          timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' "$engine" --rendering-method gl_compatibility --resolution 960x540 --path . --script res://tests/native_graphical_startup_test.gd -- --native-touch --native-gm --native-low-memory 2>&1 | tee "$RUNNER_TEMP/graphical.log"
+          timeout 300 xvfb-run -a -s '-screen 0 1280x720x24' "$engine" --rendering-method gl_compatibility --resolution 960x540 --path . --script res://tests/native_graphical_startup_test.gd -- --native-touch --native-gm --native-low-memory --native-safe-startup 2>&1 | tee "$RUNNER_TEMP/graphical.log"
           grep -Fq 'NATIVE GRAPHICAL STARTUP PASS' "$RUNNER_TEMP/graphical.log"
           test -s "$OUTPOST_GL_EVIDENCE"
+          test -s "$RUNNER_TEMP/native-loading.png"
+          grep -Fq 'NATIVE LOADING FRAME CAPTURED' "$RUNNER_TEMP/graphical.log"
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Shader compilation failed|Segmentation fault|GRAPHICAL STARTUP FAIL' "$RUNNER_TEMP/graphical.log"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
@@ -78,3 +80,4 @@ jobs:
           path: |
             ${{ runner.temp }}/*.log
             ${{ runner.temp }}/native-world.png
+            ${{ runner.temp }}/native-loading.png

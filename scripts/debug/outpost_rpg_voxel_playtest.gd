@@ -10,6 +10,10 @@ const SURFACE_VIEW = preload("res://scripts/world/voxel_monster_view.gd")
 const WOLF_SITES := [Vector2i(17,8),Vector2i(-18,4),Vector2i(4,17)]
 var wolves:Dictionary={}
 var wildlife_clock:=0.0
+var conservative_startup:=OS.has_feature("mobile") or "--native-safe-startup" in OS.get_cmdline_user_args()
+var native_boot_revealed:=false
+var native_boot_age:=0.0
+var native_boot_stage:=0
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
@@ -213,6 +217,8 @@ func _ready() -> void:
 		perf_enabled=not OS.has_feature("mobile")
 	if hub_enabled:
 		settlement_profile=HUB_PROFILE.new()
+	if conservative_startup:
+		torch_shadow_mode="off"
 	if touch_enabled and not OS.has_feature("mobile"):
 		Input.emulate_touch_from_mouse=true
 	if OS.has_feature("mobile"):
@@ -228,6 +234,7 @@ func _ready() -> void:
 	for recipe in data:
 		if recipe is Dictionary and RPG_RULES.RECIPES.has(recipe.get("id","")):
 			recipes.append(recipe)
+	_boot_mark("initializing RPG systems")
 	_sync_tools()
 	map_sampler = EXPLORE_MAP.new(terrain_query)
 	if water_enabled:
@@ -236,9 +243,11 @@ func _ready() -> void:
 		native_water_surface.name="NativeWaterSurface"
 		add_child(native_water_surface)
 		print("NATIVE RPG WATER ENABLED (session-local)")
+	_boot_mark("creating HUD")
 	hud = NATIVE_HUD.new()
 	hud.setup(self)
 	add_child(hud)
+	_boot_mark("creating inventory menu")
 	menu = RPG_MENU.new()
 	menu.setup(self)
 	add_child(menu)
@@ -262,6 +271,7 @@ func _ready() -> void:
 	creator_editor.setup(self,(not OS.has_feature("mobile") and (OS.get_environment("OUTPOST_GM_MODE")=="1" or "--native-gm" in OS.get_cmdline_user_args())) or OS.has_feature("voxel_admin_test"))
 	if creator_editor.enabled and touch_enabled:
 		hud.install_mobile_admin_button()
+	_boot_mark("RPG HUD and creator ready")
 
 func _sync_tools() -> void:
 	whirlwind_ticks=0
@@ -281,6 +291,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if failed or not is_instance_valid(rpg_label):
 		return
+	_tick_native_boot_trace(delta)
 	if is_instance_valid(native_lod):
 		var at: Vector3=player.global_position
 		var floor_cell:=Vector3i((at-Vector3.UP*0.825).floor())
@@ -331,6 +342,8 @@ func _physics_process(delta: float) -> void:
 	if hub_enabled:
 		_tick_hub_portals(delta)
 		_tick_portal_channel(delta)
+	if conservative_startup and bool(get_tree().root.get_meta("outpost_native_loading",false)):
+		return # Let initial terrain and portal publication settle first.
 	wildlife_clock+=delta
 	if wildlife_clock>=0.5:
 		wildlife_clock=0.0
@@ -736,7 +749,7 @@ func _make_player() -> void:
 	actor.sword_mesh.visible = false
 	hand_grip.rotation = Vector3.ZERO
 	viewer = ClassDB.instantiate("VoxelViewer") as Node3D
-	viewer.set("view_distance",_native_view_distance())
+	viewer.set("view_distance",24 if conservative_startup and bool(get_tree().root.get_meta("outpost_native_loading",false)) else _native_view_distance())
 	viewer.set("requires_collisions",true)
 	viewer.set("requires_visuals",true)
 	player.add_child(viewer)
@@ -1063,6 +1076,8 @@ func _spawn_surface_wildlife() -> void:
 			continue
 		if not native_actor_motion_ready(at) or _camp_occupies(Vector3i(at.floor())) or prop_nodes.has(Vector3i(at.floor())):
 			continue
+		if native_boot_revealed and native_boot_age<30.0:
+			BOOT_TRACE.mark("creating surface wolf")
 		var body:=SURFACE_WOLF.new()
 		add_child(body)
 		if not body.setup_wolf(self,player,at+Vector3.UP*0.05):
@@ -1072,6 +1087,8 @@ func _spawn_surface_wildlife() -> void:
 			continue
 		wolves[site]=body
 		body.set_render_awake(SURFACE_VIEW.intersects(planes,inside,at+Vector3.UP*0.6,1.8))
+		if conservative_startup:
+			return # At most one rig/animation import per tick.
 
 func _enemy_under_cursor() -> Node3D:
 	var screen := _aim_screen()
@@ -1923,7 +1940,8 @@ func _tick_hub_portals(delta:float) -> void:
 			var unlocked:=PORTAL_REGISTRY.available(row,_portal_city_available())
 			var art:=PORTAL_ART.new()
 			node.add_child(art)
-			art.setup(row,unlocked)
+			_boot_mark("publishing portal "+id)
+			art.setup(row,unlocked,conservative_startup)
 			var title:=Label3D.new()
 			title.name="PortalTitle"
 			title.text=String(row.title)+("\nUSE / F" if unlocked else "\nLOCKED")
@@ -1933,6 +1951,8 @@ func _tick_hub_portals(delta:float) -> void:
 			node.add_child(title)
 			title.position.y=float(top)+1.45
 			hub_portals[id]=node
+			if conservative_startup:
+				return # One gate per scheduler tick.
 		hub_portals[id].visible=distance<20.0
 
 func _try_nearby_hub_portal() -> bool:
@@ -2227,3 +2247,26 @@ func _input(event:InputEvent)->void:
 			world_touch_cancelled=true
 			touch_mining(false)
 		get_viewport().set_input_as_handled()
+
+func native_reveal_startup()->void:
+	native_boot_revealed=true
+	native_boot_age=0.0
+	native_boot_stage=0
+	BOOT_TRACE.mark("revealing HUD and world")
+
+func _tick_native_boot_trace(delta:float)->void:
+	if not native_boot_revealed or native_boot_stage>=3:
+		return
+	native_boot_age+=delta
+	if native_boot_stage==0 and native_boot_age>=1.0:
+		native_boot_stage=1
+		BOOT_TRACE.mark("world alive after reveal (1 second)")
+	if native_boot_stage==1 and native_boot_age>=4.0:
+		native_boot_stage=2
+		if conservative_startup and is_instance_valid(viewer):
+			BOOT_TRACE.mark("expanding terrain viewer to "+str(_native_view_distance()))
+			viewer.set("view_distance",_native_view_distance())
+		BOOT_TRACE.mark("world alive after reveal (4 seconds)")
+	if native_boot_stage==2 and native_boot_age>=30.0:
+		native_boot_stage=3
+		BOOT_TRACE.mark("world alive after reveal (30 seconds)")
