@@ -25,3 +25,8 @@ Stable names match existing model IDs, including directional ramps. Namespace ou
 - M → GM Tools: collapsed movement panel, same authorized commands, 1/2/5/10x presets, mode/status, land and return. Non-GM maps do not create the panel. Close map to move. Existing desktop launch -GM only; no mobile control or production cheat permission added.
 - Travel does not award XP, reveal exploration tiles, start edits or participate in combat; physical simulation and progression resume on safe landing. Save/reopen uses durable grounded anchor, not a position inside rock or airborne. Mode and multiplier remain session-only. Existing map/city cutaway rules unchanged.
 - Real native fixture verifies map activation, flight collision, noclip crossing, unsafe disable refusal, damage suppression, grounded checkpoint and return. High-speed long-distance traversal and actual graphical UI still require playtesting.
+
+
+### Mobile admin test controls
+- Local desktop `-GM -Touch` can test mobile controls; actual Android authorization requires the explicitly diagnostic export feature `voxel_admin_test`, never the ordinary Android package. No server permissions implied.
+- GM Tools shortcut opens the expanded map and its scrollable admin panel. Flight replaces gameplay touch actions with held UP/DOWN and the same multi-touch joystick. Closing menu or changing mode resets held fingers. Gameplay controls return on landing. Native fixture can run with `--native-gm --native-touch`.

@@ -248,7 +248,9 @@ func _ready() -> void:
 	admin_travel.setup(self)
 	creator_editor=CREATOR.new()
 	add_child(creator_editor)
-	creator_editor.setup(self,not touch_enabled and (OS.get_environment("OUTPOST_GM_MODE")=="1" or "--native-gm" in OS.get_cmdline_user_args()))
+	creator_editor.setup(self,(not OS.has_feature("mobile") and (OS.get_environment("OUTPOST_GM_MODE")=="1" or "--native-gm" in OS.get_cmdline_user_args())) or OS.has_feature("voxel_admin_test"))
+	if creator_editor.enabled and touch_enabled:
+		hud.install_mobile_admin_button()
 
 func _sync_tools() -> void:
 	whirlwind_ticks=0

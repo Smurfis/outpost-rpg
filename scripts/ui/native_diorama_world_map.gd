@@ -326,6 +326,8 @@ func install_admin_panel(editor:Node3D)->void:
 	admin_panel.offset_left=-310
 	admin_panel.offset_right=-24
 	admin_panel.offset_top=104
+	admin_panel.anchor_bottom=1.0
+	admin_panel.offset_bottom=-80
 	var style:=StyleBoxFlat.new()
 	style.bg_color=Color(0.09,0.12,0.16,0.97)
 	style.border_color=Color("#536d85")
@@ -336,9 +338,14 @@ func install_admin_panel(editor:Node3D)->void:
 	style.content_margin_top=10
 	style.content_margin_bottom=10
 	admin_panel.add_theme_stylebox_override("panel",style)
+	var scroll:=ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	admin_panel.add_child(scroll)
 	var stack:=VBoxContainer.new()
-	stack.add_theme_constant_override("separation",6)
-	admin_panel.add_child(stack)
+	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	stack.add_theme_constant_override("separation",8)
+	scroll.add_child(stack)
 	var title:=Label.new()
 	title.text="ADMIN  /  MOVEMENT"
 	title.add_theme_color_override("font_color",Color("#a9d9ff"))
@@ -363,16 +370,22 @@ func install_admin_panel(editor:Node3D)->void:
 	admin_return=_button(stack,"Return to grounded start",func():_admin_action("return"))
 	admin_cancel=_button(stack,"Cancel return",func():_admin_action("cancel"))
 	var hint:=Label.new()
-	hint.text="Close map to move. Space ↑ · Ctrl ↓"
+	hint.text="Close map to move. Hold UP / DOWN." if game.touch_enabled else "Close map to move. Space ↑ · Ctrl ↓"
 	hint.add_theme_font_size_override("font_size",12)
 	hint.add_theme_color_override("font_color",Color("#aebbc8"))
 	stack.add_child(hint)
 	admin_feedback=Label.new()
-	admin_feedback.custom_minimum_size.x=250
+	admin_feedback.custom_minimum_size.x=220
 	admin_feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	admin_feedback.add_theme_font_size_override("font_size",13)
 	admin_feedback.add_theme_color_override("font_color",Color("#a9d9ff"))
 	stack.add_child(admin_feedback)
+	if game.touch_enabled:
+		admin_toggle.custom_minimum_size.y=36
+		for button in [admin_fly,admin_noclip,admin_land,admin_return,admin_cancel]:
+			button.custom_minimum_size.y=44
+		for button in speeds.get_children():
+			button.custom_minimum_size.y=44
 	admin_panel.hide()
 
 func _toggle_admin_panel()->void:

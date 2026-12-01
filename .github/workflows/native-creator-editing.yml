@@ -65,7 +65,10 @@ jobs:
           grep -Fq 'VOXEL CREATOR EDITOR TEST PASS' "$RUNNER_TEMP/creator-pure.log"
           "$engine" --headless --path . res://scenes/outpost_creator_native_test.tscn -- --native-gm "--creator-test-slot=ci_creator_$GITHUB_RUN_ID" 2>&1 | tee "$RUNNER_TEMP/creator-native.log"
           grep -Fq 'VOXEL CREATOR NATIVE TEST PASS' "$RUNNER_TEMP/creator-native.log"
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' "$RUNNER_TEMP/creator-pure.log" "$RUNNER_TEMP/creator-native.log"; then exit 1; fi
+          "$engine" --headless --path . res://scenes/outpost_creator_native_test.tscn -- --native-gm --native-touch "--creator-test-slot=ci_creator_touch_$GITHUB_RUN_ID" 2>&1 | tee "$RUNNER_TEMP/creator-mobile.log"
+          grep -Fq 'VOXEL ADMIN TRAVEL TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
+          grep -Fq 'VOXEL CREATOR NATIVE TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' "$RUNNER_TEMP/creator-pure.log" "$RUNNER_TEMP/creator-native.log" "$RUNNER_TEMP/creator-mobile.log"; then exit 1; fi
       - name: Existing pure and physical voxel regressions
         run: |
           set -euo pipefail

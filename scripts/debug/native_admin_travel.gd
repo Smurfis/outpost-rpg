@@ -216,6 +216,10 @@ func tick(delta:float)->void:
 	right.y=0.0
 	forward.y=0.0
 	var vertical:=float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL))
+	if game.touch_enabled and is_instance_valid(game.hud.touch_controls):
+		var controls=game.hud.touch_controls
+		keys=(keys+controls.movement).limit_length()
+		vertical=clampf(vertical+controls.travel_vertical(),-1.0,1.0)
 	var direction:Vector3=(right.normalized()*keys.x+forward.normalized()*keys.y+Vector3.UP*vertical).limit_length()
 	if direction.length_squared()>0.0001:
 		move(direction*4.5*clampf(float(game.creator_speed),1.0,10.0)*minf(delta,0.05))

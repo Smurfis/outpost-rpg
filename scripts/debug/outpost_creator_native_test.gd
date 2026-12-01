@@ -128,11 +128,15 @@ func _physics_process(delta:float)->void:
 			travel_layer=player.collision_layer
 			travel_mask=player.collision_mask
 			travel_health=actor.health
-			hud.toggle_diorama()
+			if touch_enabled:
+				hud._open_mobile_admin()
+			else:
+				hud.toggle_diorama()
 			if not hud.expanded_map.visible:
 				_error("map open")
 				return
-			hud.expanded_map._toggle_admin_panel()
+			if not hud.expanded_map.admin_panel.visible:
+				hud.expanded_map._toggle_admin_panel()
 			if not hud.expanded_map.admin_panel.visible or not creator_editor.map_admin_action("fly","on").begins_with("Fly on"):
 				_error("map flight toggle")
 				return
@@ -143,6 +147,17 @@ func _physics_process(delta:float)->void:
 			travel_seq=ledger.state.seq
 			phase=3
 		3:
+			if touch_enabled:
+				hud.render_native()
+				var controls=hud.touch_controls
+				if not controls.travel_mode or not controls.buttons.has("ascend"):
+					_error("mobile flight controls")
+					return
+				controls.held_buttons[17]="ascend"
+				if controls.travel_vertical()!=1.0:
+					_error("mobile ascend")
+					return
+				controls.reset()
 			if not admin_travel.move(Vector3.UP*0.6):
 				return
 			if player.global_position.y<travel_anchor.y+0.45:
@@ -179,6 +194,11 @@ func _physics_process(delta:float)->void:
 			if admin_travelling() or player.collision_mask!=travel_mask or player.collision_layer!=travel_layer or player.global_position.distance_to(travel_anchor)>0.2 or not native_combat_ready():
 				_error("safe ground return/collision")
 				return
+			if touch_enabled:
+				hud.render_native()
+				if not is_instance_valid(hud.native_admin_button) or not hud.native_admin_button.visible:
+					_error("mobile GM shortcut")
+					return
 			print("VOXEL ADMIN TRAVEL TEST PASS")
 			print("VOXEL CREATOR NATIVE TEST PASS")
 			get_tree().quit(0)

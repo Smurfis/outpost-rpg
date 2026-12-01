@@ -110,7 +110,7 @@ func is_open()->bool:
 	return is_instance_valid(line) and line.visible
 
 func handle_input(event:InputEvent)->bool:
-	if not enabled or not is_instance_valid(line):
+	if not enabled or game.touch_enabled or not is_instance_valid(line):
 		return false
 	if is_open():
 		return true
