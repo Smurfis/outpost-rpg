@@ -76,6 +76,12 @@ var city_pose_clock:=0.0
 var city_actor_state := {}
 var city_registered := {}
 
+func _native_lod_footprints() -> Array[Rect2i]:
+	var result := super._native_lod_footprints()
+	result.append(Rect2i(Vector2i(CITY_PLAN.CITY_MIN.x,CITY_PLAN.CITY_MIN.z),Vector2i(CITY_PLAN.CITY_MAX.x-CITY_PLAN.CITY_MIN.x,CITY_PLAN.CITY_MAX.z-CITY_PLAN.CITY_MIN.z)))
+	result.append(Rect2i(CITY_PLAN.ENTRY_X,-3,CITY_PLAN.GATE_X-CITY_PLAN.ENTRY_X,7))
+	return result
+
 func _database_filename() -> String:
 	return "outpost_city_seed64012_v1.sqlite"
 

@@ -18,6 +18,8 @@ var gravity_candidates: Dictionary = {}
 var ore_drops: Dictionary = {}
 var harvested_props := {}
 var has_terrain_edits := false
+# Derived, conservative historical X/Z exclusions for visual-only LOD.
+var edited_lod_columns := {}
 # Derived RPG state is rebuilt exactly once from committed records.
 var rpg_extra := {}
 var rpg_starter_stage := 0
@@ -113,6 +115,7 @@ func open(folder: String, allow_new: bool) -> bool:
 	ore_drops.clear()
 	harvested_props.clear()
 	has_terrain_edits = false
+	edited_lod_columns.clear()
 	rpg_extra.clear()
 	rpg_starter_stage=0
 	rpg_quick={"potion":"","consumable":""}
@@ -470,7 +473,17 @@ func _valid_transition(previous: Dictionary, record: Dictionary) -> bool:
 func _valid_cell(cell: Vector3i) -> bool:
 	return cell.x >= -1048576 and cell.x < 1048576 and cell.z >= -1048576 and cell.z < 1048576 and cell.y >= -64 and cell.y < 64
 
+func _mark_lod_edit(cell: Vector3i) -> void:
+	edited_lod_columns[Vector2i(floori(float(cell.x)/16.0),floori(float(cell.z)/16.0))]=true
+
 func _track_gravity(record: Dictionary) -> void:
+	if record.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]:
+		_mark_lod_edit(record.cell)
+		if record.get("kind","edit")=="fall":
+			_mark_lod_edit(record.destination)
+		if record.get("kind","edit")=="tree_fell":
+			for entry in record.cells:
+				_mark_lod_edit(entry.cell)
 	if record.get("kind","edit") in ["edit","fall","ore_drop","tree_fell"]:
 		has_terrain_edits = true
 	if str(record.get("kind","")).begins_with("rpg_") or record.get("kind","") in ["collect","prop_fell"]:

@@ -1299,3 +1299,38 @@ interrupted cleanup, conflicting duplicates, pending recovery and invalid
 pack data. Both platform runners run it. CI and performance unverified.
 The previous aperture test compile failure was corrected by explicitly
 typing the direction loop and derived points (46555428408).
+
+
+## Native-profile distant terrain LOD experiment
+
+The older continental LOD uses a different height generator, so it must
+not be reused unchanged in the native world. The new native adapter
+samples the current settlement profile on a shared four-block lattice
+(25 vertices / 32 triangles per 16x16 tile). No collision, shadow, map,
+water, navigation, ecology or save ownership. 72 attached tiles max,
+one new mesh per 150ms; fixed radius 7 tiles. Camera range unchanged.
+
+VoxelTerrain mesh_block_entered/exited signals track resident mesh blocks
+by X/Z across all heights (including empty meshed blocks). Retire a
+proxy immediately on enter; a 32-block mesh reserves all four tiles.
+Before publication, reserve viewer distance plus one mesh-block margin.
+Historical edited columns are derived from journal replay and finish,
+including every tree-fell cell and fall destination. No schema change.
+The camp, cave entrance, WFC city/approach and deterministic site bounds
+are excluded. No proxy when underground, restoring, pending or viewer
+separated from player. No proxy authorization for player motion.
+
+Run in the current evaluation worktree:
+    .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -Perf -DistantLod
+
+Compare same camera/position with the flag absent, repeat OpenGL. F9
+reports tile/build counts, theoretical triangle count, peak CPU build
+microseconds and resident columns. A conservative exclusion can leave
+a gap around native terrain, particularly while loading; no seamless
+handoff or FPS benefit claimed. This prototype does not add a wider
+camera, stitch native edges, approximate edited columns or draw trees.
+API reference: https://voxel-tools.readthedocs.io/en/latest/api/VoxelTerrain/
+
+Prior checkpoint 99feed8 passed all three CI checks, including journal
+packing and aperture tests. New LOD fixtures and actual renderer review
+remain pending.

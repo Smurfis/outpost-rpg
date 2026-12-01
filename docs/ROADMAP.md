@@ -412,3 +412,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add explicit single-writer compact_history(max_batches) to native edit ledger: immutable SHA256-checked 64-record packs, full transition replay, genesis and newest loose record retained, publish/readback before deletion, identical duplicate recovery and conflict/gap rejection. No automatic compaction or format change on ordinary play.
 - [x] Focused synthetic tests for inventory, derived map/position, pending/recovery, interrupted cleanup, corrupt or missing pack; both platform runners include them.
 - [ ] Exact-commit CI and large history I/O measurements; only then design a user-facing backed-up maintenance command. Older builds reject compacted saves, so do not pack a production save or share it with older builds. No power-loss or concurrent writer guarantee.
+
+
+### Native distant terrain LOD, conservative ownership prototype
+- [x] 99feed8 passed native voxel evaluation (46643412633), Godot smoke (46643412536) and Alpha Diorama (46643412595): journal packing and aperture fixtures verified; no automatic compaction or graphical claim.
+- [x] Add opt-in native-profile visual-only far tiles, same four-unit lattice at edges, bounded one-per-150ms allocation, 72 tile ceiling. Native mesh-block enter/exit signals retire overlapping X/Z proxies across Y, conservative requested envelope, saved edit-column derivation, camp/city/site exclusions, underground/restore clearing and F9 stats.
+- [x] Pure fake-stream ownership, seam and ledger replay tests; extend optional native city fixture with underground LOD exclusion. Launcher -DistantLod, no default or camera range change.
+- [ ] Verify exact CI, native signal semantics on installed runtime, graphical seam/horizon, physical publication order and performance on GL/Vulkan/Android. This is not seamless LOD yet: conservative reservation deliberately leaves unmeshed gaps and does not approximate edited terrain or vegetation. Next refine ownership and budgets from screenshots, then flowing water.

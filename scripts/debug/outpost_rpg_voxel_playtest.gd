@@ -93,6 +93,8 @@ var whirlwind_ticks := 0
 var whirlwind_clock := 0.0
 var whirlwind_damage := 0.0
 var debug_chrome := false
+const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
+var native_lod: Node3D
 var perf_enabled := "--native-perf" in OS.get_cmdline_user_args()
 var torch_shadow_mode := LIGHT_BUDGET.mode_from_args(OS.get_cmdline_user_args())
 var perf_sampler := PERF_SAMPLER.new()
@@ -114,6 +116,23 @@ func _database_filename() -> String:
 
 func _journal_folder() -> String:
 	return "user://voxel_tools_lab/inventory_rpg_v1"
+
+func _native_lod_footprints() -> Array[Rect2i]:
+	# Preserve the camp and the authored cave entrance.
+	return [Rect2i(-18,-18,36,36),Rect2i(18,1,40,15)]
+
+func _make_world() -> void:
+	super._make_world()
+	if failed or not "--native-distant-lod" in OS.get_cmdline_user_args():
+		return
+	var candidate := NATIVE_LOD.new()
+	if not candidate.configure(settlement_profile,terrain,_native_lod_footprints()):
+		candidate.free()
+		print("NATIVE DISTANT LOD UNAVAILABLE: mesh block signals or size")
+		return
+	native_lod=candidate
+	add_child(native_lod)
+	print("NATIVE DISTANT LOD ENABLED (visual-only)")
 
 func _ready() -> void:
 	if touch_enabled and not OS.has_feature("mobile"):
@@ -172,6 +191,11 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if failed or not is_instance_valid(rpg_label):
 		return
+	if is_instance_valid(native_lod):
+		var at: Vector3=player.global_position
+		var floor_cell:=Vector3i((at-Vector3.UP*0.825).floor())
+		var enabled:=active and not quitting and not recovering_edit and not map_is_underground(floor_cell) and ledger.pending.is_empty()
+		native_lod.tick(delta,at,viewer.global_position,_native_view_distance(),enabled,ledger.edited_lod_columns)
 	_tick_perf(delta)
 	label.visible = debug_chrome
 	rpg_label.visible = debug_chrome
@@ -1536,6 +1560,8 @@ func _tick_perf(delta: float) -> void:
 		"shadow_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
 		"torch_on":native_torch_on,"torch_shadow_mode":torch_shadow_mode,"torch":light_stats}))
 	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb]
+	if is_instance_valid(native_lod):
+		print("NATIVE DISTANT LOD ",JSON.stringify(native_lod.stats()))
 	if terrain.has_method("get_statistics"):
 		print("NATIVE STREAM radius=",_native_view_distance()," ",terrain.call("get_statistics"))
 

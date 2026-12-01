@@ -57,6 +57,18 @@ func _physics_process(delta: float) -> void:
 		return
 	if fixture_phase==2:
 		_update_cutaway()
+		if "--native-distant-lod" in OS.get_cmdline_user_args():
+			if not is_instance_valid(native_lod):
+				push_error("Native LOD signals unavailable")
+				get_tree().quit(1)
+				return
+			var floor_cell:=Vector3i((player.global_position-Vector3.UP*0.825).floor())
+			native_lod.tick(0.2,player.global_position,viewer.global_position,_native_view_distance(),not map_is_underground(floor_cell),ledger.edited_lod_columns)
+			if not native_lod.nodes.is_empty() or not map_is_underground(floor_cell):
+				push_error("Native distant terrain visible underground")
+				get_tree().quit(1)
+				return
+			print("VOXEL CITY NATIVE LOD UNDERGROUND PASS")
 		var screen := get_viewport().get_visible_rect().size*0.5
 		if not cut_active or _world_ray_origin(screen).y>cut_y+0.01:
 			push_error("Native city cutaway/pick origin mismatch")

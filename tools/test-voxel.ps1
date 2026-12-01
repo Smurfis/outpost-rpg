@@ -60,6 +60,7 @@ $suites = @(
     "voxel_exploration_map_test|VOXEL EXPLORATION MAP TEST PASS",
     "voxel_diorama_map_test|VOXEL DIORAMA MAP TEST PASS",
     "voxel_native_camera_aperture_test|VOXEL NATIVE CAMERA APERTURE TEST PASS",
+    "voxel_native_distant_lod_test|VOXEL NATIVE DISTANT LOD TEST PASS",
     "voxel_rpg_consumables_test|VOXEL RPG CONSUMABLES TEST PASS",
     "voxel_rpg_starter_quest_test|VOXEL RPG STARTER QUEST TEST PASS",
     "voxel_native_touch_controls_test|VOXEL NATIVE TOUCH CONTROLS TEST PASS",
@@ -86,8 +87,9 @@ if ($Native) {
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
     Invoke-CheckedGodot "city_native" "VOXEL CITY NATIVE TEST PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot") + $nativeArgs)
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
-    Invoke-CheckedGodot "city_local_cutaway" "VOXEL CITY LOCAL CUTAWAY PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot","--native-local-cutaway") + $nativeArgs)
+    Invoke-CheckedGodot "city_local_cutaway" "VOXEL CITY LOCAL CUTAWAY PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot","--native-local-cutaway","--native-distant-lod") + $nativeArgs)
     if (-not (Select-String -LiteralPath (Join-Path $logs "city_local_cutaway.log") -SimpleMatch "VOXEL CITY NATIVE TEST PASS" -Quiet)) { throw "Local cutaway city traversal did not finish" }
+    if (-not (Select-String -LiteralPath (Join-Path $logs "city_local_cutaway.log") -SimpleMatch "VOXEL CITY NATIVE LOD UNDERGROUND PASS" -Quiet)) { throw "Native LOD underground check missing" }
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
     foreach ($step in @("write","read")) {
         Invoke-CheckedGodot "mixed_native_$step" "VOXEL MIXED NATIVE TEST PASS: $step" (@("res://scenes/outpost_voxel_mixed_native_test.tscn","--","--mixed-native-slot=$slot","--mixed-native-phase=$step") + $nativeArgs)

@@ -42,6 +42,7 @@ voxel_rpg_death_test|VOXEL RPG DEATH TEST PASS
 voxel_exploration_map_test|VOXEL EXPLORATION MAP TEST PASS
 voxel_diorama_map_test|VOXEL DIORAMA MAP TEST PASS
 voxel_native_camera_aperture_test|VOXEL NATIVE CAMERA APERTURE TEST PASS
+voxel_native_distant_lod_test|VOXEL NATIVE DISTANT LOD TEST PASS
 voxel_rpg_consumables_test|VOXEL RPG CONSUMABLES TEST PASS
 voxel_rpg_starter_quest_test|VOXEL RPG STARTER QUEST TEST PASS
 voxel_native_touch_controls_test|VOXEL NATIVE TOUCH CONTROLS TEST PASS
@@ -65,8 +66,9 @@ if [[ "$mode" == native || "$mode" == all ]]; then
   done
   check rpg_native "VOXEL RPG NATIVE TEST PASS" res://scenes/outpost_rpg_native_test.tscn -- "--rpg-native-slot=ci_rpg_$(date +%s)_$RANDOM" --native-touch "${native_args[@]}"
   check city_native "VOXEL CITY NATIVE TEST PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_city_$(date +%s)_$RANDOM" "${native_args[@]}"
-  check city_local_cutaway "VOXEL CITY LOCAL CUTAWAY PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_localcut_$(date +%s)_$RANDOM" --native-local-cutaway "${native_args[@]}"
+  check city_local_cutaway "VOXEL CITY LOCAL CUTAWAY PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_localcut_$(date +%s)_$RANDOM" --native-local-cutaway --native-distant-lod "${native_args[@]}"
   grep -Fq "VOXEL CITY NATIVE TEST PASS" "$logs/city_local_cutaway.log"
+  grep -Fq "VOXEL CITY NATIVE LOD UNDERGROUND PASS" "$logs/city_local_cutaway.log"
   slot="ci_mixed_$(date +%s)_$RANDOM"
   for step in write read; do
     check "mixed_native_$step" "VOXEL MIXED NATIVE TEST PASS: $step" res://scenes/outpost_voxel_mixed_native_test.tscn -- "--mixed-native-slot=$slot" "--mixed-native-phase=$step" "${native_args[@]}"
