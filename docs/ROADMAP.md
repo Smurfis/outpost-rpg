@@ -395,3 +395,7 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] 7e993b8 ordinary stock runtime CI passed (46551179647). Custom fork push-only build status unavailable via current connector.
 - [x] Add isolated exact-source custom Linux CI (fork 9eaa258, pinned bindings), explicit runtime descriptor and hash, strict fork-enabled native suite. Add live mixed cube/ramp/slab edit, ray collision and separate-process save/reload test crossing x=16 seam to both platform runners.
 - [ ] Verify stock and custom CI; inspect fork-specific triangle counts, live collision/edit results and renderer behavior. No new dependency pin/default.
+### Optimization stage 4: native lighting budget (parallel evaluation)
+- [x] Add opt-in torch-shadow disable to native RPG/City only; preserve light energy, range, visibility, discovery and unrelated lights. Default unchanged. Include descendant effect lights and fallback.
+- [x] Add main viewport visible/shadow draw and primitive telemetry, torch state and shadow counts, launcher -TorchShadows Default|Off; focused regression for scoped shadow changes.
+- [ ] Exact-commit CI and same-route hardware GL/Vulkan comparison at underground torch-on checkpoints. Verify real light visibility/quality; shader cutaway, mesh/collision and existing saves unchanged. Separate branch while paired C++ benchmark runs.

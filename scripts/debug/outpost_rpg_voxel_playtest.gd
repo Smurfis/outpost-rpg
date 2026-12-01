@@ -6,6 +6,7 @@ const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
 const QUARTERMASTER = preload("res://scripts/world/voxel_camp_quartermaster.gd")
 const PERF_SAMPLER = preload("res://scripts/debug/native_perf_sampler.gd")
+const LIGHT_BUDGET = preload("res://scripts/debug/native_light_budget.gd")
 const NATIVE_HUD = preload("res://scripts/ui/native_voxel_hud.gd")
 const RPG_MENU = preload("res://scripts/menu.gd")
 const STATION_ART = preload("res://scripts/station.gd")
@@ -93,6 +94,7 @@ var whirlwind_clock := 0.0
 var whirlwind_damage := 0.0
 var debug_chrome := false
 var perf_enabled := "--native-perf" in OS.get_cmdline_user_args()
+var torch_shadow_mode := LIGHT_BUDGET.mode_from_args(OS.get_cmdline_user_args())
 var perf_sampler := PERF_SAMPLER.new()
 var perf_label: Label
 var last_notice := ""
@@ -524,6 +526,8 @@ func _make_player() -> void:
 	camera.look_at(player.global_position)
 	camera.current = true
 	actor.setup(self,null,camera)
+	var torch_light_count := LIGHT_BUDGET.apply(actor.torch_mesh,torch_shadow_mode)
+	print("NATIVE LIGHT BUDGET torch_shadows=",torch_shadow_mode," lights=",torch_light_count)
 	actor.set_physics_process(false)
 	for child in player.get_children():
 		if child is CollisionShape3D:
@@ -1523,6 +1527,14 @@ func _tick_perf(delta: float) -> void:
 	var line: String="NATIVE PERF %s | %s | n=%d p50=%.2f p95=%.2f p99=%.2f max=%.2f ms | CPU %.2f physics %.2f | draws=%d primitives=%d RAM=%.1f MiB | nodes=%d | map_builds=%d" % [
 		RenderingServer.get_current_rendering_method(),str(at.snapped(Vector3.ONE)),stats.n,stats.p50,stats.p95,stats.p99,stats.max,process_ms,physics_ms,draw_calls,primitives,memory_mb,int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),map_builds]
 	print(line)
+	var viewport := get_viewport()
+	var light_stats := LIGHT_BUDGET.stats(actor.torch_mesh)
+	print("NATIVE RENDER PASSES ",JSON.stringify({
+		"visible_draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"visible_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+		"shadow_draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"shadow_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+		"torch_on":native_torch_on,"torch_shadow_mode":torch_shadow_mode,"torch":light_stats}))
 	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb]
 	if terrain.has_method("get_statistics"):
 		print("NATIVE STREAM radius=",_native_view_distance()," ",terrain.call("get_statistics"))
