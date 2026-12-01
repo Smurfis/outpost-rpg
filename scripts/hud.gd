@@ -3435,6 +3435,8 @@ func _process(delta: float) -> void:
 			toast_panel.visible = false
 
 func _position_stick() -> void:
+	# Native test HUD inherits this notification but owns a different joystick.
+	if not is_instance_valid(joystick): return
 	if desktop_mode:
 		joystick.hide()
 		return
