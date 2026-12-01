@@ -6,7 +6,7 @@ const PATH:="user://native_startup.txt"
 static func begin()->void:
 	var f:=FileAccess.open(PATH,FileAccess.WRITE)
 	if f!=null:
-		f.store_string("Outpost Native 05 startup\n"+OS.get_name()+" / "+RenderingServer.get_current_rendering_method()+"\n")
+		f.store_string("Outpost Native 06 startup\n"+OS.get_name()+" / "+RenderingServer.get_current_rendering_method()+"\n")
 		f.flush()
 	mark("loading screen entered")
 

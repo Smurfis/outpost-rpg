@@ -135,23 +135,33 @@ func _make_world() -> void:
 			return
 		print("NATIVE TERRAIN GREEDY ENABLED (uniform-color untextured faces)")
 	_boot_mark("creating generator")
-	var generator = _create_generator()
-	if generator == null:
-		_fail("Unable to create voxel generator")
-		return
+	var generator = null
+	if not _stream_only_probe():
+		generator = _create_generator()
+		if generator == null:
+			_fail("Unable to create voxel generator")
+			return
 	var stream = ClassDB.instantiate("VoxelStreamSQLite")
 	var folder := "user://voxel_tools_lab"
 	DirAccess.make_dir_recursive_absolute(folder)
 	var filename := _database_filename()
 	if not test_mode.is_empty():
 		filename = "test_" + test_slot + ".sqlite"
-	stream.database_path = ProjectSettings.globalize_path(folder.path_join(filename))
+	var db_path:=folder.path_join(filename)
+	var seed_error:=_prepare_stream_probe(db_path)
+	if not seed_error.is_empty():
+		_fail(seed_error)
+		return
+	stream.database_path = ProjectSettings.globalize_path(db_path)
 	terrain = ClassDB.instantiate("VoxelTerrain")
 	terrain.name = "VoxelTerrain"
-	terrain.bounds = AABB(Vector3(-1048576, -64, -1048576), Vector3(2097152, 128, 2097152))
+	terrain.bounds = _terrain_bounds()
 	terrain.max_view_distance = _native_view_distance()
 	terrain.generate_collisions = true
-	terrain.generator = generator
+	if generator!=null:
+		terrain.generator = generator
+	elif _stream_only_probe():
+		print("NATIVE CRASH ISOLATION: SQLite stream only; no scripted generator")
 	terrain.mesher = mesher
 	terrain.stream = stream
 	_boot_mark("registering terrain with voxel engine")
@@ -428,4 +438,16 @@ func _motion_path_ready(start:Vector3,finish:Vector3)->bool:
 		var at:=start.lerp(finish,float(i)/float(steps))
 		if not terrain.is_area_meshed(AABB(at-Vector3(1,2,1),Vector3(2,4,2))) or not _allow_horizontal_motion(at):
 			return false
+	return true
+
+func _stream_only_probe()->bool:
+	return false
+
+func _prepare_stream_probe(_path:String)->String:
+	return ""
+
+func _terrain_bounds()->AABB:
+	return AABB(Vector3(-1048576,-64,-1048576),Vector3(2097152,128,2097152))
+
+func _probe_motion_admitted(_at:Vector3)->bool:
 	return true

@@ -1049,7 +1049,7 @@ func native_combat_ready() -> bool:
 	return _admin_command_ready() and not admin_travelling()
 
 func native_actor_motion_ready(at: Vector3) -> bool:
-	return terrain.is_area_meshed(AABB(at-Vector3(1,1,1),Vector3(2,3,2)))
+	return _probe_motion_admitted(at) and terrain.is_area_meshed(AABB(at-Vector3(1,1,1),Vector3(2,3,2)))
 
 func native_melee_clear(from: Vector3,to: Vector3,exclude: RID) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from,to,1|PROP_LAYER,[exclude,player.get_rid()])
@@ -2186,6 +2186,8 @@ func _try_extend_bridge(direction:Vector3)->bool:
 	return false
 
 func _allow_horizontal_motion(next:Vector3)->bool:
+	if not _probe_motion_admitted(next):
+		return false
 	if not super._allow_horizontal_motion(next):
 		return false
 	if not _bridge_held() and bridge_target_cell==null:

@@ -9,7 +9,7 @@ func _title_updates_allowed()->bool:
 	return false
 
 func _has_valid_save()->bool:
-	return FileAccess.file_exists("user://voxel_tools_lab/outpost_city_hub_seed64012_v3.sqlite") and DirAccess.dir_exists_absolute("user://voxel_tools_lab/inventory_city_hub_v3")
+	return FileAccess.file_exists("user://voxel_tools_lab/outpost_city_baked_probe_seed64012_v1.sqlite") and DirAccess.dir_exists_absolute("user://voxel_tools_lab/inventory_city_baked_probe_v1")
 
 func _ready()->void:
 	super._ready()
@@ -19,10 +19,10 @@ func _ready()->void:
 	if is_instance_valid(_download_button):
 		_download_button.disabled=true
 	if is_instance_valid(_update_status):
-		_update_status.text="Native 05 • Android GM playtest"
+		_update_status.text="Native 06 • Android GM playtest"
 	var version:Label=_canvas.get_node_or_null("Version") as Label
 	if version!=null:
-		version.text="NATIVE 05\nPLAYTEST"
+		version.text="NATIVE 06\nPLAYTEST"
 	startup_report=BOOT.previous()
 	if not startup_report.is_empty():
 		var report_button:=_menu_button("COPY LAST STARTUP REPORT",_copy_startup_report)
@@ -52,7 +52,7 @@ func _build_adventure_panel()->void:
 func _open_adventure_panel(new_game:bool)->void:
 	super._open_adventure_panel(new_game)
 	_adventure_heading.text="Resume your native world" if _has_valid_save() else "Begin a new adventure"
-	_adventure_feedback.text="Solo playtest • LAN unavailable. Existing native saves are preserved."
+	_adventure_feedback.text="Crash isolation • bounded precomputed world. Previous installations preserved."
 	
 func _launch_game(_new_adventure:bool,_lan_mode:String="solo",_address:String="",_preferred_name:String="Adventurer")->void:
 	if _lan_mode!="solo":
