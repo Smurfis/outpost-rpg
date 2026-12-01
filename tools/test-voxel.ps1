@@ -20,6 +20,8 @@ function Invoke-CheckedGodot([string]$Name,[string]$Marker,[string[]]$SceneArgs)
     $stdout = Join-Path $logs "$Name.log"
     $stderr = Join-Path $logs "$Name.stderr.log"
     $process = Start-Process -FilePath $Godot -ArgumentList (@("--headless","--path",('"' + $root + '"')) + $SceneArgs) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
+    # Windows PowerShell needs a retained handle to read ExitCode after a timed wait.
+    $null = $process.Handle
     if (-not $process.WaitForExit(180000)) {
         $process.Kill()
         throw "Timed out: $Name. Check $logs."
