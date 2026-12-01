@@ -158,6 +158,9 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/unified-smoke-data"
           "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_device_startup_test.gd 2>&1 | tee "$RUNNER_TEMP/unified-smoke.log"
           grep -Fq 'VOXEL DEVICE STARTUP TEST PASS' "$RUNNER_TEMP/unified-smoke.log"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_rpg_starter_quest_test.gd 2>&1 | tee "$RUNNER_TEMP/quest-check.log"
+          grep -Fq 'VOXEL RPG STARTER QUEST TEST PASS' "$RUNNER_TEMP/quest-check.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/quest-check.log"; then exit 1; fi
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/unified-smoke.log"; then exit 1; fi
       - name: Export and verify signed native APK
         env:

@@ -81,6 +81,10 @@ func _physics_process(delta:float)->bool:
 			if world.native_water.total<=0 or world.native_water_surface.mesh==null:
 				_fail("Water not simulated/render mesh missing")
 				return false
+			for enemy:Node in get_nodes_in_group("wild_boars"):
+				if is_instance_valid(enemy):
+					_fail("Prototype boar spawned in native world")
+					return false
 			print("VOXEL DEVICE STARTUP TEST PASS")
 			quit(0)
 	return false

@@ -27,6 +27,20 @@ func _initialize() -> void:
 	ok=ok and final.rpg_xp==xp+20 and final.rpg_extra.coins==coins+10
 	ok=ok and final.begin_rpg_death(Vector3(1.5,2.8,1.5)) and final.finish()
 	ok=ok and final.rpg_starter_stage==2 and not final.begin_rpg_starter_quest("claim")
+	# Preserve old kill receipts and also exercise a real city encounter ID.
+	var city_folder:=folder+"_city"
+	var city:=LEDGER.new()
+	ok=ok and city.open(city_folder,true)
+	ok=ok and city.begin_rpg_craft("spear",true) and city.finish()
+	ok=ok and city.starter_objective().contains("goblin") and not city.starter_quest_ready()
+	ok=ok and city.begin_rpg_starter_quest("accept") and city.finish()
+	ok=ok and city.begin_rpg_kill("starter_goblin_fixture") and city.finish()
+	ok=ok and city.rpg_kills==0 and city.rpg_defeated_city.has("starter_goblin_fixture") and city.starter_quest_ready()
+	ok=ok and not city.begin_rpg_kill("starter_goblin_fixture")
+	ok=ok and city.begin_rpg_starter_quest("claim") and city.finish()
+	var city_reopened:=LEDGER.new()
+	ok=ok and city_reopened.open(city_folder,false) and city_reopened.rpg_starter_stage==2
+	ok=ok and not city_reopened.begin_rpg_starter_quest("claim")
 	if not ok:
 		push_error("VOXEL RPG STARTER QUEST TEST FAILED: "+folder)
 		quit(1)
@@ -36,5 +50,10 @@ func _initialize() -> void:
 	for filename in dir.get_files():
 		dir.remove(filename)
 	DirAccess.remove_absolute(absolute)
+	var city_absolute:=ProjectSettings.globalize_path(city_folder)
+	var city_dir:=DirAccess.open(city_absolute)
+	for filename in city_dir.get_files():
+		city_dir.remove(filename)
+	DirAccess.remove_absolute(city_absolute)
 	print("VOXEL RPG STARTER QUEST TEST PASS")
 	quit(0)

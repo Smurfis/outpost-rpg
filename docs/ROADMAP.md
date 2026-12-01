@@ -455,3 +455,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add protected shell overlay: oval gold trim, five coloured star crests, one animated energy surface, ornamental treads and sword, three mesh batches per portal. Existing v3 terrain and save unchanged. Reuse oval/star visual in native title. Original grand stone monument retained.
 - [x] Entry confirmation modal shows rarity, route description, availability and planned grand timed affixes. Locked destinations cannot confirm. Collision-admitted automatic walk and short red/blue rim channel; cancel on health loss, pause, timeout, back or save; validate existing landing before teleport. No invulnerability or reward changes. Unified title enables water/perf on development branch too.
 - [ ] Exact CI and graphical/actual transport verification. Grand timed affixes remain metadata/description only, no timer or renewal implementation. Reconcile unified Android packaging after regression pass, preserve prior downloadable APK.
+
+
+### Remove prototype boar from native Outpost
+- [x] Remove three hard-coded boar spawn sites and the recurring spawn tick. Retain legacy actor assets and old anonymous kill receipts; no replacement surface monster. Goblin population unchanged.
+- [x] Starter quest now points to Goblin City. Historical anonymous kills or a durable city defeat satisfy the existing objective. No save migration or reward changes. Standalone RPG lab has no live combat source for this quest; playable City does. Add city defeat/claim/replay regression.
+- [ ] Verify CI and updated APK. Existing downloads remain unchanged. Alpha/main/stable untouched.
