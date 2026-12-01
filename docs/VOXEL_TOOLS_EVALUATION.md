@@ -1389,3 +1389,30 @@ collision or picking changes. F9 prints units, cell/visit/move counts,
 mesh builds and peak combined CPU tick microseconds. No GPU measurement.
 Focused mesh and native gate tests verify the changed contract, pending
 exact CI. Android packaging branch remains unchanged while it builds.
+
+
+## Protected native Outpost hub priority
+
+Run .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -NativeHub -Perf
+(or Rpg). New isolated v2 hub SQLite/ledger identity; old saves unchanged.
+The hub is generated in native voxels (foundation, paths, walls, four
+open gates, portal arch) at x=-13..13 z=-10..10 y=-5..8. Both solid and
+air within that explicit volume are protected before props spawn. No
+infinite vertical claim; terrain outside remains editable. Existing
+camp furniture, crafting stations and NPC use the same physical ground.
+Portal is a protected native arch and deliberately marked UNBOUND;
+not a working dungeon transport until native encounter ownership exists.
+City uses the same profile outside its existing WFC snapshot.
+
+City visual scheduling uses a padded world-space frustum sphere every
+200 ms. Off-screen Goblin rigs are hidden and their render-pose mirrors
+sleep; on re-entry pose caches are invalidated. AI, authoritative physics,
+collision, attacks, warning effects, projectile logic, death/HP receipts
+and existing 24/32-block population spawn/retire hysteresis are unchanged.
+F9 logs visible/culled and pose writes/skips. This is screen-frustum only,
+not terrain occlusion detection or trigger-based spawning. Real frame cost
+and visual pop-in still need phone/renderer tests.
+
+Next work: native hideout renewal admission and durable generation IDs,
+with occupant-safe closure and bounded structure-only regeneration; native
+portal destinations and trigger-aware residency. No Alpha/main/stable changes.

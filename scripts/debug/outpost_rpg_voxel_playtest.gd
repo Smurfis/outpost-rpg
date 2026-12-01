@@ -93,6 +93,20 @@ var whirlwind_ticks := 0
 var whirlwind_clock := 0.0
 var whirlwind_damage := 0.0
 var debug_chrome := false
+const HUB_PROFILE = preload("res://scripts/world/voxel_outpost_hub_profile.gd")
+const HUB_GENERATOR := """extends VoxelGeneratorScript
+const PROFILE = preload("res://scripts/world/voxel_outpost_hub_profile.gd")
+func _get_used_channels_mask() -> int:
+	return 1
+func _generate_block(out_buffer: VoxelBuffer, origin_in_voxels: Vector3i, lod: int) -> void:
+	if lod != 0:
+		out_buffer.fill(0,0)
+		return
+	var profile:=PROFILE.new()
+	profile.fill_block(out_buffer,origin_in_voxels)
+"""
+var hub_enabled := "--native-hub" in OS.get_cmdline_user_args()
+var hub_portal_label: Label3D
 const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
 var native_lod: NATIVE_LOD
 const NATIVE_WATER_FLOW = preload("res://scripts/world/voxel_water_flow.gd")
@@ -122,10 +136,31 @@ class MenuFeedback extends CanvasLayer:
 		world.set("notice",message)
 
 func _database_filename() -> String:
-	return "outpost_rpg_seed64012_v1.sqlite"
+	return "outpost_rpg_hub_seed64012_v2.sqlite" if hub_enabled else "outpost_rpg_seed64012_v1.sqlite"
 
 func _journal_folder() -> String:
-	return "user://voxel_tools_lab/inventory_rpg_v1"
+	return "user://voxel_tools_lab/inventory_rpg_hub_v2" if hub_enabled else "user://voxel_tools_lab/inventory_rpg_v1"
+
+func _create_generator():
+	if not hub_enabled:
+		return super._create_generator()
+	if not ClassDB.class_exists("VoxelGeneratorScript"):
+		return null
+	var script:=GDScript.new()
+	script.source_code=HUB_GENERATOR
+	if script.reload()!=OK or not script.can_instantiate():
+		return null
+	return script.new()
+
+func _camp_occupies(cell: Vector3i) -> bool:
+	return (hub_enabled and HUB_PROFILE.protected_cell(cell)) or super._camp_occupies(cell)
+
+func _edit(cell: Vector3i,before: int,after: int) -> bool:
+	# Guard before the forest subclass can start a batch tree transaction.
+	if hub_enabled and HUB_PROFILE.protected_cell(cell):
+		notice="Outpost is protected"
+		return false
+	return super._edit(cell,before,after)
 
 func _native_lod_footprints() -> Array[Rect2i]:
 	# Preserve the camp and the authored cave entrance.
@@ -145,6 +180,8 @@ func _make_world() -> void:
 	print("NATIVE DISTANT LOD ENABLED (visual-only)")
 
 func _ready() -> void:
+	if hub_enabled:
+		settlement_profile=HUB_PROFILE.new()
 	if touch_enabled and not OS.has_feature("mobile"):
 		Input.emulate_touch_from_mouse=true
 	if OS.has_feature("mobile"):
@@ -249,6 +286,8 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
+	if hub_enabled and not is_instance_valid(hub_portal_label):
+		_make_hub_portal_marker()
 	_tick_native_water(delta)
 	_tick_player_checkpoint(delta)
 	_tick_exploration_map(delta)
@@ -1673,3 +1712,16 @@ func _tick_native_water(delta: float) -> void:
 	native_water_moved=int(result.moved)
 	native_water_surface.refresh(native_water.levels,_water_space)
 	native_water_peak_usec=maxi(native_water_peak_usec,Time.get_ticks_usec()-started)
+
+func _make_hub_portal_marker() -> void:
+	var p:=HUB_PROFILE.PORTAL_CENTER
+	if not terrain.is_area_meshed(AABB(Vector3(p-Vector3i(2,1,1)),Vector3(5,6,3))):
+		return
+	hub_portal_label=Label3D.new()
+	hub_portal_label.text="EXPEDITION PORTAL — UNBOUND"
+	hub_portal_label.font_size=36
+	hub_portal_label.pixel_size=0.009
+	hub_portal_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	hub_portal_label.modulate=Color("#cfb9e7")
+	add_child(hub_portal_label)
+	hub_portal_label.global_position=Vector3(p)+Vector3(0.5,5.3,0.5)

@@ -5,6 +5,7 @@ const CITY_POPULATION = preload("res://scripts/world/goblin_city_combat_populati
 const ROUTE_BUDGET = preload("res://scripts/debug/native_city_route_budget.gd")
 const CITY_NAVIGATION = preload("res://scripts/world/voxel_native_city_navigation.gd")
 const CITY_PLAN = preload("res://scripts/world/voxel_native_city_plan.gd")
+const MONSTER_VIEW = preload("res://scripts/world/voxel_monster_view.gd")
 const CAMERA_APERTURE = preload("res://scripts/world/voxel_native_camera_aperture.gd")
 const CITY_GENERATOR := """extends VoxelGeneratorScript
 const PROFILE = preload("res://scripts/world/voxel_settlement_profile.gd")
@@ -73,6 +74,8 @@ var city_navigation
 var city_route_budget:=ROUTE_BUDGET.new()
 var city_perf_clock:=0.0
 var city_pose_clock:=0.0
+var city_render_visible:=0
+var city_render_culled:=0
 var city_actor_state := {}
 var city_registered := {}
 
@@ -83,10 +86,10 @@ func _native_lod_footprints() -> Array[Rect2i]:
 	return result
 
 func _database_filename() -> String:
-	return "outpost_city_seed64012_v1.sqlite"
+	return "outpost_city_hub_seed64012_v2.sqlite" if hub_enabled else "outpost_city_seed64012_v1.sqlite"
 
 func _journal_folder() -> String:
-	return "user://voxel_tools_lab/inventory_city_v1"
+	return "user://voxel_tools_lab/inventory_city_hub_v2" if hub_enabled else "user://voxel_tools_lab/inventory_city_v1"
 
 func _make_terrain_material() -> Material:
 	var shader := Shader.new()
@@ -105,7 +108,7 @@ func _create_generator():
 		return null
 	print("NATIVE WFC PLAN READY cells=",city_snapshot.cells.size()," prepass_ms=",float(Time.get_ticks_usec()-start)/1000.0)
 	var script := GDScript.new()
-	script.source_code = CITY_GENERATOR
+	script.source_code = CITY_GENERATOR.replace("voxel_settlement_profile.gd","voxel_outpost_hub_profile.gd") if hub_enabled else CITY_GENERATOR
 	if script.reload()!=OK or not script.can_instantiate():
 		return null
 	var generator = script.new()
@@ -136,9 +139,26 @@ func _physics_process(delta: float) -> void:
 	city_pose_clock+=delta
 	if city_pose_clock>=0.2 and is_instance_valid(city_population):
 		city_pose_clock=0.0
+		var planes:=camera.get_frustum()
+		var inside:=camera.global_position-camera.global_basis.z*((camera.near+camera.far)*0.5)
+		city_render_visible=0
+		city_render_culled=0
 		for body in city_population.actors.values():
-			if is_instance_valid(body) and is_instance_valid(body.render_batch):
+			if not is_instance_valid(body) or not body.admitted or not is_instance_valid(body.visual):
+				continue
+			var center: Vector3=body.global_position+Vector3.UP*float(body.body_height)*0.5
+			# Pad for animation bounds and imminent screen entry. Keep
+			# attack warnings/projectiles and authoritative AI untouched.
+			var radius: float=maxf(2.0,float(body.body_height)+1.0)
+			var show_model: bool=MONSTER_VIEW.intersects(planes,inside,center,radius)
+			if is_instance_valid(body.render_batch):
 				body.render_batch.observer=player
+				body.render_batch.set_render_awake(show_model)
+			body.visual.visible=show_model
+			if show_model:
+				city_render_visible+=1
+			else:
+				city_render_culled+=1
 	city_sample_clock += delta
 	if city_sample_clock>=0.1:
 		city_sample_clock=0.0
@@ -277,6 +297,7 @@ func _tick_perf(delta: float) -> void:
 	city_perf_clock+=delta
 	if city_perf_clock>=2.0:
 		city_perf_clock=0.0
+		print("NATIVE CITY RENDER visible=",city_render_visible," culled=",city_render_culled)
 		var writes:=0
 		var skips:=0
 		for body in city_population.actors.values():

@@ -16,6 +16,7 @@ var observer: Node3D
 var pose_elapsed:=0.0
 var pose_writes:=0
 var pose_skips:=0
+var render_awake:=true
 
 static func _scan(node: Node, result: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D and node.mesh!=null: result.append(node)
@@ -163,6 +164,18 @@ func sync_pose() -> void:
 		pose_visible[i]=part_visible
 		pose_initialized[i]=true
 		pose_writes+=1
+
+func set_render_awake(value: bool) -> void:
+	if render_awake==value:
+		return
+	render_awake=value
+	if is_instance_valid(output):
+		output.visible=value
+	if value:
+		pose_elapsed=0.0
+		# Force the first visible pose through the normal render update.
+		pose_initialized.fill(false)
+	set_process(value)
 
 func _process(delta: float) -> void:
 	# Only the render mirror is throttled; source animation and attack

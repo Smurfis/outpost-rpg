@@ -10,6 +10,7 @@ param(
     [switch]$LocalCutaway,
     [switch]$DistantLod,
     [switch]$FlowingWater,
+    [switch]$NativeHub,
     [ValidateSet(40,48,64)]
     [int]$ViewDistance = 48,
     [ValidateSet("Default","Off")]
@@ -56,6 +57,10 @@ if ($DistantLod) {
 if ($FlowingWater) {
     if ($World -notin @("City","Rpg")) { throw "-FlowingWater is available in City and Rpg; use -World Water for the separate lab." }
     $userArgs += "--native-water"
+}
+if ($NativeHub) {
+    if ($World -notin @("City","Rpg")) { throw "-NativeHub requires City or Rpg." }
+    $userArgs += "--native-hub"
 }
 $launchArgs = @("--path",$root,"--rendering-method",$method,"--rendering-driver",$driver)
 if ($Perf) {
