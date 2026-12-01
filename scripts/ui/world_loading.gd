@@ -152,7 +152,11 @@ func _cancel_to_title() -> void:
 	for key in ["outpost_new_adventure", "outpost_lan_mode", "outpost_lan_ip", "outpost_lan_name"]:
 		if get_tree().root.has_meta(key):
 			get_tree().root.remove_meta(key)
-	get_tree().change_scene_to_file(TITLE_SCENE)
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		get_tree().root.remove_meta("outpost_classic_restoration")
+		get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
+	else:
+		get_tree().change_scene_to_file(TITLE_SCENE)
 
 func _begin_world_generation() -> void:
 	if _started or _cancel_requested:
