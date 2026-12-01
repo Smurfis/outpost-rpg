@@ -7,6 +7,8 @@ const DROPS=preload("res://scripts/world/outpost_block_drops.gd")
 const VISUAL=preload("res://scripts/world/continental_voxel_break_visual.gd")
 var drops:Node3D
 var selected_item:="wood"
+var pending_terrain:Dictionary={}
+const MATERIAL_ORDER=["wood","stone","dirt","grass","sand","snow","leaves"]
 var game: Node3D
 var enabled := false
 var preview: MeshInstance3D
@@ -59,8 +61,8 @@ func cycle_mode()->void:
 	if not enabled:
 		selected_item="wood"
 		set_enabled(true)
-	elif selected_item=="wood":
-		selected_item="stone"
+	elif MATERIAL_ORDER.find(selected_item)<MATERIAL_ORDER.size()-1:
+		selected_item=MATERIAL_ORDER[MATERIAL_ORDER.find(selected_item)+1]
 	else:
 		set_enabled(false)
 	preview_valid=false
@@ -228,6 +230,9 @@ func place_preview() -> bool:
 	var support: Object = preview_support.get_ref() if preview_support != null else null
 	if not enabled or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
 		return false
+	var mainland:Variant=_mainland()
+	if is_instance_valid(mainland) and mainland.contains(preview_cell.x,preview_cell.z):
+		return _request_terrain(preview_cell,int(DROPS.MATERIALS[selected_item]),selected_item)
 	game.inventory[selected_item] = int(game.inventory.get(selected_item, 0)) - 1
 	_spawn(preview_cell,selected_item)
 	game._save()
@@ -238,8 +243,76 @@ func break_at(screen:Vector2)->bool:
 	if not enabled or game.controls.point_over_ui(screen): return false
 	var hit:Dictionary=PICKER.resolve(game,screen)
 	var body:Variant=hit.get("collider")
-	if not is_instance_valid(body) or not body.has_meta("placed_cell"): return false
-	return break_cell(body.get_meta("placed_cell"))
+	if not is_instance_valid(body): return false
+	if body.has_meta("placed_cell"): return break_cell(body.get_meta("placed_cell"))
+	if not body.get_meta("physical_voxel_section",false): return false
+	var cell:=Vector3i((Vector3(hit.position)-Vector3(hit.normal)*0.05).floor())
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return false
+	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
+	var item:Variant=DROPS.MATERIALS.find_key(material)
+	return item!=null and _request_terrain(cell,0,str(item))
+
+func _mainland()->Variant:
+	if not get_tree().root.has_meta("outpost_classic_restoration") or not is_instance_valid(game.terrain_surface):
+		return null
+	return game.terrain_surface.get("continental_world")
+
+func _terrain_guard(cell:Vector3i,material:int)->bool:
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not mainland.initialized or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
+		return false
+	if not mainland.contains(cell.x,cell.z) or mainland.underground_region(Vector3(cell)) or blocks.has(cell):
+		return false
+	var center:=Vector3(cell)+Vector3.ONE*0.5
+	if center.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH:
+		return false
+	# First excavation pass is deliberately shallow; authored cities and
+	# the original starter island are not destructive terrain.
+	var surface:float=mainland.surface_y_at(center.x,center.z)
+	if cell.y<floori(surface)-6 or cell.y>floori(surface)+16:
+		return false
+	if not is_instance_valid(mainland.craters) or not mainland.craters._clearance(cell,material==0):
+		return false
+	var current:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
+	if material==0:
+		return current==int(DROPS.MATERIALS.get(pending_terrain.get("item",""),-1)) and drops.stacks.size()<DROPS.MAX_STACKS
+	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell)
+
+func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
+	if not pending_terrain.is_empty(): return false
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not mainland.initialized: return false
+	pending_terrain={"cell":cell,"material":material,"item":item}
+	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
+		mainland.stream.player_edit_finished.connect(_terrain_finished)
+	if not mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard):
+		pending_terrain.clear()
+		return false
+	preview_valid=false
+	preview.hide()
+	return true
+
+func _terrain_finished(committed:bool)->void:
+	if pending_terrain.is_empty(): return
+	var row:=pending_terrain
+	pending_terrain={}
+	if not committed:
+		game.hud.toast("Terrain changed before your edit was ready.")
+		return
+	var cell:Vector3i=row.cell
+	var item:String=row.item
+	if int(row.material)==0:
+		VISUAL.fragments(self,cell,DROPS.MATERIALS[item])
+		var at:=Vector3(cell)+Vector3(0.5,0.42,0.5)
+		# This cell is now air; spawn inside it rather than through a wall.
+		if not drops.add_drop(item,at):
+			# Capacity was checked again at commit; preserve reward defensively.
+			game.grant_item(item,1,true)
+	else:
+		game.inventory[item]=int(game.inventory.get(item,0))-1
+	game._save()
+	game._refresh_menu()
 
 func break_cell(cell:Vector3i)->bool:
 	if not enabled or not blocks.has(cell): return false
