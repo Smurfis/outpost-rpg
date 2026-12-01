@@ -214,7 +214,7 @@ jobs:
               assert "assets/data/native06_seed64012.sqlite" in z.namelist(), "Missing baked world seed"
               import hashlib
               assert hashlib.sha256(z.read("assets/data/native06_seed64012.sqlite")).hexdigest() == z.read("assets/data/native06_seed64012.sha256").decode().strip(), "Embedded seed mismatch"
-              assert b"voxel_emulator_probe" not in settings, "Emulator auto-launch leaked into phone APK"
+              assert b"voxel_emulator_probe" not in settings and b"voxel_classic_emulator_probe" not in settings, "Emulator auto-launch leaked into phone APK"
               for script in ("native_admin_travel", "native_creator_editor", "native_touch_controls", "native_block_wheel", "native_outpost_title", "native_outpost_loading", "native_startup_trace"):
                   assert any(script+".gdc" in n for n in z.namelist()), "Missing "+script
               libs=[n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
@@ -229,6 +229,8 @@ jobs:
           cp export_presets.cfg "$RUNNER_TEMP/phone-preset.cfg"
           sed -i 's/architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/architectures\/x86_64=false/architectures\/x86_64=true/; s/voxel_phone_test,voxel_admin_test,voxel_baked_probe/voxel_phone_test,voxel_admin_test,voxel_baked_probe,voxel_emulator_probe/; s/\.native06restore"/.native06probe"/' export_presets.cfg
           "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$RUNNER_TEMP/Native06-Emulator.apk" 2>&1 | tee "$RUNNER_TEMP/emulator-export.log"
+          sed -i 's/voxel_emulator_probe/voxel_classic_emulator_probe/; s/\.native06probe"/.native06classicprobe"/' export_presets.cfg
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$RUNNER_TEMP/Classic-Emulator.apk" 2>&1 | tee "$RUNNER_TEMP/classic-emulator-export.log"
           mv "$RUNNER_TEMP/phone-preset.cfg" export_presets.cfg
           unzip -Z1 "$RUNNER_TEMP/Native06-Emulator.apk" > "$RUNNER_TEMP/emulator-entries.log"
           grep -E 'lib/x86_64/.*voxel.*\.so$' "$RUNNER_TEMP/emulator-entries.log"
@@ -245,7 +247,7 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash tools/test-native-android-emulator.sh "$RUNNER_TEMP/Native06-Emulator.apk" "$RUNNER_TEMP"
+          script: bash tools/test-native-android-emulator.sh "$RUNNER_TEMP/Native06-Emulator.apk" "$RUNNER_TEMP" && adb shell am force-stop com.fivestarinteractive.outpost.voxel.native06probe && bash tools/test-classic-android-emulator.sh "$RUNNER_TEMP/Classic-Emulator.apk" "$RUNNER_TEMP"
       - name: Upload phone test APK
         uses: actions/upload-artifact@v4
         with:
