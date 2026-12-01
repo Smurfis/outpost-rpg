@@ -3,6 +3,10 @@ extends Node3D
 const PICKER = preload("res://scripts/interaction/world_picker.gd")
 const MAX_REACH := 5.0
 const MAX_BLOCKS := 1024
+const DROPS=preload("res://scripts/world/outpost_block_drops.gd")
+const VISUAL=preload("res://scripts/world/continental_voxel_break_visual.gd")
+var drops:Node3D
+var selected_item:="wood"
 var game: Node3D
 var enabled := false
 var preview: MeshInstance3D
@@ -18,7 +22,7 @@ var _room_cell := Vector3i(99999, 99999, 99999)
 var _room_block_count := -1
 var _room_cells: Dictionary = {}
 
-func setup(owner_game: Node3D, saved: Array) -> void:
+func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	game = owner_game
 	name = "ExperimentalBuilding"
 	preview = MeshInstance3D.new()
@@ -31,20 +35,37 @@ func setup(owner_game: Node3D, saved: Array) -> void:
 	add_child(preview)
 	preview.hide()
 	for entry in saved.slice(0, MAX_BLOCKS):
-		if entry is Array and entry.size() == 3 and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
+		if entry is Array and entry.size() in [3,4] and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
 			var cell := Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
-			if absi(cell.x) <= 384 and absi(cell.z) <= 384 and absi(cell.y) <= 128 and not blocks.has(cell):
-				_spawn(cell)
+			if absi(cell.x) <= 1024 and absi(cell.z) <= 1024 and absi(cell.y) <= 128 and not blocks.has(cell):
+				var item:String=str(entry[3]) if entry.size()==4 else "wood"
+				if DROPS.MATERIALS.has(item): _spawn(cell,item)
+	drops=DROPS.new()
+	add_child(drops)
+	drops.setup(game,saved_drops)
 
 func serialize() -> Array:
 	var result: Array = []
 	for cell in blocks:
-		result.append([cell.x, cell.y, cell.z])
+		var item:String=blocks[cell].get_meta("block_item","wood")
+		result.append([cell.x, cell.y, cell.z] if item=="wood" else [cell.x,cell.y,cell.z,item])
 	return result
 
 func set_enabled(value: bool) -> void:
 	enabled = value
 	preview.visible = value and preview_valid
+
+func cycle_mode()->void:
+	if not enabled:
+		selected_item="wood"
+		set_enabled(true)
+	elif selected_item=="wood":
+		selected_item="stone"
+	else:
+		set_enabled(false)
+	preview_valid=false
+	preview.hide()
+	game.hud.toast(("Build %s (%d) • tap place / hold break" if not game.controls.desktop else "Build %s (%d) • RMB place / LMB break") % [selected_item,int(game.inventory.get(selected_item,0))] if enabled else "Building closed")
 
 func _preview_material(colour: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -181,7 +202,8 @@ func update_preview(screen: Vector2) -> void:
 	preview.show()
 
 func can_place(cell: Vector3i) -> bool:
-	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get("wood", 0)) < 1:
+	if absi(cell.x)>1024 or absi(cell.z)>1024 or absi(cell.y)>128: return false
+	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get(selected_item, 0)) < 1:
 		return false
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null and dungeon.get("active_instance") != null:
@@ -206,15 +228,43 @@ func place_preview() -> bool:
 	var support: Object = preview_support.get_ref() if preview_support != null else null
 	if not enabled or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
 		return false
-	game.inventory["wood"] = int(game.inventory.get("wood", 0)) - 1
-	_spawn(preview_cell)
+	game.inventory[selected_item] = int(game.inventory.get(selected_item, 0)) - 1
+	_spawn(preview_cell,selected_item)
 	game._save()
 	preview_valid = false
 	return true
 
-func _spawn(cell: Vector3i) -> void:
+func break_at(screen:Vector2)->bool:
+	if not enabled or game.controls.point_over_ui(screen): return false
+	var hit:Dictionary=PICKER.resolve(game,screen)
+	var body:Variant=hit.get("collider")
+	if not is_instance_valid(body) or not body.has_meta("placed_cell"): return false
+	return break_cell(body.get_meta("placed_cell"))
+
+func break_cell(cell:Vector3i)->bool:
+	if not enabled or not blocks.has(cell): return false
+	var body:StaticBody3D=blocks[cell]
+	if body.global_position.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return false
+	var item:String=body.get_meta("block_item","wood")
+	var center:=body.global_position
+	var ray:=PhysicsRayQueryParameters3D.create(center+Vector3.UP*0.45,center-Vector3.UP*8.0,1,[body.get_rid(),game.hero.get_rid()])
+	var floor_hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	var at:Vector3=Vector3(floor_hit.position)+Vector3.UP*0.32 if not floor_hit.is_empty() else center
+	if not drops.add_drop(item,at): return false
+	blocks.erase(cell)
+	body.collision_layer=0
+	body.hide()
+	body.queue_free()
+	_room_block_count=-1
+	VISUAL.fragments(self,cell,DROPS.MATERIALS[item])
+	game._save()
+	return true
+
+func _spawn(cell: Vector3i,item:String="wood") -> void:
 	var body := StaticBody3D.new()
-	body.name = "PlacedWood_%d_%d_%d" % [cell.x, cell.y, cell.z]
+	body.set_meta("placed_cell",cell)
+	body.set_meta("block_item",item)
+	body.name = "PlacedBlock_%d_%d_%d" % [cell.x, cell.y, cell.z]
 	body.position = Vector3(cell) + Vector3.ONE * 0.5
 	body.collision_layer = 1
 	add_child(body)
@@ -229,7 +279,7 @@ func _spawn(cell: Vector3i) -> void:
 	box.size = Vector3.ONE
 	mesh.mesh = box
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("9a6a3b")
+	material.albedo_color = VISUAL.block_color(DROPS.MATERIALS[item])
 	mesh.material_override = material
 	body.add_child(mesh)
 	var shadow := MeshInstance3D.new()
