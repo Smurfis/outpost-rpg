@@ -26,6 +26,8 @@ var craters: CRATERS
 var player_sections: Dictionary={}
 var npc_sections: Dictionary={}
 var initialized := false
+var restoration_checkpoint:=false
+var edit_checkpoint_rejected:=false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
 var motion_required: Dictionary = {}
@@ -46,6 +48,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
 	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	restoration_checkpoint=restoration
 	var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
@@ -56,6 +59,9 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	add_child(stream)
 	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
+		# Existing journal is read as a baseline; all subsequent restoration
+		# edits and inventory are checkpointed together by game._save().
+		if restoration_checkpoint: stream.journal_path=""
 		if underground and site_thread.start(_prepare_site.bind(seed_value))!=OK: site_preparation_failed=true
 		ecology = ECOLOGY.new()
 		ecology.name = "MainlandEcology"
@@ -125,6 +131,28 @@ func request_site_destination(cmd: String) -> String:
 func _exit_tree() -> void:
 	if site_thread.is_started(): site_thread.wait_to_finish()
 
+func export_player_edits()->Array:
+	return stream.streamer.world.voxels.serialise_edits()
+
+func import_player_edits(raw:Variant)->bool:
+	if not raw is Array:
+		edit_checkpoint_rejected=true
+		return false
+	var decoded:Array=[]
+	for row in raw:
+		if not row is Array or row.size()!=5:
+			edit_checkpoint_rejected=true
+			return false
+		var entry:Array=[]
+		for value in row:
+			if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or absf(float(value))>1000000 or int(value)!=value:
+				edit_checkpoint_rejected=true
+				return false
+			entry.append(int(value))
+		decoded.append(entry)
+	edit_checkpoint_rejected=not stream.streamer.world.voxels.load_edits(decoded)
+	return not edit_checkpoint_rejected
+
 func contains(x: float,z: float) -> bool:
 	return (x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF) and x >= -HALF and x < HALF and z >= -HALF and z < HALF
 
@@ -151,7 +179,9 @@ func underground_region(at: Vector3) -> bool:
 	return source.profile==DATA.UNDERGROUND_PROFILE and DATA.UNDERGROUND.intersects(floori(at.x)>>4,floori(at.y)>>4,floori(at.z)>>4)
 
 func is_underground(at: Vector3) -> bool:
-	return initialized and active_overworld() and underground_region(at) and at.y<surface_y_at(at.x,at.z)-3.0
+	if not initialized or not active_overworld(): return false
+	if underground_region(at): return at.y<surface_y_at(at.x,at.z)-3.0
+	return restoration_checkpoint and contains(at.x,at.z) and at.y<surface_y_at(at.x,at.z)-1.8
 
 func city_floor_at(at: Vector3) -> float:
 	var store: STORE=stream.streamer.world.voxels
@@ -301,7 +331,7 @@ func _plan_window(at: Vector3) -> void:
 				var h := int(surface_y_at(x+offset.x,z+offset.y))
 				low = mini(low,h)
 				high = maxi(high,h)
-			if underground_region(at) and at.y<float(low)-4.0:
+			if is_underground(at) and at.y<float(low)-4.0:
 				# Follow the actor's vertical stratum, not the mountain peak.
 				low=floori(at.y)-4
 				high=floori(at.y)+6
@@ -376,7 +406,7 @@ func _physics_process(delta: float) -> void:
 		_plan_window(at)
 	_sync_water()
 	if not pending_teleport.is_finite():
-		if underground_region(game.hero.global_position) and game.hero.global_position.y<surface_y_at(game.hero.global_position.x,game.hero.global_position.z)-4.0:
+		if is_underground(game.hero.global_position):
 			if not ecology.columns.is_empty(): ecology.clear()
 		else: ecology.tick(game.hero)
 	if pending_teleport.is_finite():
@@ -404,4 +434,6 @@ func _physics_process(delta: float) -> void:
 	save_clock += delta
 	if save_clock >= 10.0:
 		save_clock = 0.0
-		if stream.journal_dirty: stream.save_edits()
+		if stream.journal_dirty:
+			if restoration_checkpoint: game._save()
+			else: stream.save_edits()
