@@ -472,3 +472,8 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 ### Native creator editing stage 1
 - [x] Stable block command names, Shift tooltip, translucent blue/red shape preview, blue/red corners and faint selected volume. Local GM .edit command family (weighted fills, walls, replacement, session undo) and 1–10x speed cap with sampled motion admission. Bounded inventory-neutral journal record, replay and map/LOD/gravity tracking. See docs/NATIVE_CREATOR_EDITING.md.
 - [ ] Exact native CI, real edit/recovery, visual and high-speed traversal tests. Mobile command UI and ordinary build-mode/hold bridge redesign remain pending. Do not downgrade creator-edited saves.
+
+
+### Native admin traversal
+- [x] Local GM-only fly/noclip toggles, bounded loaded movement, collision-safe landing and streamed return anchor. Share 1–10x speed. Persist only grounded position; disable combat, edits and exploration discovery during travel. Collapsed GM Tools in expanded map with mode, speed presets, land/return. Dedicated native fixture extended.
+- [ ] Exact CI and long-distance renderer/device testing; mobile admin travel not enabled. No release branch/phone package changes.

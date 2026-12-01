@@ -1,6 +1,8 @@
 extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 ## First RPG rules bridge. Keeps the native terrain journal authoritative.
 const CREATOR = preload("res://scripts/debug/native_creator_editor.gd")
+const ADMIN_TRAVEL = preload("res://scripts/debug/native_admin_travel.gd")
+var admin_travel=ADMIN_TRAVEL.new()
 var creator_editor:Node3D
 var creator_speed:=1.0
 const SURFACE_WOLF = preload("res://scripts/world/voxel_native_wolf.gd")
@@ -168,6 +170,8 @@ func _camp_occupies(cell: Vector3i) -> bool:
 	return (hub_enabled and HUB_PROFILE.protected_cell(cell)) or super._camp_occupies(cell)
 
 func _edit(cell: Vector3i,before: int,after: int) -> bool:
+	if admin_travelling():
+		return false
 	# Guard before the forest subclass can start a batch tree transaction.
 	if hub_enabled and HUB_PROFILE.protected_cell(cell):
 		notice="Outpost is protected"
@@ -241,6 +245,7 @@ func _ready() -> void:
 	perf_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(perf_label)
 	perf_label.visible=perf_enabled
+	admin_travel.setup(self)
 	creator_editor=CREATOR.new()
 	add_child(creator_editor)
 	creator_editor.setup(self,not touch_enabled and (OS.get_environment("OUTPOST_GM_MODE")=="1" or "--native-gm" in OS.get_cmdline_user_args()))
@@ -297,6 +302,9 @@ func _tool_status(item: String) -> String:
 	return "Equipped" if ledger.rpg_equipment[RPG_RULES.TOOL_SLOTS[item]] == item else "In bag"
 
 func _physics_process(delta: float) -> void:
+	if admin_travelling():
+		admin_travel.tick(delta)
+		return
 	if touch_enabled:
 		_tick_touch_actions()
 	if not active and not failed and not recovering_edit and not restore_attempted and ledger.rpg_position != null:
@@ -427,6 +435,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(creator_editor) and creator_editor.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
+	if admin_travelling():
+		if event is InputEventKey and event.pressed and not event.echo:
+			match event.physical_keycode:
+				KEY_M:
+					hud.toggle_diorama()
+				KEY_ESCAPE:
+					if _diorama_open():
+						hud.expanded_map.close_map()
+					else:
+						_save(true)
+				KEY_F5:
+					_save(false)
+				KEY_F9:
+					perf_enabled=not perf_enabled
+					perf_sampler.reset()
+					perf_label.visible=perf_enabled
+		get_viewport().set_input_as_handled()
+		return
 	if _portal_modal() or not portal_channel.is_empty():
 		if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ESCAPE:
 			_cancel_portal_entry()
@@ -524,6 +550,8 @@ func _start_craft(id: String) -> void:
 	begin_craft(id)
 
 func begin_craft(id: String) -> bool:
+	if admin_travelling():
+		return false
 	if not RPG_RULES.RECIPES.has(id) or not active or failed or saving or quitting or recovering_edit or not hop_state.is_empty():
 		return false
 	if not craft_job.is_empty():
@@ -576,6 +604,8 @@ func _toggle_tool(item: String) -> void:
 	equip_item(item)
 
 func equip_item(item: String) -> bool:
+	if admin_travelling():
+		return false
 	if not RPG_RULES.TOOL_SLOTS.has(item) or not active or failed or saving or quitting or recovering_edit:
 		return false
 	if int(ledger.rpg_extra.get(item,0)) == 0:
@@ -673,6 +703,9 @@ func _show_held(tool_id: String) -> void:
 	super._show_held(tool_id)
 
 func _update_preview() -> void:
+	if admin_travelling():
+		preview.hide()
+		return
 	if is_instance_valid(creator_editor) and creator_editor.is_open():
 		preview.hide()
 		return
@@ -928,8 +961,14 @@ func on_player_defeated(at: Vector3) -> void:
 	player.velocity = Vector3.ZERO
 	notice = "Defeated — recover your items from the tombstone (T)"
 
-func native_combat_ready() -> bool:
+func _admin_command_ready() -> bool:
 	return active and not failed and not saving and not quitting and not recovering_edit and hop_state.is_empty()
+
+func admin_travelling()->bool:
+	return admin_travel.active()
+
+func native_combat_ready() -> bool:
+	return _admin_command_ready() and not admin_travelling()
 
 func native_actor_motion_ready(at: Vector3) -> bool:
 	return terrain.is_area_meshed(AABB(at-Vector3(1,1,1),Vector3(2,3,2)))
@@ -1310,6 +1349,8 @@ func _tick_player_checkpoint(delta: float) -> void:
 		_commit_player_position()
 
 func _commit_player_position() -> void:
+	if admin_travelling():
+		return
 	if not active or failed or recovering_edit or saving or not ledger.pending.is_empty() or not last_safe_position is Vector3:
 		return
 	var at: Vector3=last_safe_position

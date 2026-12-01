@@ -353,3 +353,7 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 
 ### Creator editing and building
 - Native PC GM .edit family, ID tooltip, blue/red holograms, percentage patterns and runtime .speed 1–10 implemented on dedicated feature branch. Validate exact CI and graphical playtest. Keep existing Android package unchanged until verified. Next ordinary build/break toggle, explicit jump-build, horizontal hold-to-bridge only and mobile radial selector.
+
+
+### Admin traversal
+- Native creator branch dedicated CI at e37221a passed (46700179810). Add GM movement tools and safe return, then verify new native fixture and graphical desktop travel. Keep current phone APK unchanged.

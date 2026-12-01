@@ -7,6 +7,11 @@ var cell_a:=Vector3i.ZERO
 var cell_b:=Vector3i.ZERO
 var counts:Dictionary={}
 var xp:=0
+var travel_anchor:=Vector3.ZERO
+var travel_layer:=0
+var travel_mask:=0
+var travel_health:=0.0
+var travel_seq:=0
 func _database_filename()->String:
 	return "creator_fixture_"+slot+".sqlite"
 func _journal_folder()->String:
@@ -107,5 +112,73 @@ func _physics_process(delta:float)->void:
 			if not reopened.open(_journal_folder(),false) or not reopened.has_terrain_edits or reopened.state.counts!=counts:
 				_error("journal reload")
 				return
+			# The normal fixture has already edited and undone two real cells.
+			# Start travel on the physically admitted ground near those cells.
+			if not _safe_player_position(player.global_position):
+				return
+			creator_editor.enabled=false
+			if not creator_editor.execute(".fly on").contains("disabled") or not admin_travel.command("noclip","on").contains("disabled") or admin_travelling():
+				_error("unauthorized travel")
+				return
+			creator_editor.enabled=true
+			if not is_instance_valid(hud.expanded_map.admin_toggle) or hud.expanded_map.admin_panel.visible:
+				_error("hidden map GM panel")
+				return
+			travel_anchor=player.global_position
+			travel_layer=player.collision_layer
+			travel_mask=player.collision_mask
+			travel_health=actor.health
+			hud.toggle_diorama()
+			if not hud.expanded_map.visible:
+				_error("map open")
+				return
+			hud.expanded_map._toggle_admin_panel()
+			if not hud.expanded_map.admin_panel.visible or not creator_editor.map_admin_action("fly","on").begins_with("Fly on"):
+				_error("map flight toggle")
+				return
+			hud.expanded_map.close_map()
+			if not admin_travelling() or admin_travel.mode!="fly" or native_combat_ready() or player.collision_mask!=travel_mask:
+				_error("flight collision and combat")
+				return
+			travel_seq=ledger.state.seq
+			phase=3
+		3:
+			if not admin_travel.move(Vector3.UP*0.6):
+				return
+			if player.global_position.y<travel_anchor.y+0.45:
+				_error("fly ascent")
+				return
+			# Flying downward must stop at the original physical floor.
+			if not admin_travel.move(Vector3.DOWN*1.7):
+				_error("fly loaded path")
+				return
+			if player.global_position.y<travel_anchor.y-0.2:
+				_error("flight crossed floor")
+				return
+			if not creator_editor.execute(".noclip on").begins_with("Noclip on") or player.collision_mask!=0 or player.collision_layer!=0:
+				_error("noclip enable")
+				return
+			if not admin_travel.move(Vector3.DOWN*1.2) or player.global_position.y>travel_anchor.y-0.9:
+				_error("noclip did not cross floor")
+				return
+			if not creator_editor.execute(".noclip off").contains("solid terrain") or admin_travel.mode!="noclip":
+				_error("unsafe collision restore")
+				return
+			actor.take_hit(99.0)
+			_commit_player_position()
+			if actor.health!=travel_health or ledger.state.seq!=travel_seq or not ledger.rpg_position is Vector3 or Vector3(ledger.rpg_position).distance_to(travel_anchor)>0.16:
+				_error("combat or airborne checkpoint")
+				return
+			if not creator_editor.execute(".admin return").begins_with("Streaming"):
+				_error("ground return")
+				return
+			phase=4
+		4:
+			if admin_travel.returning:
+				return
+			if admin_travelling() or player.collision_mask!=travel_mask or player.collision_layer!=travel_layer or player.global_position.distance_to(travel_anchor)>0.2 or not native_combat_ready():
+				_error("safe ground return/collision")
+				return
+			print("VOXEL ADMIN TRAVEL TEST PASS")
 			print("VOXEL CREATOR NATIVE TEST PASS")
 			get_tree().quit(0)

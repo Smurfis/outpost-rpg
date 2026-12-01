@@ -38,7 +38,7 @@ func setup(world:Node,allow:bool)->void:
 	line.offset_bottom=-9
 	line.offset_left=16
 	line.offset_right=-16
-	line.placeholder_text=".edit help  |  .speed 1-10"
+	line.placeholder_text=".edit help  |  .admin help  |  .speed 1-10"
 	line.max_length=256
 	line.add_theme_font_size_override("font_size",17)
 	line.text_submitted.connect(_submit)
@@ -70,6 +70,8 @@ func setup(world:Node,allow:bool)->void:
 	style.content_margin_bottom=3
 	tooltip.add_theme_stylebox_override("normal",style)
 	tooltip.hide()
+	if enabled:
+		game.hud.expanded_map.install_admin_panel(self)
 
 func _marker(color:Color)->Node3D:
 	var marker:=Node3D.new()
@@ -114,7 +116,7 @@ func handle_input(event:InputEvent)->bool:
 		return true
 	if not event is InputEventKey or not event.pressed or event.echo or event.physical_keycode!=KEY_ENTER:
 		return false
-	if not game.native_combat_ready() or game._touch_modal():
+	if not game._admin_command_ready() or game._touch_modal():
 		return false
 	var hit=game._target(game._aim_screen())
 	captured=hit.position if hit!=null else null
@@ -175,21 +177,24 @@ func _refresh_selection()->void:
 		region_marker.visible=b.volume<=RULES.MAX_VOLUME and b.size.x<=13 and b.size.y<=13 and b.size.z<=13
 
 func execute(raw:String)->String:
-	if not enabled or not game.native_combat_ready() or game._touch_modal():
+	if not enabled or not game._admin_command_ready() or game._touch_modal():
 		return "GM Editing disabled or world busy"
 	var words:=raw.strip_edges().to_lower().split(" ",false)
 	if words.is_empty():
 		return ""
 	var command:=words[0]
 	words.remove_at(0)
-	if command==".speed":
-		if words.size()!=1:
-			return "Usage: .speed 1-10"
-		var factor:=RULES.speed(words[0])
-		if factor<0.0:
-			return "Speed must be between 1 and 10"
-		game.creator_speed=factor
-		return "Movement speed: %.1fx"%factor
+	if command in [".fly",".noclip",".speed",".admin"]:
+		if command==".admin":
+			if words.is_empty():
+				return game.admin_travel.command("help")
+			command="."+words[0]
+			words.remove_at(0)
+		if words.size()>1:
+			return "Use .admin help"
+		return game.admin_travel.command(command.trim_prefix("."),words[0] if not words.is_empty() else "")
+	if game.admin_travelling():
+		return "Land before using Editing commands"
 	if command==".sel":
 		if words.size()!=1 or words[0] not in ["info","clear"]:
 			return "Usage: .sel info|clear"
@@ -205,7 +210,7 @@ func execute(raw:String)->String:
 		command=command.trim_prefix(".")
 	match command:
 		"help":
-			return "Editing: .edit pos1|pos2|info|clear|fill|walls|replace|undo   Movement: .speed 1-10"
+			return "Editing: .edit pos1|pos2|info|clear|fill|walls|replace|undo   Movement: .admin help"
 		"pos1","pos2":
 			if not words.is_empty() or captured==null or not game._editable(captured) or not game._in_reach(captured):
 				return "Aim at a loaded voxel within reach, then press Enter"
@@ -280,3 +285,12 @@ func _edit(command:String,words:PackedStringArray)->String:
 	if reply.begins_with("Saving "):
 		last_batch=cells.duplicate(true)
 	return reply
+
+## Map panel shares command authorization. It may operate while the map is
+## open but cannot route Editing commands or bypass the ordinary GM gate.
+func map_admin_action(action:String,argument:String="")->String:
+	if not enabled or not game._diorama_open() or game._dialogue_open() or game._portal_modal() or not game.portal_channel.is_empty():
+		return "GM panel unavailable"
+	if action not in ["fly","noclip","land","return","cancel","speed"]:
+		return "Unknown movement action"
+	return game.admin_travel.command(action,argument)

@@ -170,7 +170,9 @@ func render_native() -> void:
 		for button: Button in water_panel.get_children():
 			button.disabled=not game.native_combat_ready()
 	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
-	if game.touch_enabled:
+	if game.admin_travelling():
+		block_text.text="GM "+game.admin_travel.status()+"\nSpace up · Ctrl down · M admin panel"
+	elif game.touch_enabled:
 		block_text.text="%s ×%d | %s"%[game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),game.build_form.capitalize()]
 	_update_enemy_target_frame()
 	for i in range(3):
@@ -218,14 +220,20 @@ func _use_skill(index: int) -> void:
 	game.request_skill(index)
 
 func _bag() -> void:
+	if game.admin_travelling():
+		return
 	game._cancel_mining()
 	game.menu.open("bag")
 
 func _gear() -> void:
+	if game.admin_travelling():
+		return
 	game._cancel_mining()
 	game.menu.open("equipment")
 
 func _craft() -> void:
+	if game.admin_travelling():
+		return
 	game._cancel_mining()
 	game.menu.open("craft")
 
@@ -239,7 +247,7 @@ func toggle_diorama() -> void:
 	if map_open():
 		expanded_map.close_map()
 		return
-	if not game.native_combat_ready() or dialogue_open():
+	if not game._admin_command_ready() or dialogue_open():
 		return
 	if is_instance_valid(game.menu) and game.menu.visible:
 		game.menu.close_page()
@@ -253,7 +261,7 @@ func toggle_diorama() -> void:
 	expanded_map.open_map()
 
 func _request_heal(slot: String) -> void:
-	if not map_open() and not dialogue_open():
+	if game.native_combat_ready() and not map_open() and not dialogue_open():
 		game.quick_requested=slot
 
 func dialogue_open() -> bool:
