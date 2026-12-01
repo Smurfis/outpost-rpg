@@ -132,11 +132,14 @@ var last_hit_node: Node3D
 var workshop: Vector3 = Vector3(3.5, 0.0, 0.6)
 
 func _enter_tree() -> void:
-	continuous_world_enabled = OS.get_environment("OUTPOST_CONTINENTAL_WORLD") == "1" and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	if restoration:
+		experimental_building_enabled=true
+	continuous_world_enabled = (restoration or OS.get_environment("OUTPOST_CONTINENTAL_WORLD") == "1") and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
 	if continuous_world_enabled:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
 		# overwrite ordinary character or dungeon progress.
-		var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+		var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 		if save_path == SAVE: save_path = "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
