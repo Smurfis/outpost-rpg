@@ -125,8 +125,8 @@ func _clearance(at:Vector3)->bool:
 		return false
 	# Refuse any potential voxel-body intersection, even if a collider
 	# rebuild is still pending. Slabs/ramps conservatively count as solid.
-	var lo:=Vector3i((at-Vector3(0.34,0.755,0.34)).floor())
-	var hi:=Vector3i((at+Vector3(0.34,0.755,0.34)).floor())
+	var lo:=Vector3i((at-Vector3(0.32,0.735,0.32)).floor())
+	var hi:=Vector3i((at+Vector3(0.32,0.735,0.32)).floor())
 	for y in range(lo.y,hi.y+1):
 		for z in range(lo.z,hi.z+1):
 			for x in range(lo.x,hi.x+1):
@@ -134,8 +134,8 @@ func _clearance(at:Vector3)->bool:
 				if sample.status!="loaded" or sample.solid:
 					return false
 	var capsule:=CapsuleShape3D.new()
-	capsule.radius=0.32
-	capsule.height=1.5
+	capsule.radius=0.30
+	capsule.height=1.44
 	var query:=PhysicsShapeQueryParameters3D.new()
 	query.shape=capsule
 	query.transform=Transform3D(Basis.IDENTITY,at)
