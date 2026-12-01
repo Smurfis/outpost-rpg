@@ -3,12 +3,14 @@ extends "res://scripts/ui/world_loading.gd"
 ## its collider, safe spawn and nearby hub gates before revealing.
 const NATIVE_WORLD:="res://scenes/outpost_city_voxel_playtest.tscn"
 const NATIVE_TITLE:="res://scenes/ui/native_outpost_title.tscn"
-const STARTUP_LOG:="user://native_startup.txt"
+const BOOT=preload("res://scripts/debug/native_startup_trace.gd")
+var painted_loading:=false
 var _load_clock:=0.0
 var _checkpoint:=""
 
 func _ready()->void:
 	get_tree().quit_on_go_back=false
+	BOOT.begin()
 	_log("loader entered")
 	super._ready()
 
@@ -17,10 +19,7 @@ func _log(message:String)->void:
 		return
 	_checkpoint=message
 	print("NATIVE STARTUP: ",message)
-	var f:=FileAccess.open(STARTUP_LOG,FileAccess.WRITE)
-	if f!=null:
-		f.store_string(message+"\n"+Time.get_datetime_string_from_system())
-		f.flush()
+	BOOT.mark(message)
 
 func _cancel_to_title()->void:
 	if _cancel_requested or _progress.value>=100.0:
@@ -49,31 +48,27 @@ func _begin_world_generation()->void:
 		return
 	_started=true
 	get_tree().root.set_meta("outpost_native_loading",true)
+	# Do not mistake process frames for presented frames. Give the original
+	# loading art time to reach the display before touching native resources.
 	await get_tree().process_frame
-	await get_tree().process_frame
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+	painted_loading=true
+	_log("loading screen painted")
+	await get_tree().create_timer(0.8,true,false,true).timeout
 	if _cancel_requested or not is_inside_tree():
 		return
 	_stage.text="Preparing your world..."
 	_detail.text="Loading native terrain resources"
 	_progress.value=5.0
 	_log("requesting native scene")
-	var err:=ResourceLoader.load_threaded_request(NATIVE_WORLD,"PackedScene",false)
-	if err!=OK:
-		_error("Cannot request native world: "+str(err))
-		return
-	while not _cancel_requested and is_inside_tree():
-		var progress:Array=[]
-		var state:=ResourceLoader.load_threaded_get_status(NATIVE_WORLD,progress)
-		if state==ResourceLoader.THREAD_LOAD_LOADED:
-			break
-		if state!=ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			_error("Native world resource failed")
-			return
-		_progress.value=5.0+clampf(float(progress[0]) if not progress.is_empty() else 0.0,0.0,1.0)*20.0
-		await get_tree().process_frame
+	# On the phone keep resource import/scene initialization on the main
+	# thread; the voxel engine still streams terrain on its own workers.
+	# The desktop uses the same path in the regression to catch export issues.
+	var packed:=ResourceLoader.load(NATIVE_WORLD,"PackedScene") as PackedScene
 	if _cancel_requested or not is_inside_tree():
 		return
-	var packed:=ResourceLoader.load_threaded_get(NATIVE_WORLD) as PackedScene
 	if packed==null:
 		_error("Native world is missing")
 		return
@@ -82,6 +77,8 @@ func _begin_world_generation()->void:
 	_detail.text="Preparing terrain and collision"
 	_progress.value=30.0
 	await get_tree().process_frame
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
 	if _cancel_requested or not is_inside_tree():
 		return
 	_loaded_world=packed.instantiate() as Node3D
@@ -101,7 +98,7 @@ func _begin_world_generation()->void:
 		if _loaded_world.failed:
 			_error(str(_loaded_world.notice))
 			return
-		if _loaded_world.active and not _loaded_world.recovering_edit:
+		if _loaded_world.active and not _loaded_world.recovering_edit and not _loaded_world.saving:
 			var at:Vector3=_loaded_world.player.global_position
 			var near_hub:bool=Vector2(at.x,at.z).length()<15.0
 			_progress.value=85.0
@@ -124,10 +121,13 @@ func _begin_world_generation()->void:
 	_detail.text="Your adventure is ready."
 	_cancel_button.disabled=true
 	await get_tree().process_frame
-	await get_tree().process_frame
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
 	if not is_instance_valid(_loaded_world) or not is_inside_tree():
 		return
 	get_tree().root.remove_meta("outpost_native_loading")
+	_loaded_world.native_reveal_startup()
 	if is_instance_valid(_loaded_world.hud):
 		_loaded_world.hud.show()
 	get_tree().current_scene=_loaded_world

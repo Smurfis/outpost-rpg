@@ -81,16 +81,27 @@ func _mesh(mesh:Mesh,material:Material)->MeshInstance3D:
 	add_child(node)
 	return node
 
-func setup(row:Dictionary,unlocked:bool)->void:
+func setup(row:Dictionary,unlocked:bool,conservative:bool=false)->void:
 	var mat:=StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo=true
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mesh(frame_mesh(row),mat)
-	var energy:=ShaderMaterial.new()
-	energy.shader=ENERGY_SHADER
-	energy.set_shader_parameter("tint",REGISTRY.tint(int(row.tier)))
-	energy.set_shader_parameter("unlocked",unlocked)
+	var energy:Material
+	if conservative:
+		# Keep the same oval, stars and interaction; avoid the extra
+		# procedural fragment shader on conservative Android startup.
+		var simple:=StandardMaterial3D.new()
+		simple.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		simple.cull_mode=BaseMaterial3D.CULL_DISABLED
+		simple.albedo_color=REGISTRY.tint(int(row.tier)).darkened(0.35 if unlocked else 0.70)
+		energy=simple
+	else:
+		var animated:=ShaderMaterial.new()
+		animated.shader=ENERGY_SHADER
+		animated.set_shader_parameter("tint",REGISTRY.tint(int(row.tier)))
+		animated.set_shader_parameter("unlocked",unlocked)
+		energy=animated
 	_mesh(_energy_mesh(row),energy)
 	# Shallow ornamental treads and planted sword are visual details,
 	# not replacement collision or new terrain cells.

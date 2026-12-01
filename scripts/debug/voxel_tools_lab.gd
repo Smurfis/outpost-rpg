@@ -10,6 +10,11 @@ const AIR := 0
 const STONE := 1
 const WOOD := 2
 const VIEW_DISTANCE := 48
+const BOOT_TRACE=preload("res://scripts/debug/native_startup_trace.gd")
+func _boot_mark(stage:String)->void:
+	if bool(get_tree().root.get_meta("outpost_native_loading",false)):
+		BOOT_TRACE.mark(stage)
+
 const EDIT_REACH := 7.0
 const TEST_ADD := Vector3i(3, 12, 3)
 const TEST_REMOVE := Vector3i(3, -8, 3)
@@ -57,10 +62,13 @@ func _ready() -> void:
 	if ClassDB.class_get_integer_constant("VoxelBuffer", "CHANNEL_TYPE") != TYPE_CHANNEL:
 		_fail("Unexpected voxel TYPE channel")
 		return
+	_boot_mark("creating voxel terrain")
 	_make_world()
 	if failed:
 		return
+	_boot_mark("creating player and viewer")
 	_make_player()
+	_boot_mark("player and viewer initialized")
 	notice = "Waiting for streamed terrain collision"
 
 func _make_hud() -> void:
@@ -91,6 +99,7 @@ func _make_world() -> void:
 	env.ambient_light_energy = 0.65
 	world_environment.environment = env
 	add_child(world_environment)
+	_boot_mark("creating terrain material and block models")
 	var material: Material = _make_terrain_material()
 	var library = ClassDB.instantiate("VoxelBlockyLibrary")
 	library.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
@@ -110,6 +119,7 @@ func _make_world() -> void:
 		model.set_material_override(0, material)
 		model.set_mesh_collision_enabled(0, true)
 		library.add_model(model)
+	_boot_mark("baking block library")
 	library.bake()
 	var mesher = ClassDB.instantiate("VoxelMesherBlocky")
 	mesher.library = library
@@ -124,6 +134,7 @@ func _make_world() -> void:
 			_fail("Native greedy configuration rejected")
 			return
 		print("NATIVE TERRAIN GREEDY ENABLED (uniform-color untextured faces)")
+	_boot_mark("creating generator")
 	var generator = _create_generator()
 	if generator == null:
 		_fail("Unable to create voxel generator")
@@ -143,8 +154,10 @@ func _make_world() -> void:
 	terrain.generator = generator
 	terrain.mesher = mesher
 	terrain.stream = stream
+	_boot_mark("registering terrain with voxel engine")
 	add_child(terrain)
 	tool = terrain.get_voxel_tool()
+	_boot_mark("terrain registered")
 	tool.channel = TYPE_CHANNEL
 
 func _create_generator():
@@ -203,6 +216,7 @@ func _physics_process(delta: float) -> void:
 			var ground: Vector3 = hit["position"]
 			player.global_position = ground + Vector3.UP * 0.8
 			active = true
+			_boot_mark("initial terrain collider ready")
 			notice = "Terrain collision ready"
 		elif elapsed > 60.0:
 			_fail("Timed out waiting for terrain collision")
@@ -381,6 +395,7 @@ func _fail(message: String) -> void:
 	active = false
 	if is_instance_valid(label):
 		label.text = message
+	_boot_mark("ERROR: "+message)
 	push_error(message)
 	if not test_mode.is_empty() or (DisplayServer.get_name() == "headless" and not bool(get_tree().root.get_meta("outpost_native_loading",false))):
 		get_tree().quit(1)

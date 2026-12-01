@@ -6,6 +6,8 @@ var ready_ms:=0
 var phase:=0
 var frames:=0
 var next_report:=0
+var loader_captured:=false
+var loader_capture_started:=false
 func _initialize()->void:
 	start_ms=Time.get_ticks_msec()
 	call_deferred("_start")
@@ -40,12 +42,15 @@ func _process(_delta:float)->bool:
 		phase=2
 	elif phase==2:
 		if current_scene.name=="NativeOutpostLoading":
+			if current_scene.painted_loading and not loader_capture_started:
+				loader_capture_started=true
+				_capture_loading.call_deferred()
 			if current_scene._checkpoint.begins_with("ERROR:"):
 				_fail(current_scene._checkpoint)
 			return false
 		if current_scene.name=="NativeOutpostTitle":
 			return false
-		if not current_scene.active or current_scene.failed or current_scene.hub_portals.size()!=5:
+		if not loader_captured or not current_scene.active or current_scene.failed or current_scene.hub_portals.size()!=5:
 			_fail("World revealed before readiness")
 			return false
 		ready_ms=now
@@ -79,3 +84,16 @@ func _capture()->void:
 		return
 	print("NATIVE GRAPHICAL STARTUP PASS")
 	quit(0)
+
+func _capture_loading()->void:
+	await RenderingServer.frame_post_draw
+	var image:=root.get_texture().get_image()
+	if image==null or image.is_empty():
+		_fail("No loading-screen image")
+		return
+	var path:=OS.get_environment("OUTPOST_GL_EVIDENCE").get_base_dir()+"/native-loading.png"
+	if image.save_png(path)!=OK:
+		_fail("Could not capture loading screen")
+		return
+	loader_captured=true
+	print("NATIVE LOADING FRAME CAPTURED")

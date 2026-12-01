@@ -1,0 +1,259 @@
+name: Outpost Native 05 Android
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-voxel:
+    if: github.head_ref == 'feature/native-outpost-05-startup' || github.ref == 'refs/heads/feature/native-outpost-05-startup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - world: Unified
+            scene: ui/native_outpost_title
+            package: native05
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Install Android build tools
+        run: sdkmanager 'build-tools;35.0.0' 'platforms;android-35'
+      - name: Download pinned Godot editor and Android templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          mirror='https://github.com/godotengine/godot/releases/download/4.7.2-stable'
+          fetch() {
+            local asset="$1" dest="$2" sha="$3"
+            curl -fL --retry 2 --retry-all-errors -o "$dest" "$base/$asset" ||
+              curl -fL --retry 3 --retry-all-errors -o "$dest" "$mirror/$asset"
+            echo "$sha  $dest" | sha256sum -c
+          }
+          fetch Godot_v4.7.2-stable_linux.x86_64.zip "$RUNNER_TEMP/godot.zip" cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          templates="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$templates"
+          fetch Godot_v4.7.2-stable_android_debug.perfetto.apk "$templates/android_debug.apk" 7e480a90a763bbef7af2d9cc2873b094cc278d1ed26c13c0d2e72a36e4c815d0
+          fetch Godot_v4.7.2-stable_android_release.perfetto.apk "$templates/android_release.apk" b0cf10a91cb901e52225fa5bce8f885655f2472effb652cf40d8b8b97b0dec4a
+          printf '4.7.2.stable\n' > "$templates/version.txt"
+      - name: Install stock native Voxel Tools including Android ARM64
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/voxel-release" "$RUNNER_TEMP/voxel-extracted"
+          gh release download v1.7x --repo Zylann/godot_voxel --pattern '*.zip' --dir "$RUNNER_TEMP/voxel-release"
+          for archive in "$RUNNER_TEMP/voxel-release/"*.zip; do
+            unzip -qo "$archive" -d "$RUNNER_TEMP/voxel-extracted"
+          done
+          mapfile -t addons < <(find "$RUNNER_TEMP/voxel-extracted" -type d -path '*/addons/zylann.voxel')
+          test "${#addons[@]}" = 1
+          mkdir -p addons
+          cp -a "${addons[0]}" addons/
+          python3 - <<'PY'
+          import configparser, pathlib, struct
+          descriptor=pathlib.Path("addons/zylann.voxel/voxel.gdextension")
+          cfg=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(";",))
+          cfg.read(descriptor)
+          libraries=cfg["libraries"]
+          entry=libraries.get("android.debug.arm64","").strip().strip('"')
+          assert entry, f"No Android debug ARM64 entry: {list(libraries)}"
+          path=pathlib.Path(entry[6:]) if entry.startswith("res://") else descriptor.parent / entry
+          assert path.is_file(), f"Declared ARM64 library missing: {path}; available: {list(descriptor.parent.glob('bin/*android*'))}"
+          with path.open("rb") as f:
+              header=f.read(20)
+          assert header[:4]==b"\x7fELF" and header[4:6]==b"\x02\x01" and struct.unpack_from("<H",header,18)[0]==183, f"Not an AArch64 ELF library: {path}"
+          print("Verified Android native library:",path)
+          PY
+      - name: Configure isolated debug package
+        env:
+          WORLD: ${{ matrix.world }}
+          SCENE: ${{ matrix.scene }}
+          PACKAGE_SUFFIX: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android" "$HOME/.config/godot" "$RUNNER_TEMP/apk"
+          keytool -genkeypair -keystore "$HOME/.android/voxel-test.jks" -alias androiddebugkey -storepass android -keypass android -dname 'CN=Outpost Native 05 Test,O=Five Star Interactive,C=GB' -keyalg RSA -keysize 2048 -validity 10000
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/voxel-test.jks" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          sed -i "s|^run/main_scene=.*|run/main_scene=\"res://scenes/$SCENE.tscn\"|" project.godot
+          sed -i "s|^config/name=.*|config/name=\"Outpost Native 05\"|" project.godot
+          sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
+          printf '\n[voxel]\nthreads/count/minimum=2\nthreads/count/ratio_over_maximum=0.0\nthreads/main/time_budget_ms=4.0\n' >> project.godot
+          cat > export_presets.cfg <<EOF
+          [preset.0]
+
+          name="Voxel Phone"
+          platform="Android"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features="voxel_phone_test,voxel_admin_test"
+          export_filter="all_resources"
+          include_filter="data/*.json,*.json"
+          exclude_filter="artifacts/*,docs/*,tests/*,third_party/*,tools/*,addons/zylann.voxel/editor/*"
+          export_path=""
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          seed=0
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=$GITHUB_RUN_NUMBER
+          version/name="0.5.0-native-05"
+          package/unique_name="com.fivestarinteractive.outpost.voxel.$PACKAGE_SUFFIX"
+          package/name="Outpost Native 05"
+          package/signed=true
+          permissions/internet=false
+          permissions/access_network_state=false
+          EOF
+      - name: Import and check native scripts
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          set +e
+          "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$status" == 134 ]]; then
+            "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-retry.log"
+          elif [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+          "$engine" --headless --path . --script res://tests/voxel_scene_script_test.gd 2>&1 | tee "$RUNNER_TEMP/scene-check.log"
+          grep -Fq 'VOXEL SCENE SCRIPT TEST PASS' "$RUNNER_TEMP/scene-check.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/scene-check.log"; then exit 1; fi
+      - name: Verify configured startup, live building, breaking and water
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/unified-smoke-data"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_native05_startup_test.gd -- --native-touch --native-gm --native-low-memory --native-safe-startup 2>&1 | tee "$RUNNER_TEMP/unified-smoke.log"
+          grep -Fq 'VOXEL NATIVE05 STARTUP TEST PASS' "$RUNNER_TEMP/unified-smoke.log"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_native_touch_controls_test.gd 2>&1 | tee "$RUNNER_TEMP/touch-controls.log"
+          grep -Fq 'VOXEL NATIVE TOUCH CONTROLS TEST PASS' "$RUNNER_TEMP/touch-controls.log"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_rpg_starter_quest_test.gd 2>&1 | tee "$RUNNER_TEMP/quest-check.log"
+          grep -Fq 'VOXEL RPG STARTER QUEST TEST PASS' "$RUNNER_TEMP/quest-check.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/quest-check.log"; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/unified-smoke.log"; then exit 1; fi
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . res://scenes/outpost_creator_native_test.tscn -- --native-gm --native-touch "--creator-test-slot=ci_native05_$GITHUB_RUN_ID" 2>&1 | tee "$RUNNER_TEMP/creator-mobile.log"
+          grep -Fq 'VOXEL SMART BUILD TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
+          grep -Fq 'VOXEL ADMIN TRAVEL TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
+          grep -Fq 'VOXEL CREATOR NATIVE TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' "$RUNNER_TEMP/creator-mobile.log"; then exit 1; fi
+      - name: Export and verify signed native APK
+        env:
+          WORLD: ${{ matrix.world }}
+          PACKAGE_SUFFIX: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/apk/Outpost-Native-05.apk"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$apk" 2>&1 | tee "$RUNNER_TEMP/export.log"
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          tools="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/badging.log"
+          grep -Fq "package: name='com.fivestarinteractive.outpost.voxel.$PACKAGE_SUFFIX'" "$RUNNER_TEMP/badging.log"
+          "$tools/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/permissions.log"
+          if grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/permissions.log"; then exit 1; fi
+          python3 - "$apk" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              settings=z.read("assets/project.binary")
+              assert b"res://scenes/ui/native_outpost_title.tscn" in settings, "Incorrect embedded startup scene"
+              assert b"Outpost Native 05" in settings, "Incorrect embedded app name"
+              assert any("native_portal_art.gdc" in n for n in z.namelist()), "Missing new portal art"
+              assert any("native_portal_entry.gdc" in n for n in z.namelist()), "Missing new entry UI"
+              assert b"voxel_admin_test" in settings, "Missing diagnostic-only admin feature"
+              assert b"voxel_emulator_probe" not in settings, "Emulator auto-launch leaked into phone APK"
+              for script in ("native_admin_travel", "native_creator_editor", "native_touch_controls", "native_block_wheel", "native_outpost_title", "native_outpost_loading", "native_startup_trace"):
+                  assert any(script+".gdc" in n for n in z.namelist()), "Missing "+script
+              libs=[n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+              assert any("voxel" in n.lower() for n in libs), libs
+              assert any("godot" in n.lower() for n in libs), libs
+              print("Verified native ARM64 APK libraries:", libs)
+          PY
+          (cd "$RUNNER_TEMP/apk" && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Export Android emulator probe
+        run: |
+          set -euo pipefail
+          cp export_presets.cfg "$RUNNER_TEMP/phone-preset.cfg"
+          sed -i 's/architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/architectures\/x86_64=false/architectures\/x86_64=true/; s/voxel_phone_test,voxel_admin_test/voxel_phone_test,voxel_admin_test,voxel_emulator_probe/; s/\.native05"/.native05probe"/' export_presets.cfg
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$RUNNER_TEMP/Native05-Emulator.apk" 2>&1 | tee "$RUNNER_TEMP/emulator-export.log"
+          mv "$RUNNER_TEMP/phone-preset.cfg" export_presets.cfg
+          unzip -Z1 "$RUNNER_TEMP/Native05-Emulator.apk" > "$RUNNER_TEMP/emulator-entries.log"
+          grep -E 'lib/x86_64/.*voxel.*\.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-voxel-${{ matrix.package }}-android
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-voxel-${{ matrix.package }}-build-logs
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/emulator-*.png
+          retention-days: 7
+ "$RUNNER_TEMP/emulator-entries.log"
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 11 exported-app startup smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash tools/test-native-android-emulator.sh "$RUNNER_TEMP/Native05-Emulator.apk" "$RUNNER_TEMP"
+      - name: Upload phone test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-voxel-${{ matrix.package }}-android
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-voxel-${{ matrix.package }}-build-logs
+          path: ${{ runner.temp }}/*.log
+          retention-days: 7
