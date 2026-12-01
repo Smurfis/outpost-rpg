@@ -69,8 +69,19 @@ jobs:
           scons -C tools/native_mesher_extension platform=linux arch=x86_64 target=template_release build_profile=build_profile.json -j2
           python tools/native_mesher_extension/install_descriptor.py
           engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          # The Voxel Tools editor shutdown occasionally aborts after scanning.
+          # Retry exactly once on 134, as for the earlier native import.
+          set +e
           "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-paired.log"
-          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/import-paired.log"; then exit 1; fi
+          import_status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$import_status" == 134 ]]; then
+            echo "::warning::Paired editor import aborted (134); retrying once"
+            "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-paired-retry.log"
+          elif [[ "$import_status" != 0 ]]; then
+            exit "$import_status"
+          fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP"/import-paired*.log; then exit 1; fi
       - name: Compare both actual native extensions on matched inputs
         env:
           OUTPOST_REQUIRE_CPP_COMPARISON: '1'

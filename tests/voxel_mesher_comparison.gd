@@ -136,6 +136,83 @@ func _mesh_planes(mesh: Mesh, name: String) -> Dictionary:
 		result[key] = int(result.get(key, 0)) + roundi(area2)
 	return result
 
+# Clip each projected triangle against each intersected unit square.
+# The per-cell area oracle catches misplaced faces that cancel on one plane.
+# It deliberately does not claim material, UV or AO parity.
+func _clip_axis(poly: PackedVector2Array, axis: int, edge: float, keep_high: bool) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	if poly.is_empty():
+		return result
+	var a := poly[poly.size() - 1]
+	var a_inside := a[axis] >= edge if keep_high else a[axis] <= edge
+	for b in poly:
+		var b_inside := b[axis] >= edge if keep_high else b[axis] <= edge
+		if a_inside != b_inside:
+			var t := (edge - a[axis]) / (b[axis] - a[axis])
+			result.append(a.lerp(b, t))
+		if b_inside:
+			result.append(b)
+		a = b
+		a_inside = b_inside
+	return result
+
+func _twice_area(poly: PackedVector2Array) -> float:
+	var area := 0.0
+	for i in range(poly.size()):
+		area += poly[i].cross(poly[(i + 1) % poly.size()])
+	return absf(area)
+
+func _expected_cells(data: PackedByteArray) -> Dictionary:
+	var result := {}
+	for y in range(16):
+		for z in range(16):
+			for x in range(16):
+				var p := Vector3i(x,y,z)
+				if data[_index(p)] == 0:
+					continue
+				for n in DIRECTIONS:
+					if data[_index(p + n)] == 0:
+						result[[p,n]] = 2.0
+	return result
+
+func _check_cell_coverage(mesh: Mesh, data: PackedByteArray, name: String) -> void:
+	var expected := _expected_cells(data)
+	var actual := {}
+	if mesh != null:
+		var faces := mesh.get_faces()
+		for i in range(0, faces.size(), 3):
+			var a := faces[i]
+			var b := faces[i + 1]
+			var c := faces[i + 2]
+			var cross := (c - a).cross(b - a)
+			var axis := 0 if absf(cross.x) > 0.001 else 1 if absf(cross.y) > 0.001 else 2
+			var u := (axis + 1) % 3
+			var v := (axis + 2) % 3
+			var n := Vector3i.ZERO
+			n[axis] = 1 if cross[axis] > 0.0 else -1
+			var plane := roundi(a[axis])
+			var triangle := PackedVector2Array([Vector2(a[u],a[v]),Vector2(b[u],b[v]),Vector2(c[u],c[v])])
+			for j in range(floori(minf(a[v],minf(b[v],c[v]))), ceili(maxf(a[v],maxf(b[v],c[v])))):
+				for k in range(floori(minf(a[u],minf(b[u],c[u]))), ceili(maxf(a[u],maxf(b[u],c[u])))):
+					var poly := _clip_axis(triangle,0,float(k),true)
+					poly = _clip_axis(poly,0,float(k+1),false)
+					poly = _clip_axis(poly,1,float(j),true)
+					poly = _clip_axis(poly,1,float(j+1),false)
+					var area := _twice_area(poly)
+					if area <= 0.00001:
+						continue
+					var p := Vector3i.ZERO
+					p[axis] = plane - maxi(0,n[axis])
+					p[u] = k
+					p[v] = j
+					var key := [p,n]
+					actual[key] = float(actual.get(key,0.0)) + area
+	_check(actual.size() == expected.size(), name + " unit face count mismatch")
+	for key in expected:
+		if absf(float(actual.get(key,0.0)) - 2.0) > 0.001:
+			_check(false, name + " missing or duplicated unit face " + str(key))
+			return
+
 func _stats(mesh: Mesh) -> Dictionary:
 	var vertices := 0
 	var triangles := 0
@@ -148,7 +225,7 @@ func _stats(mesh: Mesh) -> Dictionary:
 			triangles += floori(float(indices.size() if indices != null and not indices.is_empty() else count) / 3.0)
 	return {"vertices":vertices, "triangles":triangles, "surfaces":0 if mesh == null else mesh.get_surface_count()}
 
-func _benchmark(name: String, build: Callable, expected: Dictionary) -> Dictionary:
+func _benchmark(name: String, build: Callable, expected: Dictionary, data: PackedByteArray) -> Dictionary:
 	for i in range(2):
 		build.call()
 	var times: Array[int] = []
@@ -162,6 +239,7 @@ func _benchmark(name: String, build: Callable, expected: Dictionary) -> Dictiona
 	for key in expected:
 		expected_area[key] = expected[key] * 2
 	_check(_mesh_planes(mesh, name) == expected_area, name + " oriented surface area mismatch")
+	_check_cell_coverage(mesh, data, name)
 	var stats := _stats(mesh)
 	stats["median_usec"] = times[SAMPLES >> 1]
 	stats["max_usec"] = times.back()
@@ -243,19 +321,20 @@ func _run() -> void:
 				for x in range(-1, 17):
 					buffer.set_voxel(int(data[_index(Vector3i(x, y, z))]), x + 1, y + 1, z + 1, 0)
 		var expected := _expected_planes(data)
-		var legacy_result := _benchmark(name + "/legacy_gd", func(): return legacy.publish_mesh(legacy._greedy(data)), expected)
+		var legacy_result := _benchmark(name + "/legacy_gd", func(): return legacy.publish_mesh(legacy._greedy(data)), expected, data)
 		stock.occlusion_enabled = false
-		var stock_plain := _benchmark(name + "/stock_no_ao", func(): return stock.build_mesh(buffer, materials), expected)
+		var stock_plain := _benchmark(name + "/stock_no_ao", func(): return stock.build_mesh(buffer, materials), expected, data)
 		stock.occlusion_enabled = true
-		var stock_ao := _benchmark(name + "/stock_ao", func(): return stock.build_mesh(buffer, materials), expected)
+		var stock_ao := _benchmark(name + "/stock_ao", func(): return stock.build_mesh(buffer, materials), expected, data)
 		var row := {"case":name, "legacy_gd":legacy_result, "stock_no_ao":stock_plain, "stock_ao":stock_ao}
 		if native_available:
 			var packed := legacy._native_packed(data, "")
 			# Never label a silent GDScript fallback as C++.
 			if not packed.is_empty():
-				row["legacy_cpp_packed"] = _benchmark(name + "/legacy_cpp_packed", func(): return _legacy_native_mesh(legacy, data, true), expected)
+				row["legacy_cpp_packed"] = _benchmark(name + "/legacy_cpp_packed", func(): return _legacy_native_mesh(legacy, data, true), expected, data)
 			else:
-				row["legacy_cpp_quads"] = _benchmark(name + "/legacy_cpp_quads", func(): return _legacy_native_mesh(legacy, data, false), expected)
+				_check(OS.get_environment("OUTPOST_REQUIRE_CPP_COMPARISON") != "1", name + " packed C++ path unavailable")
+				row["legacy_cpp_quads"] = _benchmark(name + "/legacy_cpp_quads", func(): return _legacy_native_mesh(legacy, data, false), expected, data)
 		if name == "solid":
 			_check(legacy_result.triangles == 12, "solid legacy must merge to six quads")
 		if name == "empty" or name == "buried":

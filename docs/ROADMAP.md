@@ -380,3 +380,7 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] 3ffbe98 native CI passed (46548098348); cave 910 to 82 triangles, city 2432 to 276; stock AO build 147/233 us vs GDScript 1763/2212 us. Falling descriptor 1212 naive to 172 triangles. Synthetic CPU timings, not FPS. Legacy pixel UI smoke still fails (46548098357).
 - [x] Add bounded real generator samples with reversible palette mapping, reject partial shapes/too many distinct IDs, require generated surface/cave/city coverage. Add pinned Linux C++ adapter build after ordinary native tests and strict actual packed path comparison.
 - [ ] Exact-commit CI, inspect paired C++ build costs and generated fixture counts. Native terrain integration remains gated on AO/UV, slopes, edits, collision and cutaway parity; no runtime default change.
+
+- [x] ad9234d ordinary native tests and generated samples passed: surface 1342 to 494 triangles, cave 2324 to 1218, city 876 to 404. C++ library compiled; paired editor import aborted at shutdown (134), so paired execution skipped (46548744807).
+- [x] Apply bounded import retry to paired stage, preserve logs and fail on retry/error; require packed C++ in every case. Extend independent oriented area comparison to each unit face via projected triangle clipping.
+- [ ] Verify new unit-face oracle and paired C++ timings; stock remains default. No GPU or material/AO parity claim.

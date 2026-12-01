@@ -1136,3 +1136,23 @@ rejected; this deliberately selects comparable cube-only samples rather
 than claiming coverage of every generated region. The test requires a
 surface, cave and city sample and logs origins and mapping. No writes to
 SQLite or the live world. New CI results pending; no hardware FPS claim.
+
+
+### Generated-world results and paired import repair
+
+At ad9234d, run 46548744807 passed the ordinary native suite including
+all ten mesher fixtures. The generated surface (0,-8,0), cave (24,-24,8)
+and city (80,-40,0) produced stock/greedy triangle counts 1342/494,
+2324/1218 and 876/404 respectively. Stock AO median synchronous build
+costs were 167, 321 and 101 us, versus GDScript 3809, 6450 and 3178 us.
+The C++ library compiled and descriptor was installed, but the editor
+aborted at shutdown (134) after import; paired results do not exist.
+
+The paired import now retries only exit 134 once, retaining both logs
+and failing on any second failure or script error. Strict mode requires
+the packed C++ path for every fixture. The comparison additionally
+clips projected triangles against individual unit squares and checks
+twice-area per occupied cell and outward normal against independent
+voxel adjacency. This catches misplaced surfaces that preserve aggregate
+plane area. Validation is outside timed builds. It is still not proof of
+identical AO, material, UV or collision behavior. Exact-commit CI pending.
