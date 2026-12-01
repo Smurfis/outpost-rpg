@@ -4,6 +4,8 @@ var elapsed:=0.0
 var phase:=0
 var saw_loading:=false
 var returning:=false
+var expected_wood:=0
+var expected_drop_count:=0
 
 func _initialize()->void:
 	call_deferred("_start")
@@ -55,6 +57,46 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
 				return false
+			var building:Node3D=world.building
+			building.set_enabled(true)
+			building.selected_item="wood"
+			world.inventory["wood"]=0
+			var chosen:=Vector3i.ZERO
+			var found:=false
+			for x in range(-4,5):
+				for z in range(-4,5):
+					var cell:=Vector3i(x,0,z)
+					if building.can_place(cell):
+						_fail("Construction accepted missing inventory")
+						return false
+					world.inventory["wood"]=2
+					if building.can_place(cell):
+						chosen=cell
+						found=true
+						break
+					world.inventory["wood"]=0
+				if found: break
+			if not found:
+				_fail("No legal placement near starting hero")
+				return false
+			building.preview_cell=chosen
+			building.preview_valid=true
+			building.preview_support=weakref(world.get_node("Terrain"))
+			if not building.place_preview() or int(world.inventory.wood)!=1 or not building.blocks.has(chosen):
+				_fail("Inventory-backed placement failed")
+				return false
+			if not building.break_cell(chosen) or building.blocks.has(chosen) or int(world.inventory.wood)!=1 or building.drops.stacks.size()!=1:
+				_fail("Break failed or instantly granted inventory")
+				return false
+			var drop_at:Vector3=building.drops.stacks[0].at
+			if not building.drops.add_drop("wood",drop_at,2) or building.drops.stacks.size()!=1 or int(building.drops.stacks[0].amount)!=3:
+				_fail("Identical drops did not merge exactly")
+				return false
+			if not building.drops.add_drop("stone",drop_at,1) or building.drops.stacks.size()!=2:
+				_fail("Different materials merged")
+				return false
+			expected_wood=1
+			expected_drop_count=4
 			phase=2
 			world.call("save_and_return_to_title")
 		2:
@@ -62,6 +104,12 @@ func _physics_process(delta:float)->bool:
 				return false
 			if root.has_meta("outpost_classic_restoration") or not current_scene.call("_has_valid_save"):
 				_fail("Classic return/save boundary failed")
+				return false
+			var saved:=preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_underground_progress_v1.json")
+			var amount:=0
+			for row in saved.get("block_drops",[]): amount+=int(row[4])
+			if int(saved.get("inventory",{}).get("wood",-1))!=expected_wood or amount!=expected_drop_count or not saved.has("player_voxel_edits"):
+				_fail("Inventory, terrain and drop checkpoint mismatch")
 				return false
 			print("CLASSIC RESTORATION PASS")
 			quit(0)
