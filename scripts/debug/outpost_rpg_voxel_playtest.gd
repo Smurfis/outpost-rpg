@@ -1,7 +1,6 @@
 extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 ## First RPG rules bridge. Keeps the native terrain journal authoritative.
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
-const NATIVE_ENEMY = preload("res://scripts/world/voxel_rpg_enemy.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
 const QUARTERMASTER = preload("res://scripts/world/voxel_camp_quartermaster.gd")
@@ -133,9 +132,6 @@ var perf_sampler := PERF_SAMPLER.new()
 var perf_label: Label
 var last_notice := ""
 var combat_target: Node3D
-var boars := {}
-var encounter_elapsed := 0.0
-const BOAR_SITES := [Vector2i(9,8),Vector2i(-12,10),Vector2i(12,-11)]
 
 class MenuFeedback extends CanvasLayer:
 	var world: Node
@@ -343,10 +339,6 @@ func _physics_process(delta: float) -> void:
 		var slot := skill_requested
 		skill_requested = -1
 		_use_native_skill(slot)
-	encounter_elapsed += delta
-	if encounter_elapsed>=0.5:
-		encounter_elapsed=0.0
-		_spawn_boars()
 	if is_instance_valid(actor):
 		actor.blocking = is_equipped("shield") and (Input.is_physical_key_pressed(KEY_X) or (touch_enabled and is_instance_valid(hud.touch_controls) and hud.touch_controls.shield_finger>=0)) and not _touch_modal()
 		actor.update_combat(delta)
@@ -920,25 +912,9 @@ func native_melee_clear(from: Vector3,to: Vector3,exclude: RID) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from,to,1|PROP_LAYER,[exclude,player.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
+# Compatibility seam for older native fixture subclasses; no runtime spawn.
 func _spawn_boars() -> void:
-	for site in BOAR_SITES:
-		if boars.has(site):
-			continue
-		var result: Dictionary = terrain_query.sample_footprint(site,Vector2i.ONE,12,-12,2)
-		if result.status!="ground":
-			continue
-		var at: Vector3 = result.center
-		if player.global_position.distance_to(at)<5.0 or player.global_position.distance_to(at)>30.0:
-			continue
-		if not native_actor_motion_ready(at) or _camp_occupies(Vector3i(at.floor())):
-			continue
-		var boar = NATIVE_ENEMY.new()
-		add_child(boar)
-		boar.setup(self,player,at+Vector3.UP*0.05)
-		# A fresh encounter is deliberately session-local. Dead boars do
-		# not respawn into foundations the player may have removed.
-		boar.remove_on_death = true
-		boars[site] = boar
+	pass
 
 func _enemy_under_cursor() -> Node3D:
 	var screen := _aim_screen()
@@ -1111,7 +1087,7 @@ func target_frame_data(target: Node3D) -> Dictionary:
 	var maximum = target.get("max_hp")
 	if not (raw is float or raw is int) or not (maximum is float or maximum is int):
 		return {}
-	var caption := str(target.get("map_label")) if "map_label" in target else "Wild Boar"
+	var caption := str(target.get("map_label")) if "map_label" in target else "Enemy"
 	var affixes: Array = []
 	if float(target.get_meta("native_armor_break_until",0.0))>combat_clock:
 		affixes.append({"text":"Armour Broken","color":Color("#e2b36a")})
@@ -1121,7 +1097,7 @@ func on_enemy_killed(_kind: String = "boar") -> void:
 	if not ledger.begin_rpg_kill() or not ledger.finish():
 		_fail("Combat reward journal failed: "+ledger.error)
 		return
-	notice = "Boar defeated — +12 XP, hide and coins"
+	notice = "Enemy defeated — +12 XP, hide and coins"
 	_refresh_menu()
 
 # Plant identity is the original X/Z grid address, independent of later

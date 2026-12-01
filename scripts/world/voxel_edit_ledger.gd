@@ -861,8 +861,8 @@ func begin_rpg_claim() -> bool:
 func starter_objective() -> String:
 	if not rpg_completed_recipes.has("spear") and not rpg_completed_recipes.has("iron_blade"):
 		return "Gather wood and stone, then craft a spear at the workbench"
-	if rpg_kills==0:
-		return "Hunt one wild boar in the forest"
+	if rpg_kills==0 and rpg_defeated_city.is_empty():
+		return "Defeat a goblin in the underground city"
 	return "Starter quest finished: craft new gear, explore and survive"
 
 func rpg_bag() -> String:
@@ -983,7 +983,7 @@ func begin_rpg_consume(item: String) -> bool:
 # The first quest recognizes existing journaled accomplishments, including
 # players who explored before the quartermaster was introduced.
 func starter_quest_ready() -> bool:
-	return (rpg_completed_recipes.has("spear") or rpg_completed_recipes.has("iron_blade")) and rpg_kills>0
+	return (rpg_completed_recipes.has("spear") or rpg_completed_recipes.has("iron_blade")) and (rpg_kills>0 or not rpg_defeated_city.is_empty())
 
 func starter_quest_text() -> String:
 	if rpg_starter_stage==0:
