@@ -14,9 +14,9 @@ func _check(ok: bool, name: String) -> void:
 		push_error("FAIL TITLE ART: " + name)
 
 func _run() -> void:
-	var background_path := "res://assets/ui/title/title_background.png"
+	var background_path := "res://assets/ui/title/title_background_clean.png"
 	var logo_path := "res://assets/ui/title/outpost_logo.png"
-	for path in [background_path, logo_path]:
+	for path in [background_path, logo_path, "res://assets/ui/title/title_background.png"]:
 		_check(ResourceLoader.exists(path), "Bundled approved PNG art exists: " + path)
 		var texture: Texture2D = load(path) as Texture2D
 		_check(texture != null, "Bundled approved PNG art imports: " + path)

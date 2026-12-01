@@ -128,7 +128,7 @@ func _ready() -> void:
 			_settings_panel.visible = true
 			_settings_panel.move_to_front()
 	get_viewport().size_changed.connect(_layout)
-	if OS.has_feature("Android") and _updater != null:
+	if OS.has_feature("Android") and _updater != null and _title_updates_allowed():
 		# Passive, single startup check; only display a banner if there's
 		# a newer signed APK. Never download or install automatically.
 		_updater.check_for_updates.call_deferred()
@@ -1112,3 +1112,6 @@ func _write_prefs() -> void:
 	prefs.set_value("title", "volume", _volume)
 	prefs.set_value("title", "build_channel", _selected_channel)
 	prefs.save(UI_PREFS)
+
+func _title_updates_allowed() -> bool:
+	return true

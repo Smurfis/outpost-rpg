@@ -41,7 +41,8 @@ func _run() -> void:
 		splash.call("set_message", "Craft your own legend!")
 		_check(splash.text.contains("\n"), "Long slogan is laid out on two readable lines")
 	var crest: Control = title.get_node_or_null("Artboard/OutpostLogo") as Control
-	_check(crest != null and crest.material == null, "Transparent crest has no edge blending shader")
+	var blend := crest.material as ShaderMaterial if crest != null else null
+	_check(blend != null and blend.shader == preload("res://assets/ui/title/crest_edge_blend.gdshader"), "Title uses the approved crest edge blend")
 	if crest != null:
 		var image: Image = (crest.get("_logo_texture") as Texture2D).get_image()
 		_check(image.get_pixel(0, 0).a < 0.05, "Crest corners are genuinely transparent")

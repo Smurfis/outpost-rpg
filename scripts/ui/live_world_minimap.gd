@@ -59,6 +59,8 @@ func _process(delta: float) -> void:
 	var player: Node3D = game.get("hero") as Node3D
 	if player == null:
 		return
+	if texture_filter != CanvasItem.TEXTURE_FILTER_LINEAR:
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_clock += delta
 	_sample_angle = float(game.get("camera_angle"))
 	var position_now: Vector3 = player.global_position

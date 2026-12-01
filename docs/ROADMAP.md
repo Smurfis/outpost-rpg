@@ -170,3 +170,300 @@ The consolidated desktop candidate combines continuous terrain and LOD with the 
 
 - Radeon hardware verified both renderer graphics fixtures and seven live-city benchmark phases. The deeper encounter still spikes on both backends. Fixed the creature regression that stalled broad smoke CI. Next compare settled independent workloads and native versus fallback publication before changing defaults.
 `n- Radeon gateway quality runs passed on Vulkan and OpenGL. Short sequential measurements showed substantial drift; native comparison and continuous underground traversal remain open.
+
+
+## Voxel Tools sandbox evaluation (separate branch)
+- [x] Fork and pin native voxel source submodule.
+- [x] Add isolated editable terrain lab implementation and persistence test procedure (unverified at runtime).
+- [ ] Install official v1.7x runtime; verify parse, actual collision, edits, save/restart on Windows GL and Vulkan.
+- [ ] Benchmark stock meshing and publication against Outpost greedy native path before porting optimisations.
+- [ ] Add natural caves, voxel and prop trees, structural destruction, mobile contextual building, existing player and city integration after the foundation passes.
+- [ ] Android device/export tests and large-world precision assessment.
+See [evaluation instructions](VOXEL_TOOLS_EVALUATION.md). Do not replace the production terrain or modify Alpha/main/stable from this experiment.
+
+## Editable voxel world — 30 November 2026
+
+- [x] User desktop Vulkan playtest: native terrain rendered; break/place succeeded in the original lab.
+- [ ] Verify new opt-in Outpost adventurer scene and timed mining regression (implemented; not runtime tested).
+- [ ] Verify isolated SQLite save/reload and GL Compatibility.
+- [ ] Integrate real RPG player, tool power, inventory and terrain query adapter without dual collision ownership.
+- [ ] Stable material/shape registry, sand support and falling queue, oriented slope mesh/collision/picking parity.
+- [ ] Port procedural caves, trees, city layouts and camera cutaway; benchmark before choosing meshing changes.
+- [ ] Android native library export and on-device controls/performance.
+
+See `docs/VOXEL_TOOLS_EVALUATION.md` for commands and acceptance criteria. Keep Alpha/main/stable unchanged.
+
+### Contextual editing and terrain adapter increment
+- [x] Implement LMB timed mining and RMB block placement without build-mode switching; selected block returns to main hand.
+- [x] Implement Smart Tool policy with existing equipment slot IDs, ownership check, demo tool power, held tool/block artwork and mining animation.
+- [x] Centralize existing block IDs and hardness; add loaded-cell/stratum query adapter and focused regression scripts. Live mining uses the loaded-cell adapter.
+- [ ] Execute focused tests and live dual-renderer checks; verify persistence.
+- [ ] Wire real inventory, equipment and reward/debit transaction; replace legacy surface query consumers incrementally, then real player/camp.
+- [ ] Sand gravity and slope shapes, cave/tree/city generation and Android remain unimplemented.
+
+### Finite inventory and camp adapter increment
+- [x] Implement finite experimental block stacks, edit intent/commit ledger, recovery of pending voxel edits, separate v2 save identity.
+- [x] Add pure ledger and native restart checkpoint fixtures; execution pending.
+- [x] Add loaded flat footprint/clearance query, fixed camp tent/crates with collision and protected support cells.
+- [ ] Execute runtime tests, forced interruption tests, save performance measurements and ledger compaction/batching design.
+- [ ] Connect real RPG player/inventory/XP and interactive camp assets; persist anchor identity.
+- [ ] Implement sand physics, oriented ramps, natural caves, trees, city and mobile; benchmark research candidates separately.
+
+### Bridge construction and gravity-material increment
+- [x] Implement contextual edge bridging, Shift edge guard, physical underfoot hop and existing step dust reuse (runtime validation pending).
+- [x] Append sand/dirt material IDs, preserve original palette and legacy journal compatibility.
+- [x] Implement bounded sand settling and recoverable paired-cell transfer with no inventory delta.
+- [ ] Verify native sand save/recovery, repeated hop/bridge, falling columns, GL/Vulkan, and performance; add animated falling presentation.
+- [ ] Add oriented slope/slab shapes and physical picking/collision parity.
+- [ ] Integrate natural generation, trees, cave and city layouts, full RPG player/HUD and mobile.
+
+### Oriented shapes and natural terrain increment
+- [x] Add oriented stone/wood ramp and half-slab IDs, indexed meshes, refined picking, shared material inventory and shape-aware surface samples.
+- [x] Add opt-in layered natural terrain with deterministic column prepass and native range fills; separate save identity.
+- [ ] Run focused geometry/profile regressions and live native collision, generation, save and dual-renderer checks. Stairs/stacked slabs and partial support remain open.
+- [ ] Add volumetric caves and cross-chunk structure planning; then prop/voxel trees and full RPG gameplay integration.
+- [ ] Benchmark native meshing, chunk sizes, renderer and fluid research separately; Android export and device testing.
+
+### Volumetric caves and ore extraction increment
+- [x] Implement coarse-lattice 3D cave sampling, trilinear interpolation and a planned descending passage in a separate generation identity.
+- [x] Append coal, iron and copper ore IDs; deterministic cross-chunk vein descriptors.
+- [x] Implement journal-owned extraction drops, rigid-body presentation, proximity/line-of-sight collection and one-time inventory credit.
+- [ ] Execute cave/ore regression fixtures and actual dual-renderer traversal, physics and recovery checks; measure generation and save costs.
+- [ ] Build general structure placement descriptors, prop and destructible voxel trees, underground camera presentation and RPG systems.
+- [ ] Benchmark native meshing/streaming and water research; Android device/export testing.
+
+### Damage feedback and forest planning increment
+- [x] Implement temporary per-block mining memory, four crack stages and bounded cached overlays.
+- [x] Implement reusable integer structure bounds and deterministic cross-chunk voxel tree descriptors; separate forest save identity.
+- [x] Make logs and leaves individually editable with material inventory rewards.
+- [ ] Verify crack rendering, timer behavior, cross-chunk generation, persistence and dual-renderer performance.
+- [ ] Implement support-connected tree felling, recoverable multi-cell removal, physical log/branch drops and prop-tree representation.
+- [ ] Continue general large structures, WFC cities, underground camera and RPG player/inventory integration, renderer benchmarks and mobile.
+
+### Structural tree felling increment
+- [x] Implement bounded descriptor-based support connectivity and journaled multi-cell natural tree removal.
+- [x] Implement temporary falling-tree rigid body, native collider readiness, batched foliage and durable wood/leaf bundles.
+- [x] Add planner and journal recovery regression fixtures (execution pending).
+- [ ] Verify real native felling, forced interruption, bundle collection, both renderers and performance; improve provenance, soil-triggered felling, exact landing and partial collection.
+- [ ] Independent prop trees, general large structures, WFC cities, underground camera, full RPG integration and mobile remain next.
+
+### Mixed vegetation and surface settlement increment
+- [x] Implement deterministic mutually exclusive voxel/prop vegetation descriptors and bounded native-terrain-aware prop streaming.
+- [x] Reuse existing oak/pine artwork and trunk collision; implement Smart Tool chopping and journal-only permanent harvest with collectible wood.
+- [x] Add regional editable courtyard/watchtower descriptor, clipped into horizontal and vertical native chunks, with separate settlement save identity.
+- [x] Add settlement consistency and prop journal regression fixtures (execution pending).
+- [ ] Verify live prop picking/visuals, site accessibility, persistence, dual renderer performance and generation cost; add prop falling animation and stronger support/provenance.
+- [ ] Integrate actual RPG player/inventory, interactive stations, larger WFC sites, underground camera and Android.
+
+### RPG rules and crafting bridge increment
+- [x] Reuse existing RPG item naming, carry-capacity and character-level rules; avoid copper ore/wallet collision.
+- [x] Journal tool crafting, equipment ownership/toggle, iron smelting and gathering/crafting XP; reuse workbench/forge models.
+- [x] Add opt-in RPG scene and recipe parity / recovery regression fixture.
+- [ ] Execute native and focused tests; integrate full inventory/equipment menu, gear quality/bags, actual player and combat, NPC/quests.
+- [ ] WFC city adapter, underground camera cutaway, renderer benchmarks and Android remain pending.
+
+
+### Consolidated native RPG/city integration and verification
+- [x] Reuse original inventory/equipment/crafting windows and actor presentation with native authoritative controller and journal.
+- [x] Implement original spear/iron blade/shield recipes, durable quality rolls/reforging, basic boar combat, overflow rewards and starter objective.
+- [x] Map existing WFC/BSP city blueprint to editable native voxels; experimental descending entrance and render-only cutaway with matching ray origin.
+- [x] Add Windows launch/test scripts and dedicated CI; 17 focused tests and native recovery/RPG/city fixtures passed at aa149540 (run 46444008287).
+- [ ] Resolve legacy Android updater changelog test failure (run 46444008037); rerun complete legacy smoke.
+- [ ] Live GL/Vulkan traversal and visual verification; forced-kill recovery; population markers to native-city actors.
+- [ ] Specialist bags, other harvestables, full player abilities/mana/HUD, NPCs, quests, death persistence and mobile interaction.
+- [ ] Native renderer/meshing/streaming and water benchmarks; Android export and device tests before production promotion.
+
+Draft PR #166 remains unmerged; historical checkpoints above reflect their original dates. See VOXEL_TOOLS_EVALUATION.md for current commands, verified scope and caveats.
+
+
+### Specialist bags, surface resources and city population increment
+- [x] Restore all six original specialist bag recipes, linen and loom, journal-backed 1–3 star bag upgrades, carry policy and overload slowdown.
+- [x] Add loaded-ground fibre/reed harvesting with stable one-time plant receipts.
+- [x] Connect original Goblin population and combat to native city markers, bounded loaded-cell navigation, projectile readiness and permanent defeated IDs.
+- [x] Add specialist bag and navigation/receipt regressions; extend native fixtures to live forage and city population.
+- [x] At 599c77b, all 18 focused and previous native fixture pass markers observed (CI run 46445777101 cancelled after markers by a newer push).
+- [ ] Verify latest live forage, city actor activation and reward replay fixtures; inspect GL/Vulkan gameplay and continuous underground traversal.
+- [ ] Full combat abilities, mana/HUD, persistent player position and tombstones, NPC/quest dialogue, renewable resources, large encounters and terrain impacts remain open.
+- [ ] Resolve legacy updater regression, benchmark native renderer/meshing and flowing water, then Android device/export tests.
+
+
+### Native HUD, mana and weapon ability increment
+- [x] Previous bag/live forage/native city population verification passed at 18968d30 (run 46446804282).
+- [x] Reuse original HUD components and action artwork with native live health, mana, XP, bag, target and quest information; preserve construction hotkeys.
+- [x] Restore original mastery thresholds and three weapon skills with native reach/occlusion, mana, cooldowns, timed vulnerability and three-hit spin; durable mastery receipts.
+- [x] Full dedicated native CI passed at 543b26ca (run 46448421796), including live abilities and populated city fixtures; focused standalone mastery regression added subsequently.
+- [ ] Complete standalone latest mastery fixture run and interactive visual/controls review on both renderers.
+- [ ] Persistent player position, death tombstones, NPC dialogue, consumables, minimap/full mobile HUD and large encounters.
+- [ ] Legacy updater smoke remediation, native renderer/meshing/streaming and water benchmarks, Android export/device verification.
+
+
+### Player position and tombstone increment
+- [x] Previous HUD/mastery checkpoint 09c0d94: full dedicated CI success (20 focused tests and native fixtures; run 46448864214).
+- [x] Add grounded position checkpoint and native safe restoration with camp fallback.
+- [x] Journal death transfer, gear quality archive, bounded streamed grave art and original storage recovery with capacity/unique item checks.
+- [x] Add focused replay test and expand native fixture through actual defeat and storage recovery.
+- [ ] Complete latest CI and interactive death/rejoin testing, including edited grave locations.
+- [ ] NPC dialogue, consumables, minimap/mobile controls, large encounters, renderer/water profiling and Android remain pending. Legacy updater smoke failure unresolved.
+
+
+### Diorama-inspired exploration minimap
+- [x] Previous player checkpoint/death increment f0be86e: native CI successful (46474086638).
+- [x] Add circular bronze relief HUD map with stable circular clipping, elevation-aware explored floor tiles, persistent exploration, edit invalidation and tombstone markers.
+- [x] Add focused fog/strata/replay regression and live city minimap assertion.
+- [ ] Complete latest CI and interactive surface-to-tunnel/city visual checks on both renderers; profile map costs on Android.
+- [ ] Expanded world map and explicit floor selector, NPC/consumable and remaining mobile/renderer integration.
+
+
+### Expanded layered Diorama map
+- [x] M and minimap button open full-screen explored relief, wheel selects floor elevations, Ctrl+wheel zoom, drag pan, rotation, fitted overview.
+- [x] Preserve true XYZ floors and ramp/slab top geometry, hide unknown/upper strata, reuse persistent discovery, guard gameplay input.
+- [x] Add focused projection/layer fixture and native expanded-map interaction assertions.
+- [ ] Complete exact-commit CI and visual/phone verification. Previous c0d7dc2 pure suite passed 22 tests; native extension import aborted (46476218975). Full wall/ceiling volumes and touch gestures are not implemented.
+
+
+### Explored cave X-ray focus
+- [x] Prior expanded Diorama checkpoint 186712e passed native evaluation (46477278620).
+- [x] Select current or clicked explored tunnel, retain its full connected floor relief while clipping surface, dim neighboring explored caves, Fit tunnel and fixed camera focus.
+- [x] Add focused and native assertions for clip invariance and independent stacked floors.
+- [ ] Verify newest CI and interactive visual/large-map performance. Exact connectivity, vertical air volumes and chunk-indexed map batching remain future refinements.
+
+
+### Automatic cave focus, consumables and starter quest
+- [x] Remove manual cave selection; focus only current explored underground component, no enemy markers.
+- [x] Restore campfire recipes, extra forage, Q/H healing shortcuts, journaled quick assignments and consumable stock.
+- [x] Correct cave-focus compiler error; 24 focused tests passed at b47baa4 (46482524080). Native phase blocked by editor import abort; one bounded retry added.
+- [x] Implement camp quartermaster and persistent starter quest, dialogue and one-time reward; add focused and native fixture coverage.
+- [ ] Verify latest full CI, actual illumination semantics, NPC appearance and interactive map/controls. Health is runtime-only.
+- [ ] Minimal mobile controls and desktop playtest, renderer profiling, water, Android export/device testing and legacy updater remediation.
+
+
+### Native touch controls and torch-gated cave discovery
+- [x] 0e9536e: all 25 focused tests plus native gameplay passed (46483463367).
+- [x] Mobile joystick, independent held hit/block controls, tap-to-aim/build, jump, material/shape/rotate, edge guard, interaction, torch and save; desktop touch-preview flag.
+- [x] Touch map clipping/zoom buttons, modal/focus/death reset, Android back save handling, automatic player torch and bounded light-gated discovery.
+- [x] Add synthetic touch regression and native RPG/city assertions.
+- [ ] Exact-commit CI, desktop graphical test and physical Android multitouch/layout test. No placed torch illumination, Android export or performance measurements yet.
+- [ ] Renderer/streaming benchmarks, actual Android release path, fluids and legacy updater remediation.
+
+
+### Optimization stage 1
+- [x] Baseline 6c6072f full native CI passed (46488160008); legacy smoke now reaches pixel UI failures, not updater.
+- [x] Reuse column prepass, dense cave noise, bounded vein rasterization and contiguous voxel writes; reference equivalence/timing fixture.
+- [x] Change-driven minimap caching, throttled HUD/debug formatting and cutaway publication.
+- [x] F9 rolling frame-time telemetry and -Perf launcher logs; deterministic sampler/cache tests.
+- [ ] Verify exact-commit regression suite and benchmark timings; collect same-route Vulkan/OpenGL desktop and Android metrics before changing view distance/mesh settings.
+- [ ] Profile city AI, journal compaction, renderer/shadow budgets and fluids. Resolve unrelated legacy pixel UI smoke failure.
+
+
+### Optimization stage 2
+- [x] Stage 1 c995ec4: 28 focused tests and native suite passed; 3.54x faster generation microbenchmark, identical 24 buffers (46538335111).
+- [x] Per-request A* voxel memoization, one route search per physics frame and AI timing telemetry.
+- [x] Skip unchanged Goblin pose writes, native-only distant render-pose sampling; preserve near animation and combat timing.
+- [x] Batch WFC chamber generation and skip discarded terrain in fully overridden chunks; equivalence fixture.
+- [x] Explicit 40/48/64 streaming radius profiling options (48 default).
+- [ ] Exact-commit CI and actual device route/render comparisons, then distance/lighting budgets, LOD handoff, journal compaction, water and Android.
+
+
+### Optimization stage 3: bounded opaque visual geometry
+- [x] Replace falling-tree cube instances with one indexed, material-coloured exposed-surface mesh. Greedy rectangles merge coplanar same-material faces; remove internal faces across both opaque materials. Rigid-body proxy and journal unchanged.
+- [x] Extend tree regression with exact unit-face coverage, negative coordinates, material boundaries, winding, and triangle counts. Solid 3x3x3 fixture target: 324 naive triangles to 12.
+- [ ] Exact-commit CI and GL/Vulkan visual comparison, including falling foliage and shadows. No streamed-terrain or FPS improvement claimed. Benchmark native VoxelMesherBlocky versus legacy greedy kernel before replacing native terrain geometry; partial shapes, AO, cutaway, physics and edits must remain correct.
+
+
+### Optimization stage 3: native terrain mesher comparison
+- [x] Falling-tree increment 0b14399: dedicated native voxel CI passed (46547634629).
+- [x] Add same-buffer synchronous stock blocky (AO on/off) versus existing legacy greedy mesh benchmark; optional installed C++ adapter. Seven synthetic padded 16^3 fixtures; independently compare oriented surface area and bounds, report vertices/triangles/surfaces and median build time. Both regression runners execute it with native tests.
+- [ ] Verify exact-commit results. Dedicated voxel CI does not install the optional legacy C++ extension. Obtain paired C++ numbers and real generated chunk samples; compare material/AO/shape/collision parity and streaming/GPU costs before live mesher changes.
+
+
+### Optimization stage 3: verified stock/greedy comparison and paired C++ gate
+- [x] 3ffbe98 native CI passed (46548098348); cave 910 to 82 triangles, city 2432 to 276; stock AO build 147/233 us vs GDScript 1763/2212 us. Falling descriptor 1212 naive to 172 triangles. Synthetic CPU timings, not FPS. Legacy pixel UI smoke still fails (46548098357).
+- [x] Add bounded real generator samples with reversible palette mapping, reject partial shapes/too many distinct IDs, require generated surface/cave/city coverage. Add pinned Linux C++ adapter build after ordinary native tests and strict actual packed path comparison.
+- [ ] Exact-commit CI, inspect paired C++ build costs and generated fixture counts. Native terrain integration remains gated on AO/UV, slopes, edits, collision and cutaway parity; no runtime default change.
+
+- [x] ad9234d ordinary native tests and generated samples passed: surface 1342 to 494 triangles, cave 2324 to 1218, city 876 to 404. C++ library compiled; paired editor import aborted at shutdown (134), so paired execution skipped (46548744807).
+- [x] Apply bounded import retry to paired stage, preserve logs and fail on retry/error; require packed C++ in every case. Extend independent oriented area comparison to each unit face via projected triangle clipping.
+- [ ] Verify new unit-face oracle and paired C++ timings; stock remains default. No GPU or material/AO parity claim.
+
+
+### Optimization stage 3: native worker integration prototype
+- [x] b309014 paired C++ CI passed (46549556229), including all ten per-unit face area checks; generated surface/cave/city stock AO 170/312/103 us vs packed C++ 102/202/84 us. Checker slower (2295 vs 3170 us). Shading differs.
+- [x] Experimental source on Smurfis/godot_voxel outpost/untextured-greedy at 9eaa258: stock worker emits authoritative faces and collision, then reduces uniform-color full opaque canonical cube faces by material and voxel ID. Nonuniform AO, shapes, fluids and LOD untouched; untextured material opt-in only.
+- [x] Add native scene --native-greedy / launcher -NativeGreedy and comparison fixture fork modes (AO on/off); require explicit custom method, default stock. Existing pinned submodule and official installed runtime unchanged.
+- [ ] Custom fork kernel/build CI, exact-commit Outpost stock regression, fork strict benchmark and live mixed-shape/edit/reload/GL/Vulkan/Android checks. No custom extension distributed; no default promotion. Lighting work stays separate pending reconciliation.
+
+- [x] 7e993b8 ordinary stock runtime CI passed (46551179647). Custom fork push-only build status unavailable via current connector.
+- [x] Add isolated exact-source custom Linux CI (fork 9eaa258, pinned bindings), explicit runtime descriptor and hash, strict fork-enabled native suite. Add live mixed cube/ramp/slab edit, ray collision and separate-process save/reload test crossing x=16 seam to both platform runners.
+- [ ] Verify stock and custom CI; inspect fork-specific triangle counts, live collision/edit results and renderer behavior. No new dependency pin/default.
+### Optimization stage 4: native lighting budget (parallel evaluation)
+- [x] Add opt-in torch-shadow disable to native RPG/City only; preserve light energy, range, visibility, discovery and unrelated lights. Default unchanged. Include descendant effect lights and fallback.
+- [x] Add main viewport visible/shadow draw and primitive telemetry, torch state and shadow counts, launcher -TorchShadows Default|Off; focused regression for scoped shadow changes.
+- [ ] Exact-commit CI and same-route hardware GL/Vulkan comparison at underground torch-on checkpoints. Verify real light visibility/quality; shader cutaway, mesh/collision and existing saves unchanged. Separate branch while paired C++ benchmark runs.
+
+
+### Native cave presentation: distinguish gameplay camera from M map
+- [x] Diagnose global height discard in native City and independent explored-floor X-ray model on M. User clarified these are separate cameras. Do not rewrite cave generation or change map semantics before visual comparison.
+- [x] Opt-in camera-ray aperture (entry radius 8, city 13) clips overburden only on orthographic rays whose plane projection lies in the player-centered disc. CPU picking uses the same predicate. F8 and original global default remain; no save or voxel modifications. Add pure geometry and native city tests, PowerShell -LocalCutaway.
+- [ ] Verify actual GL/Vulkan entrance and gate screenshots, aiming outside/inside the boundary, unrelated cave exposure and wall silhouette. If useful, refine with connected supported floor mask and cap exposed geology; aperture alone cannot guarantee connected-only visibility. Reassess generator density separately with versioned saves.
+
+
+### Native voxel journal: lossless history packing
+- [x] 0894caa native CI failed at camera test type inference (46555428408); legacy smoke and Alpha Diorama checks passed. Correct loop/point types; do not weaken aperture assertions.
+- [x] Add explicit single-writer compact_history(max_batches) to native edit ledger: immutable SHA256-checked 64-record packs, full transition replay, genesis and newest loose record retained, publish/readback before deletion, identical duplicate recovery and conflict/gap rejection. No automatic compaction or format change on ordinary play.
+- [x] Focused synthetic tests for inventory, derived map/position, pending/recovery, interrupted cleanup, corrupt or missing pack; both platform runners include them.
+- [ ] Exact-commit CI and large history I/O measurements; only then design a user-facing backed-up maintenance command. Older builds reject compacted saves, so do not pack a production save or share it with older builds. No power-loss or concurrent writer guarantee.
+
+
+### Native distant terrain LOD, conservative ownership prototype
+- [x] 99feed8 passed native voxel evaluation (46643412633), Godot smoke (46643412536) and Alpha Diorama (46643412595): journal packing and aperture fixtures verified; no automatic compaction or graphical claim.
+- [x] Add opt-in native-profile visual-only far tiles, same four-unit lattice at edges, bounded one-per-150ms allocation, 72 tile ceiling. Native mesh-block enter/exit signals retire overlapping X/Z proxies across Y, conservative requested envelope, saved edit-column derivation, camp/city/site exclusions, underground/restore clearing and F9 stats.
+- [x] Pure fake-stream ownership, seam and ledger replay tests; extend optional native city fixture with underground LOD exclusion. Launcher -DistantLod, no default or camera range change.
+- [ ] Verify exact CI, native signal semantics on installed runtime, graphical seam/horizon, physical publication order and performance on GL/Vulkan/Android. This is not seamless LOD yet: conservative reservation deliberately leaves unmeshed gaps and does not approximate edited terrain or vegetation. Next refine ownership and budgets from screenshots, then flowing water.
+
+
+### Native flowing water stage 1
+- [x] 2ee4cb6 pure native LOD test passed (46658707013); live RPG subclass load failed, timed out. Main smoke and Alpha Diorama passed. Explicit bool for dynamic-ledger predicate and add scene-script load test; exact CI required to confirm root cause.
+- [x] Add separate native Water scene with finite 8-unit fluid cells, downward priority, lateral leveling, unavailable/solid boundary guards, 256-cell/2048-unit/32-visit cap, batched translucent mesh, manual pour/drain controls and wet-cell placement/gravity guards. Session-local only; terrain and journal remain authoritative, separate solid save identity, no new block IDs.
+- [x] Pure conservation, cap, unknown/solid and priority tests; live native descent, terrain unchanged and mesh fixture with isolated slot; register both runners and launcher.
+- [ ] Exact-commit CI, graphical Vulkan/OpenGL and hardware profiling, improve fluid surface/streaming, persistence, displacement, swimming, terrain generator lakes/ocean integration before any production rollout. No water in existing City saves yet.
+
+
+### Native water stage 2 — actual RPG and City
+- [x] 8919233 passed exact native evaluation (46674780165), Godot smoke (46674780280), Alpha Diorama (46674780221), including native water lab, City LOD and paired mesher regressions.
+- [x] Opt-in `--native-water` / `-FlowingWater` on RPG and City uses the same finite simulation, actual loaded terrain queries, bounded tick, keyboard/touch HUD pour/drain, wet-cell build/hop/sand guards, shared cutaway shader policy, and performance telemetry. No new terrain IDs, inventory, save or map schema.
+- [x] Water mesh cache includes adjacent loaded/solid face mask; mining a neighboring block or loading/unloading a boundary triggers a rebuild even if fluid volume is unchanged. Focused mesh test and real underground gate fixture validate guard, conservation, shader uniforms, drain and journal invariance.
+- [ ] Verify new exact CI; actual renderer and phone tests. Session-only fluid, no displacement/swimming/persistent water, no automatic lakes/rivers. Keep phone packaging branch on its original build until validated; reconcile later. No release branch changes.
+
+
+### Priority: protected physical Outpost and encounter residency
+- [x] a625fbd all three workflows passed, including native integrated water (46677346559).
+- [x] Versioned native Outpost hub profile, 27x21 footprint, foundation, paths, perimeter/gates and native portal arch; deterministic protected volume before prop admission. Existing stations/camp/quartermaster retain their placements. New save identity opt-in -NativeHub. Existing outside terrain editable; tree/sand/water share protection policy.
+- [x] Native City conservative frustum model culling and batched pose sleep, preserves AI, collision, attack telegraphs, projectile and HP/defeat receipts. Counters report visible/culled. Pure and physical hub fixtures added.
+- [ ] Verify exact CI and graphical layout, connect portal to native encounter registry (currently explicitly unbound), protect all scripted portal destinations. Next design renewal state machine: close admission to regenerating hideout, reject digging/building bypasses during renewal, never trap occupants, restore only encounter-owned cells and keep durable per-generation reward IDs. Do not regenerate player-built terrain outside hideouts. Add trigger-aware spawn and retire for surface/underground monsters with state retention; frustum culling alone does not remove simulation.
+
+
+### Native portal/dungeon rehaul phase 1 and title launch
+- [x] Preserve original rarity palette and legacy grand monument; shared five-destination registry drives coloured stars, minor/standard/grand native voxel arches and title preview.
+- [x] Versioned v3 protected courtyard profile, five gates, only Goblin Mineshaft approach available in City. Short travel to physically validated surface landing at X16 Z0; other gates visibly locked. No legacy dungeon reward or instance migration.
+- [x] Native title variant reuses approved artwork, opens expedition selector, launches physical City hub in solo mode, uses independent save and disables passive updater. Launcher -World Outpost. No default scene change or release branch modification.
+- [x] Address candidate hub fixture failure: wall ray started in crenellation; start above wall, report missing station/portal diagnostics. Add registry test. Exact CI pending; real renderer screenshots and native portal travel test remain required.
+- [ ] Full native dungeon registry/renewal, portal return and grand expedition content, title loading UX, unified Android packaging and device testing. Do not claim locked destinations are implemented.
+
+
+### Oval portal presentation and entry flow
+- [x] 3b9d74e all four checks passed. Unified Android 3718d37 export and title-to-world smoke succeeded (46687147581); separate installed package, water enabled. APK verified, device untested.
+- [x] Add protected shell overlay: oval gold trim, five coloured star crests, one animated energy surface, ornamental treads and sword, three mesh batches per portal. Existing v3 terrain and save unchanged. Reuse oval/star visual in native title. Original grand stone monument retained.
+- [x] Entry confirmation modal shows rarity, route description, availability and planned grand timed affixes. Locked destinations cannot confirm. Collision-admitted automatic walk and short red/blue rim channel; cancel on health loss, pause, timeout, back or save; validate existing landing before teleport. No invulnerability or reward changes. Unified title enables water/perf on development branch too.
+- [ ] Exact CI and graphical/actual transport verification. Grand timed affixes remain metadata/description only, no timer or renewal implementation. Reconcile unified Android packaging after regression pass, preserve prior downloadable APK.
+
+
+### Remove prototype boar from native Outpost
+- [x] Remove three hard-coded boar spawn sites and the recurring spawn tick. Retain legacy actor assets and old anonymous kill receipts; no replacement surface monster. Goblin population unchanged.
+- [x] Starter quest now points to Goblin City. Historical anonymous kills or a durable city defeat satisfy the existing objective. No save migration or reward changes. Standalone RPG lab has no live combat source for this quest; playable City does. Add city defeat/claim/replay regression.
+- [ ] Verify CI and updated APK. Existing downloads remain unchanged. Alpha/main/stable untouched.
+
+
+### Native surface wildlife replacement
+- [x] Use existing Quaternius Cube World Kit Wolf.gltf (CC0, rigged, Idle/Walk/Run/Headbutt/Death). Native wolf setup never invokes pig/boar setup or fallback. Three exterior encounter slots, shared combat and loot, no respawn in session. Native collision admission and protected hub guard; padded frustum hides visual and sleeps animation only, not authoritative state. Existing city Goblins unchanged.
+- [x] Starter quest accepts wolf or Goblin defeat, preserving anonymous legacy receipts and city reward identities. Correct previous failing test to use the actual validated city:<64 hex> ID contract. Fixture subclasses disable surface wildlife for unrelated tests. No terrain or save migration.
+- [ ] Verify exact CI and new Android artifact; earlier no-boar CI failed on invalid fixture ID. Actual device appearance/performance unverified. Alpha/main/stable unchanged.

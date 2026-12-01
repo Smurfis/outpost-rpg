@@ -1,0 +1,101 @@
+name: Native voxel evaluation
+on:
+  push:
+    branches: [feature/voxel-tools-evaluation, feature/native-lighting-budget]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: voxel-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  voxel-regressions:
+    if: github.event_name != 'pull_request' || github.head_ref == 'feature/voxel-tools-evaluation' || github.head_ref == 'feature/native-lighting-budget'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download pinned Godot runtime
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Import and run pure regressions
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-pure.log"
+          bash tools/run-voxel-regressions.sh "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" pure
+      - name: Install pinned Voxel Tools extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/voxel-release"
+          gh release download v1.7x --repo Zylann/godot_voxel --pattern '*.zip' --dir "$RUNNER_TEMP/voxel-release"
+          mkdir -p "$RUNNER_TEMP/voxel-extracted"
+          for archive in "$RUNNER_TEMP/voxel-release/"*.zip; do
+            unzip -q -o "$archive" -d "$RUNNER_TEMP/voxel-extracted"
+          done
+          mapfile -t addons < <(find "$RUNNER_TEMP/voxel-extracted" -type d -path '*/addons/zylann.voxel')
+          if [[ ${#addons[@]} -ne 1 ]]; then
+            printf 'Expected one addon directory; found %s\n' "${#addons[@]}"
+            exit 1
+          fi
+          mkdir -p addons
+          cp -a "${addons[0]}" addons/
+          # Occasionally the extension's editor import aborts at shutdown
+          # after finishing asset import. Retry that exact exit code once;
+          # never ignore a failed retry or any native gameplay test.
+          set +e
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-native.log"
+          import_status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$import_status" == 134 ]]; then
+            echo "::warning::Native editor import aborted (134); retrying once"
+            "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-native-retry.log"
+          elif [[ "$import_status" != 0 ]]; then
+            exit "$import_status"
+          fi
+      - name: Native terrain recovery and RPG menu
+        run: bash tools/run-voxel-regressions.sh "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" native
+      - name: Build existing C++ greedy adapter for paired comparison
+        run: |
+          set -euo pipefail
+          python -m pip install scons==4.8.1
+          git clone --depth 1 --branch godot-4.3-stable https://github.com/godotengine/godot-cpp.git tools/native_mesher_extension/godot-cpp
+          test "$(git -C tools/native_mesher_extension/godot-cpp rev-parse HEAD)" = fbbf9ec4efd8f1055d00edb8d926eef8ba4c2cce
+          scons -C tools/native_mesher_extension platform=linux arch=x86_64 target=template_release build_profile=build_profile.json -j2
+          python tools/native_mesher_extension/install_descriptor.py
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          # The Voxel Tools editor shutdown occasionally aborts after scanning.
+          # Retry exactly once on 134, as for the earlier native import.
+          set +e
+          "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-paired.log"
+          import_status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$import_status" == 134 ]]; then
+            echo "::warning::Paired editor import aborted (134); retrying once"
+            "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-paired-retry.log"
+          elif [[ "$import_status" != 0 ]]; then
+            exit "$import_status"
+          fi
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP"/import-paired*.log; then exit 1; fi
+      - name: Compare both actual native extensions on matched inputs
+        env:
+          OUTPOST_REQUIRE_CPP_COMPARISON: '1'
+        run: |
+          set -euo pipefail
+          timeout 180 "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_mesher_comparison.gd 2>&1 | tee .voxel-test-logs/voxel_mesher_paired_cpp.log
+          grep -Fq 'VOXEL MESHER BENCHMARK TEST PASS' .voxel-test-logs/voxel_mesher_paired_cpp.log
+          grep -Fq 'legacy_cpp_packed' .voxel-test-logs/voxel_mesher_paired_cpp.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' .voxel-test-logs/voxel_mesher_paired_cpp.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voxel-regression-logs
+          path: |
+            .voxel-test-logs/
+            ${{ runner.temp }}/import-*.log
+          retention-days: 7

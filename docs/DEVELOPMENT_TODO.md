@@ -302,3 +302,50 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 - Seed 64012, 800x600, sequential graphics runs: both live-city fixtures passed seven phases. GL gateway and deeper encounter baseline p50/p95 were 57.70/87.38 and 88.86/233.35 ms. Vulkan Mobile measured 27.94/49.05 and 26.43/155.40 ms respectively. At that deeper encounter each run had 12 actors and 13 passing floor audits, with directional shadows disabled. Short windows and differing live AI/streaming state limit causal comparison. Local logs and captures are in the renderer-live test directories and logs. This route uses collision-ready checkpoints and does not cover a continuous stair walkthrough.
 - Benchmark now emits FPS, p99 and worst frame interval. Next isolate deeper encounter stalls with deterministic settled samples and independent actor/render workload controls. Run paired gateway scale/shadow settings and native/fallback comparison using a trusted CI artifact. Do not change quality defaults based on this run.
 `n- Hardware gateway quality ablation on b278dcc, 800x600 AMD Radeon, seed 64012: sequential Vulkan Mobile and OpenGL fixtures passed 11 phases each. Vulkan settled p50/p95 19.873/25.937 ms; scale 75% 19.810/26.054, 50% 19.817/25.874, atlas 1024 20.355/70.085. GL settled 20.369/43.127; scale 75% 22.420/45.511, 50% 20.192/37.211. Runs are short, sequential and exhibit drift; scale phases follow camera and shadow changes, so do not interpret them as isolated causal gains or choose defaults. Logs .renderer-quality-vulkan.log and .renderer-quality-gl.log, isolated saves. Native binary was unavailable locally and CI status for b278dcc not returned by PR-only connector. Full smoke, native comparison, continuous traversal and deeper-city profiling remain open.
+
+
+## Voxel Tools evaluation (30 Nov 2026)
+
+- Source fork submodule pinned at 4b29b078, initial runtime planned as official v1.7x (different source revision). Isolated lab script and scene added, no main scene changes. See [evaluation instructions](VOXEL_TOOLS_EVALUATION.md).
+- Lab implements seeded block heightmap, bounded viewer streaming, placeholder fixed-isometric character, raycast editing, attached placement and experimental double-tap jump placement, separate SQLite save and two-process sentinel test. Runtime tests NOT executed: Godot/extension unavailable in chat environment. First run must check actual extension API, collision and save completion on both renderers.
+- Next: install extension and run persistence fixture, manual GL/Vulkan playtest, then matched stock vs existing greedy mesher benchmarks. Caves, trees, existing actor, mobile controls, structural physics and city integration remain open. No fork modifications, release branches or default changes.
+
+
+### Latest voxel integration gate
+
+- Optional RPG scene now uses existing carry/level rules, versioned original tool and smelting recipes, original workbench/forge assets, and journal-backed crafting/equipment/XP. Production player/HUD and saves remain separate. Run `tests/voxel_rpg_integration_test.gd` plus the existing voxel fixtures and live GL/Vulkan scenes before promoting. No runtime results yet. See `docs/VOXEL_TOOLS_EVALUATION.md` for exact commands and remaining integration gates.
+
+
+### Consolidated native checkpoint — 30 November 2026
+- Draft PR #166: original menus/actor integrated with journal-backed RPG and basic combat; existing WFC/BSP layout is editable native terrain, with separate city save identity and experimental cutaway.
+- aa149540: dedicated CI run 46444008287 passed all 17 focused tests plus native recovery at both intent/terrain checkpoints, RPG and city fixtures. Native city prepass 78,458 cells / 149.907 ms on Linux CI only; not renderer or Android performance evidence.
+- Legacy smoke run 46444008037 failed Android updater changelog visibility assertions and Nil access at tests/android_updater.gd:72; remaining steps skipped. Compare against baseline and fix before promotion. No claim of full legacy pass.
+- Launch City with tools/play-voxel.ps1; regression runner tools/test-voxel.ps1 -Native. Next integrate outstanding bags/resources, NPCs/inhabitants, combat abilities/HUD and death persistence; verify continuous underground traversal, both renderers, native performance and Android. Keep release branches untouched.
+
+
+### Native specialist bags and populated city
+- Original six bags and linen recipes now use authoritative journal state, bag-quality and capacity rules. Loom plus one-time fibre/reed patches make the recipes obtainable without debug grants; E forages a nearby visible patch.
+- Original goblin population now consumes WFC markers with native floor/mesh admission, bounded navigation and unique defeat receipts. Living HP remains session-local; no terrain-impact integration or large special encounters yet.
+- CI 46445777101 at 599c77b emitted 18 focused and native fixture PASS markers, but was superseded before workflow completion. Later live forage/population fixtures and navigation/receipt test require exact-commit verification. See VOXEL_TOOLS_EVALUATION.md.
+- Continue HUD/mana/abilities, NPC/quest dialogue and durable death/position; both renderer playtests, legacy updater smoke, native benchmarks, water and Android still required.
+
+
+### Native HUD and combat abilities
+- Native RPG/City use original HUD components via a focused adapter; Alt+1–3 casts abilities and plain 1–5 selects blocks, F4 toggles debug labels. Original mana/mastery/ability rules and skill receipts integrated. Mana/cooldowns remain session-local. Full legacy minimap/consumable/touch controllers not yet enabled.
+- Previous 18968d30 native run 46446804282 succeeded (19 focused tests plus forage/city actors). 543b26ca native run 46448421796 succeeded including live mana, cooldowns, armour break, three-hit whirlwind and population tests. Intermediate import abort exit 134 did not recur. Standalone mastery test added subsequently; check latest CI.
+- Next: durable player position/death tombstones, NPC dialogue and consumables, then map/mobile and renderer/native performance gates. Legacy updater failure remains unresolved. Keep PR #166 draft and release branches unchanged.
+
+
+### Native player checkpoint and death recovery
+- Prior 09c0d94 full native CI passed 20 focused tests and native fixtures.
+- New position/death/grave-take journal kinds, safe position admission and T-access tombstone storage implemented. Preserve existing world identities; recover carried items without losing gear quality or duplicating rewards.
+- New replay and live death/position fixtures require latest exact-commit verification. Health/mana runtime-only; obstructed graves may require digging; map marker pending.
+- Next NPC/consumable and mobile/renderer integration; legacy Android updater changelog smoke remains blocked.
+
+
+### Native cave focus, consumables and first NPC quest
+- Automatic cave focus replaces click selection; no underground enemy markers. Fog currently uses visible nearby floor samples, not physical torch volumes.
+- Campfire meal/tonic/stew, berries/herbs/mushrooms, Q potion/H food, persistent slot and item deduction integrated. E remains forage.
+- At b47baa4 all 24 focused tests passed; native editor import aborted (134). Retry exactly once, preserve logs and fail on repeat.
+- Camp quartermaster, F dialogue, journaled accept/claim, existing spear/iron blade and boar accomplishments, 20 XP/10 coins reward implemented. New replay/native fixture requires exact commit CI.
+- Continue native mobile controls and playtest preparation, renderer/streaming and water benchmarking, Android export, legacy updater failure.

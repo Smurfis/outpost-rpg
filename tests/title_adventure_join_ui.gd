@@ -25,13 +25,14 @@ func _run() -> void:
 	var settings: Button = title.get_node_or_null("Artboard/SettingsButton") as Button
 	_check(play != null and settings != null, "Original Play and Settings actions remain clickable")
 	if play != null and settings != null:
-		var focus_style: StyleBoxFlat = play.get_theme_stylebox("focus") as StyleBoxFlat
-		_check(focus_style != null and focus_style.border_color.a < 0.01, "Grey/gold rectangle selection borders removed")
-		_check(play.material is ShaderMaterial, "Actual Play pixels use a selectable visual state")
-		_check(settings.material is ShaderMaterial, "Settings uses same gold image treatment as Play")
+		_check(play.get_theme_stylebox("focus") is StyleBoxEmpty, "Selection adds no rectangle border")
+		play.call("_on_pointer_entered")
+		var selected_play := play.get_theme_stylebox("normal")
+		_check(selected_play is StyleBoxTexture and selected_play == play.get_theme_stylebox("hover"), "Play displays selected artwork")
+		play.call("_on_pointer_exited")
 		settings.call("_on_pointer_entered")
-		_check(bool((settings.material as ShaderMaterial).get_shader_parameter("selected")), "Gold follows selected Settings")
-		_check(not bool((play.material as ShaderMaterial).get_shader_parameter("selected")), "Play returns to unselected artwork when Settings is active")
+		_check(settings.get_theme_stylebox("normal") is StyleBoxTexture and settings.get_theme_stylebox("normal") == settings.get_theme_stylebox("hover"), "Highlighted artwork follows selected Settings")
+		_check(play.get_theme_stylebox("normal") != selected_play, "Play returns to unselected artwork when Settings is active")
 	var crest: Control = title.get_node_or_null("Artboard/OutpostLogo") as Control
 	_check(crest != null and crest.material is ShaderMaterial, "Approved crest sky blends without hard opaque rectangle")
 	var backdrop: TextureRect = title.get_node_or_null("Artboard/Backdrop") as TextureRect
