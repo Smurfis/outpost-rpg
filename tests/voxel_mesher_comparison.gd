@@ -1,0 +1,203 @@
+extends SceneTree
+## Same padded 16^3 opaque-cube inputs, isolated synchronous mesh builds.
+## Legacy IDs 1..7 are benchmark-local; do not use these in SQLite worlds.
+const LEGACY = preload("res://scripts/world/voxel_section_mesher.gd")
+const CITY = preload("res://scripts/world/city_lab_mesher.gd")
+const PAD := 18
+const SAMPLES := 7
+const DIRECTIONS: Array[Vector3i] = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.DOWN, Vector3i.UP, Vector3i.FORWARD, Vector3i.BACK]
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error("VOXEL MESHER BENCHMARK TEST FAILED: " + message)
+
+func _index(p: Vector3i) -> int:
+	return (p.y + 1) * PAD * PAD + (p.z + 1) * PAD + p.x + 1
+
+func _fixture(name: String) -> PackedByteArray:
+	var data := PackedByteArray()
+	data.resize(PAD * PAD * PAD)
+	for y in range(-1, 17):
+		for z in range(-1, 17):
+			for x in range(-1, 17):
+				var id := 0
+				match name:
+					"solid":
+						if x >= 0 and x < 16 and y >= 0 and y < 16 and z >= 0 and z < 16:
+							id = 1
+					"buried":
+						id = 1
+					"terrain":
+						var height := 4 + floori(2.0 * sin(float(x) * 0.37) + 2.0 * cos(float(z) * 0.29))
+						if y <= height:
+							id = 2 if y == height else 1
+					"cave":
+						# A roof, floor, winding cavity and an intersecting shaft,
+						# including occupied neighboring chunk cells.
+						var center := 7 + floori(2.0 * sin(float(z) * 0.4))
+						if not (abs(x - center) <= 2 and y >= 4 and y <= 8) and not (abs(x - 7) <= 1 and abs(z - 5) <= 1 and y >= 4):
+							id = 1
+					"city":
+						if y <= 1:
+							id = 3
+						elif y >= 12:
+							id = 4
+						elif y <= 7 and (posmod(x, 8) == 0 or posmod(z, 8) == 0) and not (y <= 4 and (posmod(x, 8) == 4 or posmod(z, 8) == 4)):
+							id = 5
+						elif y == 2 and posmod(x, 4) == 0 and posmod(z, 4) == 0:
+							id = 6
+					"checker":
+						if posmod(x + y + z, 2) == 0:
+							id = 1 + posmod(x + z, 7)
+				data[_index(Vector3i(x, y, z))] = id
+	return data
+
+func _expected_planes(data: PackedByteArray) -> Dictionary:
+	var result := {}
+	for y in range(16):
+		for z in range(16):
+			for x in range(16):
+				var p := Vector3i(x, y, z)
+				if data[_index(p)] == 0:
+					continue
+				for n in DIRECTIONS:
+					if data[_index(p + n)] != 0:
+						continue
+					var axis := 0 if n.x != 0 else 1 if n.y != 0 else 2
+					var plane := p[axis] + maxi(0, n[axis])
+					var key := Vector3i(axis, n[axis], plane)
+					result[key] = int(result.get(key, 0)) + 1
+	return result
+
+# Twice the triangle area per oriented integer plane. This independently
+# catches missing/extra area, wrong winding and out-of-chunk geometry.
+# It is not a proof of identical per-cell coverage or material/UV/AO parity.
+func _mesh_planes(mesh: Mesh, name: String) -> Dictionary:
+	var result := {}
+	if mesh == null:
+		return result
+	var faces := mesh.get_faces()
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		var cross := (c - a).cross(b - a)
+		var axis := 0 if absf(cross.x) > 0.001 else 1 if absf(cross.y) > 0.001 else 2
+		var area2 := absf(cross[axis])
+		if area2 <= 0.001 or absf(cross[(axis + 1) % 3]) > 0.001 or absf(cross[(axis + 2) % 3]) > 0.001:
+			_check(false, name + " non-axis-aligned or degenerate triangle")
+			return {}
+		for p in [a, b, c]:
+			if not AABB(Vector3(-0.001, -0.001, -0.001), Vector3(16.002, 16.002, 16.002)).has_point(p):
+				_check(false, name + " triangle outside center chunk")
+				return {}
+		var plane := roundi(a[axis])
+		if absf(a[axis] - plane) > 0.001 or absf(area2 - roundi(area2)) > 0.001:
+			_check(false, name + " unexpected nonintegral cube geometry")
+			return {}
+		var key := Vector3i(axis, 1 if cross[axis] > 0 else -1, plane)
+		result[key] = int(result.get(key, 0)) + roundi(area2)
+	return result
+
+func _stats(mesh: Mesh) -> Dictionary:
+	var vertices := 0
+	var triangles := 0
+	if mesh != null:
+		for surface in range(mesh.get_surface_count()):
+			var arrays := mesh.surface_get_arrays(surface)
+			var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+			vertices += count
+			var indices = arrays[Mesh.ARRAY_INDEX]
+			triangles += floori(float(indices.size() if indices != null and not indices.is_empty() else count) / 3.0)
+	return {"vertices":vertices, "triangles":triangles, "surfaces":0 if mesh == null else mesh.get_surface_count()}
+
+func _benchmark(name: String, build: Callable, expected: Dictionary) -> Dictionary:
+	for i in range(2):
+		build.call()
+	var times: Array[int] = []
+	var mesh: Mesh
+	for i in range(SAMPLES):
+		var started := Time.get_ticks_usec()
+		mesh = build.call() as Mesh
+		times.append(Time.get_ticks_usec() - started)
+	times.sort()
+	var expected_area := {}
+	for key in expected:
+		expected_area[key] = expected[key] * 2
+	_check(_mesh_planes(mesh, name) == expected_area, name + " oriented surface area mismatch")
+	var stats := _stats(mesh)
+	stats["median_usec"] = times[SAMPLES >> 1]
+	stats["max_usec"] = times.back()
+	return stats
+
+func _legacy_native_mesh(legacy: LEGACY, data: PackedByteArray, packed: bool) -> Mesh:
+	var result := legacy._native_packed(data, "") if packed else legacy._selected_greedy(data)
+	if result.is_empty() or not bool(result.get("native_greedy", false)):
+		_check(false, "Unexpected native fallback")
+		return null
+	return legacy.publish_mesh(result)
+
+func _run() -> void:
+	for class_id in ["VoxelBuffer", "VoxelMesherBlocky", "VoxelBlockyLibrary", "VoxelBlockyModelEmpty", "VoxelBlockyModelCube"]:
+		if not ClassDB.class_exists(class_id):
+			_check(false, "Missing native class " + class_id)
+			quit(1)
+			return
+	var library = ClassDB.instantiate("VoxelBlockyLibrary")
+	library.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	var colors := CITY.new()
+	for id in range(1, 8):
+		var model = ClassDB.instantiate("VoxelBlockyModelCube")
+		model.color = colors.palette[id - 1]
+		model.set_material_override(0, material)
+		model.set_mesh_collision_enabled(0, true)
+		library.add_model(model)
+	library.bake()
+	var stock = ClassDB.instantiate("VoxelMesherBlocky")
+	stock.library = library
+	if stock.get_minimum_padding() != 1 or stock.get_maximum_padding() != 1:
+		_check(false, "Unexpected native padding")
+		quit(1)
+		return
+	var materials: Array[Material] = [material]
+	var legacy := LEGACY.new()
+	var native_available := legacy.configure_native(true)
+	print("MESHER BENCHMARK legacy_cpp_available=", native_available)
+	for name in ["empty", "solid", "buried", "terrain", "cave", "city", "checker"]:
+		var data := _fixture(name)
+		var buffer = ClassDB.instantiate("VoxelBuffer")
+		buffer.create(PAD, PAD, PAD)
+		# Excluded from all timings: same immutable inputs are reused.
+		for y in range(-1, 17):
+			for z in range(-1, 17):
+				for x in range(-1, 17):
+					buffer.set_voxel(int(data[_index(Vector3i(x, y, z))]), x + 1, y + 1, z + 1, 0)
+		var expected := _expected_planes(data)
+		var legacy_result := _benchmark(name + "/legacy_gd", func(): return legacy.publish_mesh(legacy._greedy(data)), expected)
+		stock.occlusion_enabled = false
+		var stock_plain := _benchmark(name + "/stock_no_ao", func(): return stock.build_mesh(buffer, materials), expected)
+		stock.occlusion_enabled = true
+		var stock_ao := _benchmark(name + "/stock_ao", func(): return stock.build_mesh(buffer, materials), expected)
+		var row := {"case":name, "legacy_gd":legacy_result, "stock_no_ao":stock_plain, "stock_ao":stock_ao}
+		if native_available:
+			var packed := legacy._native_packed(data, "")
+			# Never label a silent GDScript fallback as C++.
+			if not packed.is_empty():
+				row["legacy_cpp_packed"] = _benchmark(name + "/legacy_cpp_packed", func(): return _legacy_native_mesh(legacy, data, true), expected)
+			else:
+				row["legacy_cpp_quads"] = _benchmark(name + "/legacy_cpp_quads", func(): return _legacy_native_mesh(legacy, data, false), expected)
+		if name == "solid":
+			_check(legacy_result.triangles == 12, "solid legacy must merge to six quads")
+		if name == "empty" or name == "buried":
+			_check(legacy_result.triangles == 0 and stock_ao.triangles == 0 and stock_plain.triangles == 0, "empty or fully buried input produced faces")
+		print("MESHER BENCHMARK ", JSON.stringify(row))
+	if failures == 0:
+		print("VOXEL MESHER BENCHMARK TEST PASS")
+	quit(0 if failures == 0 else 1)

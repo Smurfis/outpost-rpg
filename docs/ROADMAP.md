@@ -368,3 +368,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Replace falling-tree cube instances with one indexed, material-coloured exposed-surface mesh. Greedy rectangles merge coplanar same-material faces; remove internal faces across both opaque materials. Rigid-body proxy and journal unchanged.
 - [x] Extend tree regression with exact unit-face coverage, negative coordinates, material boundaries, winding, and triangle counts. Solid 3x3x3 fixture target: 324 naive triangles to 12.
 - [ ] Exact-commit CI and GL/Vulkan visual comparison, including falling foliage and shadows. No streamed-terrain or FPS improvement claimed. Benchmark native VoxelMesherBlocky versus legacy greedy kernel before replacing native terrain geometry; partial shapes, AO, cutaway, physics and edits must remain correct.
+
+
+### Optimization stage 3: native terrain mesher comparison
+- [x] Falling-tree increment 0b14399: dedicated native voxel CI passed (46547634629).
+- [x] Add same-buffer synchronous stock blocky (AO on/off) versus existing legacy greedy mesh benchmark; optional installed C++ adapter. Seven synthetic padded 16^3 fixtures; independently compare oriented surface area and bounds, report vertices/triangles/surfaces and median build time. Both regression runners execute it with native tests.
+- [ ] Verify exact-commit results. Dedicated voxel CI does not install the optional legacy C++ extension. Obtain paired C++ numbers and real generated chunk samples; compare material/AO/shape/collision parity and streaming/GPU costs before live mesher changes.

@@ -1066,3 +1066,37 @@ actual forest descriptor and isolated negative-coordinate cube. A solid
 3x3x3 prism has 324 naive triangles and 12 greedy triangles by design.
 Execution and live rendering remain pending. This reduces transient
 geometry only; do not infer sustained city FPS or native terrain gains.
+
+
+## Native terrain mesher comparison gate
+
+Falling-tree checkpoint 0b14399 passed native voxel CI (46547634629).
+The new standalone comparison uses identical immutable padded 18^3
+buffers (16^3 center) with air, solid, fully buried, stepped terrain,
+winding cave, enclosed city and checkerboard cases. Seven benchmark-local
+opaque cube material IDs are shared with the legacy palette; these are
+not native saved-world IDs. Input construction, warmups and geometry
+validation are outside the seven measured builds. Stock VoxelMesherBlocky
+is run with AO disabled and enabled. The existing legacy GDScript greedy
+path includes mesh publication; optional installed OutpostNativeMesher
+adds a C++ path. No installed extension means no C++ result. Both runners
+execute the test after native gameplay fixtures and preserve JSON log rows.
+
+Run from the evaluation worktree with the imported native Voxel Tools
+extension:
+
+    & $godot --headless --path . --script res://tests/voxel_mesher_comparison.gd
+
+Each path reports vertices, triangles, surfaces, median/max microseconds.
+Independent neighbor enumeration checks oriented plane area and mesh
+bounds, plus known empty and solid results. Area equality does not prove
+identical face coverage, materials, UVs, AO, or custom shape collision.
+The legacy mesher uses different vertex attributes/shading. Timings are
+synchronous mesh-build and ArrayMesh creation costs, not pure kernel
+comparisons, GPU timings or streaming throughput. Official API reference:
+https://voxel-tools.readthedocs.io/en/latest/api/VoxelMesher/
+
+The dedicated CI installs Voxel Tools only; legacy C++ needs its separately
+built trusted artifact. Exact-commit results, actual generated terrain
+samples, AO/shape parity, physical edits, cutaway and hardware traversal
+remain gates. No terrain, collision, saves or gameplay defaults changed.
