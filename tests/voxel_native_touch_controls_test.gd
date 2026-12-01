@@ -33,29 +33,28 @@ func _run() -> void:
 	var ok:=controls.handle_event(_touch(0,controls.stick_center+Vector2(30,0),true))
 	ok=ok and controls.movement.x>0.4
 	controls.set_aim(Vector2(400,180))
-	var mine_at: Vector2=controls.buttons.mine.get_center()
-	ok=ok and controls.handle_event(_touch(1,mine_at,true)) and world.mine and controls.joystick_finger==0
+	var ok_buttons:=controls.buttons.size()==4 and not controls.buttons.has("mine") and not controls.buttons.has("place")
 	var drag:=InputEventScreenDrag.new()
 	drag.index=0
 	drag.position=controls.stick_center+Vector2(0,-40)
-	ok=ok and controls.handle_event(drag) and controls.movement.y<0.0 and world.mine
-	ok=ok and controls.handle_event(_touch(1,mine_at,false)) and not world.mine and controls.movement.y<0.0
+	ok=ok and ok_buttons and controls.handle_event(drag) and controls.movement.y<0.0
+	var material_at:Vector2=controls.buttons.material.get_center()
+	ok=ok and controls.handle_event(_touch(1,material_at,true)) and world.actions.is_empty() and controls.joystick_finger==0
+	ok=ok and controls.handle_event(_touch(1,material_at,false)) and world.actions==["material"]
+	ok=ok and controls.handle_event(_touch(2,material_at,true))
+	controls._process(0.5)
+	ok=ok and controls.bridge_held()
+	ok=ok and controls.handle_event(_touch(2,material_at,false)) and not controls.bridge_held() and world.actions==["material"]
 	ok=ok and controls.handle_event(_touch(0,controls.stick_center,false)) and controls.movement==Vector2.ZERO
-	var build_at: Vector2=controls.buttons.place.get_center()
-	ok=ok and controls.handle_event(_touch(2,build_at,true)) and world.actions==["place"]
-	ok=ok and controls.handle_event(_touch(2,build_at,false))
-	var shield_at: Vector2=controls.buttons.shield.get_center()
+	var shield_at:Vector2=controls.buttons.shield.get_center()
 	ok=ok and controls.handle_event(_touch(3,shield_at,true)) and controls.shield_finger==3
 	controls.reset()
-	world.build_mode=true
-	ok=ok and controls.handle_event(_touch(4,mine_at,true)) and world.actions.back()=="break"
-	ok=ok and controls.handle_event(_touch(4,mine_at,false))
 	controls.set_travel_mode(true)
 	var up_at:Vector2=controls.buttons.ascend.get_center()
 	ok=ok and controls.handle_event(_touch(5,up_at,true)) and controls.travel_vertical()==1.0
 	ok=ok and controls.handle_event(_touch(5,up_at,false)) and controls.travel_vertical()==0.0
 	controls.set_travel_mode(false)
-	ok=ok and controls.buttons.has("place")
+	ok=ok and controls.buttons.has("material") and controls.buttons.size()==4
 	ok=ok and controls.shield_finger==-1 and controls.joystick_finger==-1 and not controls.aim_valid
 	if not ok:
 		push_error("VOXEL NATIVE TOUCH CONTROLS TEST FAILED")

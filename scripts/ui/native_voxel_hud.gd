@@ -8,6 +8,10 @@ const QUEST_DIALOGUE = preload("res://scripts/ui/native_quest_dialogue.gd")
 const TOUCH_CONTROLS = preload("res://scripts/ui/native_touch_controls.gd")
 const BLOCK_WHEEL = preload("res://scripts/ui/native_block_wheel.gd")
 var block_wheel:Control
+var native_wallet:HBoxContainer
+var native_wallet_counts:Dictionary={}
+var native_wallet_snapshot:Dictionary={}
+var mobile_water_tools:=false
 var touch_controls: Control
 var native_map_button: Button
 var native_admin_button:Button
@@ -41,6 +45,7 @@ func _ready() -> void:
 	root.add_child(portrait)
 	_anchors(portrait,0.016,0.025,0.087,0.129)
 	status = _label("Adventurer",20,SKIN.GOLD,0.095,0.018,0.30,0.052)
+	_make_native_wallet()
 	health_bar = _meter(0.095,0.052,0.28,0.078,Color("#d74c43"))
 	health_bar.name = "PlayerHealthBar"
 	health_numbers = _label("",14,Color("#fff1db"),0.095,0.052,0.28,0.078)
@@ -155,6 +160,7 @@ func _ready() -> void:
 func render_native() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.actor):
 		return
+	_update_native_wallet()
 	var levels: Dictionary = ACTION_SKILL_LEVELS.level_state(game.ledger.rpg_xp)
 	health_bar.value=game.actor.health
 	health_numbers.text="HP %d / 100" % ceili(game.actor.health)
@@ -176,14 +182,14 @@ func render_native() -> void:
 	if is_instance_valid(native_admin_button):
 		native_admin_button.visible=not game._touch_modal() and game._admin_command_ready() and game.creator_editor.enabled
 	if is_instance_valid(water_panel):
-		water_panel.visible=not game._touch_modal() and not game.admin_travelling()
+		water_panel.visible=(not game.touch_enabled or mobile_water_tools) and not game._touch_modal() and not game.admin_travelling()
 		for button: Button in water_panel.get_children():
 			button.disabled=not game.native_combat_ready()
 	block_text.text="%s ×%d | %s\nTab materials · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
 	if game.admin_travelling():
 		block_text.text="GM "+game.admin_travel.status()+("\nHold UP / DOWN · GM Tools" if game.touch_enabled else "\nSpace up · Ctrl down · M admin panel")
 	elif game.touch_enabled:
-		block_text.text="%s  |  %s ×%d"%["BUILD" if game.build_mode else "BREAK",game.CATALOG.display_name(game.selected),game.ledger.count(game.selected)]
+		block_text.text="%s ×%d  ·  Tap build / hold mine"%[game.CATALOG.display_name(game.selected),game.ledger.count(game.selected)]
 	_update_enemy_target_frame()
 	for i in range(3):
 		var button: Button=quick_buttons["skill_%d" % (i+1)]
@@ -217,6 +223,11 @@ func _process(delta: float) -> void:
 		notice_text.modulate.a=minf(1.0,notice_left*2.0)
 
 func _input(event: InputEvent) -> void:
+	if not visible or bool(get_tree().root.get_meta("outpost_native_loading",false)):
+		return
+	if game.world_touch_finger>=0 and (event is InputEventScreenTouch or event is InputEventScreenDrag) and event.index==game.world_touch_finger:
+		game._input(event)
+		return
 	if is_instance_valid(touch_controls) and not game._touch_modal() and touch_controls.handle_event(event):
 		get_viewport().set_input_as_handled()
 
@@ -302,8 +313,12 @@ func _layout_touch() -> void:
 	native_map_button.offset_right=-8.0
 	quest.anchor_left=0.70
 	quest.anchor_right=0.98
-	quest.offset_top=side+37.0
-	quest.offset_bottom=side+81.0
+	var extra:=38.0 if is_instance_valid(native_admin_button) else 0.0
+	if is_instance_valid(native_admin_button):
+		native_admin_button.offset_top=native_map_button.offset_bottom+4
+		native_admin_button.offset_bottom=native_map_button.offset_bottom+38
+	quest.offset_top=side+37.0+extra
+	quest.offset_bottom=side+81.0+extra
 	quest.add_theme_font_size_override("font_size",12)
 	block_text.anchor_left=0.02
 	block_text.anchor_right=0.43
@@ -321,9 +336,10 @@ func install_mobile_admin_button()->void:
 	native_admin_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	native_admin_button.offset_left=-110
 	native_admin_button.offset_right=-12
-	native_admin_button.offset_top=12
-	native_admin_button.offset_bottom=54
+	native_admin_button.offset_top=native_map_button.offset_bottom+4
+	native_admin_button.offset_bottom=native_map_button.offset_bottom+38
 	native_admin_button.pressed.connect(_open_mobile_admin)
+	_layout_touch()
 
 func _open_mobile_admin()->void:
 	if not game.creator_editor.enabled or not game._admin_command_ready() or game._touch_modal():
@@ -345,3 +361,43 @@ func open_block_wheel()->void:
 func close_block_wheel()->void:
 	if is_instance_valid(block_wheel):
 		block_wheel.hide()
+
+func _make_native_wallet()->void:
+	native_wallet=HBoxContainer.new()
+	native_wallet.name="TransparentNativeWallet"
+	native_wallet.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	native_wallet.add_theme_constant_override("separation",10)
+	native_wallet.alignment=BoxContainer.ALIGNMENT_CENTER
+	root.add_child(native_wallet)
+	_anchors(native_wallet,0.34,0.10,0.68,0.16)
+	for id in ["gold","silver","copper","gems"]:
+		var cell:=HBoxContainer.new()
+		cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		cell.add_theme_constant_override("separation",3)
+		native_wallet.add_child(cell)
+		var icon:=TextureRect.new()
+		icon.texture=load("res://assets/icons/"+id+".svg") as Texture2D
+		icon.custom_minimum_size=Vector2(19,19)
+		icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		cell.add_child(icon)
+		var amount:=Label.new()
+		amount.text="0"
+		amount.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		amount.add_theme_font_size_override("font_size",15)
+		amount.add_theme_color_override("font_color",SKIN.CREAM)
+		amount.add_theme_color_override("font_outline_color",Color("#18151b"))
+		amount.add_theme_constant_override("outline_size",3)
+		cell.add_child(amount)
+		native_wallet_counts[id]=amount
+
+func _update_native_wallet()->void:
+	var inv:Dictionary=game.inventory
+	for id in native_wallet_counts:
+		var balance:=CURRENCY.balance(inv,id)
+		if native_wallet_snapshot.get(id,-1)!=balance:
+			native_wallet_snapshot[id]=balance
+			var amount:Label=native_wallet_counts[id]
+			amount.text=_short_currency(balance)
+			amount.tooltip_text=id.capitalize()+": "+str(balance)

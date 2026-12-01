@@ -13,6 +13,8 @@ var stick_radius:=56.0
 var aim_valid:=false
 var aim:=Vector2.ZERO
 var travel_mode:=false
+var material_hold:=0.0
+var material_bridge:=false
 
 func setup(world) -> void:
 	game=world
@@ -27,12 +29,12 @@ func _layout() -> void:
 	stick_radius=unit*0.88
 	stick_center=Vector2(unit*1.38,size.y-unit*1.55)
 	buttons.clear()
-	var keys:=["ascend","descend"] if travel_mode else ["mine","place","jump","shield","interact","material","shape","rotate","edge","torch","save"]
+	var keys:=["ascend","descend"] if travel_mode else ["jump","interact","material","shield"]
 	# Two rows of building and combat controls above the shared RPG bar.
 	for i in range(keys.size()):
-		var column:=i%4
-		var row:=floori(i/4.0)
-		var at:=Vector2(size.x-unit*(4-column)-12.0,size.y-unit*(4.25-row)-12.0)
+		var column:=i%2
+		var row:=floori(i/2.0)
+		var at:=Vector2(size.x-unit*(2-column)-12.0,size.y-unit*(3.25-row)-12.0)
 		buttons[keys[i]]=Rect2(at,Vector2.ONE*(unit-5.0))
 	queue_redraw()
 
@@ -42,6 +44,8 @@ func reset() -> void:
 	mine_finger=-1
 	shield_finger=-1
 	held_buttons.clear()
+	material_hold=0.0
+	material_bridge=false
 	aim_valid=false
 	queue_redraw()
 
@@ -70,6 +74,11 @@ func handle_event(event: InputEvent) -> bool:
 					game.touch_mining(false)
 				elif action=="shield":
 					shield_finger=-1
+				elif action=="material":
+					if not material_bridge and not event.canceled:
+						game.queue_touch_action("material")
+					material_hold=0.0
+					material_bridge=false
 				queue_redraw()
 				return true
 			return false
@@ -93,6 +102,9 @@ func handle_event(event: InputEvent) -> bool:
 					game.notice="Tap a target first"
 			elif action=="shield":
 				shield_finger=index
+			elif action=="material":
+				material_hold=0.0
+				material_bridge=false
 			elif action in ["ascend","descend"]:
 				pass # Held fingers drive travel directly; never queue gameplay.
 			else:
@@ -143,3 +155,16 @@ func travel_vertical()->float:
 	if not travel_mode:
 		return 0.0
 	return float(held_buttons.values().has("ascend"))-float(held_buttons.values().has("descend"))
+
+func _process(delta:float)->void:
+	if not visible or travel_mode or not held_buttons.values().has("material"):
+		return
+	material_hold+=delta
+	if material_hold>=0.45 and not material_bridge:
+		material_bridge=true
+		if game.has_method("_set_build_mode"):
+			game._set_build_mode(true)
+		queue_redraw()
+
+func bridge_held()->bool:
+	return visible and not travel_mode and material_bridge and held_buttons.values().has("material")

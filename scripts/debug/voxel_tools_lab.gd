@@ -382,7 +382,7 @@ func _fail(message: String) -> void:
 	if is_instance_valid(label):
 		label.text = message
 	push_error(message)
-	if not test_mode.is_empty() or DisplayServer.get_name() == "headless":
+	if not test_mode.is_empty() or (DisplayServer.get_name() == "headless" and not bool(get_tree().root.get_meta("outpost_native_loading",false))):
 		get_tree().quit(1)
 
 func _movement_input() -> Vector2:

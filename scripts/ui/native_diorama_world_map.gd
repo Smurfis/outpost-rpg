@@ -369,6 +369,11 @@ func install_admin_panel(editor:Node3D)->void:
 	admin_land=_button(stack,"Land safely",func():_admin_action("land"))
 	admin_return=_button(stack,"Return to grounded start",func():_admin_action("return"))
 	admin_cancel=_button(stack,"Cancel return",func():_admin_action("cancel"))
+	var save_button:=_button(stack,"Save world",_admin_save_world)
+	save_button.custom_minimum_size.y=44
+	if game.water_enabled and game.touch_enabled:
+		var water_button:=_button(stack,"Toggle experimental water tools",_admin_toggle_water)
+		water_button.custom_minimum_size.y=44
 	var hint:=Label.new()
 	hint.text="Close map to move. Hold UP / DOWN." if game.touch_enabled else "Close map to move. Space ↑ · Ctrl ↓"
 	hint.add_theme_font_size_override("font_size",12)
@@ -420,3 +425,15 @@ func _update_admin_panel()->void:
 func _process(_delta:float)->void:
 	if visible and is_instance_valid(admin_panel) and admin_panel.visible:
 		_update_admin_panel()
+
+func _admin_save_world()->void:
+	if not is_instance_valid(admin_editor) or not admin_editor.enabled or not game._admin_command_ready():
+		return
+	game._save(false)
+	admin_feedback.text="Save requested"
+
+func _admin_toggle_water()->void:
+	if not is_instance_valid(admin_editor) or not admin_editor.enabled:
+		return
+	game.hud.mobile_water_tools=not game.hud.mobile_water_tools
+	admin_feedback.text="Water tools "+("enabled" if game.hud.mobile_water_tools else "hidden")
