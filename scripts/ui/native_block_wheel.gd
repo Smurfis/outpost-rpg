@@ -27,7 +27,7 @@ func _gui_input(event:InputEvent)->void:
 			if not event.canceled:
 				_pick(event.position)
 		accept_event()
-	elif event is InputEventMouseButton and not game.touch_enabled and event.button_index==MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		if not event.pressed:
 			_pick(event.position)
 		accept_event()

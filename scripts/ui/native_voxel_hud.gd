@@ -321,8 +321,8 @@ func install_mobile_admin_button()->void:
 	native_admin_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	native_admin_button.offset_left=-110
 	native_admin_button.offset_right=-12
-	native_admin_button.offset_top=242
-	native_admin_button.offset_bottom=284
+	native_admin_button.offset_top=12
+	native_admin_button.offset_bottom=54
 	native_admin_button.pressed.connect(_open_mobile_admin)
 
 func _open_mobile_admin()->void:

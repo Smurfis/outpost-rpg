@@ -12,6 +12,10 @@ var travel_layer:=0
 var travel_mask:=0
 var travel_health:=0.0
 var travel_seq:=0
+var pillar:=Vector3i.ZERO
+var bridge_cell:=Vector3i.ZERO
+var bridge_direction:=Vector3.ZERO
+var build_count:=0
 func _database_filename()->String:
 	return "creator_fixture_"+slot+".sqlite"
 func _journal_folder()->String:
@@ -200,5 +204,68 @@ func _physics_process(delta:float)->void:
 					_error("mobile GM shortcut")
 					return
 			print("VOXEL ADMIN TRAVEL TEST PASS")
+			phase=5
+		5:
+			if not player.is_on_floor():
+				return
+			var standing:=_standing_support()
+			if standing.is_empty():
+				_error("construction requires cube floor")
+				return
+			select_build_material(STONE)
+			pillar=standing.feet
+			build_count=ledger.count(STONE)
+			if not _hop_error(pillar,STONE).is_empty():
+				_error("pillar admission")
+				return
+			# Native jump path must move the capsule before placing any block.
+			_request_build_jump()
+			if hop_state!="rise" or tool.get_voxel(pillar)!=AIR or ledger.count(STONE)!=build_count:
+				_error("jump wrote before rising")
+				return
+			phase=6
+		6:
+			if not hop_state.is_empty() or not player.is_on_floor():
+				return
+			if tool.get_voxel(pillar)!=STONE or ledger.count(STONE)!=build_count-1 or player.global_position.y<float(pillar.y)+1.6:
+				_error("pillar material or physical elevation")
+				return
+			var standing:=_standing_support()
+			if standing.is_empty() or standing.support!=pillar:
+				return
+			for direction in [Vector3.RIGHT,Vector3.LEFT,Vector3.FORWARD,Vector3.BACK]:
+				var next:=BUILD_TARGET.forward_cell(pillar,direction)
+				if not _editable(next.cell) or tool.get_voxel(next.cell)!=AIR or not _placement_error(next.cell,STONE).is_empty():
+					continue
+				var old:Vector3=player.global_position
+				# Move a small physical distance toward the selected edge.
+				player.move_and_collide(direction*0.22)
+				if _try_extend_bridge(direction):
+					bridge_cell=next.cell
+					bridge_direction=direction
+					phase=7
+					return
+				player.global_position=old
+			_error("no valid bridge target after pillar")
+		7:
+			if bridge_target_cell!=null:
+				return
+			if tool.get_voxel(bridge_cell)!=STONE or bridge_cell.y!=pillar.y or ledger.count(STONE)!=build_count-2 or not _bridge_collision_ready(bridge_cell):
+				_error("horizontal bridge placement")
+				return
+			# Walk onto the physical new block rather than teleport across it.
+			var toward:=Vector3(bridge_cell)+Vector3(0.5,1.75,0.5)-player.global_position
+			toward.y=0.0
+			if toward.length()>0.08:
+				player.move_and_collide(toward.limit_length(0.12))
+				return
+			if absf(player.global_position.y-(float(pillar.y)+1.75))>0.15:
+				_error("bridge changed elevation")
+				return
+			_set_build_mode(false)
+			if build_mode or _try_extend_bridge(bridge_direction):
+				_error("destruction mode did not disable construction")
+				return
+			print("VOXEL SMART BUILD TEST PASS")
 			print("VOXEL CREATOR NATIVE TEST PASS")
 			get_tree().quit(0)

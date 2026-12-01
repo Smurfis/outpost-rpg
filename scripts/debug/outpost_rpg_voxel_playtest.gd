@@ -523,7 +523,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.open_block_wheel()
 			get_viewport().set_input_as_handled()
 			return
-		if event.physical_keycode==KEY_SPACE and build_mode:
+		if event.physical_keycode==KEY_SPACE:
 			_request_build_jump()
 			get_viewport().set_input_as_handled()
 			return
@@ -771,11 +771,24 @@ func _movement_input() -> Vector2:
 		return Vector2.ZERO
 	var keys:=super._movement_input()
 	if touch_enabled and is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
-		return (keys+hud.touch_controls.movement).limit_length()
+		keys=(keys+hud.touch_controls.movement).limit_length()
+	# Isometric WASD is diagonal in world coordinates. Snap held bridging
+	# movement to the chosen cardinal axis, not just its placement target.
+	if _bridge_held() and keys.length()>0.2 and CATALOG.full_support(selected) and not CATALOG.has_gravity(selected):
+		var right:=camera.global_basis.x
+		var forward:=camera.global_basis.z
+		right.y=0.0
+		forward.y=0.0
+		right=right.normalized()
+		forward=forward.normalized()
+		var choice:=BUILD_TARGET.forward_cell(Vector3i.ZERO,right*keys.x+forward*keys.y)
+		if not choice.is_empty():
+			var direction:=Vector3(choice.offset)*minf(1.0,keys.length())
+			return Vector2(direction.dot(right),direction.dot(forward))
 	return keys
 
 func _movement_speed() -> float:
-	return (4.5*0.48 if bag_load()>bag_capacity() else 4.5)*(1.0 if not portal_channel.is_empty() else creator_speed)
+	return (4.5*0.48 if bag_load()>bag_capacity() else 4.5)*(1.0 if not portal_channel.is_empty() or _bridge_held() else creator_speed)
 
 func _horizontal_impulse(delta: float) -> Vector3:
 	if not is_instance_valid(actor):
@@ -1725,7 +1738,9 @@ func _notification(what: int) -> void:
 		if what==NOTIFICATION_WM_GO_BACK_REQUEST:
 			return
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST and touch_enabled:
-		if _dialogue_open():
+		if is_instance_valid(hud) and hud.block_wheel_open():
+			hud.close_block_wheel()
+		elif _dialogue_open():
 			hud.quest_dialogue.close_dialogue()
 		elif _diorama_open():
 			hud.expanded_map.close_map()
@@ -2095,27 +2110,36 @@ func _bridge_collision_ready(cell:Vector3i)->bool:
 func _tick_smart_bridge(delta:float)->void:
 	if bridge_target_cell!=null and not saving:
 		bridge_target_elapsed+=delta
-		if _bridge_collision_ready(bridge_target_cell) or bridge_target_elapsed>8.0:
+		if _bridge_collision_ready(bridge_target_cell) or player.global_position.distance_to(Vector3(bridge_target_cell)+Vector3.ONE*0.5)>4.0:
 			bridge_target_cell=null
+		elif bridge_target_elapsed>8.0:
+			notice="Waiting for bridge collision; move back if needed"
 	if not native_combat_ready() or not _bridge_held() or bridge_target_cell!=null or not get_window().has_focus():
 		return
 	bridge_clock+=delta
 	if bridge_clock<0.08:
 		return
 	bridge_clock=0.0
+	_try_extend_bridge(_bridge_direction())
+
+func _try_extend_bridge(direction:Vector3)->bool:
+	if not native_combat_ready() or not build_mode or _touch_modal() or bridge_target_cell!=null:
+		return false
 	var standing:=_standing_support()
 	if standing.is_empty() or not CATALOG.full_support(selected) or CATALOG.has_gravity(selected):
-		return
-	var choice:=BUILD_TARGET.forward_cell(standing.support,_bridge_direction())
+		return false
+	var choice:=BUILD_TARGET.forward_cell(standing.support,direction)
 	if choice.is_empty():
-		return
+		return false
 	var center:=Vector3(standing.support)+Vector3(0.5,0.5,0.5)
 	if (player.global_position-center).dot(Vector3(choice.offset))<0.16:
-		return
+		return false
 	var cell:Vector3i=choice.cell
 	if _editable(cell) and tool.get_voxel(cell)==AIR and _place(cell,selected):
 		bridge_target_cell=cell
 		bridge_target_elapsed=0.0
+		return true
+	return false
 
 func _allow_horizontal_motion(next:Vector3)->bool:
 	if not super._allow_horizontal_motion(next):
