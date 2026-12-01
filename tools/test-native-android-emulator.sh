@@ -66,6 +66,41 @@ for attempt in 1 2 3; do
   capture
   test "$passed" = 1
   echo "ANDROID 11 EXPORTED STARTUP PASS attempt=$attempt pid=$pid"
+  # Exercise a real Android activity pause/resume once per installed APK.
+  # Do not accept a newly spawned process or a previous process's marker.
+  if [[ "$attempt" == 1 ]]; then
+    adb shell input keyevent KEYCODE_HOME
+    paused=0
+    for i in $(seq 1 30); do
+      adb logcat -d --pid="$pid" -v threadtime > "$progress"
+      test "$(current_pid)" = "$pid"
+      if grep -Fq 'NATIVE BOOT: application paused' "$progress"; then
+        paused=1
+        break
+      fi
+      sleep 1
+    done
+    test "$paused" = 1
+    adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+    resumed=0
+    for i in $(seq 1 30); do
+      adb logcat -d --pid="$pid" -v threadtime > "$progress"
+      test "$(current_pid)" = "$pid"
+      # Require resume after the last pause, not an initial startup event.
+      if awk '/NATIVE BOOT: application paused/{seen=1;resumed=0} /NATIVE BOOT: application resumed/{if(seen)resumed=1} END{exit !resumed}' "$progress"; then
+        resumed=1
+        break
+      fi
+      sleep 1
+    done
+    test "$resumed" = 1
+    sleep 10
+    test "$(current_pid)" = "$pid"
+    adb logcat -d --pid="$pid" -v threadtime > "$progress"
+    if grep -Ei 'Fatal signal|FATAL EXCEPTION|NATIVE STARTUP: ERROR|SCRIPT ERROR' "$progress"; then exit 1; fi
+    echo "ANDROID 11 BACKGROUND RESUME PASS pid=$pid"
+    capture
+  fi
   previous_pid="$pid"
 done
 trap - EXIT
