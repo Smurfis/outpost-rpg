@@ -91,6 +91,7 @@ func _ready() -> void:
 		quick_buttons[key] = _action(key,["HEROIC","BREAK","WHIRL"][i],left,0.854,left+0.066,0.963,"round")
 		var shortcut := _label("Alt+%d" % (i+1),12,SKIN.GOLD,left,0.822,left+0.066,0.853)
 		shortcut.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		shortcut.visible=not game.touch_enabled
 	for slot in ["potion","consumable"]:
 		var left:=0.24 if slot=="potion" else 0.30
 		var button:=_action(slot,"Q" if slot=="potion" else "H",left,0.86,left+0.058,0.96,"round")
@@ -113,7 +114,8 @@ func _ready() -> void:
 	notice_text.hide()
 	var map_button:=Button.new()
 	native_map_button=map_button
-	map_button.text="M  Map"
+	map_button.text="Map" if game.touch_enabled else "M  Map"
+	SKIN.apply_button(map_button,"wood")
 	map_button.focus_mode=Control.FOCUS_NONE
 	root.add_child(map_button)
 	map_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -172,7 +174,10 @@ func render_native() -> void:
 	xp_level_label.text="%d / %d XP" % [levels.current,levels.required]
 	carry_text.text="BAG %.1f / %.1f" % [game.bag_load(),game.bag_capacity()]
 	carry_text.modulate=Color("#e99075") if game.bag_load()>game.bag_capacity() else Color.WHITE
-	quest.text="OBJECTIVE\n"+game.ledger.starter_quest_text()
+	var objective:String=game.ledger.starter_quest_text()
+	if game.touch_enabled:
+		objective=objective.replace(" (F)","").replace(" (E)","").replace(" (T)","")
+	quest.text="OBJECTIVE\n"+objective
 	if is_instance_valid(touch_controls):
 		var allowed: bool=not game._touch_modal() and game.active and not game.failed and not game.quitting and not game.recovering_edit and not game.admin_travel.returning
 		touch_controls.set_travel_mode(game.admin_travelling())
@@ -207,7 +212,7 @@ func render_native() -> void:
 		if id not in options:
 			id=str(options[0]) if not options.is_empty() else ""
 		var count: int=int(game.inventory.get(id,0))
-		button.get_node("ActionLabel").text=("%s ×%d"%["Q" if slot=="potion" else "H",count])
+		button.get_node("ActionLabel").text=("%s ×%d"%[("POTION" if slot=="potion" else "FOOD") if game.touch_enabled else ("Q" if slot=="potion" else "H"),count])
 		button.disabled=count<=0 or game.actor.health>=99.9 or not game.native_combat_ready() or map_open()
 		button.tooltip_text="No item available" if id.is_empty() else "%s · +%d HP"%[id.capitalize(),game.healing_for(id)]
 	if game.notice!=notice_cache:
@@ -331,6 +336,7 @@ func install_mobile_admin_button()->void:
 		return
 	native_admin_button=Button.new()
 	native_admin_button.text="GM Tools"
+	SKIN.apply_button(native_admin_button,"wood")
 	native_admin_button.focus_mode=Control.FOCUS_NONE
 	root.add_child(native_admin_button)
 	native_admin_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
