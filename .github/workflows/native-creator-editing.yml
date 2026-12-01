@@ -1,0 +1,82 @@
+name: Native creator editing
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  creator-regressions:
+    if: github.head_ref == 'feature/native-creator-editing' || github.ref == 'refs/heads/feature/native-creator-editing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download pinned Godot editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          mirror='https://github.com/godotengine/godot/releases/download/4.7.2-stable'
+          fetch() {
+            local asset="$1" dest="$2" sha="$3"
+            curl -fL --retry 2 --retry-all-errors -o "$dest" "$base/$asset" ||
+              curl -fL --retry 3 --retry-all-errors -o "$dest" "$mirror/$asset"
+            echo "$sha  $dest" | sha256sum -c
+          }
+          fetch Godot_v4.7.2-stable_linux.x86_64.zip "$RUNNER_TEMP/godot.zip" cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Install stock native Voxel Tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/voxel-release" "$RUNNER_TEMP/voxel-extracted"
+          gh release download v1.7x --repo Zylann/godot_voxel --pattern '*.zip' --dir "$RUNNER_TEMP/voxel-release"
+          for archive in "$RUNNER_TEMP/voxel-release/"*.zip; do
+            unzip -qo "$archive" -d "$RUNNER_TEMP/voxel-extracted"
+          done
+          mapfile -t addons < <(find "$RUNNER_TEMP/voxel-extracted" -type d -path '*/addons/zylann.voxel')
+          test "${#addons[@]}" = 1
+          mkdir -p addons
+          cp -a "${addons[0]}" addons/
+      - name: Import and check native scripts
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          set +e
+          "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$status" == 134 ]]; then
+            "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-retry.log"
+          elif [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+          "$engine" --headless --path . --script res://tests/voxel_scene_script_test.gd 2>&1 | tee "$RUNNER_TEMP/scene-check.log"
+          grep -Fq 'VOXEL SCENE SCRIPT TEST PASS' "$RUNNER_TEMP/scene-check.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/scene-check.log"; then exit 1; fi
+      - name: Focused creator parser, journal and native scene
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          export XDG_DATA_HOME="$RUNNER_TEMP/creator-test-data"
+          "$engine" --headless --path . --script res://tests/voxel_creator_editor_test.gd 2>&1 | tee "$RUNNER_TEMP/creator-pure.log"
+          grep -Fq 'VOXEL CREATOR EDITOR TEST PASS' "$RUNNER_TEMP/creator-pure.log"
+          "$engine" --headless --path . res://scenes/outpost_creator_native_test.tscn -- --native-gm "--creator-test-slot=ci_creator_$GITHUB_RUN_ID" 2>&1 | tee "$RUNNER_TEMP/creator-native.log"
+          grep -Fq 'VOXEL CREATOR NATIVE TEST PASS' "$RUNNER_TEMP/creator-native.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' "$RUNNER_TEMP/creator-pure.log" "$RUNNER_TEMP/creator-native.log"; then exit 1; fi
+      - name: Existing pure and physical voxel regressions
+        run: |
+          set -euo pipefail
+          export VOXEL_TEST_LOG_DIR="$RUNNER_TEMP/regressions"
+          bash tools/run-voxel-regressions.sh "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" all
+      - name: Retain diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-creator-logs
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/regressions/
+          retention-days: 7

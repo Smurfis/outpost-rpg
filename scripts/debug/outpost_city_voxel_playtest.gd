@@ -332,3 +332,8 @@ func _travel_hub_portal(id:String) -> bool:
 	_commit_player_position()
 	notice="Goblin Mineshaft approach — follow the descent"
 	return not failed
+
+func _creator_reserved(cell:Vector3i)->bool:
+	if cell.x>=CITY_PLAN.CITY_MIN.x and cell.x<CITY_PLAN.CITY_MAX.x and cell.z>=CITY_PLAN.CITY_MIN.z and cell.z<CITY_PLAN.CITY_MAX.z and cell.y>=CITY_PLAN.CITY_MIN.y and cell.y<=CITY_PLAN.CEILING_Y:
+		return true
+	return cell.x>=CITY_PLAN.ENTRY_X and cell.x<CITY_PLAN.GATE_X and absi(cell.z)<=3 and cell.y<=12

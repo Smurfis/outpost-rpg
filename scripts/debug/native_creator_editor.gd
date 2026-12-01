@@ -87,7 +87,7 @@ func _marker(color:Color)->Node3D:
 	body.material_override=material
 	marker.add_child(body)
 	var wire:=ImmediateMesh.new()
-	var points:Array[Vector3]=[Vector3(-.5,-.5,-.5),Vector3(.5,-.5,-.5),Vector3(.5,-.5,.5),Vector3(-.5,-.5,.5),Vector3(-.5,.5,-.5),Vector3(.5,.5,-.5),Vector3(.5,.5,.5),Vector3(-.5,.5,.5)]
+	var points:Array[Vector3]=[Vector3(-0.5,-0.5,-0.5),Vector3(0.5,-0.5,-0.5),Vector3(0.5,-0.5,0.5),Vector3(-0.5,-0.5,0.5),Vector3(-0.5,0.5,-0.5),Vector3(0.5,0.5,-0.5),Vector3(0.5,0.5,0.5),Vector3(-0.5,0.5,0.5)]
 	wire.surface_begin(Mesh.PRIMITIVE_LINES)
 	for edge:Vector2i in [Vector2i(0,1),Vector2i(1,2),Vector2i(2,3),Vector2i(3,0),Vector2i(4,5),Vector2i(5,6),Vector2i(6,7),Vector2i(7,4),Vector2i(0,4),Vector2i(1,5),Vector2i(2,6),Vector2i(3,7)]:
 		wire.surface_add_vertex(points[edge.x]*1.014)
@@ -172,6 +172,7 @@ func _refresh_selection()->void:
 		var b:=RULES.bounds(first,second)
 		region_marker.position=Vector3(b.lo)+Vector3(b.size)*0.5
 		region_marker.scale=Vector3(b.size)
+		region_marker.visible=b.volume<=RULES.MAX_VOLUME and b.size.x<=13 and b.size.y<=13 and b.size.z<=13
 
 func execute(raw:String)->String:
 	if not enabled or not game.native_combat_ready() or game._touch_modal():
@@ -189,7 +190,12 @@ func execute(raw:String)->String:
 			return "Speed must be between 1 and 10"
 		game.creator_speed=factor
 		return "Movement speed: %.1fx"%factor
-	if command==".edit":
+	if command==".sel":
+		if words.size()!=1 or words[0] not in ["info","clear"]:
+			return "Usage: .sel info|clear"
+		command=words[0]
+		words.remove_at(0)
+	elif command==".edit":
 		if words.is_empty():
 			command="help"
 		else:

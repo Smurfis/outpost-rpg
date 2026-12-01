@@ -24,7 +24,7 @@ func _initialize()->void:
 	var folder:="user://voxel_tools_lab/tests/creator_%d_%d"%[Time.get_ticks_usec(),OS.get_process_id()]
 	var ledger:=LEDGER.new()
 	ok=ok and ledger.open(folder,true)
-	var counts:=ledger.state.counts.duplicate()
+	var counts:Dictionary=ledger.state.counts.duplicate()
 	var edits:Array=[{"cell":Vector3i(16,2,0),"before":1,"after":4},{"cell":Vector3i(17,2,0),"before":0,"after":1}]
 	ok=ok and not ledger.begin_creator_edit([edits[0],edits[0]])
 	ok=ok and ledger.begin_creator_edit(edits)

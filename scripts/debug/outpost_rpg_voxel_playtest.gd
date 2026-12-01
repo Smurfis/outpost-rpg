@@ -1918,13 +1918,13 @@ func creator_batch(cells:Array)->String:
 		return "Editing unavailable"
 	if cells.is_empty() or cells.size()>LEDGER.MAX_CREATOR_CELLS:
 		return "No changes or batch too large"
+	var standing:=_standing_support()
 	for entry in cells:
 		var p:Vector3i=entry.cell
 		if not _editable(p) or not _in_reach(p) or tool.get_voxel(p)!=entry.before:
 			return "Unloaded, distant or changed cell: "+str(p)
-		if _gravity_obstructed(p):
+		if _creator_reserved(p) or _gravity_obstructed(p):
 			return "Protected, wet or occupied cell: "+str(p)
-		var standing:=_standing_support()
 		if not standing.is_empty() and standing.support==p:
 			return "Cannot edit your standing support"
 		for root:Vector3i in prop_nodes:
@@ -1939,3 +1939,7 @@ func creator_batch(cells:Array)->String:
 		return "Creator write interrupted; journal retained"
 	_save(false)
 	return "Saving %d creator blocks" % cells.size() if saving and not failed else "Save failed; intent retained"
+
+## Future encounter renewal can extend this policy without granting a force bypass.
+func _creator_reserved(_cell:Vector3i)->bool:
+	return false
