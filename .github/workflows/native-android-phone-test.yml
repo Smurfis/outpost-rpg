@@ -65,15 +65,19 @@ jobs:
           mkdir -p addons
           cp -a "${addons[0]}" addons/
           python3 - <<'PY'
-          import pathlib,re
-          addon=pathlib.Path("addons/zylann.voxel")
-          descriptor=addon/"voxel.gdextension"
-          text=descriptor.read_text()
-          match=re.search(r'^android\.debug\.arm64\s*=\s*"res://([^"]+)"', text, re.M)
-          assert match, "Stock release has no Android debug ARM64 entry"
-          path=pathlib.Path(match.group(1))
-          assert path.is_file(), path
-          print("Android native library:",path)
+          import configparser, pathlib, struct
+          descriptor=pathlib.Path("addons/zylann.voxel/voxel.gdextension")
+          cfg=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(";",))
+          cfg.read(descriptor)
+          libraries=cfg["libraries"]
+          entry=libraries.get("android.debug.arm64","").strip().strip('"')
+          assert entry, f"No Android debug ARM64 entry: {list(libraries)}"
+          path=pathlib.Path(entry[6:]) if entry.startswith("res://") else descriptor.parent / entry
+          assert path.is_file(), f"Declared ARM64 library missing: {path}; available: {list(descriptor.parent.glob('bin/*android*'))}"
+          with path.open("rb") as f:
+              header=f.read(20)
+          assert header[:4]==b"\x7fELF" and header[4:6]==b"\x02\x01" and struct.unpack_from("<H",header,18)[0]==183, f"Not an AArch64 ELF library: {path}"
+          print("Verified Android native library:",path)
           PY
       - name: Configure isolated debug package
         env:
