@@ -47,6 +47,10 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(world.get("hero")) or not is_instance_valid(world.get("terrain_surface")) or not is_instance_valid(world.get("menu")) or not is_instance_valid(world.get_node_or_null("Dungeons")):
 				_fail("Original RPG components missing")
 				return false
+			var mainland:Variant=world.terrain_surface.get("continental_world")
+			if not world.continuous_world_enabled or not is_instance_valid(mainland) or not mainland.initialized or mainland.source.underground_site==null or not is_instance_valid(mainland.lod_bridge) or not world.experimental_building_enabled:
+				_fail("Original continental streamer, cities, distant terrain or construction missing")
+				return false
 			var hud:Node=world.get("hud")
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
