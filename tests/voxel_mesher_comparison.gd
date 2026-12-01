@@ -57,6 +57,15 @@ func _fixture(name: String) -> PackedByteArray:
 					"checker":
 						if posmod(x + y + z, 2) == 0:
 							id = 1 + posmod(x + z, 7)
+					"sparse_seam":
+						# Crosses the padded +X boundary and includes both open
+						# rectangles and corners with nonuniform occlusion.
+						if y == 5 and x >= 8 and z >= 6 and z <= 9:
+							id = 1 if z < 8 else 2
+						if y == 6 and z == 6 and x >= 14:
+							id = 3
+						if Vector3i(x,y,z) == Vector3i(3,12,2):
+							id = 2
 				data[_index(Vector3i(x, y, z))] = id
 	return data
 
@@ -225,6 +234,57 @@ func _stats(mesh: Mesh) -> Dictionary:
 			triangles += floori(float(indices.size() if indices != null and not indices.is_empty() else count) / 3.0)
 	return {"vertices":vertices, "triangles":triangles, "surfaces":0 if mesh == null else mesh.get_surface_count()}
 
+# Sample interpolated vertex color inside each oriented unit face. The
+# material resource is part of the key, so batching faces into a wrong
+# surface fails even if the vertex colors and triangle coverage agree.
+func _appearance(mesh: Mesh) -> Dictionary:
+	var result := {}
+	for surface in range(mesh.get_surface_count()):
+		var material := mesh.surface_get_material(surface)
+		var arrays := mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0,indices.size(),3):
+			var a := vertices[indices[i]]
+			var b := vertices[indices[i+1]]
+			var c := vertices[indices[i+2]]
+			var cross := (b-a).cross(c-a)
+			var axis := cross.abs().max_axis_index()
+			var u := (axis+1)%3
+			var v := (axis+2)%3
+			var edge_b := Vector2(b[u]-a[u],b[v]-a[v])
+			var edge_c := Vector2(c[u]-a[u],c[v]-a[v])
+			var det := edge_b.cross(edge_c)
+			for x in range(floori(minf(a[u],minf(b[u],c[u]))),ceili(maxf(a[u],maxf(b[u],c[u])))):
+				for y in range(floori(minf(a[v],minf(b[v],c[v]))),ceili(maxf(a[v],maxf(b[v],c[v])))):
+					for offset: Vector2 in [Vector2(0.21,0.37), Vector2(0.79,0.63)]:
+						var relative := Vector2(x-a[u],y-a[v])+offset
+						var wb := relative.cross(edge_c)/det
+						var wc := edge_b.cross(relative)/det
+						if minf(wb,wc)<-0.00001 or wb+wc>1.00001:
+							continue
+						var key := [axis,signi(roundi(cross[axis])),roundi(a[axis]),x,y,offset,material]
+						result[key] = colors[indices[i]]*(1-wb-wc)+colors[indices[i+1]]*wb+colors[indices[i+2]]*wc
+	return result
+
+func _check_appearance(stock, buffer, materials: Array[Material], expected_faces: int, fork_available: bool) -> void:
+	for ao in [false,true]:
+		stock.occlusion_enabled = ao
+		var reference := _appearance(stock.build_mesh(buffer,materials))
+		_check(reference.size()==expected_faces*2,"Sparse stock shading coverage incomplete")
+		if not fork_available:
+			continue
+		stock.call("set_outpost_untextured_greedy",true)
+		var candidate := _appearance(stock.build_mesh(buffer,materials))
+		stock.call("set_outpost_untextured_greedy",false)
+		_check(candidate.size()==reference.size(),"Fork shading coverage differs")
+		for key in reference:
+			var color: Color = reference[key]
+			if not candidate.has(key) or not color.is_equal_approx(candidate[key]):
+				_check(false,"Fork material or interpolated color mismatch, AO=%s, sample=%s" % [ao,key])
+				break
+
 func _benchmark(name: String, build: Callable, expected: Dictionary, data: PackedByteArray) -> Dictionary:
 	for i in range(2):
 		build.call()
@@ -290,7 +350,7 @@ func _run() -> void:
 		return
 	print("MESHER BENCHMARK legacy_cpp_available=", native_available)
 	var fixtures := {}
-	for name in ["empty", "solid", "buried", "terrain", "cave", "city", "checker"]:
+	for name in ["empty", "solid", "buried", "terrain", "cave", "city", "checker", "sparse_seam"]:
 		fixtures[name] = _fixture(name)
 	var profile := PROFILE.new()
 	var plan := CITY_PLAN.new()
@@ -326,6 +386,22 @@ func _run() -> void:
 				for x in range(-1, 17):
 					buffer.set_voxel(int(data[_index(Vector3i(x, y, z))]), x + 1, y + 1, z + 1, 0)
 		var expected := _expected_planes(data)
+		if name=="sparse_seam":
+			# Use a separate library so historical timed cases keep their
+			# original single-material configuration.
+			var second: Material = material.duplicate()
+			var split = ClassDB.instantiate("VoxelBlockyLibrary")
+			split.add_model(ClassDB.instantiate("VoxelBlockyModelEmpty"))
+			for id in range(1,4):
+				var block = ClassDB.instantiate("VoxelBlockyModelCube")
+				block.color = colors.palette[id-1]
+				block.set_material_override(0,second if id==2 else material)
+				split.add_model(block)
+			split.bake()
+			stock.library = split
+			var split_materials: Array[Material] = [material,second]
+			_check_appearance(stock,buffer,split_materials,_expected_cells(data).size(),fork_available)
+			stock.library = library
 		var legacy_result := _benchmark(name + "/legacy_gd", func(): return legacy.publish_mesh(legacy._greedy(data)), expected, data)
 		stock.occlusion_enabled = false
 		var stock_plain := _benchmark(name + "/stock_no_ao", func(): return stock.build_mesh(buffer, materials), expected, data)
