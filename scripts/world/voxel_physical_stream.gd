@@ -187,7 +187,9 @@ func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 			if adjacent!=section: keys_set[STORE.section_key(adjacent.x,adjacent.y,adjacent.z)] = adjacent
 	if keys_set.size()>MAX_EDIT_SECTIONS: return false
 	for key: String in keys_set:
-		if (not guard.is_valid() and actor_sections.has(key)) or not is_physics_ready(keys_set[key]): return false
+		if guard.is_valid():
+			if not is_physics_ready(keys_set[key]): return false
+		elif actor_sections.has(key) or not is_published(keys_set[key]): return false
 	edit_generation += 1
 	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid()}
 	for key: String in keys_set: _mark_pending(key)
