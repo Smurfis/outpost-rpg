@@ -7,6 +7,7 @@ const SCENERY: String = "res://assets/ui/title/title_background_clean.png"
 const FALLBACK_SCENERY: String = "res://assets/ui/title/title_backdrop.svg"
 const CREST: String = "res://assets/ui/title/outpost_loading_logo.png"
 const READY_PAUSE_FRAMES: int = 2
+const RESTORE_BOOT=preload("res://scripts/debug/native_startup_trace.gd")
 
 var _progress: ProgressBar
 var _stage: Label
@@ -162,12 +163,18 @@ func _begin_world_generation() -> void:
 	if _started or _cancel_requested:
 		return
 	_started = true
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	if restoration: RESTORE_BOOT.begin()
 	await get_tree().process_frame
 	if _cancel_requested or not is_inside_tree():
 		return
 	await get_tree().process_frame
 	if _cancel_requested or not is_inside_tree():
 		return
+	if restoration:
+		if DisplayServer.get_name()!="headless": await RenderingServer.frame_post_draw
+		if _cancel_requested or not is_inside_tree(): return
+		RESTORE_BOOT.mark("classic loading painted")
 	_stage.text = "Setting up your camp..."
 	_progress.value = 5.0
 	_detail.text = "Building your outpost..."
@@ -218,4 +225,5 @@ func _begin_world_generation() -> void:
 		return
 	_loaded_world.visible = true
 	get_tree().current_scene = _loaded_world
+	if restoration: RESTORE_BOOT.mark("classic world revealed")
 	queue_free()
