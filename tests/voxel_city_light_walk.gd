@@ -47,6 +47,10 @@ func _physics_process(delta: float) -> void:
 		viewer.position = Vector3.ZERO
 		phase = "warm"
 	elif phase == "warm" and settled_frames >= 60:
+		if "--walk-evidence" in OS.get_cmdline_user_args():
+			if not _capture("entrance"):
+				return
+			_probe_surface_coverage()
 		phase = "walk"
 		last_frame = 0
 	elif phase == "walk":
@@ -76,6 +80,8 @@ func _process(delta: float) -> void:
 	last_frame = now
 	if phase == "gate" and frames.size() >= 120:
 		_report("gate_idle")
+		if "--walk-evidence" in OS.get_cmdline_user_args() and not _capture("gate"):
+			return
 		print("VOXEL CITY LIGHT WALK PASS")
 		get_tree().quit(0)
 
@@ -91,3 +97,35 @@ func _report(segment: String) -> void:
 		"shadow_draws":vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)}))
 	frames.clear()
 	last_frame = 0
+
+func _capture(location: String) -> bool:
+	var path := "user://%s-%s.jpg" % [slot,location]
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.save_jpg(path,0.82) != OK:
+		push_error("Light walk capture failed: "+path)
+		get_tree().quit(1)
+		return false
+	print("LIGHT WALK CAPTURE ",ProjectSettings.globalize_path(path))
+	return true
+
+func _probe_surface_coverage() -> void:
+	# Independent of the legacy mainland heightfield. Count native generator
+	# surface centers in the locked camera frustum, including occluded points.
+	# This diagnostic runs once outside both timed segments.
+	var in_view := 0
+	var missing := 0
+	var max_offset := 0.0
+	var center := Vector3i(player.position.floor())
+	var span := ceili(camera.far+camera.position.length()+camera.size*get_viewport().get_visible_rect().size.aspect())
+	for z in range(center.z-span,center.z+span+1):
+		for x in range(center.x-span,center.x+span+1):
+			var y: int = settlement_profile.column(x,z).x
+			var sample := Vector3(x+0.5,y-0.02,z+0.5)
+			if not camera.is_position_in_frustum(sample):
+				continue
+			in_view += 1
+			max_offset = maxf(max_offset,maxf(absf(sample.x-player.position.x),absf(sample.z-player.position.z)))
+			if not terrain.is_area_meshed(AABB(sample-Vector3.ONE*0.01,Vector3.ONE*0.02)):
+				missing += 1
+	print("NATIVE SURFACE COVERAGE radius=%d in_frustum=%d unmeshed=%d max_axis_offset=%.2f" %
+		[_native_view_distance(),in_view,missing,max_offset])
