@@ -36,7 +36,7 @@ func _ready()->void:
 	if is_instance_valid(_download_button):
 		_download_button.disabled=true
 	if is_instance_valid(_update_status):
-		_update_status.text="Native development build — separate from Alpha releases."
+		_update_status.text="Native development build — mining, building and flowing water. Separate from Alpha."
 
 func _build_adventure_panel()->void:
 	_adventure_dim=ColorRect.new()
@@ -87,7 +87,7 @@ func _build_adventure_panel()->void:
 
 func _open_adventure_panel(_new_game:bool)->void:
 	super._open_adventure_panel(false)
-	_adventure_heading.text="Visit the protected portal courtyard inside Outpost"
+	_adventure_heading.text="Explore, mine, build and experiment with water in Outpost"
 	_inspect_portal("goblin_approach")
 
 func _inspect_portal(id:String)->void:

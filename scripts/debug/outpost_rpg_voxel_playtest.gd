@@ -184,6 +184,8 @@ func _make_world() -> void:
 func _ready() -> void:
 	if bool(get_tree().root.get_meta("outpost_native_unified",false)):
 		hub_enabled=true
+		water_enabled=true
+		perf_enabled=true
 	if hub_enabled:
 		settlement_profile=HUB_PROFILE.new()
 	if touch_enabled and not OS.has_feature("mobile"):

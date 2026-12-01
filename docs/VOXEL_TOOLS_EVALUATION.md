@@ -1436,3 +1436,18 @@ Native title disables passive release checks; original title remains
 available for legacy builds. Exact CI, graphical and APK export pending.
 Hub fixture previously timed out; candidate wall ray inside crenellation
 now starts above it and prints station/portal readiness on failure.
+
+
+## Unified native Android checkpoint
+
+Based on 3b9d74e (all four checks passed), the native title now enables
+water and frame telemetry when entering the physical City hub. One
+separate ARM64 debug APK launches the original-style title, protected
+Outpost, editable wilderness, RPG, Goblin City and water in the same
+world. Tap a nearby voxel outside the protected hub; hold MINE to
+break, use PLACE to build and POUR to add water (DRAIN clears it).
+Water is session-local. Dedicated package com.fivestarinteractive.outpost.voxel.unified;
+no Alpha overwrite, updater or legacy save import. The new oval portal
+and animated transport are a separate follow-up, not a condition of
+this test build. APK export and actual phone execution remain separate
+gates. Debug signing may require uninstalling a prior unified test APK.
