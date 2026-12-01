@@ -560,12 +560,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_end_world_touch(event.position,event.canceled)
 		get_viewport().set_input_as_handled()
 		return
-	if touch_enabled and event is InputEventScreenDrag and event.index==world_touch_finger:
-		if event.position.distance_to(world_touch_origin)>TOUCH_DRAG_LIMIT:
-			world_touch_cancelled=true
-			touch_mining(false)
-		get_viewport().set_input_as_handled()
-		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_L:
 		_toggle_native_torch()
 		get_viewport().set_input_as_handled()
@@ -1775,7 +1769,7 @@ func _notification(what: int) -> void:
 			menu.close_page()
 		elif native_combat_ready():
 			clear_touch_input()
-			notice="Use SAVE from GM tools or Android home to leave"
+			notice="Saving your world..."
 			_save(false)
 		return
 	super._notification(what)
@@ -2067,7 +2061,7 @@ func _set_build_mode(value:bool)->void:
 	touch_mine_held=false
 	touch_place_screen=null
 	build_mode=value
-	notice="Build: tap a face, jump to pillar, hold BUILD to bridge" if value else "Break: aim and hold HIT"
+	notice=("Tap to place · hold MAT while moving to bridge" if touch_enabled else "Build: tap a face, jump to pillar, hold RMB to bridge") if value else ("Hold a block to mine" if touch_enabled else "Break: hold LMB")
 	if touch_enabled and is_instance_valid(hud.touch_controls):
 		hud.touch_controls.queue_redraw()
 
@@ -2118,8 +2112,7 @@ func _bridge_held()->bool:
 	if not build_mode or admin_travelling() or _touch_modal() or (is_instance_valid(creator_editor) and creator_editor.is_open()):
 		return false
 	if touch_enabled:
-		# Mobile bridging remains explicit through the material wheel option in a later pass.
-		return false
+		return is_instance_valid(hud) and is_instance_valid(hud.touch_controls) and hud.touch_controls.bridge_held()
 	return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not Input.is_physical_key_pressed(KEY_CTRL)
 
 func _bridge_direction()->Vector3:
@@ -2198,6 +2191,10 @@ func _tick_world_touch(delta:float)->void:
 		return
 	if saving or recovering_edit:
 		return
+	if world_touch_held:
+		if not touch_mine_held:
+			touch_mining(true)
+		return
 	world_touch_elapsed+=delta
 	if world_touch_elapsed>=TOUCH_HOLD_SECONDS and not world_touch_held:
 		world_touch_held=true
@@ -2216,3 +2213,17 @@ func _end_world_touch(at:Vector2,cancelled:bool)->void:
 		_set_build_mode(true)
 		_set_touch_aim(at)
 		touch_place_screen=at
+
+## Capture the release/drag of an already-owned world finger before GUI
+## controls can swallow it; never intercept a new joystick or button press.
+func _input(event:InputEvent)->void:
+	if not touch_enabled or world_touch_finger<0:
+		return
+	if event is InputEventScreenTouch and event.index==world_touch_finger and (not event.pressed or event.canceled):
+		_end_world_touch(event.position,event.canceled)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and event.index==world_touch_finger:
+		if event.position.distance_to(world_touch_origin)>TOUCH_DRAG_LIMIT:
+			world_touch_cancelled=true
+			touch_mining(false)
+		get_viewport().set_input_as_handled()

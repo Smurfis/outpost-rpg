@@ -13,6 +13,8 @@ var stick_radius:=56.0
 var aim_valid:=false
 var aim:=Vector2.ZERO
 var travel_mode:=false
+var material_hold:=0.0
+var material_bridge:=false
 
 func setup(world) -> void:
 	game=world
@@ -42,6 +44,8 @@ func reset() -> void:
 	mine_finger=-1
 	shield_finger=-1
 	held_buttons.clear()
+	material_hold=0.0
+	material_bridge=false
 	aim_valid=false
 	queue_redraw()
 
@@ -70,6 +74,11 @@ func handle_event(event: InputEvent) -> bool:
 					game.touch_mining(false)
 				elif action=="shield":
 					shield_finger=-1
+				elif action=="material":
+					if not material_bridge and not event.canceled:
+						game.queue_touch_action("material")
+					material_hold=0.0
+					material_bridge=false
 				queue_redraw()
 				return true
 			return false
@@ -93,6 +102,9 @@ func handle_event(event: InputEvent) -> bool:
 					game.notice="Tap a target first"
 			elif action=="shield":
 				shield_finger=index
+			elif action=="material":
+				material_hold=0.0
+				material_bridge=false
 			elif action in ["ascend","descend"]:
 				pass # Held fingers drive travel directly; never queue gameplay.
 			else:
@@ -143,3 +155,16 @@ func travel_vertical()->float:
 	if not travel_mode:
 		return 0.0
 	return float(held_buttons.values().has("ascend"))-float(held_buttons.values().has("descend"))
+
+func _process(delta:float)->void:
+	if not visible or travel_mode or not held_buttons.values().has("material"):
+		return
+	material_hold+=delta
+	if material_hold>=0.45 and not material_bridge:
+		material_bridge=true
+		if game.has_method("_set_build_mode"):
+			game._set_build_mode(true)
+		queue_redraw()
+
+func bridge_held()->bool:
+	return visible and not travel_mode and material_bridge and held_buttons.values().has("material")

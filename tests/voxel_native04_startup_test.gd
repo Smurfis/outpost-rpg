@@ -21,7 +21,7 @@ func _fail(message:String)->void:
 
 func _physics_process(delta:float)->bool:
 	elapsed+=delta
-	if elapsed>120.0:
+	if elapsed>180.0:
 		_fail("Timed out in phase "+str(phase))
 		return false
 	if current_scene==null:

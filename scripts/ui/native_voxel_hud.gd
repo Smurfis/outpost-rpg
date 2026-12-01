@@ -11,6 +11,7 @@ var block_wheel:Control
 var native_wallet:HBoxContainer
 var native_wallet_counts:Dictionary={}
 var native_wallet_snapshot:Dictionary={}
+var mobile_water_tools:=false
 var touch_controls: Control
 var native_map_button: Button
 var native_admin_button:Button
@@ -181,7 +182,7 @@ func render_native() -> void:
 	if is_instance_valid(native_admin_button):
 		native_admin_button.visible=not game._touch_modal() and game._admin_command_ready() and game.creator_editor.enabled
 	if is_instance_valid(water_panel):
-		water_panel.visible=not game.touch_enabled and not game._touch_modal() and not game.admin_travelling()
+		water_panel.visible=(not game.touch_enabled or mobile_water_tools) and not game._touch_modal() and not game.admin_travelling()
 		for button: Button in water_panel.get_children():
 			button.disabled=not game.native_combat_ready()
 	block_text.text="%s ×%d | %s\nTab materials · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
@@ -223,6 +224,9 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not visible or bool(get_tree().root.get_meta("outpost_native_loading",false)):
+		return
+	if game.world_touch_finger>=0 and (event is InputEventScreenTouch or event is InputEventScreenDrag) and event.index==game.world_touch_finger:
+		game._input(event)
 		return
 	if is_instance_valid(touch_controls) and not game._touch_modal() and touch_controls.handle_event(event):
 		get_viewport().set_input_as_handled()

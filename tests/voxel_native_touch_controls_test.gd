@@ -39,8 +39,12 @@ func _run() -> void:
 	drag.position=controls.stick_center+Vector2(0,-40)
 	ok=ok and ok_buttons and controls.handle_event(drag) and controls.movement.y<0.0
 	var material_at:Vector2=controls.buttons.material.get_center()
-	ok=ok and controls.handle_event(_touch(1,material_at,true)) and world.actions==["material"] and controls.joystick_finger==0
-	ok=ok and controls.handle_event(_touch(1,material_at,false))
+	ok=ok and controls.handle_event(_touch(1,material_at,true)) and world.actions.is_empty() and controls.joystick_finger==0
+	ok=ok and controls.handle_event(_touch(1,material_at,false)) and world.actions==["material"]
+	ok=ok and controls.handle_event(_touch(2,material_at,true))
+	controls._process(0.5)
+	ok=ok and controls.bridge_held()
+	ok=ok and controls.handle_event(_touch(2,material_at,false)) and not controls.bridge_held() and world.actions==["material"]
 	ok=ok and controls.handle_event(_touch(0,controls.stick_center,false)) and controls.movement==Vector2.ZERO
 	var shield_at:Vector2=controls.buttons.shield.get_center()
 	ok=ok and controls.handle_event(_touch(3,shield_at,true)) and controls.shield_finger==3

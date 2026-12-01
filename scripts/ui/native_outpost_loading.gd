@@ -25,6 +25,9 @@ func _log(message:String)->void:
 func _cancel_to_title()->void:
 	if _cancel_requested or _progress.value>=100.0:
 		return
+	if is_instance_valid(_loaded_world) and (_loaded_world.saving or _loaded_world.recovering_edit):
+		_detail.text="Finishing a pending terrain save before returning"
+		return
 	_cancel_requested=true
 	_cancel_button.disabled=true
 	_stage.text="Returning to title..."
