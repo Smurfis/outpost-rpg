@@ -1364,3 +1364,21 @@ swimming, source blocks, ocean/lakes and City integration remain future.
 (46658707013); main smoke and Alpha Diorama passed. Explicit type on
 LOD enable predicate is a candidate fix, not a confirmed diagnosis.
 Both regression runners now explicitly load RPG/City/Water scripts.
+
+
+## Isolated Android graphics playtest
+
+Branch feature/native-android-playtest, based on 8919233. Dedicated CI
+exports two signed debug ARM64 APKs with Godot 4.7.2 and stock v1.7x
+GDExtension. No release publishing, no Alpha package or updater, no
+production secrets. Independent app IDs com.fivestarinteractive.outpost.voxel.city
+and .water; separate device save storage. Disposable debug key means
+later test builds may require uninstalling only the corresponding test app.
+OpenGL Compatibility first for phone compatibility. City uses existing
+touch controls, on-screen frame telemetry and CUT button cycling global,
+local and off. Walk east to X18 Z0 to descend toward X64. Water has simple
+single-finger direction buttons, pour/drain and save/exit; fluid remains
+session-local. No water in City yet. CI verifies script load, native ARM64
+library inclusion, package ID and APK signature. Real device install and
+rendering not verified by export. Download artifacts from the dedicated
+Actions run; unzip to obtain APK. No production branch changes.

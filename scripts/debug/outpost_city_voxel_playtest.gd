@@ -67,6 +67,7 @@ var published_aperture_center := Vector2(INF,INF)
 var published_aperture_direction := Vector3.INF
 var published_aperture_radius := -1.0
 var city_label: Label
+var phone_cut_button: Button
 var city_sample_clock := 0.0
 var city_population
 var city_navigation
@@ -122,6 +123,17 @@ func _ready() -> void:
 	city_label.add_theme_color_override("font_outline_color",Color.BLACK)
 	city_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(city_label)
+	if OS.has_feature("voxel_phone_test"):
+		phone_cut_button=Button.new()
+		phone_cut_button.text="CUT: GLOBAL"
+		phone_cut_button.focus_mode=Control.FOCUS_NONE
+		hud.root.add_child(phone_cut_button)
+		phone_cut_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		phone_cut_button.offset_left=-85
+		phone_cut_button.offset_right=85
+		phone_cut_button.offset_top=80
+		phone_cut_button.offset_bottom=122
+		phone_cut_button.pressed.connect(_phone_cycle_cut)
 	city_navigation = CITY_NAVIGATION.new(terrain_query)
 	city_population = CITY_POPULATION.new()
 	add_child(city_population)
@@ -143,6 +155,20 @@ func _physics_process(delta: float) -> void:
 	if city_sample_clock>=0.1:
 		city_sample_clock=0.0
 		_update_cutaway()
+
+func _phone_cycle_cut() -> void:
+	if not active or failed or saving or recovering_edit:
+		return
+	if cut_requested and not local_cutaway:
+		local_cutaway=true
+	elif cut_requested:
+		cut_requested=false
+	else:
+		cut_requested=true
+		local_cutaway=false
+	cut_material.set_shader_parameter("cutaway_local",local_cutaway)
+	phone_cut_button.text="CUT: OFF" if not cut_requested else "CUT: LOCAL" if local_cutaway else "CUT: GLOBAL"
+	_update_cutaway()
 
 func _update_cutaway() -> void:
 	var at := player.global_position
