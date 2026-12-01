@@ -3,8 +3,14 @@ extends "res://scripts/debug/outpost_voxel_playtest.gd"
 ## Uses the same ledger/save transaction as the interrupted edit fixture.
 ## The cells are intentionally suspended above natural terrain to make
 ## collision removal observable independently of the ground below.
-const CELLS: Array[Vector3i] = [Vector3i(15,20,3), Vector3i(16,20,3), Vector3i(17,20,3)]
-const IDS: Array[int] = [1,5,9]
+## Two 2x2 mergeable stone pads share the x=16 mesh seam. Remove the
+## first cube at the seam, then check both pads, rotated ramps and slab.
+const CELLS: Array[Vector3i] = [
+	Vector3i(15,20,3), Vector3i(14,20,3), Vector3i(14,20,4), Vector3i(15,20,4),
+	Vector3i(16,20,3), Vector3i(17,20,3), Vector3i(16,20,4), Vector3i(17,20,4),
+	Vector3i(15,20,5), Vector3i(16,20,5), Vector3i(17,20,5)
+]
+const IDS: Array[int] = [1,1,1,1,1,1,1,1,5,6,9]
 var slot := ""
 var phase := ""
 var elapsed_test := 0.0
@@ -75,9 +81,9 @@ func _physics_process(delta: float) -> void:
 	for cell in CELLS:
 		if not _editable(cell):
 			return
-	if phase=="read":
-		if ledger.state.seq!=4 or not ledger.pending.is_empty() or ledger.count(STONE)!=LEDGER.STARTING_BLOCKS-2:
-			_fail("Mixed native reload journal/inventory mismatch")
+	if phase=="read" or stage==CELLS.size()+2:
+		if ledger.state.seq!=CELLS.size()+1 or not ledger.pending.is_empty() or ledger.count(STONE)!=LEDGER.STARTING_BLOCKS-CELLS.size()+1:
+			_fail("Mixed native final journal/inventory mismatch: " + phase)
 			return
 		for i in range(CELLS.size()):
 			var id := AIR if i==0 else IDS[i]
@@ -86,10 +92,13 @@ func _physics_process(delta: float) -> void:
 				return
 			if not _collision_matches(CELLS[i],id):
 				return
-		print("VOXEL MIXED NATIVE TEST PASS: read")
+		print("VOXEL MIXED NATIVE TEST PASS: ",phase)
 		get_tree().quit(0)
 		return
 	if stage==0:
+		if terrain.get_mesh_block_size()!=16:
+			_fail("Mixed native fixture requires a real x=16 mesh-block seam")
+			return
 		if ledger.state.seq!=0 or not ledger.pending.is_empty():
 			_fail("Mixed native write slot is not fresh")
 			return
@@ -98,7 +107,7 @@ func _physics_process(delta: float) -> void:
 				_fail("Mixed native fixture expected air")
 				return
 		stage=1
-	if stage>=1 and stage<=3:
+	if stage>=1 and stage<=CELLS.size():
 		var i := stage-1
 		# Verify all previously published shapes before the next edit.
 		for j in range(i):
@@ -107,20 +116,9 @@ func _physics_process(delta: float) -> void:
 		if _transaction(CELLS[i],AIR,IDS[i]):
 			stage+=1
 		return
-	if stage==4:
+	if stage==CELLS.size()+1:
 		for i in range(CELLS.size()):
 			if not _collision_matches(CELLS[i],IDS[i]):
 				return
 		if _transaction(CELLS[0],IDS[0],AIR):
-			stage=5
-		return
-	if stage==5:
-		if ledger.state.seq!=4 or not ledger.pending.is_empty() or ledger.count(STONE)!=LEDGER.STARTING_BLOCKS-2:
-			_fail("Mixed native edit ledger/inventory mismatch")
-			return
-		for i in range(CELLS.size()):
-			var id := AIR if i==0 else IDS[i]
-			if int(tool.get_voxel(CELLS[i]))!=id or not _collision_matches(CELLS[i],id):
-				return
-		print("VOXEL MIXED NATIVE TEST PASS: write")
-		get_tree().quit(0)
+			stage+=1
