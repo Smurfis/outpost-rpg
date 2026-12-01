@@ -1247,3 +1247,29 @@ cold/settled phases. Actual Radeon and Android results are pending.
 This isolated increment is on feature/native-lighting-budget so the
 ongoing paired C++ run is not cancelled by a new push. Do not merge
 until both branches have been reconciled and validated.
+
+
+## Native gameplay camera aperture experiment
+
+M is a read-only explored floor diorama (voxel_diorama_map), with the
+selected connected tunnel intentionally visible through its floor slice.
+The gameplay camera previously discarded every terrain fragment above
+floor(player.y)+3 whenever the city/entrance cutaway was active. They are
+independent views; do not synchronize map floor scroll with gameplay.
+
+City -LocalCutaway / --native-local-cutaway opts into a bounded disc
+projected along orthographic camera rays to the same clipping height.
+The disc follows the player's projected position, with radius 8 blocks
+on the approach and 13 within the city. The shader and CPU ray origin
+use identical plane projection and radius; outside rays retain stock
+terrain and are not advanced through it. F8 disables the whole cutaway.
+The default is unchanged. No native terrain data, collision, discovery,
+map controls or persistence modified. This is a geometric aperture,
+not a connected-room mask; nearby unrelated caves can still be revealed
+inside its footprint. It may leave foreground rock obstructing the view;
+actual screenshot comparison is required before promotion.
+
+Compare on the same save or isolated walk slot, default vs:
+    .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -Perf -LocalCutaway
+Repeat on OpenGL. Pure projection and native city tests check boundary
+and picker behavior; headless checks cannot establish raster quality.

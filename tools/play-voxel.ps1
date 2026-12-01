@@ -7,6 +7,7 @@ param(
     [switch]$Touch,
     [switch]$Perf,
     [switch]$NativeGreedy,
+    [switch]$LocalCutaway,
     [ValidateSet(40,48,64)]
     [int]$ViewDistance = 48,
     [ValidateSet("Default","Off")]
@@ -41,11 +42,15 @@ if ($Touch -or $Perf -or $ViewDistance -ne 48 -or $TorchShadows -ne "Default") {
     $userArgs += "--native-torch-shadows=$($TorchShadows.ToLowerInvariant())"
 }
 if ($NativeGreedy) { $userArgs += "--native-greedy" }
+if ($LocalCutaway) {
+    if ($World -ne "City") { throw "-LocalCutaway is available only in the City playtest." }
+    $userArgs += "--native-local-cutaway"
+}
 $launchArgs = @("--path",$root,"--rendering-method",$method,"--rendering-driver",$driver)
 if ($Perf) {
     $logDirectory = Join-Path $root ".voxel-test-logs"
     New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
-    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-torch" + $TorchShadows + "-greedy" + [int]$NativeGreedy.IsPresent + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-torch" + $TorchShadows + "-localcut" + [int]$LocalCutaway.IsPresent + "-greedy" + [int]$NativeGreedy.IsPresent + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
     Write-Host "Performance log: $log"
     $launchArgs += @("--log-file",$log)
 }

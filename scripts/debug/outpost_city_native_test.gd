@@ -62,6 +62,18 @@ func _physics_process(delta: float) -> void:
 			push_error("Native city cutaway/pick origin mismatch")
 			get_tree().quit(1)
 			return
+		if local_cutaway:
+			var ray := camera.project_ray_normal(screen)
+			var outside := Vector3(aperture_center.x+aperture_radius+2.0,cut_y,aperture_center.y)-ray*10.0
+			if CAMERA_APERTURE.hides(outside,true,true,aperture_direction,cut_y,aperture_center,aperture_radius) or CAMERA_APERTURE.pick_origin(outside,ray,true,true,cut_y,aperture_center,aperture_radius)!=outside:
+				push_error("Local cutaway hid or skipped distant overburden")
+				get_tree().quit(1)
+				return
+			if not bool(cut_material.get_shader_parameter("cutaway_local")):
+				push_error("Local cutaway shader was not enabled")
+				get_tree().quit(1)
+				return
+			print("VOXEL CITY LOCAL CUTAWAY PASS")
 		cut_requested=false
 		_update_cutaway()
 		if cut_active or tool.get_voxel(gate)!=city_snapshot.cells.get(gate):

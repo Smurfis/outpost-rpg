@@ -5,6 +5,7 @@ const CITY_POPULATION = preload("res://scripts/world/goblin_city_combat_populati
 const ROUTE_BUDGET = preload("res://scripts/debug/native_city_route_budget.gd")
 const CITY_NAVIGATION = preload("res://scripts/world/voxel_native_city_navigation.gd")
 const CITY_PLAN = preload("res://scripts/world/voxel_native_city_plan.gd")
+const CAMERA_APERTURE = preload("res://scripts/world/voxel_native_camera_aperture.gd")
 const CITY_GENERATOR := """extends VoxelGeneratorScript
 const PROFILE = preload("res://scripts/world/voxel_settlement_profile.gd")
 var city_snapshot
@@ -25,13 +26,26 @@ const CUT_SHADER := """shader_type spatial;
 render_mode cull_back;
 uniform bool cutaway_enabled = false;
 uniform float cutaway_y = 64.0;
+uniform bool cutaway_local = false;
+uniform vec2 cutaway_center = vec2(0.0);
+uniform vec3 cutaway_direction = vec3(0.0,-1.0,0.0);
+uniform float cutaway_radius = 8.0;
 varying vec3 world_position;
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	if (cutaway_enabled && world_position.y > cutaway_y) {
-		discard;
+		if (!cutaway_local) {
+			discard;
+		} else if (cutaway_direction.y < -0.0001) {
+			vec3 at_plane = world_position + cutaway_direction *
+				((cutaway_y - world_position.y) / cutaway_direction.y);
+			vec2 offset = at_plane.xz - cutaway_center;
+			if (dot(offset,offset) <= cutaway_radius * cutaway_radius) {
+				discard;
+			}
+		}
 	}
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 1.0;
@@ -45,6 +59,13 @@ var cut_y := 64.0
 var published_cut_y := INF
 var published_cut_active := false
 var cut_published := false
+var local_cutaway := "--native-local-cutaway" in OS.get_cmdline_user_args()
+var aperture_center := Vector2.ZERO
+var aperture_direction := Vector3.DOWN
+var aperture_radius := CAMERA_APERTURE.ENTRY_RADIUS
+var published_aperture_center := Vector2(INF,INF)
+var published_aperture_direction := Vector3.INF
+var published_aperture_radius := -1.0
 var city_label: Label
 var city_sample_clock := 0.0
 var city_population
@@ -66,6 +87,7 @@ func _make_terrain_material() -> Material:
 	shader.code = CUT_SHADER
 	cut_material = ShaderMaterial.new()
 	cut_material.shader = shader
+	cut_material.set_shader_parameter("cutaway_local",local_cutaway)
 	return cut_material
 
 func _create_generator():
@@ -130,6 +152,19 @@ func _update_cutaway() -> void:
 	if not cut_published or published_cut_y!=cut_y:
 		cut_material.set_shader_parameter("cutaway_y",cut_y)
 		published_cut_y=cut_y
+	if cut_active and local_cutaway:
+		aperture_direction=-camera.global_basis.z.normalized()
+		aperture_center=CAMERA_APERTURE.plane_point(at,aperture_direction,cut_y)
+		aperture_radius=CAMERA_APERTURE.CITY_RADIUS if inside else CAMERA_APERTURE.ENTRY_RADIUS
+		if aperture_center!=published_aperture_center:
+			cut_material.set_shader_parameter("cutaway_center",aperture_center)
+			published_aperture_center=aperture_center
+		if aperture_direction!=published_aperture_direction:
+			cut_material.set_shader_parameter("cutaway_direction",aperture_direction)
+			published_aperture_direction=aperture_direction
+		if aperture_radius!=published_aperture_radius:
+			cut_material.set_shader_parameter("cutaway_radius",aperture_radius)
+			published_aperture_radius=aperture_radius
 	cut_published=true
 	if is_instance_valid(city_label):
 		city_label.visible=debug_chrome
@@ -140,9 +175,7 @@ func _update_cutaway() -> void:
 func _world_ray_origin(screen: Vector2) -> Vector3:
 	var origin := super._world_ray_origin(screen)
 	var direction := camera.project_ray_normal(screen)
-	if cut_active and origin.y>cut_y and direction.y<-0.0001:
-		origin += direction*((cut_y-origin.y)/direction.y+0.003)
-	return origin
+	return CAMERA_APERTURE.pick_origin(origin,direction,cut_active,local_cutaway,cut_y,aperture_center,aperture_radius)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F8:
