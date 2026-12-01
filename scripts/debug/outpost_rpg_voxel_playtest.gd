@@ -94,7 +94,7 @@ var whirlwind_clock := 0.0
 var whirlwind_damage := 0.0
 var debug_chrome := false
 const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
-var native_lod: Node3D
+var native_lod: NATIVE_LOD
 var perf_enabled := "--native-perf" in OS.get_cmdline_user_args()
 var torch_shadow_mode := LIGHT_BUDGET.mode_from_args(OS.get_cmdline_user_args())
 var perf_sampler := PERF_SAMPLER.new()
