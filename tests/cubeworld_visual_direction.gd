@@ -70,6 +70,10 @@ func _run() -> void:
 	var map: Control = game.hud.root.get_node_or_null("LiveWorldMinimap") as Control
 	verify(map != null and map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Circular minimap does not steal camera touch input")
 	if map != null:
+		game.diorama_map_enabled = true
+		map._process(0.5)
+		verify(map.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "Diorama preserves distinct map cells")
+		game.diorama_map_enabled = false
 		map._process(0.5)
 		verify(int(map._relief_samples) == 0, "Map no longer recomputes flickering per-pixel voxel elevation shades")
 		verify(map.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR, "Unified terrain palette uses smooth display sampling")
