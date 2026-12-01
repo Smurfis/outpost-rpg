@@ -228,7 +228,7 @@ func can_place(cell: Vector3i) -> bool:
 
 func place_preview() -> bool:
 	var support: Object = preview_support.get_ref() if preview_support != null else null
-	if not enabled or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
+	if not enabled or not pending_terrain.is_empty() or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
 		return false
 	var mainland:Variant=_mainland()
 	if is_instance_valid(mainland) and mainland.contains(preview_cell.x,preview_cell.z):
@@ -260,7 +260,7 @@ func _mainland()->Variant:
 
 func _terrain_guard(cell:Vector3i,material:int)->bool:
 	var mainland:Variant=_mainland()
-	if not is_instance_valid(mainland) or not mainland.initialized or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
+	if not is_instance_valid(mainland) or not mainland.initialized or mainland.edit_checkpoint_rejected or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
 		return false
 	if not mainland.contains(cell.x,cell.z) or mainland.underground_region(Vector3(cell)) or blocks.has(cell):
 		return false
@@ -315,7 +315,7 @@ func _terrain_finished(committed:bool)->void:
 	game._refresh_menu()
 
 func break_cell(cell:Vector3i)->bool:
-	if not enabled or not blocks.has(cell): return false
+	if not enabled or not pending_terrain.is_empty() or not blocks.has(cell): return false
 	var body:StaticBody3D=blocks[cell]
 	if body.global_position.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return false
 	var item:String=body.get_meta("block_item","wood")
