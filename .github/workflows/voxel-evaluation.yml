@@ -1,7 +1,7 @@
 name: Native voxel evaluation
 on:
   push:
-    branches: [feature/voxel-tools-evaluation]
+    branches: [feature/voxel-tools-evaluation, feature/native-lighting-budget]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   voxel-regressions:
-    if: github.event_name != 'pull_request' || github.head_ref == 'feature/voxel-tools-evaluation'
+    if: github.event_name != 'pull_request' || github.head_ref == 'feature/voxel-tools-evaluation' || github.head_ref == 'feature/native-lighting-budget'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

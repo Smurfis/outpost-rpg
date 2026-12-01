@@ -384,3 +384,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] ad9234d ordinary native tests and generated samples passed: surface 1342 to 494 triangles, cave 2324 to 1218, city 876 to 404. C++ library compiled; paired editor import aborted at shutdown (134), so paired execution skipped (46548744807).
 - [x] Apply bounded import retry to paired stage, preserve logs and fail on retry/error; require packed C++ in every case. Extend independent oriented area comparison to each unit face via projected triangle clipping.
 - [ ] Verify new unit-face oracle and paired C++ timings; stock remains default. No GPU or material/AO parity claim.
+
+
+### Optimization stage 4: native lighting budget (parallel evaluation)
+- [x] Add opt-in torch-shadow disable to native RPG/City only; preserve light energy, range, visibility, discovery and unrelated lights. Default unchanged. Include descendant effect lights and fallback.
+- [x] Add main viewport visible/shadow draw and primitive telemetry, torch state and shadow counts, launcher -TorchShadows Default|Off; focused regression for scoped shadow changes.
+- [ ] Exact-commit CI and same-route hardware GL/Vulkan comparison at underground torch-on checkpoints. Verify real light visibility/quality; shader cutaway, mesh/collision and existing saves unchanged. Separate branch while paired C++ benchmark runs.

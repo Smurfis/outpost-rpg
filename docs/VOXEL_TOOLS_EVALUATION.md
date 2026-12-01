@@ -1156,3 +1156,32 @@ twice-area per occupied cell and outward normal against independent
 voxel adjacency. This catches misplaced surfaces that preserve aggregate
 plane area. Validation is outside timed builds. It is still not proof of
 identical AO, material, UV or collision behavior. Exact-commit CI pending.
+
+
+## Native lighting budget experiment
+
+The native lab sun already uses the existing shadow-off default. The
+original actor's equipped torch may cast expensive dynamic point shadows
+on desktop. Native RPG/City now support -TorchShadows Off (default is
+Default, preserving authored settings). This disables shadow_enabled
+only on Light3D descendants of the equipped torch at actor construction,
+including optional effect lights present at setup. Light range, energy,
+visibility, effects, torch state and line-of-sight map discovery remain
+unchanged; no global light or material changes. Dynamically added effect
+lights after setup are not covered. Focused tests cover the subtree and
+an unrelated light. F9 logs main viewport visible/shadow draw calls and
+primitives and torch visibility/counts; backend counters may be zero or
+unsupported. No claim of GPU timing or graphical parity.
+
+Compare after streaming settles, at the same underground location and
+resolution, with the torch lit:
+
+    .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -Perf -TorchShadows Default
+    .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -Perf -TorchShadows Off
+
+Repeat with OpenGL. Logs include the requested preset. Keep existing
+save identity and radius, and avoid comparing surface/underground or
+cold/settled phases. Actual Radeon and Android results are pending.
+This isolated increment is on feature/native-lighting-budget so the
+ongoing paired C++ run is not cancelled by a new push. Do not merge
+until both branches have been reconciled and validated.
