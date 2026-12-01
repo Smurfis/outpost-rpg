@@ -146,6 +146,24 @@ func _physics_process(delta:float)->bool:
 				_fail("Long release must never place")
 				return false
 			world.clear_touch_input()
+			world.world_touch_finger=42
+			world.world_touch_origin=Vector2(400,200)
+			world.touch_actions.append("jump")
+			world.touch_place_screen=Vector2(400,200)
+			world.touch_mine_held=true
+			world.call("_notification",Node.NOTIFICATION_APPLICATION_PAUSED)
+			if world.native_combat_ready() or world.world_touch_finger!=-1 or world.touch_mine_held or world.touch_place_screen!=null or not world.touch_actions.is_empty() or world._movement_input()!=Vector2.ZERO:
+				_fail("Android pause retained input or admitted combat")
+				return false
+			world.queue_touch_action("interact")
+			if not world.touch_actions.is_empty():
+				_fail("Paused Android world accepted a touch action")
+				return false
+			world.call("_notification",Node.NOTIFICATION_APPLICATION_RESUMED)
+			if not world.native_combat_ready() or world.world_touch_finger!=-1 or world.touch_place_screen!=null:
+				_fail("Android resume did not restore safe input")
+				return false
+			print("NATIVE06 LIFECYCLE INPUT PASS")
 			for z in range(-5,6):
 				var surface:Dictionary=world.terrain_query.sample_ground(16,z,12,-12)
 				if surface.status!="ground":
