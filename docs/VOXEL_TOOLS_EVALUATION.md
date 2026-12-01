@@ -1194,3 +1194,29 @@ fixture to merge. This is not yet a mixed-shape or raster/color parity
 proof. Run recovery/RPG/City fixtures with --native-greedy and inspect
 actual edits, collision, ramp/slab traversal, cutaway, torch and GL/Vulkan
 captures before considering a new runtime pin. Current defaults unchanged.
+
+
+### Custom-runtime live validation gate
+
+7e993b8 ordinary stock native CI passed (46551179647). The separate
+native-fork-greedy workflow now checks out exact fork commit 9eaa258 and
+its pinned bindings, compiles the standalone kernel and Linux editor
+extension outside the project, writes a CI-only Linux descriptor and
+records the binary SHA256. It installs no upstream release alongside the
+fork. The normal upstream CI remains separate. The fork's push-only CI
+status was not observable through the current connector.
+
+The native runners now have a strict opt-in: VOXEL_NATIVE_GREEDY=1 on
+Linux or -Native -NativeGreedy on PowerShell. They pass --native-greedy
+to every live recovery/RPG/city fixture and require the custom benchmark
+method. A new mixed fixture places cube, ramp and slab at x=15,16,17
+above the terrain, verifies actual streamed collision heights at three
+sample positions per shape, destroys the cube, verifies its collider
+is removed and other shapes remain, then reopens a separate process to
+verify both journal inventory and collision after reload. It uses isolated
+save slots and deliberately bypasses player reach for suspended test
+sentinels, not normal placement gameplay. It runs in stock CI too.
+
+These are new tests, not completed verification. Source build access,
+full compilation, exact-commit stock/fork tests, material/AO rendering
+and actual hardware streaming performance remain outstanding.

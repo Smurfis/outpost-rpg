@@ -48,16 +48,25 @@ voxel_native_perf_test|VOXEL NATIVE PERF TEST PASS
 SUITES
 fi
 if [[ "$mode" == native || "$mode" == all ]]; then
+  native_args=()
+  if [[ "${VOXEL_NATIVE_GREEDY:-0}" == 1 ]]; then
+    native_args+=(--native-greedy)
+    export OUTPOST_REQUIRE_FORK_GREEDY=1
+  fi
   for phase in intent terrain; do
     slot="ci_${phase}_$(date +%s)_$RANDOM"
     for step in "$phase" recover read; do
       marker="VOXEL RECOVERY TEST PASS: $step"
       [[ "$step" != "$phase" ]] || marker="VOXEL RECOVERY INTERRUPT: $phase"
-      check "recovery_${phase}_$step" "$marker" res://scenes/outpost_voxel_recovery_test.tscn -- "--outpost-edit-test=$step" "--outpost-edit-slot=$slot"
+      check "recovery_${phase}_$step" "$marker" res://scenes/outpost_voxel_recovery_test.tscn -- "--outpost-edit-test=$step" "--outpost-edit-slot=$slot" "${native_args[@]}"
     done
   done
-  check rpg_native "VOXEL RPG NATIVE TEST PASS" res://scenes/outpost_rpg_native_test.tscn -- "--rpg-native-slot=ci_rpg_$(date +%s)_$RANDOM" --native-touch
-  check city_native "VOXEL CITY NATIVE TEST PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_city_$(date +%s)_$RANDOM"
+  check rpg_native "VOXEL RPG NATIVE TEST PASS" res://scenes/outpost_rpg_native_test.tscn -- "--rpg-native-slot=ci_rpg_$(date +%s)_$RANDOM" --native-touch "${native_args[@]}"
+  check city_native "VOXEL CITY NATIVE TEST PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_city_$(date +%s)_$RANDOM" "${native_args[@]}"
+  slot="ci_mixed_$(date +%s)_$RANDOM"
+  for step in write read; do
+    check "mixed_native_$step" "VOXEL MIXED NATIVE TEST PASS: $step" res://scenes/outpost_voxel_mixed_native_test.tscn -- "--mixed-native-slot=$slot" "--mixed-native-phase=$step" "${native_args[@]}"
+  done
   check voxel_mesher_comparison "VOXEL MESHER BENCHMARK TEST PASS" --script res://tests/voxel_mesher_comparison.gd
 fi
 echo "VOXEL REGRESSION SUITE PASS ($mode)"

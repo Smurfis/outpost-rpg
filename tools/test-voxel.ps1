@@ -1,6 +1,7 @@
 param(
     [string]$Godot = $env:GODOT_EXE,
-    [switch]$Native
+    [switch]$Native,
+    [switch]$NativeGreedy
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -65,18 +66,31 @@ foreach ($entry in $suites) {
     $name,$marker = $entry.Split("|",2)
     Invoke-CheckedGodot $name $marker @("--script","res://tests/$name.gd")
 }
+if ($NativeGreedy -and -not $Native) { throw "-NativeGreedy requires -Native" }
 if ($Native) {
+    $nativeArgs = @()
+    if ($NativeGreedy) { $nativeArgs += "--native-greedy" }
     foreach ($phase in @("intent","terrain")) {
         $slot = "test_" + [Guid]::NewGuid().ToString("N")
         foreach ($step in @($phase,"recover","read")) {
             $marker = if ($step -eq $phase) { "VOXEL RECOVERY INTERRUPT: $phase" } else { "VOXEL RECOVERY TEST PASS: $step" }
-            Invoke-CheckedGodot "recovery_$($phase)_$step" $marker @("res://scenes/outpost_voxel_recovery_test.tscn","--","--outpost-edit-test=$step","--outpost-edit-slot=$slot")
+            Invoke-CheckedGodot "recovery_$($phase)_$step" $marker (@("res://scenes/outpost_voxel_recovery_test.tscn","--","--outpost-edit-test=$step","--outpost-edit-slot=$slot") + $nativeArgs)
         }
     }
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
-    Invoke-CheckedGodot "rpg_native" "VOXEL RPG NATIVE TEST PASS" @("res://scenes/outpost_rpg_native_test.tscn","--","--rpg-native-slot=$slot","--native-touch")
+    Invoke-CheckedGodot "rpg_native" "VOXEL RPG NATIVE TEST PASS" (@("res://scenes/outpost_rpg_native_test.tscn","--","--rpg-native-slot=$slot","--native-touch") + $nativeArgs)
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
-    Invoke-CheckedGodot "city_native" "VOXEL CITY NATIVE TEST PASS" @("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot")
-    Invoke-CheckedGodot "voxel_mesher_comparison" "VOXEL MESHER BENCHMARK TEST PASS" @("--script","res://tests/voxel_mesher_comparison.gd")
+    Invoke-CheckedGodot "city_native" "VOXEL CITY NATIVE TEST PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot") + $nativeArgs)
+    $slot = "test_" + [Guid]::NewGuid().ToString("N")
+    foreach ($step in @("write","read")) {
+        Invoke-CheckedGodot "mixed_native_$step" "VOXEL MIXED NATIVE TEST PASS: $step" (@("res://scenes/outpost_voxel_mixed_native_test.tscn","--","--mixed-native-slot=$slot","--mixed-native-phase=$step") + $nativeArgs)
+    }
+    $oldRequire = $env:OUTPOST_REQUIRE_FORK_GREEDY
+    if ($NativeGreedy) { $env:OUTPOST_REQUIRE_FORK_GREEDY = "1" }
+    try {
+        Invoke-CheckedGodot "voxel_mesher_comparison" "VOXEL MESHER BENCHMARK TEST PASS" @("--script","res://tests/voxel_mesher_comparison.gd")
+    } finally {
+        if ($null -eq $oldRequire) { Remove-Item Env:OUTPOST_REQUIRE_FORK_GREEDY -ErrorAction SilentlyContinue } else { $env:OUTPOST_REQUIRE_FORK_GREEDY = $oldRequire }
+    }
 }
 Write-Host "VOXEL REGRESSION SUITE PASS"

@@ -391,3 +391,7 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Experimental source on Smurfis/godot_voxel outpost/untextured-greedy at 9eaa258: stock worker emits authoritative faces and collision, then reduces uniform-color full opaque canonical cube faces by material and voxel ID. Nonuniform AO, shapes, fluids and LOD untouched; untextured material opt-in only.
 - [x] Add native scene --native-greedy / launcher -NativeGreedy and comparison fixture fork modes (AO on/off); require explicit custom method, default stock. Existing pinned submodule and official installed runtime unchanged.
 - [ ] Custom fork kernel/build CI, exact-commit Outpost stock regression, fork strict benchmark and live mixed-shape/edit/reload/GL/Vulkan/Android checks. No custom extension distributed; no default promotion. Lighting work stays separate pending reconciliation.
+
+- [x] 7e993b8 ordinary stock runtime CI passed (46551179647). Custom fork push-only build status unavailable via current connector.
+- [x] Add isolated exact-source custom Linux CI (fork 9eaa258, pinned bindings), explicit runtime descriptor and hash, strict fork-enabled native suite. Add live mixed cube/ramp/slab edit, ray collision and separate-process save/reload test crossing x=16 seam to both platform runners.
+- [ ] Verify stock and custom CI; inspect fork-specific triangle counts, live collision/edit results and renderer behavior. No new dependency pin/default.
