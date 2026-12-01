@@ -473,17 +473,11 @@ func _ready() -> void:
 	status_effect_strip.visible = false
 
 	# One compact, passive wallet frame; it never captures clicks or opens
-	# a flyout. Keep a pixel-sharp border and a subtle backing over bright terrain.
+	# a flyout. Icons and outlined text only; no panel background or border.
 	wallet_frame = _panel(0.302, 0.116, 0.505, 0.470)
 	wallet_frame.name = "ResourceQuickChips"
-	var wallet_style := StyleBoxFlat.new()
-	wallet_style.bg_color = Color(0.055, 0.048, 0.058, 0.70)
-	wallet_style.border_color = Color(0.83, 0.69, 0.43, 0.80)
-	wallet_style.set_border_width_all(1)
-	wallet_style.set_corner_radius_all(2)
-	wallet_style.set_content_margin_all(0)
-	wallet_style.anti_aliasing = false
-	wallet_frame.add_theme_stylebox_override("panel", wallet_style)
+	wallet_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	wallet_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wallet_frame.visible = true
 	wallet_collapse = Button.new()
 	wallet_collapse.name = "WalletCollapse"

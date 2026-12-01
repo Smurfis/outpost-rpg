@@ -27,12 +27,12 @@ func _layout() -> void:
 	stick_radius=unit*0.88
 	stick_center=Vector2(unit*1.38,size.y-unit*1.55)
 	buttons.clear()
-	var keys:=["ascend","descend"] if travel_mode else ["mine","place","jump","shield","interact","material","shape","rotate","edge","torch","save"]
+	var keys:=["ascend","descend"] if travel_mode else ["jump","interact","material","shield"]
 	# Two rows of building and combat controls above the shared RPG bar.
 	for i in range(keys.size()):
-		var column:=i%4
-		var row:=floori(i/4.0)
-		var at:=Vector2(size.x-unit*(4-column)-12.0,size.y-unit*(4.25-row)-12.0)
+		var column:=i%2
+		var row:=floori(i/2.0)
+		var at:=Vector2(size.x-unit*(2-column)-12.0,size.y-unit*(3.25-row)-12.0)
 		buttons[keys[i]]=Rect2(at,Vector2.ONE*(unit-5.0))
 	queue_redraw()
 

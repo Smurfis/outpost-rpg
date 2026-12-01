@@ -41,6 +41,13 @@ var touch_mine_held:=false
 var touch_edge_guard:=false
 var touch_actions: Array[String]=[]
 var touch_place_screen:Variant=null
+var world_touch_finger:=-1
+var world_touch_origin:=Vector2.ZERO
+var world_touch_elapsed:=0.0
+var world_touch_held:=false
+var world_touch_cancelled:=false
+const TOUCH_HOLD_SECONDS:=0.32
+const TOUCH_DRAG_LIMIT:=18.0
 var bridge_clock:=0.0
 var bridge_target_cell:Variant=null
 var bridge_target_elapsed:=0.0
@@ -203,7 +210,7 @@ func _ready() -> void:
 	if bool(get_tree().root.get_meta("outpost_native_unified",false)):
 		hub_enabled=true
 		water_enabled=true
-		perf_enabled=true
+		perf_enabled=not OS.has_feature("mobile")
 	if hub_enabled:
 		settlement_profile=HUB_PROFILE.new()
 	if touch_enabled and not OS.has_feature("mobile"):
@@ -312,6 +319,7 @@ func _physics_process(delta: float) -> void:
 		admin_travel.tick(delta)
 		return
 	if touch_enabled:
+		_tick_world_touch(delta)
 		_tick_touch_actions()
 	_tick_smart_bridge(delta)
 	if not active and not failed and not recovering_edit and not restore_attempted and ledger.rpg_position != null:
@@ -439,6 +447,8 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if bool(get_tree().root.get_meta("outpost_native_loading",false)):
+		return
 	if is_instance_valid(creator_editor) and creator_editor.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -538,11 +548,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 			_set_build_mode(false)
-	if touch_enabled and event is InputEventScreenTouch and event.pressed and not event.canceled:
-		if native_combat_ready():
+	if touch_enabled and event is InputEventScreenTouch:
+		if event.pressed and not event.canceled and world_touch_finger<0 and native_combat_ready():
+			world_touch_finger=event.index
+			world_touch_origin=event.position
+			world_touch_elapsed=0.0
+			world_touch_held=false
+			world_touch_cancelled=false
 			_set_touch_aim(event.position)
-			if build_mode:
-				touch_place_screen=event.position
+		elif not event.pressed and event.index==world_touch_finger:
+			_end_world_touch(event.position,event.canceled)
+		get_viewport().set_input_as_handled()
+		return
+	if touch_enabled and event is InputEventScreenDrag and event.index==world_touch_finger:
+		if event.position.distance_to(world_touch_origin)>TOUCH_DRAG_LIMIT:
+			world_touch_cancelled=true
+			touch_mining(false)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_L:
@@ -1643,6 +1664,10 @@ func clear_touch_input() -> void:
 	native_water_action=""
 	touch_actions.clear()
 	touch_place_screen=null
+	world_touch_finger=-1
+	world_touch_held=false
+	world_touch_cancelled=false
+	world_touch_elapsed=0.0
 	touch_has_aim=false
 	touch_mine_held=false
 	if is_instance_valid(hud) and is_instance_valid(hud.touch_controls):
@@ -1738,6 +1763,8 @@ func _notification(what: int) -> void:
 		if what==NOTIFICATION_WM_GO_BACK_REQUEST:
 			return
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST and touch_enabled:
+		if bool(get_tree().root.get_meta("outpost_native_loading",false)):
+			return
 		if is_instance_valid(hud) and hud.block_wheel_open():
 			hud.close_block_wheel()
 		elif _dialogue_open():
@@ -1748,7 +1775,8 @@ func _notification(what: int) -> void:
 			menu.close_page()
 		elif native_combat_ready():
 			clear_touch_input()
-			_save(true)
+			notice="Use SAVE from GM tools or Android home to leave"
+			_save(false)
 		return
 	super._notification(what)
 
@@ -1787,6 +1815,8 @@ func _tick_perf(delta: float) -> void:
 # Explicit profiling presets only. 40 keeps a margin beyond the 32-block
 # city retirement radius; collision admission remains authoritative.
 func _native_view_distance() -> int:
+	if OS.has_feature("mobile") or "--native-low-memory" in OS.get_cmdline_user_args():
+		return 32
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--native-view-distance="):
 			var value:=arg.get_slice("=",1)
@@ -2050,7 +2080,7 @@ func select_build_material(id:int)->void:
 	_set_build_mode(true)
 
 func _preview_break_mode()->bool:
-	return not build_mode
+	return touch_mine_held if touch_enabled else not build_mode
 
 func _build_target(screen:Vector2)->Dictionary:
 	var hit=_target(screen)
@@ -2088,7 +2118,8 @@ func _bridge_held()->bool:
 	if not build_mode or admin_travelling() or _touch_modal() or (is_instance_valid(creator_editor) and creator_editor.is_open()):
 		return false
 	if touch_enabled:
-		return is_instance_valid(hud) and is_instance_valid(hud.touch_controls) and hud.touch_controls.held_buttons.values().has("place")
+		# Mobile bridging remains explicit through the material wheel option in a later pass.
+		return false
 	return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not Input.is_physical_key_pressed(KEY_CTRL)
 
 func _bridge_direction()->Vector3:
@@ -2156,3 +2187,32 @@ func _allow_horizontal_motion(next:Vector3)->bool:
 			if cell!=support and not _bridge_collision_ready(cell):
 				return false
 	return true
+
+## A short release places exactly once. Crossing the hold threshold starts
+## normal mining/attack, and release can never also place a block.
+func _tick_world_touch(delta:float)->void:
+	if world_touch_finger<0 or world_touch_cancelled:
+		return
+	if _touch_modal() or not active or failed or quitting or not get_window().has_focus():
+		clear_touch_input()
+		return
+	if saving or recovering_edit:
+		return
+	world_touch_elapsed+=delta
+	if world_touch_elapsed>=TOUCH_HOLD_SECONDS and not world_touch_held:
+		world_touch_held=true
+		_set_build_mode(false)
+		_set_touch_aim(world_touch_origin)
+		touch_mining(true)
+
+func _end_world_touch(at:Vector2,cancelled:bool)->void:
+	var place:=not cancelled and not world_touch_cancelled and not world_touch_held and world_touch_elapsed<TOUCH_HOLD_SECONDS and at.distance_to(world_touch_origin)<=TOUCH_DRAG_LIMIT and native_combat_ready() and not _touch_modal()
+	world_touch_finger=-1
+	world_touch_elapsed=0.0
+	world_touch_held=false
+	world_touch_cancelled=false
+	touch_mining(false)
+	if place:
+		_set_build_mode(true)
+		_set_touch_aim(at)
+		touch_place_screen=at
