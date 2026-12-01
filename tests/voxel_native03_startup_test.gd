@@ -102,6 +102,6 @@ func _physics_process(delta:float)->bool:
 				if is_instance_valid(enemy):
 					_fail("Prototype boar spawned in native world")
 					return false
-			print("VOXEL DEVICE STARTUP TEST PASS")
+			print("VOXEL NATIVE03 STARTUP TEST PASS")
 			quit(0)
 	return false
