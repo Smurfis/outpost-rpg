@@ -113,7 +113,7 @@ func _within_bounds(at:Vector3)->bool:
 	return at.is_finite() and absf(at.x)<1048500.0 and absf(at.z)<1048500.0 and at.y>=-52.0 and at.y<=60.0
 
 func _loaded_path(start:Vector3,finish:Vector3)->bool:
-	if not _within_bounds(start) or not _within_bounds(finish):
+	if not _within_bounds(start) or not _within_bounds(finish) or not game._probe_motion_admitted(start) or not game._probe_motion_admitted(finish):
 		return false
 	var lo:=start.min(finish)-Vector3(0.4,0.8,0.4)
 	var hi:=start.max(finish)+Vector3(0.4,0.8,0.4)

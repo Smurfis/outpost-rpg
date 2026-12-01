@@ -1,0 +1,75 @@
+name: Symbolicate Native Android crash
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  symbolicate:
+    if: github.head_ref == 'feature/native-outpost-06-crash-isolation' || github.ref == 'refs/heads/feature/native-outpost-06-crash-isolation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Find matching official Android debug symbols
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/symbols"
+          cd "$RUNNER_TEMP/symbols"
+          gh release view 4.7.2-stable --repo godotengine/godot-builds --json assets --jq '.assets[].name' | tee assets.txt
+          mapfile -t candidates < <(grep -Ei 'debug_?symbols.*android.*\.zip$|android.*debug_?symbols.*\.zip assets.txt || true)
+          matched=0
+          echo "Check the actual official Android symbol archives by ELF Build ID; never assume editor/release offsets match a debug export."
+          for asset in "${candidates[@]}"; do
+            mkdir -p "archive-$matched"
+            gh release download 4.7.2-stable --repo godotengine/godot-builds --pattern "$asset" --dir .
+            unzip -qo "$asset" -d "archive-$matched"
+            while IFS= read -r -d '' elf; do
+              if readelf -n "$elf" 2>/dev/null | grep -Fq '85da3e540d3cf96d5996ee50257172e3c3dd3409'; then
+                echo "MATCHED $elf"
+                addr2line -a -f -C -i -e "$elf" 0x467aaf4 0x173ddbc 0x171feec 0x1731294 0x170b3f8 0x462a850 0x42797c8 0x172afdc 0x172b000 0x1726bf8 0x45e4f98 0x1718568 0x17038bc 0x172349c 0x2533fe0 0x270af40 0x462b040 0x25776b8 0x2575c38 0x25764f4 | tee symbolicated.txt
+                matched=1
+                break
+              fi
+            done < <(find "archive-$matched" -type f -print0)
+            if [[ "$matched" == 1 ]]; then break; fi
+            rm -rf "archive-$matched" "$asset"
+          done
+          if [[ "$matched" == 0 ]]; then
+            echo "No matching debug ELF found. Symbolication unresolved." | tee symbolicated.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-symbolication-report
+          path: |
+            ${{ runner.temp }}/symbols/assets.txt
+            ${{ runner.temp }}/symbols/symbolicated.txt
+ assets.txt || true)
+          matched=0
+          for asset in "${candidates[@]}"; do
+            mkdir -p "archive-$matched"
+            gh release download 4.7.2-stable --repo godotengine/godot-builds --pattern "$asset" --dir .
+            unzip -qo "$asset" -d "archive-$matched"
+            while IFS= read -r -d '' elf; do
+              if readelf -n "$elf" 2>/dev/null | grep -Fq '85da3e540d3cf96d5996ee50257172e3c3dd3409'; then
+                echo "MATCHED $elf"
+                addr2line -a -f -C -i -e "$elf" 0x467aaf4 0x173ddbc 0x171feec 0x1731294 0x170b3f8 0x462a850 0x42797c8 0x172afdc 0x172b000 0x1726bf8 0x45e4f98 0x1718568 0x17038bc 0x172349c 0x2533fe0 0x270af40 0x462b040 0x25776b8 0x2575c38 0x25764f4 | tee symbolicated.txt
+                matched=1
+                break
+              fi
+            done < <(find "archive-$matched" -type f -print0)
+            if [[ "$matched" == 1 ]]; then break; fi
+            rm -rf "archive-$matched" "$asset"
+          done
+          if [[ "$matched" == 0 ]]; then
+            echo "No matching debug ELF found. Symbolication unresolved." | tee symbolicated.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-symbolication-report
+          path: |
+            ${{ runner.temp }}/symbols/assets.txt
+            ${{ runner.temp }}/symbols/symbolicated.txt

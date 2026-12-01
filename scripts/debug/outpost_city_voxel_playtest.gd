@@ -1,6 +1,7 @@
 extends "res://scripts/debug/outpost_rpg_voxel_playtest.gd"
 ## Native WFC/BSP city. Legacy city plan is translated into the generator,
 ## not instantiated as a competing mesh/collision world.
+const BAKED=preload("res://scripts/debug/native_baked_probe.gd")
 const CITY_POPULATION = preload("res://scripts/world/goblin_city_combat_population.gd")
 const ROUTE_BUDGET = preload("res://scripts/debug/native_city_route_budget.gd")
 const CITY_NAVIGATION = preload("res://scripts/world/voxel_native_city_navigation.gd")
@@ -86,9 +87,13 @@ func _native_lod_footprints() -> Array[Rect2i]:
 	return result
 
 func _database_filename() -> String:
+	if _stream_only_probe():
+		return "outpost_city_baked_probe_seed64012_v1.sqlite"
 	return "outpost_city_hub_seed64012_v3.sqlite" if hub_enabled else "outpost_city_seed64012_v1.sqlite"
 
 func _journal_folder() -> String:
+	if _stream_only_probe():
+		return "user://voxel_tools_lab/inventory_city_baked_probe_v1"
 	return "user://voxel_tools_lab/inventory_city_hub_v3" if hub_enabled else "user://voxel_tools_lab/inventory_city_v1"
 
 func _make_terrain_material() -> Material:
@@ -340,3 +345,20 @@ func _creator_reserved(cell:Vector3i)->bool:
 	if cell.x>=CITY_PLAN.CITY_MIN.x and cell.x<CITY_PLAN.CITY_MAX.x and cell.z>=CITY_PLAN.CITY_MIN.z and cell.z<CITY_PLAN.CITY_MAX.z and cell.y>=CITY_PLAN.CITY_MIN.y and cell.y<=CITY_PLAN.CEILING_Y:
 		return true
 	return cell.x>=CITY_PLAN.ENTRY_X and cell.x<CITY_PLAN.GATE_X and absi(cell.z)<=3 and cell.y<=12
+
+func _stream_only_probe()->bool:
+	return hub_enabled and BAKED.enabled()
+
+func _prepare_stream_probe(path:String)->String:
+	if not _stream_only_probe():
+		return ""
+	_boot_mark("loading precomputed terrain seed")
+	if not city_snapshot.build(settlement_profile):
+		return "Native city blueprint failed validation"
+	return BAKED.copy_seed(path)
+
+func _terrain_bounds()->AABB:
+	return BAKED.BOUNDS if _stream_only_probe() else super._terrain_bounds()
+
+func _probe_motion_admitted(at:Vector3)->bool:
+	return not _stream_only_probe() or BAKED.admits(at)

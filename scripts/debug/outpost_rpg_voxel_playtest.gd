@@ -12,6 +12,7 @@ var wolves:Dictionary={}
 var wildlife_clock:=0.0
 var conservative_startup:=OS.has_feature("mobile") or "--native-safe-startup" in OS.get_cmdline_user_args()
 var native_boot_revealed:=false
+var native_application_paused:=false
 var native_boot_age:=0.0
 var native_boot_stage:=0
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
@@ -460,7 +461,7 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
-	if bool(get_tree().root.get_meta("outpost_native_loading",false)):
+	if native_application_paused or bool(get_tree().root.get_meta("outpost_native_loading",false)):
 		return
 	if is_instance_valid(creator_editor) and creator_editor.handle_input(event):
 		get_viewport().set_input_as_handled()
@@ -780,6 +781,8 @@ func _update_preview() -> void:
 	super._update_preview()
 
 func _movement_input() -> Vector2:
+	if native_application_paused:
+		return Vector2.ZERO
 	if is_instance_valid(creator_editor) and creator_editor.is_open():
 		return Vector2.ZERO
 	if not portal_channel.is_empty():
@@ -1040,7 +1043,7 @@ func on_player_defeated(at: Vector3) -> void:
 	notice = "Defeated — recover your items from the tombstone (T)"
 
 func _admin_command_ready() -> bool:
-	return active and not failed and not saving and not quitting and not recovering_edit and hop_state.is_empty()
+	return active and not native_application_paused and not failed and not saving and not quitting and not recovering_edit and hop_state.is_empty()
 
 func admin_travelling()->bool:
 	return admin_travel.active()
@@ -1049,7 +1052,7 @@ func native_combat_ready() -> bool:
 	return _admin_command_ready() and not admin_travelling()
 
 func native_actor_motion_ready(at: Vector3) -> bool:
-	return terrain.is_area_meshed(AABB(at-Vector3(1,1,1),Vector3(2,3,2)))
+	return _probe_motion_admitted(at) and terrain.is_area_meshed(AABB(at-Vector3(1,1,1),Vector3(2,3,2)))
 
 func native_melee_clear(from: Vector3,to: Vector3,exclude: RID) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from,to,1|PROP_LAYER,[exclude,player.get_rid()])
@@ -1769,6 +1772,16 @@ func _update_native_torch() -> void:
 		actor.set_torch(below)
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_PAUSED:
+		native_application_paused=true
+	elif what==NOTIFICATION_APPLICATION_RESUMED:
+		native_application_paused=false
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_OUT] and touch_enabled and is_instance_valid(hud):
+		# Android can consume finger releases during activity transitions.
+		# Never replay an old placement, mining hold or joystick movement.
+		clear_touch_input()
+	if native_boot_revealed and what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED]:
+		BOOT_TRACE.mark("application paused" if native_application_paused else "application resumed")
 	if (_portal_modal() or not portal_channel.is_empty()) and what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_GO_BACK_REQUEST,NOTIFICATION_WM_CLOSE_REQUEST]:
 		_cancel_portal_entry()
 		if what==NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -2186,6 +2199,8 @@ func _try_extend_bridge(direction:Vector3)->bool:
 	return false
 
 func _allow_horizontal_motion(next:Vector3)->bool:
+	if not _probe_motion_admitted(next):
+		return false
 	if not super._allow_horizontal_motion(next):
 		return false
 	if not _bridge_held() and bridge_target_cell==null:
@@ -2255,7 +2270,7 @@ func native_reveal_startup()->void:
 	BOOT_TRACE.mark("revealing HUD and world")
 
 func _tick_native_boot_trace(delta:float)->void:
-	if not native_boot_revealed or native_boot_stage>=3:
+	if not native_boot_revealed or native_application_paused or native_boot_stage>=3:
 		return
 	native_boot_age+=delta
 	if native_boot_stage==0 and native_boot_age>=1.0:
