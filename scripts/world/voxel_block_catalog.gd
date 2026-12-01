@@ -137,3 +137,16 @@ static func surface_height(id: int, local_x: float, local_z: float) -> float:
 
 static func is_ore(id: int) -> bool:
 	return id in ORE_IDS
+
+## Command names are append-only, aligned with the persistent native IDs.
+const COMMAND_KEYS := ["air","stone","wood","sand","dirt","stone_ramp_z_pos","stone_ramp_x_pos","stone_ramp_z_neg","stone_ramp_x_neg","stone_slab","wood_ramp_z_pos","wood_ramp_x_pos","wood_ramp_z_neg","wood_ramp_x_neg","wood_slab","grass","coal_ore","iron_ore","copper_ore","log","leaves","city_ground","paving","masonry","foundation","timber","city_foliage","roof_trim"]
+
+static func command_key(id:int)->String:
+	return "outpost:"+COMMAND_KEYS[id] if id>=0 and id<COMMAND_KEYS.size() else "unknown"
+
+static func command_id(raw:String)->int:
+	var key:=raw.strip_edges().to_lower().trim_prefix("outpost:")
+	if key.is_valid_int():
+		var id:=key.to_int()
+		return id if id>=0 and id<COMMAND_KEYS.size() else -1
+	return COMMAND_KEYS.find(key)

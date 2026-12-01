@@ -1,5 +1,8 @@
 extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 ## First RPG rules bridge. Keeps the native terrain journal authoritative.
+const CREATOR = preload("res://scripts/debug/native_creator_editor.gd")
+var creator_editor:Node3D
+var creator_speed:=1.0
 const SURFACE_WOLF = preload("res://scripts/world/voxel_native_wolf.gd")
 const SURFACE_VIEW = preload("res://scripts/world/voxel_monster_view.gd")
 const WOLF_SITES := [Vector2i(17,8),Vector2i(-18,4),Vector2i(4,17)]
@@ -238,6 +241,9 @@ func _ready() -> void:
 	perf_label.add_theme_constant_override("outline_size",5)
 	label.get_parent().add_child(perf_label)
 	perf_label.visible=perf_enabled
+	creator_editor=CREATOR.new()
+	add_child(creator_editor)
+	creator_editor.setup(self,not touch_enabled and (OS.get_environment("OUTPOST_GM_MODE")=="1" or "--native-gm" in OS.get_cmdline_user_args()))
 
 func _sync_tools() -> void:
 	whirlwind_ticks=0
@@ -418,6 +424,9 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_instance_valid(creator_editor) and creator_editor.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _portal_modal() or not portal_channel.is_empty():
 		if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ESCAPE:
 			_cancel_portal_entry()
@@ -592,7 +601,7 @@ func _can_collect_resource(id: int,amount: int) -> bool:
 func _on_edit_committed(record: Dictionary,recovered: bool) -> void:
 	super._on_edit_committed(record,recovered)
 	_refresh_menu()
-	if record.get("kind","edit") in ["edit","ore_drop","fall","tree_fell"]:
+	if record.get("kind","edit") in ["edit","ore_drop","fall","tree_fell","creator_edit"]:
 		_map_invalidate_edit(record)
 	if not recovered and record.get("kind","edit")=="edit" and int(record.after)==AIR:
 		_on_resource_collected(int(record.before),1)
@@ -664,6 +673,9 @@ func _show_held(tool_id: String) -> void:
 	super._show_held(tool_id)
 
 func _update_preview() -> void:
+	if is_instance_valid(creator_editor) and creator_editor.is_open():
+		preview.hide()
+		return
 	if touch_enabled and not touch_has_aim:
 		preview.hide()
 		return
@@ -673,6 +685,8 @@ func _update_preview() -> void:
 	super._update_preview()
 
 func _movement_input() -> Vector2:
+	if is_instance_valid(creator_editor) and creator_editor.is_open():
+		return Vector2.ZERO
 	if not portal_channel.is_empty():
 		var toward:Vector3=Vector3(portal_channel.target)-player.global_position
 		toward.y=0.0
@@ -694,7 +708,7 @@ func _movement_input() -> Vector2:
 	return keys
 
 func _movement_speed() -> float:
-	return 4.5*0.48 if bag_load()>bag_capacity() else 4.5
+	return (4.5*0.48 if bag_load()>bag_capacity() else 4.5)*(1.0 if not portal_channel.is_empty() else creator_speed)
 
 func _horizontal_impulse(delta: float) -> Vector3:
 	if not is_instance_valid(actor):
@@ -704,6 +718,9 @@ func _horizontal_impulse(delta: float) -> Vector3:
 	return push
 
 func _mine(delta: float) -> void:
+	if is_instance_valid(creator_editor) and creator_editor.is_open():
+		_cancel_mining()
+		return
 	if _portal_modal() or not portal_channel.is_empty():
 		_cancel_mining()
 		return
@@ -1442,7 +1459,7 @@ func _map_invalidate_edit(record: Dictionary) -> void:
 	var edited: Array[Vector3i]=[record.cell]
 	if record.get("kind","")=="fall":
 		edited.append(record.destination)
-	if record.get("kind","")=="tree_fell":
+	if record.get("kind","") in ["tree_fell","creator_edit"]:
 		for entry in record.cells:
 			edited.append(entry.cell)
 	for cell in edited:
@@ -1893,3 +1910,32 @@ func _tick_portal_channel(delta:float)->void:
 
 func _travel_hub_portal(_id:String) -> bool:
 	return false
+
+## Separate privileged edit entry point. No ordinary mining/tool inventory
+## mutations, no drops, no bypass of protected hubs, live water or props.
+func creator_batch(cells:Array)->String:
+	if not is_instance_valid(creator_editor) or not creator_editor.enabled or not native_combat_ready() or _touch_modal() or not ledger.pending.is_empty():
+		return "Editing unavailable"
+	if cells.is_empty() or cells.size()>LEDGER.MAX_CREATOR_CELLS:
+		return "No changes or batch too large"
+	for entry in cells:
+		var p:Vector3i=entry.cell
+		if not _editable(p) or not _in_reach(p) or tool.get_voxel(p)!=entry.before:
+			return "Unloaded, distant or changed cell: "+str(p)
+		if _gravity_obstructed(p):
+			return "Protected, wet or occupied cell: "+str(p)
+		var standing:=_standing_support()
+		if not standing.is_empty() and standing.support==p:
+			return "Cannot edit your standing support"
+		for root:Vector3i in prop_nodes:
+			if absi(root.x-p.x)<=2 and absi(root.z-p.z)<=2 and p.y>=root.y-1 and p.y<=root.y+5:
+				return "Live prop occupies selection"
+		for body in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(body) and body is Node3D and body.global_position.distance_to(Vector3(p)+Vector3(0.5,0.5,0.5))<2.2:
+				return "Creature occupies selection"
+	if not ledger.begin_creator_edit(cells):
+		return "Creator journal rejected batch: "+ledger.error
+	if not _apply_creator_edits(ledger.pending.cells,false):
+		return "Creator write interrupted; journal retained"
+	_save(false)
+	return "Saving %d creator blocks" % cells.size() if saving and not failed else "Save failed; intent retained"
