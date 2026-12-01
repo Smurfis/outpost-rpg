@@ -1156,3 +1156,41 @@ twice-area per occupied cell and outward normal against independent
 voxel adjacency. This catches misplaced surfaces that preserve aggregate
 plane area. Validation is outside timed builds. It is still not proof of
 identical AO, material, UV or collision behavior. Exact-commit CI pending.
+
+
+## Experimental native worker integration
+
+Paired C++ benchmark b309014 passed (46549556229), including all ten
+unit-face area checks. Generated surface/cave/city stock AO medians
+170/312/103 us, legacy packed C++ 102/202/84 us. Checker 2295/3170 us.
+These legacy timings do not predict the integrated worker's costs.
+
+The VoxelMesher C++ worker interface is internal; the separate legacy
+GDExtension cannot replace it as a script-defined mesher. The experimental
+implementation is in https://github.com/Smurfis/godot_voxel/commit/9eaa2583e8cd3a1b84e1385f53ca820ea33ebdf6
+(branch outpost/untextured-greedy, based on the existing source pin).
+It retains stock visibility, AO calculation, physics output and mesh
+publication, then merges only canonical full opaque cube faces with
+uniform equal vertex color and the same model/material ID. Nonuniform
+AO, partial models, fluids, LOD and separate collision buffers are not
+merged. UVs stretch, so the property must only be enabled for materials
+that do not sample UVs. The postprocess adds CPU work and may not beat
+stock construction; no integrated performance result yet. The fork has
+standalone kernel and Linux editor build CI. No submodule pin update or
+change to the official installed v1.7x runtime.
+
+After building and verifying a compatible custom extension, use an
+isolated playtest copy (not the production addon or saves):
+
+    $env:OUTPOST_REQUIRE_FORK_GREEDY = "1"
+    & $godot --headless --path . --script res://tests/voxel_mesher_comparison.gd
+    Remove-Item Env:OUTPOST_REQUIRE_FORK_GREEDY
+    .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -Perf -NativeGreedy
+
+The flag fails with the stock binary rather than pretending to enable
+greedy. The benchmark compares fork AO on/off with stock on/off on
+identical buffers, checks each unit face's area and requires the solid
+fixture to merge. This is not yet a mixed-shape or raster/color parity
+proof. Run recovery/RPG/City fixtures with --native-greedy and inspect
+actual edits, collision, ramp/slab traversal, cutaway, torch and GL/Vulkan
+captures before considering a new runtime pin. Current defaults unchanged.

@@ -276,6 +276,11 @@ func _run() -> void:
 		_check(false, "Unexpected native padding")
 		quit(1)
 		return
+	var fork_available: bool = stock.has_method("set_outpost_untextured_greedy")
+	if OS.get_environment("OUTPOST_REQUIRE_FORK_GREEDY") == "1" and not fork_available:
+		_check(false, "Required custom Voxel Tools mesher unavailable")
+		quit(1)
+		return
 	var materials: Array[Material] = [material]
 	var legacy := LEGACY.new()
 	var native_available := legacy.configure_native(true)
@@ -327,6 +332,19 @@ func _run() -> void:
 		stock.occlusion_enabled = true
 		var stock_ao := _benchmark(name + "/stock_ao", func(): return stock.build_mesh(buffer, materials), expected, data)
 		var row := {"case":name, "legacy_gd":legacy_result, "stock_no_ao":stock_plain, "stock_ao":stock_ao}
+		if fork_available:
+			stock.call("set_outpost_untextured_greedy",true)
+			_check(bool(stock.call("get_outpost_untextured_greedy")), "Fork mesher rejected opt-in")
+			var fork_ao := _benchmark(name + "/fork_greedy_ao", func(): return stock.build_mesh(buffer, materials), expected, data)
+			stock.occlusion_enabled = false
+			var fork_plain := _benchmark(name + "/fork_greedy_no_ao", func(): return stock.build_mesh(buffer, materials), expected, data)
+			stock.call("set_outpost_untextured_greedy",false)
+			stock.occlusion_enabled = true
+			_check(fork_ao.triangles <= stock_ao.triangles and fork_plain.triangles <= stock_plain.triangles, name + " fork emitted more triangles")
+			if name == "solid":
+				_check(fork_plain.triangles == 12 and fork_ao.triangles == 12, "Fork did not merge solid cube faces")
+			row["fork_greedy_ao"] = fork_ao
+			row["fork_greedy_no_ao"] = fork_plain
 		if native_available:
 			var packed := legacy._native_packed(data, "")
 			# Never label a silent GDScript fallback as C++.

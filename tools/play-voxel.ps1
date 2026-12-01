@@ -6,6 +6,7 @@ param(
     [string]$Godot = $env:GODOT_EXE,
     [switch]$Touch,
     [switch]$Perf,
+    [switch]$NativeGreedy,
     [ValidateSet(40,48,64)]
     [int]$ViewDistance = 48
 )
@@ -36,11 +37,12 @@ if ($Touch -or $Perf -or $ViewDistance -ne 48) {
     if ($Perf) { $userArgs += "--native-perf" }
     $userArgs += "--native-view-distance=$ViewDistance"
 }
+if ($NativeGreedy) { $userArgs += "--native-greedy" }
 $launchArgs = @("--path",$root,"--rendering-method",$method,"--rendering-driver",$driver)
 if ($Perf) {
     $logDirectory = Join-Path $root ".voxel-test-logs"
     New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
-    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-greedy" + [int]$NativeGreedy.IsPresent + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
     Write-Host "Performance log: $log"
     $launchArgs += @("--log-file",$log)
 }

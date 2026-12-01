@@ -113,6 +113,17 @@ func _make_world() -> void:
 	library.bake()
 	var mesher = ClassDB.instantiate("VoxelMesherBlocky")
 	mesher.library = library
+	# Only this untextured native evaluation terrain opts in. The official
+	# upstream binary stays the default and cannot silently pass this gate.
+	if "--native-greedy" in OS.get_cmdline_user_args():
+		if not mesher.has_method("set_outpost_untextured_greedy"):
+			_fail("Native greedy requires the experimental Outpost Voxel Tools build")
+			return
+		mesher.call("set_outpost_untextured_greedy",true)
+		if not bool(mesher.call("get_outpost_untextured_greedy")):
+			_fail("Native greedy configuration rejected")
+			return
+		print("NATIVE TERRAIN GREEDY ENABLED (uniform-color untextured faces)")
 	var generator = _create_generator()
 	if generator == null:
 		_fail("Unable to create voxel generator")

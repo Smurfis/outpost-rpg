@@ -384,3 +384,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] ad9234d ordinary native tests and generated samples passed: surface 1342 to 494 triangles, cave 2324 to 1218, city 876 to 404. C++ library compiled; paired editor import aborted at shutdown (134), so paired execution skipped (46548744807).
 - [x] Apply bounded import retry to paired stage, preserve logs and fail on retry/error; require packed C++ in every case. Extend independent oriented area comparison to each unit face via projected triangle clipping.
 - [ ] Verify new unit-face oracle and paired C++ timings; stock remains default. No GPU or material/AO parity claim.
+
+
+### Optimization stage 3: native worker integration prototype
+- [x] b309014 paired C++ CI passed (46549556229), including all ten per-unit face area checks; generated surface/cave/city stock AO 170/312/103 us vs packed C++ 102/202/84 us. Checker slower (2295 vs 3170 us). Shading differs.
+- [x] Experimental source on Smurfis/godot_voxel outpost/untextured-greedy at 9eaa258: stock worker emits authoritative faces and collision, then reduces uniform-color full opaque canonical cube faces by material and voxel ID. Nonuniform AO, shapes, fluids and LOD untouched; untextured material opt-in only.
+- [x] Add native scene --native-greedy / launcher -NativeGreedy and comparison fixture fork modes (AO on/off); require explicit custom method, default stock. Existing pinned submodule and official installed runtime unchanged.
+- [ ] Custom fork kernel/build CI, exact-commit Outpost stock regression, fork strict benchmark and live mixed-shape/edit/reload/GL/Vulkan/Android checks. No custom extension distributed; no default promotion. Lighting work stays separate pending reconciliation.
