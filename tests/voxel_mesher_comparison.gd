@@ -3,6 +3,9 @@ extends SceneTree
 ## Legacy IDs 1..7 are benchmark-local; do not use these in SQLite worlds.
 const LEGACY = preload("res://scripts/world/voxel_section_mesher.gd")
 const CITY = preload("res://scripts/world/city_lab_mesher.gd")
+const PROFILE = preload("res://scripts/world/voxel_cave_profile.gd")
+const CITY_PLAN = preload("res://scripts/world/voxel_native_city_plan.gd")
+const CATALOG = preload("res://scripts/world/voxel_block_catalog.gd")
 const PAD := 18
 const SAMPLES := 7
 const DIRECTIONS: Array[Vector3i] = [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.DOWN, Vector3i.UP, Vector3i.FORWARD, Vector3i.BACK]
@@ -55,6 +58,35 @@ func _fixture(name: String) -> PackedByteArray:
 						if posmod(x + y + z, 2) == 0:
 							id = 1 + posmod(x + z, 7)
 				data[_index(Vector3i(x, y, z))] = id
+	return data
+
+# Preserve occupancy and equality of original IDs by a per-fixture bijection.
+# Legacy palette supports seven cube IDs. Never flatten ramps or conflate
+# two original materials just to make a sample fit the comparison.
+func _generated_buffer(profile: PROFILE, plan: CITY_PLAN, origin: Vector3i) -> PackedByteArray:
+	var buffer = ClassDB.instantiate("VoxelBuffer")
+	buffer.create(PAD, PAD, PAD)
+	var padded_origin := origin - Vector3i.ONE
+	profile.fill_block(buffer, padded_origin)
+	if plan != null:
+		plan.fill_block(buffer, padded_origin)
+	var mapping := {0:0}
+	var data := PackedByteArray()
+	data.resize(PAD * PAD * PAD)
+	for y in range(-1, 17):
+		for z in range(-1, 17):
+			for x in range(-1, 17):
+				var id := int(buffer.get_voxel(x + 1, y + 1, z + 1, 0))
+				if id != 0 and CATALOG.shape(id) != "cube":
+					return PackedByteArray()
+				if not mapping.has(id):
+					if mapping.size() >= 8:
+						return PackedByteArray()
+					mapping[id] = mapping.size()
+				data[_index(Vector3i(x,y,z))] = mapping[id]
+	if _expected_planes(data).is_empty():
+		return PackedByteArray()
+	print("MESHER GENERATED origin=", origin, " original_to_fixture_id=", mapping)
 	return data
 
 func _expected_planes(data: PackedByteArray) -> Dictionary:
@@ -169,9 +201,40 @@ func _run() -> void:
 	var materials: Array[Material] = [material]
 	var legacy := LEGACY.new()
 	var native_available := legacy.configure_native(true)
+	if OS.get_environment("OUTPOST_REQUIRE_CPP_COMPARISON") == "1" and not native_available:
+		_check(false, "Required legacy C++ extension is unavailable")
+		quit(1)
+		return
 	print("MESHER BENCHMARK legacy_cpp_available=", native_available)
+	var fixtures := {}
 	for name in ["empty", "solid", "buried", "terrain", "cave", "city", "checker"]:
-		var data := _fixture(name)
+		fixtures[name] = _fixture(name)
+	var profile := PROFILE.new()
+	var plan := CITY_PLAN.new()
+	if not plan.build(profile):
+		_check(false, "Generated city plan failed")
+		quit(1)
+		return
+	var surface_origin := Vector3i(0, int(profile.column(8,8).x) - 8, 0)
+	var surface := _generated_buffer(profile, null, surface_origin)
+	_check(not surface.is_empty(), "No comparable generated surface")
+	if not surface.is_empty():
+		fixtures["generated_surface"] = surface
+	for origin in [Vector3i(24,-24,8), Vector3i(16,-32,0), Vector3i(-16,-32,-16), Vector3i(21,-8,5)]:
+		var data := _generated_buffer(profile, null, origin)
+		if not data.is_empty():
+			fixtures["generated_cave"] = data
+			break
+	_check(fixtures.has("generated_cave"), "No comparable generated cave")
+	for origin in [Vector3i(80,-40,0), Vector3i(96,-40,0), Vector3i(112,-40,0), Vector3i(80,-40,-24), Vector3i(96,-40,-24), Vector3i(112,-40,16)]:
+		var data := _generated_buffer(profile, plan, origin)
+		if not data.is_empty():
+			fixtures["generated_city"] = data
+			break
+	_check(fixtures.has("generated_city"), "No comparable generated city")
+	for key in fixtures:
+		var name := str(key)
+		var data: PackedByteArray = fixtures[key]
 		var buffer = ClassDB.instantiate("VoxelBuffer")
 		buffer.create(PAD, PAD, PAD)
 		# Excluded from all timings: same immutable inputs are reused.

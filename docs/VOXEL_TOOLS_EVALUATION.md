@@ -1100,3 +1100,39 @@ The dedicated CI installs Voxel Tools only; legacy C++ needs its separately
 built trusted artifact. Exact-commit results, actual generated terrain
 samples, AO/shape parity, physical edits, cutaway and hardware traversal
 remain gates. No terrain, collision, saves or gameplay defaults changed.
+
+
+## Verified comparison and paired C++ gate
+
+3ffbe98 native CI passed (46548098348). Synthetic measurements below use
+stock AO on and include synchronous mesh publication (microseconds):
+
+| Case | Stock triangles | Greedy triangles | Stock median us | GDScript greedy median us |
+|---|---:|---:|---:|---:|
+| Solid | 3072 | 12 | 310 | 1587 |
+| Terrain | 914 | 458 | 108 | 2525 |
+| Cave | 910 | 82 | 147 | 1763 |
+| City | 2432 | 276 | 233 | 2212 |
+| Checker | 24576 | 24576 | 2287 | 59658 |
+
+The falling-tree actual descriptor fixture reported 1212 naive, 396
+exposed, and 172 greedy triangles. Legacy smoke failed the existing
+pixel UI finger-sized smart interaction assertion (46548098357).
+
+Do not replace stock C++ terrain with GDScript greedy: generation cost
+would regress. The native evaluation workflow now builds the existing
+optional OutpostNativeMesher on Linux from the same repository revision,
+with its existing pinned godot-cpp SHA and SCons version. Ordinary
+native gameplay tests still run before installing that second extension.
+A separate headless comparison requires actual registered C++ and packed
+geometry results, never an unnoticed GDScript fallback. Logs are retained.
+
+The comparison also obtains padded blocks from the actual cave profile
+and WFC city plan, using a reversible per-fixture mapping to the seven
+legacy cube palette entries. Original material distinctions and occupancy
+are preserved, but colors are benchmark-local. Candidate origins with
+ramps/slabs, no visible faces, or more than seven distinct nonair IDs are
+rejected; this deliberately selects comparable cube-only samples rather
+than claiming coverage of every generated region. The test requires a
+surface, cave and city sample and logs origins and mapping. No writes to
+SQLite or the live world. New CI results pending; no hardware FPS claim.

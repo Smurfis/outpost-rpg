@@ -374,3 +374,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Falling-tree increment 0b14399: dedicated native voxel CI passed (46547634629).
 - [x] Add same-buffer synchronous stock blocky (AO on/off) versus existing legacy greedy mesh benchmark; optional installed C++ adapter. Seven synthetic padded 16^3 fixtures; independently compare oriented surface area and bounds, report vertices/triangles/surfaces and median build time. Both regression runners execute it with native tests.
 - [ ] Verify exact-commit results. Dedicated voxel CI does not install the optional legacy C++ extension. Obtain paired C++ numbers and real generated chunk samples; compare material/AO/shape/collision parity and streaming/GPU costs before live mesher changes.
+
+
+### Optimization stage 3: verified stock/greedy comparison and paired C++ gate
+- [x] 3ffbe98 native CI passed (46548098348); cave 910 to 82 triangles, city 2432 to 276; stock AO build 147/233 us vs GDScript 1763/2212 us. Falling descriptor 1212 naive to 172 triangles. Synthetic CPU timings, not FPS. Legacy pixel UI smoke still fails (46548098357).
+- [x] Add bounded real generator samples with reversible palette mapping, reject partial shapes/too many distinct IDs, require generated surface/cave/city coverage. Add pinned Linux C++ adapter build after ordinary native tests and strict actual packed path comparison.
+- [ ] Exact-commit CI, inspect paired C++ build costs and generated fixture counts. Native terrain integration remains gated on AO/UV, slopes, edits, collision and cutaway parity; no runtime default change.

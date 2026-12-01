@@ -13,7 +13,7 @@ jobs:
   voxel-regressions:
     if: github.event_name != 'pull_request' || github.head_ref == 'feature/voxel-tools-evaluation'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Download pinned Godot runtime
@@ -60,6 +60,26 @@ jobs:
           fi
       - name: Native terrain recovery and RPG menu
         run: bash tools/run-voxel-regressions.sh "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" native
+      - name: Build existing C++ greedy adapter for paired comparison
+        run: |
+          set -euo pipefail
+          python -m pip install scons==4.8.1
+          git clone --depth 1 --branch godot-4.3-stable https://github.com/godotengine/godot-cpp.git tools/native_mesher_extension/godot-cpp
+          test "$(git -C tools/native_mesher_extension/godot-cpp rev-parse HEAD)" = fbbf9ec4efd8f1055d00edb8d926eef8ba4c2cce
+          scons -C tools/native_mesher_extension platform=linux arch=x86_64 target=template_release build_profile=build_profile.json -j2
+          python tools/native_mesher_extension/install_descriptor.py
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-paired.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/import-paired.log"; then exit 1; fi
+      - name: Compare both actual native extensions on matched inputs
+        env:
+          OUTPOST_REQUIRE_CPP_COMPARISON: '1'
+        run: |
+          set -euo pipefail
+          timeout 180 "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/voxel_mesher_comparison.gd 2>&1 | tee .voxel-test-logs/voxel_mesher_paired_cpp.log
+          grep -Fq 'VOXEL MESHER BENCHMARK TEST PASS' .voxel-test-logs/voxel_mesher_paired_cpp.log
+          grep -Fq 'legacy_cpp_packed' .voxel-test-logs/voxel_mesher_paired_cpp.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' .voxel-test-logs/voxel_mesher_paired_cpp.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
