@@ -41,13 +41,14 @@ func _ready()->void:
 		report_button.custom_minimum_size=Vector2(275,44)
 		report_button.add_theme_font_size_override("font_size",13)
 		_canvas.add_child(report_button)
-	if OS.has_feature("voxel_emulator_probe"):
+	if OS.has_feature("voxel_emulator_probe") or OS.has_feature("voxel_classic_emulator_probe"):
 		await get_tree().create_timer(2.0).timeout
 		if is_inside_tree():
 			_open_adventure_panel(false)
 			await get_tree().create_timer(1.0).timeout
 			if is_inside_tree():
-				_launch_game(false)
+				if OS.has_feature("voxel_classic_emulator_probe"): _launch_classic()
+				else: _launch_game(false)
 
 func _build_adventure_panel()->void:
 	super._build_adventure_panel()
