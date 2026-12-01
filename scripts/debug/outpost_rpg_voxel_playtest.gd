@@ -194,7 +194,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(native_lod):
 		var at: Vector3=player.global_position
 		var floor_cell:=Vector3i((at-Vector3.UP*0.825).floor())
-		var enabled:=active and not quitting and not recovering_edit and not map_is_underground(floor_cell) and ledger.pending.is_empty()
+		var enabled: bool=active and not quitting and not recovering_edit and not map_is_underground(floor_cell) and ledger.pending.is_empty()
 		native_lod.tick(delta,at,viewer.global_position,_native_view_distance(),enabled,ledger.edited_lod_columns)
 	_tick_perf(delta)
 	label.visible = debug_chrome

@@ -42,6 +42,8 @@ $suites = @(
     "voxel_journal_pack_test|VOXEL JOURNAL PACK TEST PASS",
     "voxel_build_target_test|VOXEL BUILD TARGET TEST PASS",
     "voxel_gravity_test|VOXEL GRAVITY TEST PASS",
+    "voxel_water_flow_test|VOXEL WATER FLOW TEST PASS",
+    "voxel_scene_script_test|VOXEL SCENE SCRIPT TEST PASS",
     "voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS",
     "voxel_natural_profile_test|VOXEL NATURAL PROFILE TEST PASS",
     "voxel_cave_profile_test|VOXEL CAVE PROFILE TEST PASS",
@@ -82,6 +84,9 @@ if ($Native) {
             Invoke-CheckedGodot "recovery_$($phase)_$step" $marker (@("res://scenes/outpost_voxel_recovery_test.tscn","--","--outpost-edit-test=$step","--outpost-edit-slot=$slot") + $nativeArgs)
         }
     }
+    $slot = "test_" + [Guid]::NewGuid().ToString("N")
+    Invoke-CheckedGodot "native_scene_scripts" "VOXEL SCENE SCRIPT TEST PASS" @("--script","res://tests/voxel_scene_script_test.gd")
+    Invoke-CheckedGodot "water_native" "VOXEL WATER NATIVE TEST PASS" (@("res://scenes/outpost_water_voxel_playtest.tscn","--","--water-test-slot=$slot") + $nativeArgs)
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
     Invoke-CheckedGodot "rpg_native" "VOXEL RPG NATIVE TEST PASS" (@("res://scenes/outpost_rpg_native_test.tscn","--","--rpg-native-slot=$slot","--native-touch") + $nativeArgs)
     $slot = "test_" + [Guid]::NewGuid().ToString("N")

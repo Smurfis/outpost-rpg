@@ -419,3 +419,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add opt-in native-profile visual-only far tiles, same four-unit lattice at edges, bounded one-per-150ms allocation, 72 tile ceiling. Native mesh-block enter/exit signals retire overlapping X/Z proxies across Y, conservative requested envelope, saved edit-column derivation, camp/city/site exclusions, underground/restore clearing and F9 stats.
 - [x] Pure fake-stream ownership, seam and ledger replay tests; extend optional native city fixture with underground LOD exclusion. Launcher -DistantLod, no default or camera range change.
 - [ ] Verify exact CI, native signal semantics on installed runtime, graphical seam/horizon, physical publication order and performance on GL/Vulkan/Android. This is not seamless LOD yet: conservative reservation deliberately leaves unmeshed gaps and does not approximate edited terrain or vegetation. Next refine ownership and budgets from screenshots, then flowing water.
+
+
+### Native flowing water stage 1
+- [x] 2ee4cb6 pure native LOD test passed (46658707013); live RPG subclass load failed, timed out. Main smoke and Alpha Diorama passed. Explicit bool for dynamic-ledger predicate and add scene-script load test; exact CI required to confirm root cause.
+- [x] Add separate native Water scene with finite 8-unit fluid cells, downward priority, lateral leveling, unavailable/solid boundary guards, 256-cell/2048-unit/32-visit cap, batched translucent mesh, manual pour/drain controls and wet-cell placement/gravity guards. Session-local only; terrain and journal remain authoritative, separate solid save identity, no new block IDs.
+- [x] Pure conservation, cap, unknown/solid and priority tests; live native descent, terrain unchanged and mesh fixture with isolated slot; register both runners and launcher.
+- [ ] Exact-commit CI, graphical Vulkan/OpenGL and hardware profiling, improve fluid surface/streaming, persistence, displacement, swimming, terrain generator lakes/ocean integration before any production rollout. No water in existing City saves yet.

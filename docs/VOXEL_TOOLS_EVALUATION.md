@@ -1334,3 +1334,33 @@ API reference: https://voxel-tools.readthedocs.io/en/latest/api/VoxelTerrain/
 Prior checkpoint 99feed8 passed all three CI checks, including journal
 packing and aperture tests. New LOD fixtures and actual renderer review
 remain pending.
+
+
+## Flowing water lab (stage 1)
+
+Run .\\tools\\play-voxel.ps1 -World Water -Renderer Vulkan (or OpenGL).
+This is a separate native natural terrain lab with its own SQLite and
+inventory journal. It pours a small demonstration volume above ground.
+F7 pours a finite cell at the normal nearby cursor target; F6 explicitly
+clears session water. Water is an independent sparse simulation, not a
+placeable/mineable solid type. Existing worlds, catalog IDs and terrain
+saves are unchanged. Water itself is deliberately not persistent yet.
+
+Each occupied air cell holds 1-8 units; gravity fills the cell below
+before lateral equalization. Unknown cells block flow; unknown below
+also prevents sideways flow until support is known. Partial terrain
+shapes conservatively block full cells. Budget: 256 occupied cells,
+2048 units, 32 visits per 150ms tick; one batched noncolliding translucent
+mesh with height-dependent tops and sides; no dynamic shadows. Existing
+solid placement and falling sand are blocked in wet cells in this lab.
+Unexpected blocked fluid retains its mass but is hidden until air returns.
+The pure fixture checks conservation, bounds, unknown deferral and
+blocked cells. Native fixture uses a fresh slot and checks actual tool
+cells, first downward transfer, volume and mesh after 24 ticks, no solid
+journal mutations. No CPU/GPU results yet. Water persistence, displacement,
+swimming, source blocks, ocean/lakes and City integration remain future.
+
+2ee4cb6 passed pure LOD regression but failed live RPG subclass loading
+(46658707013); main smoke and Alpha Diorama passed. Explicit type on
+LOD enable predicate is a candidate fix, not a confirmed diagnosis.
+Both regression runners now explicitly load RPG/City/Water scripts.

@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("City","Rpg","Settlement","Forest","Caves","Natural","Editable","Lab")]
+    [ValidateSet("City","Rpg","Settlement","Forest","Caves","Natural","Editable","Lab","Water")]
     [string]$World = "City",
     [ValidateSet("Vulkan","OpenGL")]
     [string]$Renderer = "Vulkan",
@@ -31,6 +31,7 @@ $scenes = @{
     Natural = "outpost_natural_voxel_playtest"
     Editable = "outpost_voxel_playtest"
     Lab = "voxel_tools_lab"
+    Water = "outpost_water_voxel_playtest"
 }
 $method = if ($Renderer -eq "Vulkan") { "mobile" } else { "gl_compatibility" }
 $driver = if ($Renderer -eq "Vulkan") { "vulkan" } else { "opengl3" }
