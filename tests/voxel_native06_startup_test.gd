@@ -7,13 +7,46 @@ var original_stone:=0
 var world
 var launched:=false
 var saw_loader:=false
+var cancelled_once:=false
+const BAKED=preload("res://scripts/debug/native_baked_probe.gd")
 func _initialize()->void:
 	call_deferred("_start")
 
 func _start()->void:
+	if not _seed_guard_regression():
+		_fail("Seed copy or invalid-save preservation regression")
+		return
 	var path:=String(ProjectSettings.get_setting("application/run/main_scene",""))
 	if path!="res://scenes/ui/native_outpost_title.tscn" or change_scene_to_file(path)!=OK:
 		_fail("Wrong configured startup: "+path)
+
+# The fixture is independent of the actual terrain and journal.
+func _seed_guard_regression()->bool:
+	var path:="user://native06_seed_guard_%d.sqlite"%Time.get_ticks_usec()
+	var absolute:=ProjectSettings.globalize_path(path)
+	var ok:=BAKED.copy_seed(path).is_empty() and BAKED.has_database_header(path)
+	ok=ok and FileAccess.get_sha256(path)==FileAccess.get_sha256(BAKED.SOURCE)
+	var f:=FileAccess.open(path,FileAccess.READ_WRITE)
+	if f==null:
+		DirAccess.remove_absolute(absolute)
+		return false
+	f.seek_end()
+	f.store_8(42)
+	f.close()
+	var edited_hash:=FileAccess.get_sha256(path)
+	ok=ok and BAKED.copy_seed(path).is_empty() and FileAccess.get_sha256(path)==edited_hash
+	f=FileAccess.open(path,FileAccess.WRITE)
+	if f==null:
+		DirAccess.remove_absolute(absolute)
+		return false
+	f.store_string("truncated test database")
+	f.close()
+	var corrupt_hash:=FileAccess.get_sha256(path)
+	ok=ok and not BAKED.has_database_header(path) and not BAKED.copy_seed(path).is_empty() and FileAccess.get_sha256(path)==corrupt_hash
+	DirAccess.remove_absolute(absolute)
+	if ok:
+		print("NATIVE06 SEED GUARD PASS")
+	return ok
 
 func _fail(message:String)->void:
 	push_error("VOXEL NATIVE06 STARTUP TEST FAILED: "+message)
@@ -35,14 +68,30 @@ func _physics_process(delta:float)->bool:
 		if not current_scene._adventure_panel.visible or current_scene._adventure_ip.editable:
 			_fail("Original adventure menu not restored or unsupported LAN enabled")
 			return false
-		current_scene.call("_launch_game",false)
+		var title:=current_scene
+		title.call("_launch_game",false)
+		# A queued duplicate click must not schedule another scene.
+		title.call("_launch_game",false)
 		return false
 	if current_scene.name=="NativeOutpostLoading":
+		if not cancelled_once and current_scene.painted_loading:
+			cancelled_once=true
+			current_scene.call("_cancel_to_title")
+			return false
 		saw_loader=saw_loader or current_scene.painted_loading
 		if current_scene._checkpoint.begins_with("ERROR:"):
 			_fail(current_scene._checkpoint)
 		return false
 	if current_scene.name=="NativeOutpostTitle":
+		if cancelled_once:
+			if root.has_meta("outpost_native_loading") or root.has_meta("outpost_native_unified"):
+				_fail("Cancelled loader leaked startup metadata")
+				return false
+			for child in root.get_children():
+				if child is Node3D and child.has_method("native_reveal_startup"):
+					_fail("Cancelled loader leaked a native world")
+					return false
+			current_scene.call("_launch_game",false)
 		return false
 	if not saw_loader or root.has_meta("outpost_native_loading"):
 		_fail("Native world bypassed loading gate")
