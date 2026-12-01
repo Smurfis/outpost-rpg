@@ -43,6 +43,7 @@ $suites = @(
     "voxel_build_target_test|VOXEL BUILD TARGET TEST PASS",
     "voxel_gravity_test|VOXEL GRAVITY TEST PASS",
     "voxel_water_flow_test|VOXEL WATER FLOW TEST PASS",
+    "voxel_water_surface_test|VOXEL WATER SURFACE TEST PASS",
     "voxel_scene_script_test|VOXEL SCENE SCRIPT TEST PASS",
     "voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS",
     "voxel_natural_profile_test|VOXEL NATURAL PROFILE TEST PASS",
@@ -92,9 +93,10 @@ if ($Native) {
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
     Invoke-CheckedGodot "city_native" "VOXEL CITY NATIVE TEST PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot") + $nativeArgs)
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
-    Invoke-CheckedGodot "city_local_cutaway" "VOXEL CITY LOCAL CUTAWAY PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot","--native-local-cutaway","--native-distant-lod") + $nativeArgs)
+    Invoke-CheckedGodot "city_local_cutaway" "VOXEL CITY LOCAL CUTAWAY PASS" (@("res://scenes/outpost_city_native_test.tscn","--","--city-native-slot=$slot","--native-local-cutaway","--native-distant-lod","--native-water") + $nativeArgs)
     if (-not (Select-String -LiteralPath (Join-Path $logs "city_local_cutaway.log") -SimpleMatch "VOXEL CITY NATIVE TEST PASS" -Quiet)) { throw "Local cutaway city traversal did not finish" }
     if (-not (Select-String -LiteralPath (Join-Path $logs "city_local_cutaway.log") -SimpleMatch "VOXEL CITY NATIVE LOD UNDERGROUND PASS" -Quiet)) { throw "Native LOD underground check missing" }
+    if (-not (Select-String -LiteralPath (Join-Path $logs "city_local_cutaway.log") -SimpleMatch "VOXEL CITY NATIVE WATER PASS" -Quiet)) { throw "Native water integration check missing" }
     $slot = "test_" + [Guid]::NewGuid().ToString("N")
     foreach ($step in @("write","read")) {
         Invoke-CheckedGodot "mixed_native_$step" "VOXEL MIXED NATIVE TEST PASS: $step" (@("res://scenes/outpost_voxel_mixed_native_test.tscn","--","--mixed-native-slot=$slot","--mixed-native-phase=$step") + $nativeArgs)

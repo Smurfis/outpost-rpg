@@ -426,3 +426,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Add separate native Water scene with finite 8-unit fluid cells, downward priority, lateral leveling, unavailable/solid boundary guards, 256-cell/2048-unit/32-visit cap, batched translucent mesh, manual pour/drain controls and wet-cell placement/gravity guards. Session-local only; terrain and journal remain authoritative, separate solid save identity, no new block IDs.
 - [x] Pure conservation, cap, unknown/solid and priority tests; live native descent, terrain unchanged and mesh fixture with isolated slot; register both runners and launcher.
 - [ ] Exact-commit CI, graphical Vulkan/OpenGL and hardware profiling, improve fluid surface/streaming, persistence, displacement, swimming, terrain generator lakes/ocean integration before any production rollout. No water in existing City saves yet.
+
+
+### Native water stage 2 — actual RPG and City
+- [x] 8919233 passed exact native evaluation (46674780165), Godot smoke (46674780280), Alpha Diorama (46674780221), including native water lab, City LOD and paired mesher regressions.
+- [x] Opt-in `--native-water` / `-FlowingWater` on RPG and City uses the same finite simulation, actual loaded terrain queries, bounded tick, keyboard/touch HUD pour/drain, wet-cell build/hop/sand guards, shared cutaway shader policy, and performance telemetry. No new terrain IDs, inventory, save or map schema.
+- [x] Water mesh cache includes adjacent loaded/solid face mask; mining a neighboring block or loading/unloading a boundary triggers a rebuild even if fluid volume is unchanged. Focused mesh test and real underground gate fixture validate guard, conservation, shader uniforms, drain and journal invariance.
+- [ ] Verify new exact CI; actual renderer and phone tests. Session-only fluid, no displacement/swimming/persistent water, no automatic lakes/rivers. Keep phone packaging branch on its original build until validated; reconcile later. No release branch changes.

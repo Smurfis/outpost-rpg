@@ -95,6 +95,16 @@ var whirlwind_damage := 0.0
 var debug_chrome := false
 const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
 var native_lod: NATIVE_LOD
+const NATIVE_WATER_FLOW = preload("res://scripts/world/voxel_water_flow.gd")
+const NATIVE_WATER_SURFACE = preload("res://scripts/world/voxel_water_surface.gd")
+var water_enabled := "--native-water" in OS.get_cmdline_user_args()
+var native_water: NATIVE_WATER_FLOW
+var native_water_surface: NATIVE_WATER_SURFACE
+var native_water_clock := 0.0
+var native_water_action := ""
+var native_water_visits := 0
+var native_water_moved := 0
+var native_water_peak_usec := 0
 var perf_enabled := "--native-perf" in OS.get_cmdline_user_args()
 var torch_shadow_mode := LIGHT_BUDGET.mode_from_args(OS.get_cmdline_user_args())
 var perf_sampler := PERF_SAMPLER.new()
@@ -152,6 +162,12 @@ func _ready() -> void:
 			recipes.append(recipe)
 	_sync_tools()
 	map_sampler = EXPLORE_MAP.new(terrain_query)
+	if water_enabled:
+		native_water=NATIVE_WATER_FLOW.new()
+		native_water_surface=NATIVE_WATER_SURFACE.new()
+		native_water_surface.name="NativeWaterSurface"
+		add_child(native_water_surface)
+		print("NATIVE RPG WATER ENABLED (session-local)")
 	hud = NATIVE_HUD.new()
 	hud.setup(self)
 	add_child(hud)
@@ -233,6 +249,7 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
+	_tick_native_water(delta)
 	_tick_player_checkpoint(delta)
 	_tick_exploration_map(delta)
 	if failed:
@@ -366,6 +383,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if water_enabled and event.physical_keycode in [KEY_F6,KEY_F7]:
+			request_native_water("drain" if event.physical_keycode==KEY_F6 else "pour")
+			get_viewport().set_input_as_handled()
+			return
 		if event.physical_keycode==KEY_F9:
 			perf_enabled=not perf_enabled
 			perf_sampler.reset()
@@ -1423,6 +1444,7 @@ func _edge_guard_enabled() -> bool:
 	return touch_edge_guard or super._edge_guard_enabled()
 
 func clear_touch_input() -> void:
+	native_water_action=""
 	touch_actions.clear()
 	touch_has_aim=false
 	touch_mine_held=false
@@ -1560,6 +1582,8 @@ func _tick_perf(delta: float) -> void:
 		"shadow_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
 		"torch_on":native_torch_on,"torch_shadow_mode":torch_shadow_mode,"torch":light_stats}))
 	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb]
+	if native_water!=null:
+		print("NATIVE WATER ",JSON.stringify({"units":native_water.total,"cells":native_water.levels.size(),"visits":native_water_visits,"moved":native_water_moved,"mesh_builds":native_water_surface.builds,"peak_tick_usec":native_water_peak_usec}))
 	if is_instance_valid(native_lod):
 		print("NATIVE DISTANT LOD ",JSON.stringify(native_lod.stats()))
 	if terrain.has_method("get_statistics"):
@@ -1574,3 +1598,78 @@ func _native_view_distance() -> int:
 			if value in ["40","48","64"]:
 				return int(value)
 	return VIEW_DISTANCE
+
+
+# Live native water: a bounded overlay over the existing physical world.
+# Never write a fluid ID to SQLite, grant inventory, or authorize movement.
+func _water_space(cell: Vector3i) -> int:
+	if cell.y< -63 or cell.y>=63 or absi(cell.x)>=1048576 or absi(cell.z)>=1048576:
+		return 0
+	var sample: Dictionary=terrain_query.sample_cell(cell)
+	if sample.status!="loaded":
+		return -1
+	if sample.solid or _camp_occupies(cell):
+		return 0
+	# Conservatively retain space occupied by live prop tree trunks.
+	for root: Vector3i in prop_nodes:
+		if cell.x==root.x and cell.z==root.z and cell.y>=root.y-1 and cell.y<root.y+3:
+			return 0
+	return 1
+
+func _native_water_amount(cell: Vector3i) -> int:
+	return native_water.amount(cell) if native_water!=null else 0
+
+func _placement_error(cell: Vector3i,id: int) -> String:
+	if _native_water_amount(cell)>0:
+		return "Drain water before placing a block"
+	return super._placement_error(cell,id)
+
+func _hop_error(cell: Vector3i,id: int) -> String:
+	if _native_water_amount(cell)>0:
+		return "Drain water before placing a block"
+	return super._hop_error(cell,id)
+
+func _gravity_obstructed(cell: Vector3i) -> bool:
+	return _native_water_amount(cell)>0 or super._gravity_obstructed(cell)
+
+func request_native_water(action: String) -> void:
+	if native_water!=null and native_combat_ready() and not _touch_modal() and action in ["pour","drain"]:
+		native_water_action=action
+
+func _pour_native_water(cell: Vector3i) -> bool:
+	if native_water==null or not native_combat_ready() or _touch_modal() or not _in_reach(cell):
+		return false
+	return native_water.inject(cell,NATIVE_WATER_FLOW.CAPACITY-native_water.amount(cell),_water_space)
+
+func _tick_native_water(delta: float) -> void:
+	if native_water==null or not is_instance_valid(native_water_surface):
+		return
+	if _touch_modal():
+		native_water_action=""
+	if not native_water_action.is_empty():
+		var action:=native_water_action
+		native_water_action=""
+		if action=="drain":
+			native_water.clear()
+			native_water_surface.refresh(native_water.levels,_water_space)
+			notice="Session water drained"
+		elif touch_enabled and not touch_has_aim:
+			notice="Tap a nearby block before pouring"
+		else:
+			var target = _target(_aim_screen())
+			if target!=null and _pour_native_water(target.previous_position):
+				notice="Water poured"
+			else:
+				notice="No nearby empty pour cell or water budget reached"
+	native_water_clock+=delta
+	if native_water_clock<0.15:
+		return
+	native_water_clock=0.0
+	if native_water.levels.is_empty() and native_water_surface.visible_levels.is_empty():
+		return
+	var started:=Time.get_ticks_usec()
+	var result:=native_water.step(_water_space)
+	native_water_visits=int(result.visits)
+	native_water_moved=int(result.moved)
+	native_water_surface.refresh(native_water.levels,_water_space)
+	native_water_peak_usec=maxi(native_water_peak_usec,Time.get_ticks_usec()-started)

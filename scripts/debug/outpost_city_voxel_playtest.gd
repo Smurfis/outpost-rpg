@@ -171,6 +171,8 @@ func _update_cutaway() -> void:
 		if aperture_radius!=published_aperture_radius:
 			cut_material.set_shader_parameter("cutaway_radius",aperture_radius)
 			published_aperture_radius=aperture_radius
+	if is_instance_valid(native_water_surface):
+		native_water_surface.set_cutaway(cut_active,local_cutaway,cut_y,aperture_center,aperture_direction,aperture_radius)
 	cut_published=true
 	if is_instance_valid(city_label):
 		city_label.visible=debug_chrome

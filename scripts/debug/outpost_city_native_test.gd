@@ -86,6 +86,41 @@ func _physics_process(delta: float) -> void:
 				get_tree().quit(1)
 				return
 			print("VOXEL CITY LOCAL CUTAWAY PASS")
+		if water_enabled:
+			if native_water==null or not is_instance_valid(native_water_surface):
+				push_error("Native City water controller missing")
+				get_tree().quit(1)
+				return
+			var wet:=gate+Vector3i.UP
+			var counts: Dictionary=ledger.state.counts.duplicate()
+			var sequence: int=ledger.state.seq
+			if not _pour_native_water(wet) or _native_water_amount(wet)!=NATIVE_WATER_FLOW.CAPACITY or _pour_native_water(gate):
+				push_error("City water did not respect actual gate terrain")
+				get_tree().quit(1)
+				return
+			if _placement_error(wet,STONE)!="Drain water before placing a block" or _hop_error(wet,STONE)!="Drain water before placing a block" or not _gravity_obstructed(wet):
+				push_error("Wet cell placement guards failed")
+				get_tree().quit(1)
+				return
+			_tick_native_water(0.2)
+			var sum:=0
+			for cell: Vector3i in native_water.levels:
+				sum+=native_water.amount(cell)
+				if not _editable(cell) or tool.get_voxel(cell)!=AIR:
+					push_error("Water changed or occupied solid native terrain")
+					get_tree().quit(1)
+					return
+			if sum!=NATIVE_WATER_FLOW.CAPACITY or native_water_surface.mesh==null or not bool(native_water_surface.water_material.get_shader_parameter("cutaway_enabled")) or bool(native_water_surface.water_material.get_shader_parameter("cutaway_local"))!=local_cutaway or ledger.state.seq!=sequence or ledger.state.counts!=counts:
+				push_error("Water mesh, cutaway, conservation or inventory failed")
+				get_tree().quit(1)
+				return
+			request_native_water("drain")
+			_tick_native_water(0.2)
+			if native_water.total!=0 or native_water_surface.mesh!=null:
+				push_error("Native City water drain failed")
+				get_tree().quit(1)
+				return
+			print("VOXEL CITY NATIVE WATER PASS")
 		cut_requested=false
 		_update_cutaway()
 		if cut_active or tool.get_voxel(gate)!=city_snapshot.cells.get(gate):

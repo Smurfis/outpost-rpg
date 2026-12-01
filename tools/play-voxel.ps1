@@ -9,6 +9,7 @@ param(
     [switch]$NativeGreedy,
     [switch]$LocalCutaway,
     [switch]$DistantLod,
+    [switch]$FlowingWater,
     [ValidateSet(40,48,64)]
     [int]$ViewDistance = 48,
     [ValidateSet("Default","Off")]
@@ -52,11 +53,15 @@ if ($DistantLod) {
     if ($World -notin @("City","Rpg")) { throw "-DistantLod is available only in City and Rpg." }
     $userArgs += "--native-distant-lod"
 }
+if ($FlowingWater) {
+    if ($World -notin @("City","Rpg")) { throw "-FlowingWater is available in City and Rpg; use -World Water for the separate lab." }
+    $userArgs += "--native-water"
+}
 $launchArgs = @("--path",$root,"--rendering-method",$method,"--rendering-driver",$driver)
 if ($Perf) {
     $logDirectory = Join-Path $root ".voxel-test-logs"
     New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
-    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-torch" + $TorchShadows + "-lod" + [int]$DistantLod.IsPresent + "-localcut" + [int]$LocalCutaway.IsPresent + "-greedy" + [int]$NativeGreedy.IsPresent + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+    $log = Join-Path $logDirectory ("perf-" + $Renderer + "-r" + $ViewDistance + "-torch" + $TorchShadows + "-water" + [int]$FlowingWater.IsPresent + "-lod" + [int]$DistantLod.IsPresent + "-localcut" + [int]$LocalCutaway.IsPresent + "-greedy" + [int]$NativeGreedy.IsPresent + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
     Write-Host "Performance log: $log"
     $launchArgs += @("--log-file",$log)
 }

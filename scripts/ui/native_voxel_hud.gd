@@ -8,6 +8,7 @@ const QUEST_DIALOGUE = preload("res://scripts/ui/native_quest_dialogue.gd")
 const TOUCH_CONTROLS = preload("res://scripts/ui/native_touch_controls.gd")
 var touch_controls: Control
 var native_map_button: Button
+var water_panel: HBoxContainer
 var touch_layout_active:=false
 var quest_dialogue: Control
 var exploration_minimap: Control
@@ -120,6 +121,21 @@ func _ready() -> void:
 		touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		root.resized.connect(_layout_touch)
 		_layout_touch()
+	if game.water_enabled:
+		water_panel=HBoxContainer.new()
+		root.add_child(water_panel)
+		water_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		water_panel.offset_left=-104
+		water_panel.offset_right=104
+		water_panel.offset_top=126
+		water_panel.offset_bottom=166
+		for action: String in ["pour","drain"]:
+			var button:=Button.new()
+			button.text=action.to_upper()
+			button.custom_minimum_size=Vector2(100,40)
+			button.focus_mode=Control.FOCUS_NONE
+			water_panel.add_child(button)
+			button.pressed.connect(game.request_native_water.bind(action))
 	expanded_map=DIORAMA_MAP.new()
 	expanded_map.setup(game)
 	root.add_child(expanded_map)
@@ -149,6 +165,10 @@ func render_native() -> void:
 		if touch_controls.visible and not allowed:
 			game.clear_touch_input()
 		touch_controls.visible=allowed
+	if is_instance_valid(water_panel):
+		water_panel.visible=not game._touch_modal()
+		for button: Button in water_panel.get_children():
+			button.disabled=not game.native_combat_ready()
 	block_text.text="%s ×%d | %s\n1–5 block · V shape · B smart tool\nF4 diagnostics · E forage · T grave" % [game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),"SMART ON" if game.smart_tool else "SMART OFF"]
 	if game.touch_enabled:
 		block_text.text="%s ×%d | %s"%[game.CATALOG.display_name(game.selected),game.ledger.count(game.selected),game.build_form.capitalize()]

@@ -25,6 +25,7 @@ voxel_journal_pack_test|VOXEL JOURNAL PACK TEST PASS
 voxel_build_target_test|VOXEL BUILD TARGET TEST PASS
 voxel_gravity_test|VOXEL GRAVITY TEST PASS
 voxel_water_flow_test|VOXEL WATER FLOW TEST PASS
+voxel_water_surface_test|VOXEL WATER SURFACE TEST PASS
 voxel_scene_script_test|VOXEL SCENE SCRIPT TEST PASS
 voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS
 voxel_natural_profile_test|VOXEL NATURAL PROFILE TEST PASS
@@ -70,9 +71,10 @@ if [[ "$mode" == native || "$mode" == all ]]; then
   check water_native "VOXEL WATER NATIVE TEST PASS" res://scenes/outpost_water_voxel_playtest.tscn -- "--water-test-slot=ci_water_$(date +%s)_$RANDOM" "${native_args[@]}"
   check rpg_native "VOXEL RPG NATIVE TEST PASS" res://scenes/outpost_rpg_native_test.tscn -- "--rpg-native-slot=ci_rpg_$(date +%s)_$RANDOM" --native-touch "${native_args[@]}"
   check city_native "VOXEL CITY NATIVE TEST PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_city_$(date +%s)_$RANDOM" "${native_args[@]}"
-  check city_local_cutaway "VOXEL CITY LOCAL CUTAWAY PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_localcut_$(date +%s)_$RANDOM" --native-local-cutaway --native-distant-lod "${native_args[@]}"
+  check city_local_cutaway "VOXEL CITY LOCAL CUTAWAY PASS" res://scenes/outpost_city_native_test.tscn -- "--city-native-slot=ci_localcut_$(date +%s)_$RANDOM" --native-local-cutaway --native-distant-lod --native-water "${native_args[@]}"
   grep -Fq "VOXEL CITY NATIVE TEST PASS" "$logs/city_local_cutaway.log"
   grep -Fq "VOXEL CITY NATIVE LOD UNDERGROUND PASS" "$logs/city_local_cutaway.log"
+  grep -Fq "VOXEL CITY NATIVE WATER PASS" "$logs/city_local_cutaway.log"
   slot="ci_mixed_$(date +%s)_$RANDOM"
   for step in write read; do
     check "mixed_native_$step" "VOXEL MIXED NATIVE TEST PASS: $step" res://scenes/outpost_voxel_mixed_native_test.tscn -- "--mixed-native-slot=$slot" "--mixed-native-phase=$step" "${native_args[@]}"

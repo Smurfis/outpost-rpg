@@ -1364,3 +1364,28 @@ swimming, source blocks, ocean/lakes and City integration remain future.
 (46658707013); main smoke and Alpha Diorama passed. Explicit type on
 LOD enable predicate is a candidate fix, not a confirmed diagnosis.
 Both regression runners now explicitly load RPG/City/Water scripts.
+
+
+## Live RPG/City water integration (stage 2)
+
+The prior checkpoint 8919233 passed all three CI workflows, including
+native water and the local-cutaway/LOD City fixture. Enable the same
+bounded water overlay in the actual native RPG/City, not just the lab:
+    .\\tools\\play-voxel.ps1 -World City -Renderer Vulkan -FlowingWater -Perf
+    .\\tools\\play-voxel.ps1 -World Rpg -Renderer OpenGL -FlowingWater
+F7 pours at the nearby solid voxel face, F6 drains all session water;
+POUR/DRAIN buttons use touch aim (tap a block first) or desktop aim.
+The feature is opt-in, starts dry and does not generate lakes or oceans.
+Native loaded air cells are authoritative. Wet cells block build, hop
+and falling sand; prop trunks and reserved camp volumes block flow.
+Fluid remains independent of the solid ledger and map; no swimming,
+water source item, displacement or persistent water yet. Unloaded or
+unexpectedly obstructed fluid is retained but not displayed.
+
+The water mesh includes adjacent side occupancy in its rebuild key, so
+mining a wall or streaming a boundary updates faces even with no flow.
+Water shader receives the same city global/local cutaway uniforms; no
+collision or picking changes. F9 prints units, cell/visit/move counts,
+mesh builds and peak combined CPU tick microseconds. No GPU measurement.
+Focused mesh and native gate tests verify the changed contract, pending
+exact CI. Android packaging branch remains unchanged while it builds.
