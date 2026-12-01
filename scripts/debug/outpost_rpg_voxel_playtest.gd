@@ -95,7 +95,7 @@ var whirlwind_damage := 0.0
 var debug_chrome := false
 const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
 var native_lod: NATIVE_LOD
-var perf_enabled := "--native-perf" in OS.get_cmdline_user_args()
+var perf_enabled := OS.has_feature("voxel_phone_test") or "--native-perf" in OS.get_cmdline_user_args()
 var torch_shadow_mode := LIGHT_BUDGET.mode_from_args(OS.get_cmdline_user_args())
 var perf_sampler := PERF_SAMPLER.new()
 var perf_label: Label
@@ -1559,7 +1559,7 @@ func _tick_perf(delta: float) -> void:
 		"shadow_draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
 		"shadow_primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
 		"torch_on":native_torch_on,"torch_shadow_mode":torch_shadow_mode,"torch":light_stats}))
-	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb]
+	perf_label.text="FRAME p50 %.1f / p95 %.1f / p99 %.1f ms\nCPU %.1f | PHYS %.1f | DRAW %d | RAM %.0f MiB\nX %.0f Y %.0f Z %.0f"%[stats.p50,stats.p95,stats.p99,process_ms,physics_ms,draw_calls,memory_mb,at.x,at.y,at.z]
 	if is_instance_valid(native_lod):
 		print("NATIVE DISTANT LOD ",JSON.stringify(native_lod.stats()))
 	if terrain.has_method("get_statistics"):

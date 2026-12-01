@@ -13,6 +13,7 @@ var seeded := false
 var water_ticks := 0
 var start_ms := 0
 var water_status: Label
+var phone_move := Vector2.ZERO
 
 func _database_filename() -> String:
 	return "water_lab_"+water_slot+".sqlite"
@@ -40,6 +41,9 @@ func _ready() -> void:
 	water_status.add_theme_constant_override("outline_size",4)
 	label.get_parent().add_child(water_status)
 	start_ms=Time.get_ticks_msec()
+	if OS.has_feature("voxel_phone_test"):
+		get_tree().quit_on_go_back=false
+		_make_phone_controls()
 
 func _space(cell: Vector3i) -> int:
 	if cell.y< -63 or cell.y>=63:
@@ -68,7 +72,7 @@ func _physics_process(delta: float) -> void:
 	var stats:=water.step(_space)
 	water_visual.call("refresh",water.levels,_space)
 	water_ticks+=1
-	water_status.text="WATER LAB | F7 pour at cursor | F6 drain demo | %d units / %d cells | moved %d" % [water.total,water.levels.size(),stats.moved]
+	water_status.text="WATER LAB | %d units / %d cells | moved %d | FPS %d" % [water.total,water.levels.size(),stats.moved,Engine.get_frames_per_second()] if OS.has_feature("voxel_phone_test") else "WATER LAB | F7 pour at cursor | F6 drain demo | %d units / %d cells | moved %d" % [water.total,water.levels.size(),stats.moved]
 	if water_test and water_ticks==1:
 		if water.amount(DEMO)!=0 or water.amount(DEMO+Vector3i.DOWN)!=FLOW.CAPACITY:
 			push_error("VOXEL WATER NATIVE TEST FAILED: no downward transfer")
@@ -117,3 +121,84 @@ func _hop_error(cell: Vector3i,id: int) -> String:
 
 func _gravity_obstructed(cell: Vector3i) -> bool:
 	return water.amount(cell)>0 or super._gravity_obstructed(cell)
+
+# Simple single-finger phone controls for the isolated visual lab.
+func _make_phone_controls() -> void:
+	var panel:=Control.new()
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	label.get_parent().add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var pad:=GridContainer.new()
+	pad.columns=3
+	panel.add_child(pad)
+	pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	pad.offset_left=16
+	pad.offset_top=-186
+	pad.offset_right=250
+	pad.offset_bottom=-12
+	for index in range(9):
+		var direction:=Vector2.ZERO
+		match index:
+			1: direction=Vector2.UP
+			3: direction=Vector2.LEFT
+			5: direction=Vector2.RIGHT
+			7: direction=Vector2.DOWN
+		if direction==Vector2.ZERO:
+			var blank:=Control.new()
+			blank.custom_minimum_size=Vector2(68,48)
+			pad.add_child(blank)
+			continue
+		var button:=Button.new()
+		button.text=["","UP","","LEFT","","RIGHT","","DOWN",""][index]
+		button.custom_minimum_size=Vector2(68,48)
+		button.focus_mode=Control.FOCUS_NONE
+		pad.add_child(button)
+		button.button_down.connect(_phone_direction.bind(direction))
+		button.button_up.connect(_phone_direction.bind(Vector2.ZERO))
+	var actions:=VBoxContainer.new()
+	panel.add_child(actions)
+	actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	actions.offset_left=-170
+	actions.offset_right=-16
+	actions.offset_top=-166
+	actions.offset_bottom=-12
+	for key: String in ["POUR","DRAIN","SAVE & EXIT"]:
+		var button:=Button.new()
+		button.text=key
+		button.custom_minimum_size=Vector2(154,48)
+		button.focus_mode=Control.FOCUS_NONE
+		actions.add_child(button)
+		button.pressed.connect(_phone_action.bind(key))
+
+func _phone_direction(direction: Vector2) -> void:
+	phone_move=direction
+
+func _movement_input() -> Vector2:
+	return (super._movement_input()+phone_move).limit_length()
+
+func _phone_action(key: String) -> void:
+	if not active or failed or saving or quitting or recovering_edit or not is_instance_valid(water_visual):
+		return
+	match key:
+		"DRAIN":
+			water.clear()
+			water_visual.call("refresh",water.levels,_space)
+		"POUR":
+			var origin:=Vector3i(player.global_position.floor())+Vector3i.UP*2
+			for offset: Vector3i in [Vector3i.RIGHT*2,Vector3i.BACK*2,Vector3i.LEFT*2,Vector3i.FORWARD*2]:
+				var cell:=origin+offset
+				if water.inject(cell,FLOW.CAPACITY,_space):
+					notice="Water poured"
+					return
+			notice="No loaded empty pour cell nearby"
+		"SAVE & EXIT":
+			phone_move=Vector2.ZERO
+			_save(true)
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		phone_move=Vector2.ZERO
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST and OS.has_feature("voxel_phone_test"):
+		_phone_action("SAVE & EXIT")
+		return
+	super._notification(what)

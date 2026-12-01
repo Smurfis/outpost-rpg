@@ -1,0 +1,192 @@
+name: Native voxel Android phone test
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-voxel:
+    if: github.head_ref == 'feature/native-android-playtest' || github.ref == 'refs/heads/feature/native-android-playtest'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - world: City
+            scene: outpost_city_voxel_playtest
+            package: city
+          - world: Water
+            scene: outpost_water_voxel_playtest
+            package: water
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Install Android build tools
+        run: sdkmanager 'build-tools;35.0.0' 'platforms;android-35'
+      - name: Download pinned Godot editor and Android templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          mirror='https://github.com/godotengine/godot/releases/download/4.7.2-stable'
+          fetch() {
+            local asset="$1" dest="$2" sha="$3"
+            curl -fL --retry 2 --retry-all-errors -o "$dest" "$base/$asset" ||
+              curl -fL --retry 3 --retry-all-errors -o "$dest" "$mirror/$asset"
+            echo "$sha  $dest" | sha256sum -c
+          }
+          fetch Godot_v4.7.2-stable_linux.x86_64.zip "$RUNNER_TEMP/godot.zip" cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          templates="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$templates"
+          fetch Godot_v4.7.2-stable_android_debug.perfetto.apk "$templates/android_debug.apk" 7e480a90a763bbef7af2d9cc2873b094cc278d1ed26c13c0d2e72a36e4c815d0
+          fetch Godot_v4.7.2-stable_android_release.perfetto.apk "$templates/android_release.apk" b0cf10a91cb901e52225fa5bce8f885655f2472effb652cf40d8b8b97b0dec4a
+          printf '4.7.2.stable\n' > "$templates/version.txt"
+      - name: Install stock native Voxel Tools including Android ARM64
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/voxel-release" "$RUNNER_TEMP/voxel-extracted"
+          gh release download v1.7x --repo Zylann/godot_voxel --pattern '*.zip' --dir "$RUNNER_TEMP/voxel-release"
+          for archive in "$RUNNER_TEMP/voxel-release/"*.zip; do
+            unzip -qo "$archive" -d "$RUNNER_TEMP/voxel-extracted"
+          done
+          mapfile -t addons < <(find "$RUNNER_TEMP/voxel-extracted" -type d -path '*/addons/zylann.voxel')
+          test "${#addons[@]}" = 1
+          mkdir -p addons
+          cp -a "${addons[0]}" addons/
+          python3 - <<'PY'
+          import pathlib,re
+          addon=pathlib.Path("addons/zylann.voxel")
+          descriptor=addon/"voxel.gdextension"
+          text=descriptor.read_text()
+          match=re.search(r'^android\.debug\.arm64\s*=\s*"res://([^"]+)"', text, re.M)
+          assert match, "Stock release has no Android debug ARM64 entry"
+          path=pathlib.Path(match.group(1))
+          assert path.is_file(), path
+          print("Android native library:",path)
+          PY
+      - name: Configure isolated debug package
+        env:
+          WORLD: ${{ matrix.world }}
+          SCENE: ${{ matrix.scene }}
+          PACKAGE_SUFFIX: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android" "$HOME/.config/godot" "$RUNNER_TEMP/apk"
+          keytool -genkeypair -keystore "$HOME/.android/voxel-test.jks" -alias androiddebugkey -storepass android -keypass android -dname 'CN=Outpost Voxel Test,O=Five Star Interactive,C=GB' -keyalg RSA -keysize 2048 -validity 10000
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/voxel-test.jks" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          sed -i "s|^run/main_scene=.*|run/main_scene=\"res://scenes/$SCENE.tscn\"|" project.godot
+          sed -i "s|^config/name=.*|config/name=\"Outpost Voxel $WORLD\"|" project.godot
+          sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
+          cat > export_presets.cfg <<EOF
+          [preset.0]
+
+          name="Voxel Phone"
+          platform="Android"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features="voxel_phone_test"
+          export_filter="all_resources"
+          include_filter="data/*.json,*.json"
+          exclude_filter="artifacts/*,docs/*,tests/*,third_party/*,tools/*,addons/zylann.voxel/editor/*"
+          export_path=""
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          seed=0
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=$GITHUB_RUN_NUMBER
+          version/name="0.5.0-voxel-test"
+          package/unique_name="com.fivestarinteractive.outpost.voxel.$PACKAGE_SUFFIX"
+          package/name="Outpost Voxel $WORLD"
+          package/signed=true
+          permissions/internet=false
+          permissions/access_network_state=false
+          EOF
+      - name: Import and check native scripts
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          set +e
+          "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$status" == 134 ]]; then
+            "$engine" --headless --editor --path . --import 2>&1 | tee "$RUNNER_TEMP/import-retry.log"
+          elif [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+          "$engine" --headless --path . --script res://tests/voxel_scene_script_test.gd 2>&1 | tee "$RUNNER_TEMP/scene-check.log"
+          grep -Fq 'VOXEL SCENE SCRIPT TEST PASS' "$RUNNER_TEMP/scene-check.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' "$RUNNER_TEMP/scene-check.log"; then exit 1; fi
+      - name: Export and verify signed native APK
+        env:
+          WORLD: ${{ matrix.world }}
+          PACKAGE_SUFFIX: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/apk/Outpost-Voxel-$WORLD.apk"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$apk" 2>&1 | tee "$RUNNER_TEMP/export.log"
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          tools="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/badging.log"
+          grep -Fq "package: name='com.fivestarinteractive.outpost.voxel.$PACKAGE_SUFFIX'" "$RUNNER_TEMP/badging.log"
+          "$tools/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/permissions.log"
+          if grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/permissions.log"; then exit 1; fi
+          python3 - "$apk" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs=[n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+              assert any("voxel" in n.lower() for n in libs), libs
+              assert any("godot" in n.lower() for n in libs), libs
+              print("Verified native ARM64 APK libraries:", libs)
+          PY
+          (cd "$RUNNER_TEMP/apk" && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Upload phone test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-voxel-${{ matrix.package }}-android
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-voxel-${{ matrix.package }}-build-logs
+          path: ${{ runner.temp }}/*.log
+          retention-days: 7
