@@ -136,6 +136,7 @@ func _enter_tree() -> void:
 	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
 	if restoration:
 		experimental_building_enabled=true
+		inventory.merge({"dirt":0,"grass":0,"sand":0,"snow":0,"leaves":0})
 	continuous_world_enabled = (restoration or OS.get_environment("OUTPOST_CONTINENTAL_WORLD") == "1") and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
 	if continuous_world_enabled:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
@@ -2092,7 +2093,11 @@ func _save() -> void:
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if not is_instance_valid(mainland) or not mainland.initialized: return
 		data["continental_harvest"] = mainland.ecology.export_state()
+		if mainland.restoration_checkpoint:
+			if mainland.edit_checkpoint_rejected: return
+			data["player_voxel_edits"]=mainland.export_player_edits()
 		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
+			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
 		else:
 			push_warning("Continental progress checkpoint failed; existing save preserved.")
@@ -2113,6 +2118,12 @@ func _load() -> void:
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	if continuous_world_enabled and data.has("player_voxel_edits"):
+		var edit_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		if is_instance_valid(edit_world) and edit_world.restoration_checkpoint:
+			if not edit_world.import_player_edits(data.player_voxel_edits):
+				push_warning("Player terrain checkpoint rejected; construction disabled and save preserved.")
+				experimental_building_enabled=false
 	if continuous_world_enabled and data.has("continental_harvest"):
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(mainland) and mainland.initialized:
@@ -2124,7 +2135,7 @@ func _load() -> void:
 	player_save_valid_for_mine = saved_constructions is Array and saved_constructions.size() <= EXPERIMENTAL_BUILDING.MAX_BLOCKS
 	if player_save_valid_for_mine:
 		for entry in saved_constructions:
-			if not entry is Array or entry.size() not in [3,4] or (entry.size()==4 and entry[3] not in ["wood","stone"]):
+			if not entry is Array or entry.size() not in [3,4] or (entry.size()==4 and entry[3] not in ["wood","stone","dirt","grass","sand","snow","leaves"]):
 				player_save_valid_for_mine = false
 				break
 			for index in 3:
