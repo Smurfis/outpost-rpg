@@ -45,7 +45,8 @@ var queued_site_command:=""
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
-	var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
 	stream.full_city_geometry=underground
@@ -60,7 +61,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
 		ecology.configure(self,game)
-		if OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
+		if restoration or OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
 			lod_bridge=LOD_BRIDGE.new()
 			if not lod_bridge.configure(self,seed_value,source.profile): lod_bridge=null
 		if underground and OS.get_environment("OUTPOST_GOBLIN_ENCOUNTERS")!="0":
