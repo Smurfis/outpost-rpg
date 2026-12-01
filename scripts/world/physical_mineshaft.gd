@@ -30,6 +30,10 @@ func configure(streamer, site: Dictionary = {}, staged_terrain = null) -> bool:
 	entrance = terrain.caves.entrances[0]
 	access.configure(island, entrance, terrain)
 	access.closed = site.get("state", "") in REGISTRY.CLOSED and not site.get("reopened", false)
+	var steps:int=int(site.get("builder_steps",0))
+	if steps<0 or steps>access.planned_steps():
+		return false
+	access.restore_steps(steps)
 	_slot("entrance_timber",entrance+Vector3.BACK*0.5)
 	var branches: Array = terrain.caves.branches
 	for i in branches.size():
@@ -68,6 +72,7 @@ func _register(game: Node) -> bool:
 		manager._save_clears()
 	var site: Dictionary = manager.world_sites.sites[site_id]
 	access.closed = site.state in REGISTRY.CLOSED and not site.get("reopened", false)
+	access.restore_steps(int(site.get("builder_steps",0)))
 	return true
 
 func visit(pos: Vector3) -> void:
@@ -186,6 +191,7 @@ func advance_for_test(next: String, reoccupation := false) -> bool:
 	var site: Dictionary = manager.world_sites.sites[site_id]
 	if reoccupation and (next != "sealed" or site.has("world_event")):
 		return false
+	var previous_steps: Variant=site.get("builder_steps")
 	var previous: String = site.state
 	var was_reopened: bool = site.get("reopened", false)
 	var previous_event: Variant = site.get("world_event").duplicate(true) if site.has("world_event") else null
@@ -199,8 +205,11 @@ func advance_for_test(next: String, reoccupation := false) -> bool:
 		site.world_event.phase = "ready_for_renewal"
 	if next == "sealed":
 		site.erase("reopened")
+		site.erase("builder_steps")
 	if not manager._save_clears():
 		site.state = previous
+		if previous_steps!=null:
+			site.builder_steps=previous_steps
 		if was_reopened:
 			site.reopened = true
 		if previous_event == null:
@@ -210,9 +219,8 @@ func advance_for_test(next: String, reoccupation := false) -> bool:
 		return false
 	if not access.closed:
 		access.closed = true
-		for key: Vector2i in access.seal_chunks:
-			if island._loaded.has(key):
-				access.populate(key, island, island._loaded[key])
+		access.restore_steps(0)
+		access.refresh_barricades(island)
 	if reoccupation:
 		game.hud.toast("Goblin activity has been reported near the abandoned mine.")
 	return true
