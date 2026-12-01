@@ -93,9 +93,9 @@ var whirlwind_ticks := 0
 var whirlwind_clock := 0.0
 var whirlwind_damage := 0.0
 var debug_chrome := false
-const HUB_PROFILE = preload("res://scripts/world/voxel_outpost_hub_profile.gd")
+const HUB_PROFILE = preload("res://scripts/world/voxel_outpost_portal_profile.gd")
 const HUB_GENERATOR := """extends VoxelGeneratorScript
-const PROFILE = preload("res://scripts/world/voxel_outpost_hub_profile.gd")
+const PROFILE = preload("res://scripts/world/voxel_outpost_portal_profile.gd")
 func _get_used_channels_mask() -> int:
 	return 1
 func _generate_block(out_buffer: VoxelBuffer, origin_in_voxels: Vector3i, lod: int) -> void:
@@ -106,7 +106,9 @@ func _generate_block(out_buffer: VoxelBuffer, origin_in_voxels: Vector3i, lod: i
 	profile.fill_block(out_buffer,origin_in_voxels)
 """
 var hub_enabled := "--native-hub" in OS.get_cmdline_user_args()
-var hub_portal_label: Label3D
+const PORTAL_REGISTRY = preload("res://scripts/world/native_portal_registry.gd")
+var hub_portals: Dictionary={}
+var hub_portal_clock:=0.0
 const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
 var native_lod: NATIVE_LOD
 const NATIVE_WATER_FLOW = preload("res://scripts/world/voxel_water_flow.gd")
@@ -136,10 +138,10 @@ class MenuFeedback extends CanvasLayer:
 		world.set("notice",message)
 
 func _database_filename() -> String:
-	return "outpost_rpg_hub_seed64012_v2.sqlite" if hub_enabled else "outpost_rpg_seed64012_v1.sqlite"
+	return "outpost_rpg_hub_seed64012_v3.sqlite" if hub_enabled else "outpost_rpg_seed64012_v1.sqlite"
 
 func _journal_folder() -> String:
-	return "user://voxel_tools_lab/inventory_rpg_hub_v2" if hub_enabled else "user://voxel_tools_lab/inventory_rpg_v1"
+	return "user://voxel_tools_lab/inventory_rpg_hub_v3" if hub_enabled else "user://voxel_tools_lab/inventory_rpg_v1"
 
 func _create_generator():
 	if not hub_enabled:
@@ -180,6 +182,8 @@ func _make_world() -> void:
 	print("NATIVE DISTANT LOD ENABLED (visual-only)")
 
 func _ready() -> void:
+	if bool(get_tree().root.get_meta("outpost_native_unified",false)):
+		hub_enabled=true
 	if hub_enabled:
 		settlement_profile=HUB_PROFILE.new()
 	if touch_enabled and not OS.has_feature("mobile"):
@@ -286,8 +290,8 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not active or failed or quitting or saving or recovering_edit or not hop_state.is_empty():
 		return
-	if hub_enabled and not is_instance_valid(hub_portal_label):
-		_make_hub_portal_marker()
+	if hub_enabled:
+		_tick_hub_portals(delta)
 	_tick_native_water(delta)
 	_tick_player_checkpoint(delta)
 	_tick_exploration_map(delta)
@@ -308,7 +312,8 @@ func _physics_process(delta: float) -> void:
 		_update_quartermaster_status()
 	if talk_requested:
 		talk_requested=false
-		_talk_quartermaster()
+		if not _try_nearby_hub_portal():
+			_talk_quartermaster()
 	if _dialogue_open() and not _quartermaster_reachable():
 		hud.quest_dialogue.close_dialogue()
 	_tick_craft(delta)
@@ -1536,6 +1541,8 @@ func _tick_touch_actions() -> void:
 				player.velocity.y=7.0
 				last_jump=now
 		"interact":
+			if _try_nearby_hub_portal():
+				return
 			if _quartermaster_reachable():
 				_talk_quartermaster()
 			else:
@@ -1713,15 +1720,88 @@ func _tick_native_water(delta: float) -> void:
 	native_water_surface.refresh(native_water.levels,_water_space)
 	native_water_peak_usec=maxi(native_water_peak_usec,Time.get_ticks_usec()-started)
 
-func _make_hub_portal_marker() -> void:
-	var p:=HUB_PROFILE.PORTAL_CENTER
-	if not terrain.is_area_meshed(AABB(Vector3(p-Vector3i(2,1,1)),Vector3(5,6,3))):
+func _portal_city_available() -> bool:
+	return false
+
+func _tick_hub_portals(delta:float) -> void:
+	hub_portal_clock+=delta
+	if hub_portal_clock<0.25:
 		return
-	hub_portal_label=Label3D.new()
-	hub_portal_label.text="EXPEDITION PORTAL — UNBOUND"
-	hub_portal_label.font_size=36
-	hub_portal_label.pixel_size=0.009
-	hub_portal_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-	hub_portal_label.modulate=Color("#cfb9e7")
-	add_child(hub_portal_label)
-	hub_portal_label.global_position=Vector3(p)+Vector3(0.5,5.3,0.5)
+	hub_portal_clock=0.0
+	for row:Dictionary in PORTAL_REGISTRY.DESTINATIONS:
+		var id:String=row.id
+		var p:Vector3i=row.center
+		var distance:=player.global_position.distance_to(Vector3(p)+Vector3(0.5,1.0,0.5))
+		if distance>24.0:
+			if hub_portals.has(id):
+				hub_portals[id].hide()
+				hub_portals[id].queue_free()
+				hub_portals.erase(id)
+			continue
+		if not hub_portals.has(id):
+			var half:=PORTAL_REGISTRY.half_width(row)
+			var top:=PORTAL_REGISTRY.roof(row)
+			if not terrain.is_area_meshed(AABB(Vector3(p-Vector3i(half,1,1)),Vector3(half*2+1,top+2,3))):
+				continue
+			var node:=Node3D.new()
+			node.name="Portal_"+id
+			add_child(node)
+			node.position=Vector3(p)+Vector3(0.5,0,0.5)
+			var tint:=PORTAL_REGISTRY.tint(int(row.tier))
+			var unlocked:=PORTAL_REGISTRY.available(row,_portal_city_available())
+			var gate:=MeshInstance3D.new()
+			var box:=BoxMesh.new()
+			box.size=Vector3(float(half*2-1)*0.92,float(top)*0.96,0.09)
+			gate.mesh=box
+			var mat:=StandardMaterial3D.new()
+			mat.albedo_color=Color(tint,0.62 if unlocked else 0.22)
+			mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+			gate.material_override=mat
+			gate.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(gate)
+			gate.position.y=float(top)*0.5
+			var title:=Label3D.new()
+			title.name="PortalTitle"
+			title.text=String(row.title)+("\nUSE / F" if unlocked else "\nLOCKED")
+			title.font_size=32
+			title.pixel_size=0.006
+			title.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			node.add_child(title)
+			title.position.y=float(top)+1.08
+			var stars:=Label3D.new()
+			stars.text=PORTAL_REGISTRY.stars(int(row.tier))
+			stars.modulate=tint
+			stars.font_size=44
+			stars.pixel_size=0.007
+			stars.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			node.add_child(stars)
+			stars.position.y=float(top)+0.68
+			hub_portals[id]=node
+		hub_portals[id].visible=distance<20.0
+
+func _try_nearby_hub_portal() -> bool:
+	if not hub_enabled or not native_combat_ready() or _touch_modal():
+		return false
+	var nearest:Dictionary={}
+	var best:=3.2
+	for row:Dictionary in PORTAL_REGISTRY.DESTINATIONS:
+		if not hub_portals.has(row.id):
+			continue
+		var at:=Vector3(row.center)+Vector3(0.5,0.8,0.5)
+		var distance:=player.global_position.distance_to(at)
+		if distance<best and native_melee_clear(player.global_position,at,player.get_rid()):
+			best=distance
+			nearest=row
+	if nearest.is_empty():
+		return false
+	if not PORTAL_REGISTRY.available(nearest,_portal_city_available()):
+		notice=String(nearest.title)+" — not available yet"
+		return true
+	if not _travel_hub_portal(String(nearest.id)):
+		notice="Portal landing unavailable — follow the east road"
+	return true
+
+func _travel_hub_portal(_id:String) -> bool:
+	return false

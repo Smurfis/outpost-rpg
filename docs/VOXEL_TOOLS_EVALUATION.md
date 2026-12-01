@@ -1416,3 +1416,23 @@ and visual pop-in still need phone/renderer tests.
 Next work: native hideout renewal admission and durable generation IDs,
 with occupant-safe closure and bounded structure-only regeneration; native
 portal destinations and trigger-aware residency. No Alpha/main/stable changes.
+
+
+## Native title and portal courtyard (v3)
+
+Launch .\\tools\\play-voxel.ps1 -World Outpost -Renderer Vulkan -Perf
+or City -NativeHub. The native title variant reuses original artwork and
+shows five selectable expedition previews, with original white/green/
+blue/purple/orange quality colors and 1–5 stars. Enter Outpost launches
+the actual native City world, with a separate v3 hub save (v1/v2 left on
+disk). Continue uses that same save; no destructive new-game option.
+Original large portal mesh remains in legacy scripts. Native courtyard
+uses physical smaller arches plus a taller grand Ember Crown gate.
+Only Goblin Mineshaft route is available in City; F or touch USE within
+reach travels to the surface approach at X16 Z0 if loaded, supported and
+clear. No dungeon instance or automatic reward, return by walking.
+Other four destinations explicitly locked. No full dungeon rehaul yet.
+Native title disables passive release checks; original title remains
+available for legacy builds. Exact CI, graphical and APK export pending.
+Hub fixture previously timed out; candidate wall ray inside crenellation
+now starts above it and prints station/portal readiness on failure.

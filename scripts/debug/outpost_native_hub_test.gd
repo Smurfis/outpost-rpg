@@ -21,14 +21,14 @@ func _physics_process(delta:float)->void:
 	super._physics_process(delta)
 	clock+=delta
 	if failed or clock>90.0:
-		push_error("VOXEL NATIVE HUB TEST FAILED: "+notice)
+		push_error("VOXEL NATIVE HUB TEST FAILED: "+notice+" stations="+str(rpg_stations.keys())+" guide="+str(is_instance_valid(quartermaster))+" portals="+str(hub_portals.keys()))
 		get_tree().quit(1)
 		return
-	if not active or saving or not rpg_stations.has("workbench") or not rpg_stations.has("forge") or not rpg_stations.has("loom") or not is_instance_valid(quartermaster):
+	if not active or saving or not rpg_stations.has("workbench") or not rpg_stations.has("forge") or not rpg_stations.has("loom") or not is_instance_valid(quartermaster) or hub_portals.size()!=PORTAL_REGISTRY.DESTINATIONS.size():
 		return
 	var wall:=Vector3i(13,0,5)
 	var gate:=Vector3i(13,0,0)
-	var portal:=HUB_PROFILE.PORTAL_CENTER+Vector3i(2,2,0)
+	var portal:=HUB_PROFILE.PORTAL_CENTER+Vector3i(1,1,0)
 	if not _editable(wall) or not _editable(gate) or not _editable(portal) or not terrain.is_area_meshed(AABB(Vector3(wall),Vector3.ONE)):
 		return
 	var old:int=tool.get_voxel(wall)
@@ -37,7 +37,7 @@ func _physics_process(delta:float)->void:
 		push_error("VOXEL NATIVE HUB TEST FAILED: layout")
 		get_tree().quit(1)
 		return
-	var ray:=PhysicsRayQueryParameters3D.create(Vector3(wall)+Vector3(0.5,2.9,0.5),Vector3(wall)+Vector3(0.5,-0.1,0.5),1,[player.get_rid()])
+	var ray:=PhysicsRayQueryParameters3D.create(Vector3(wall)+Vector3(0.5,4.5,0.5),Vector3(wall)+Vector3(0.5,-0.1,0.5),1,[player.get_rid()])
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty() or hit.position.y<1.9:
 		return

@@ -86,10 +86,10 @@ func _native_lod_footprints() -> Array[Rect2i]:
 	return result
 
 func _database_filename() -> String:
-	return "outpost_city_hub_seed64012_v2.sqlite" if hub_enabled else "outpost_city_seed64012_v1.sqlite"
+	return "outpost_city_hub_seed64012_v3.sqlite" if hub_enabled else "outpost_city_seed64012_v1.sqlite"
 
 func _journal_folder() -> String:
-	return "user://voxel_tools_lab/inventory_city_hub_v2" if hub_enabled else "user://voxel_tools_lab/inventory_city_v1"
+	return "user://voxel_tools_lab/inventory_city_hub_v3" if hub_enabled else "user://voxel_tools_lab/inventory_city_v1"
 
 func _make_terrain_material() -> Material:
 	var shader := Shader.new()
@@ -108,7 +108,7 @@ func _create_generator():
 		return null
 	print("NATIVE WFC PLAN READY cells=",city_snapshot.cells.size()," prepass_ms=",float(Time.get_ticks_usec()-start)/1000.0)
 	var script := GDScript.new()
-	script.source_code = CITY_GENERATOR.replace("voxel_settlement_profile.gd","voxel_outpost_hub_profile.gd") if hub_enabled else CITY_GENERATOR
+	script.source_code = CITY_GENERATOR.replace("voxel_settlement_profile.gd","voxel_outpost_portal_profile.gd") if hub_enabled else CITY_GENERATOR
 	if script.reload()!=OK or not script.can_instantiate():
 		return null
 	var generator = script.new()
@@ -307,3 +307,28 @@ func _tick_perf(delta: float) -> void:
 				body.render_batch.pose_writes=0
 				body.render_batch.pose_skips=0
 		print("NATIVE CITY AI ",city_route_budget.take_stats()," actors=",city_population.actors.size()," shots=",city_population.projectiles.get_child_count()," pose_writes=",writes," pose_skips=",skips)
+
+func _portal_city_available() -> bool:
+	return true
+
+func _travel_hub_portal(id:String) -> bool:
+	# A short, explicit route to the physical surface approach, not a
+	# separate dungeon instance or blind underground teleport.
+	if id!="goblin_approach" or not hub_enabled or not native_combat_ready() or not ledger.pending.is_empty():
+		return false
+	var row:=PORTAL_REGISTRY.by_id(id)
+	if player.global_position.distance_to(Vector3(row.center)+Vector3(0.5,0.8,0.5))>=3.2:
+		return false
+	var surface:Dictionary=terrain_query.sample_ground(16,0,12,-12)
+	if surface.status!="ground":
+		return false
+	var at:=Vector3(16.5,float(surface.height)+0.8,0.5)
+	if not _safe_player_position(at):
+		return false
+	clear_touch_input()
+	player.global_position=at
+	player.velocity=Vector3.ZERO
+	last_safe_position=at
+	_commit_player_position()
+	notice="Goblin Mineshaft approach — follow the descent"
+	return not failed

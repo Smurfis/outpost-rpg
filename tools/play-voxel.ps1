@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("City","Rpg","Settlement","Forest","Caves","Natural","Editable","Lab","Water")]
+    [ValidateSet("City","Rpg","Settlement","Forest","Caves","Natural","Editable","Lab","Water","Outpost")]
     [string]$World = "City",
     [ValidateSet("Vulkan","OpenGL")]
     [string]$Renderer = "Vulkan",
@@ -34,12 +34,13 @@ $scenes = @{
     Editable = "outpost_voxel_playtest"
     Lab = "voxel_tools_lab"
     Water = "outpost_water_voxel_playtest"
+    Outpost = "ui/native_outpost_title"
 }
 $method = if ($Renderer -eq "Vulkan") { "mobile" } else { "gl_compatibility" }
 $driver = if ($Renderer -eq "Vulkan") { "vulkan" } else { "opengl3" }
 $userArgs = @()
 if ($Touch -or $Perf -or $ViewDistance -ne 48 -or $TorchShadows -ne "Default") {
-    if ($World -notin @("City","Rpg")) { throw "Touch and performance controls are available in City and Rpg integration worlds." }
+    if ($World -notin @("City","Rpg","Outpost")) { throw "Touch and performance controls are available in City and Rpg integration worlds." }
     if ($Touch) { $userArgs += "--native-touch" }
     if ($Perf) { $userArgs += "--native-perf" }
     $userArgs += "--native-view-distance=$ViewDistance"
@@ -47,19 +48,19 @@ if ($Touch -or $Perf -or $ViewDistance -ne 48 -or $TorchShadows -ne "Default") {
 }
 if ($NativeGreedy) { $userArgs += "--native-greedy" }
 if ($LocalCutaway) {
-    if ($World -ne "City") { throw "-LocalCutaway is available only in the City playtest." }
+    if ($World -notin @("City","Outpost")) { throw "-LocalCutaway is available only in the City playtest." }
     $userArgs += "--native-local-cutaway"
 }
 if ($DistantLod) {
-    if ($World -notin @("City","Rpg")) { throw "-DistantLod is available only in City and Rpg." }
+    if ($World -notin @("City","Rpg","Outpost")) { throw "-DistantLod is available only in City and Rpg." }
     $userArgs += "--native-distant-lod"
 }
 if ($FlowingWater) {
-    if ($World -notin @("City","Rpg")) { throw "-FlowingWater is available in City and Rpg; use -World Water for the separate lab." }
+    if ($World -notin @("City","Rpg","Outpost")) { throw "-FlowingWater is available in City and Rpg; use -World Water for the separate lab." }
     $userArgs += "--native-water"
 }
 if ($NativeHub) {
-    if ($World -notin @("City","Rpg")) { throw "-NativeHub requires City or Rpg." }
+    if ($World -notin @("City","Rpg","Outpost")) { throw "-NativeHub requires City or Rpg." }
     $userArgs += "--native-hub"
 }
 $launchArgs = @("--path",$root,"--rendering-method",$method,"--rendering-driver",$driver)
