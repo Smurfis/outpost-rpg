@@ -35,8 +35,12 @@ func _physics_process(delta:float)->bool:
 			if not world.hub_enabled or not world.water_enabled or not is_instance_valid(world.device_badge) or not is_instance_valid(world.hud.water_panel) or not is_instance_valid(world.city_population):
 				_fail("Native startup missing required systems")
 				return false
-			if world.hub_portals.size()!=5:
+			if world.hub_portals.size()!=5 or get_nodes_in_group("wild_wolves").is_empty():
 				return false
+			for body in get_nodes_in_group("wild_wolves"):
+				if body.kill_kind!="wolf" or not is_instance_valid(body.avatar) or not is_instance_valid(body.avatar.animator) or not body.avatar.animation_names.has("walk"):
+					_fail("Wolf asset or animations missing")
+					return false
 			for id in world.hub_portals:
 				if world.hub_portals[id].get_child_count()!=2:
 					_fail("New portal art not present")

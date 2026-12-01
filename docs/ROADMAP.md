@@ -461,3 +461,9 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Remove three hard-coded boar spawn sites and the recurring spawn tick. Retain legacy actor assets and old anonymous kill receipts; no replacement surface monster. Goblin population unchanged.
 - [x] Starter quest now points to Goblin City. Historical anonymous kills or a durable city defeat satisfy the existing objective. No save migration or reward changes. Standalone RPG lab has no live combat source for this quest; playable City does. Add city defeat/claim/replay regression.
 - [ ] Verify CI and updated APK. Existing downloads remain unchanged. Alpha/main/stable untouched.
+
+
+### Native surface wildlife replacement
+- [x] Use existing Quaternius Cube World Kit Wolf.gltf (CC0, rigged, Idle/Walk/Run/Headbutt/Death). Native wolf setup never invokes pig/boar setup or fallback. Three exterior encounter slots, shared combat and loot, no respawn in session. Native collision admission and protected hub guard; padded frustum hides visual and sleeps animation only, not authoritative state. Existing city Goblins unchanged.
+- [x] Starter quest accepts wolf or Goblin defeat, preserving anonymous legacy receipts and city reward identities. Correct previous failing test to use the actual validated city:<64 hex> ID contract. Fixture subclasses disable surface wildlife for unrelated tests. No terrain or save migration.
+- [ ] Verify exact CI and new Android artifact; earlier no-boar CI failed on invalid fixture ID. Actual device appearance/performance unverified. Alpha/main/stable unchanged.

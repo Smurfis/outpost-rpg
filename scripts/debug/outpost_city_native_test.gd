@@ -20,7 +20,7 @@ func _ready() -> void:
 		return
 	super._ready()
 
-func _spawn_boars() -> void:
+func _spawn_surface_wildlife() -> void:
 	pass
 
 func _physics_process(delta: float) -> void:

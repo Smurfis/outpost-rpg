@@ -1,5 +1,10 @@
 extends "res://scripts/debug/outpost_settlement_voxel_playtest.gd"
 ## First RPG rules bridge. Keeps the native terrain journal authoritative.
+const SURFACE_WOLF = preload("res://scripts/world/voxel_native_wolf.gd")
+const SURFACE_VIEW = preload("res://scripts/world/voxel_monster_view.gd")
+const WOLF_SITES := [Vector2i(17,8),Vector2i(-18,4),Vector2i(4,17)]
+var wolves:Dictionary={}
+var wildlife_clock:=0.0
 const RPG_RULES = preload("res://scripts/world/voxel_rpg_rules.gd")
 const PLAYER_ACTOR = preload("res://scripts/player.gd")
 const EXPLORE_MAP = preload("res://scripts/world/voxel_exploration_map.gd")
@@ -297,6 +302,10 @@ func _physics_process(delta: float) -> void:
 	if hub_enabled:
 		_tick_hub_portals(delta)
 		_tick_portal_channel(delta)
+	wildlife_clock+=delta
+	if wildlife_clock>=0.5:
+		wildlife_clock=0.0
+		_spawn_surface_wildlife()
 	_tick_native_water(delta)
 	_tick_player_checkpoint(delta)
 	_tick_exploration_map(delta)
@@ -912,9 +921,36 @@ func native_melee_clear(from: Vector3,to: Vector3,exclude: RID) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from,to,1|PROP_LAYER,[exclude,player.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
-# Compatibility seam for older native fixture subclasses; no runtime spawn.
-func _spawn_boars() -> void:
-	pass
+# Three bounded surface encounters; defeated slots are session-local
+# and never refill as the player changes camera or walks away.
+func _spawn_surface_wildlife() -> void:
+	var planes:=camera.get_frustum()
+	var inside:=camera.global_position-camera.global_basis.z*((camera.near+camera.far)*0.5)
+	for site:Vector2i in WOLF_SITES:
+		if wolves.has(site):
+			var resident=wolves[site]
+			if is_instance_valid(resident):
+				var show_model:=SURFACE_VIEW.intersects(planes,inside,resident.global_position+Vector3.UP*0.6,1.8)
+				resident.set_render_awake(show_model)
+			continue
+		var result:Dictionary=terrain_query.sample_footprint(site,Vector2i.ONE,12,-12,2)
+		if result.status!="ground":
+			continue
+		var at:Vector3=result.center
+		var distance:=player.global_position.distance_to(at)
+		if distance<5.0 or distance>28.0 or absf(player.global_position.y-at.y)>4.0:
+			continue
+		if not native_actor_motion_ready(at) or _camp_occupies(Vector3i(at.floor())) or prop_nodes.has(Vector3i(at.floor())):
+			continue
+		var body:=SURFACE_WOLF.new()
+		add_child(body)
+		if not body.setup_wolf(self,player,at+Vector3.UP*0.05):
+			# Fail closed rather than respawn the unwanted pig fallback.
+			wolves[site]=null
+			body.queue_free()
+			continue
+		wolves[site]=body
+		body.set_render_awake(SURFACE_VIEW.intersects(planes,inside,at+Vector3.UP*0.6,1.8))
 
 func _enemy_under_cursor() -> Node3D:
 	var screen := _aim_screen()
@@ -1093,7 +1129,7 @@ func target_frame_data(target: Node3D) -> Dictionary:
 		affixes.append({"text":"Armour Broken","color":Color("#e2b36a")})
 	return {"id":target.get_instance_id(),"name":caption,"hp":raw,"max_hp":maximum,"rank":"","accent":Color("#907e71"),"name_color":Color("#f8ecdb"),"affixes":affixes}
 
-func on_enemy_killed(_kind: String = "boar") -> void:
+func on_enemy_killed(_kind: String = "wolf") -> void:
 	if not ledger.begin_rpg_kill() or not ledger.finish():
 		_fail("Combat reward journal failed: "+ledger.error)
 		return

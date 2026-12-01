@@ -71,7 +71,7 @@ func refresh() -> void:
 	var stage: int=game.ledger.rpg_starter_stage
 	action_id=""
 	if stage==0:
-		body_label.text="Welcome to Outpost. Make a spear or iron blade at the crafting stations, then defeat a goblin in the underground city. Return when you are ready.\n\nReward: 20 XP and 10 coins."
+		body_label.text="Welcome to Outpost. Make a spear or iron blade at the crafting stations, then defeat a wild wolf or a goblin in the underground city. Return when you are ready.\n\nReward: 20 XP and 10 coins."
 		action_id="accept"
 		action_button.text="Accept"
 	elif stage==1:
