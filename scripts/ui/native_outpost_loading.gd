@@ -35,9 +35,16 @@ func _cancel_to_title()->void:
 		_loaded_world=null
 	# Release streamed scene before constructing another title.
 	await get_tree().process_frame
-	get_tree().root.remove_meta("outpost_native_loading")
-	get_tree().root.remove_meta("outpost_native_unified")
-	get_tree().change_scene_to_file(NATIVE_TITLE)
+	if not is_inside_tree():
+		return
+	var tree:=get_tree()
+	for key in ["outpost_native_loading","outpost_native_unified"]:
+		if tree.root.has_meta(key):
+			tree.root.remove_meta(key)
+	var result:=tree.change_scene_to_file(NATIVE_TITLE)
+	if result!=OK:
+		_cancel_requested=false
+		_error("Could not return to title: "+error_string(result))
 
 func _notification(what:int)->void:
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST and is_instance_valid(_cancel_button):
@@ -51,9 +58,15 @@ func _begin_world_generation()->void:
 	# Do not mistake process frames for presented frames. Give the original
 	# loading art time to reach the display before touching native resources.
 	await get_tree().process_frame
+	if _cancel_requested or not is_inside_tree():
+		return
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
+		if _cancel_requested or not is_inside_tree():
+			return
 		await RenderingServer.frame_post_draw
+		if _cancel_requested or not is_inside_tree():
+			return
 	painted_loading=true
 	_log("loading screen painted")
 	await get_tree().create_timer(0.8,true,false,true).timeout
@@ -77,6 +90,8 @@ func _begin_world_generation()->void:
 	_detail.text="Preparing terrain and collision"
 	_progress.value=30.0
 	await get_tree().process_frame
+	if _cancel_requested or not is_inside_tree():
+		return
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 	if _cancel_requested or not is_inside_tree():
@@ -121,10 +136,22 @@ func _begin_world_generation()->void:
 	_detail.text="Your adventure is ready."
 	_cancel_button.disabled=true
 	await get_tree().process_frame
+	if _cancel_requested or not is_inside_tree():
+		return
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
+		if _cancel_requested or not is_inside_tree():
+			return
 		await RenderingServer.frame_post_draw
-	if not is_instance_valid(_loaded_world) or not is_inside_tree():
+		if _cancel_requested or not is_inside_tree():
+			return
+	if not is_inside_tree():
+		return
+	if not is_instance_valid(_loaded_world):
+		_error("World disappeared before reveal")
+		return
+	if _loaded_world.failed:
+		_error(str(_loaded_world.notice))
 		return
 	get_tree().root.remove_meta("outpost_native_loading")
 	_loaded_world.native_reveal_startup()
@@ -137,5 +164,7 @@ func _begin_world_generation()->void:
 func _error(message:String)->void:
 	_log("ERROR: "+message)
 	_stage.text="Could not start the world"
+	# Cancellation must remain reachable even after the 100% reveal pause.
+	_progress.value=minf(_progress.value,99.0)
 	_detail.text=message
 	_cancel_button.disabled=false
