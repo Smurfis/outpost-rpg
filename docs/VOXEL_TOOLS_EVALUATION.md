@@ -1436,3 +1436,19 @@ Native title disables passive release checks; original title remains
 available for legacy builds. Exact CI, graphical and APK export pending.
 Hub fixture previously timed out; candidate wall ray inside crenellation
 now starts above it and prints station/portal readiness on failure.
+
+
+## Oval portal and entry UI
+
+Decorative meshes on existing protected native v3 arches; no terrain or
+save migration. Five embedded stars, gold oval trim, animated GL-compatible
+energy, shallow ornamental treads and a planted sword. Treads are cosmetic,
+not collidable stairs. Three mesh instances per resident portal. Title uses
+matching oval icons. Original grand stone portal remains intact.
+F/USE opens a modal with rarity, description, lock status, back and enter.
+Only Goblin Mineshaft route can confirm in City. Player approaches via
+existing collision-aware movement; red/blue rim overlay, short channel,
+health-loss/timeout/pause/back cancellation and existing validated surface
+landing. No invulnerability or simulated dungeon completion. Focused
+presentation tests check mesh counts, locked button and overlay restore;
+real renderer and movement verification still pending.

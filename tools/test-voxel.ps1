@@ -46,6 +46,7 @@ $suites = @(
     "voxel_water_surface_test|VOXEL WATER SURFACE TEST PASS",
     "voxel_outpost_hub_test|VOXEL OUTPOST HUB TEST PASS",
     "voxel_portal_registry_test|VOXEL PORTAL REGISTRY TEST PASS",
+    "voxel_portal_presentation_test|VOXEL PORTAL PRESENTATION TEST PASS",
     "voxel_scene_script_test|VOXEL SCENE SCRIPT TEST PASS",
     "voxel_shape_mesh_test|VOXEL SHAPE MESH TEST PASS",
     "voxel_natural_profile_test|VOXEL NATURAL PROFILE TEST PASS",

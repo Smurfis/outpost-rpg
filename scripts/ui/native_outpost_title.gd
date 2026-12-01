@@ -1,27 +1,33 @@
 extends "res://scripts/ui/title_screen.gd"
 ## Preserve approved title artwork, settings and layout; native solo launch
 ## never overwrites or imports the legacy JSON save.
+const PORTAL_ART=preload("res://scripts/world/native_portal_art.gd")
 const PORTALS = preload("res://scripts/world/native_portal_registry.gd")
 const NATIVE_GAME := "res://scenes/outpost_city_voxel_playtest.tscn"
 
 class PortalIcon extends Control:
 	var tint:=Color.WHITE
 	var grand:=false
+	var tier:=0
 	func _draw()->void:
-		var w:=size.x
-		var h:=size.y
-		var half:=w*0.35 if grand else w*0.25
-		var left:=w*0.5-half
-		var right:=w*0.5+half
-		var top:=h*0.08 if grand else h*0.22
-		var bottom:=h*0.87
-		draw_rect(Rect2(left+9,top+9,half*2-18,bottom-top-9),Color(tint,0.42))
-		draw_rect(Rect2(left,top,9,bottom-top),Color("#929086"))
-		draw_rect(Rect2(right-9,top,9,bottom-top),Color("#929086"))
-		draw_rect(Rect2(left,top,half*2,10),Color("#b8a174"))
-		draw_rect(Rect2(left-6,bottom,half*2+12,8),Color("#756a59"))
-		if grand:
-			draw_rect(Rect2(left-5,top-5,half*2+10,6),Color("#c5a66c"))
+		var center:=Vector2(size.x*0.5,size.y*0.54)
+		var radius:=Vector2(size.x*(0.26 if grand else 0.21),size.y*(0.37 if grand else 0.31))
+		var disk:=PackedVector2Array()
+		var outline:=PackedVector2Array()
+		for i in range(33):
+			var p:=center+Vector2.from_angle(TAU*float(i)/32.0)*radius
+			outline.append(p)
+			if i<32:
+				disk.append(p)
+		draw_colored_polygon(disk,Color(tint,0.38))
+		draw_polyline(outline,Color("#69523c"),10.0,true)
+		draw_polyline(outline,Color("#d6ad60"),5.0,true)
+		for i in range(5):
+			var a:float=-PI*0.17-PI*0.66*float(i)/4.0
+			var p:=center+Vector2(cos(a)*radius.x*1.2,sin(a)*radius.y*1.12)
+			draw_colored_polygon(PORTAL_ART.star_points(p,6.0 if i==2 else 4.5),tint if i<=tier else Color("#55515a"))
+		for i in range(3):
+			draw_rect(Rect2(center.x-radius.x+float(i)*3.0,size.y*0.89+float(i)*3.0,radius.x*2.0-float(i)*6.0,3.0),Color("#aa9070"))
 
 func _title_updates_allowed()->bool:
 	return false
@@ -61,6 +67,7 @@ func _build_adventure_panel()->void:
 		var icon:=PortalIcon.new()
 		icon.tint=PORTALS.tint(int(destination.tier))
 		icon.grand=destination.get("class")=="grand"
+		icon.tier=int(destination.tier)
 		icon.custom_minimum_size=Vector2(120,108)
 		icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		column.add_child(icon)

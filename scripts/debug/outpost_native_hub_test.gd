@@ -45,5 +45,13 @@ func _physics_process(delta:float)->void:
 		push_error("VOXEL NATIVE HUB TEST FAILED: protection")
 		get_tree().quit(1)
 		return
+	# All five physical gates have their bounded decorative art; the
+	# RPG-only world must never enable City transport.
+	for id in hub_portals:
+		var node:Node3D=hub_portals[id]
+		if node.get_child_count()!=2:
+			push_error("VOXEL NATIVE HUB TEST FAILED: portal art")
+			get_tree().quit(1)
+			return
 	print("VOXEL NATIVE HUB TEST PASS")
 	get_tree().quit(0)

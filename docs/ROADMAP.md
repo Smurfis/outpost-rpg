@@ -448,3 +448,10 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Native title variant reuses approved artwork, opens expedition selector, launches physical City hub in solo mode, uses independent save and disables passive updater. Launcher -World Outpost. No default scene change or release branch modification.
 - [x] Address candidate hub fixture failure: wall ray started in crenellation; start above wall, report missing station/portal diagnostics. Add registry test. Exact CI pending; real renderer screenshots and native portal travel test remain required.
 - [ ] Full native dungeon registry/renewal, portal return and grand expedition content, title loading UX, unified Android packaging and device testing. Do not claim locked destinations are implemented.
+
+
+### Oval portal presentation and entry flow
+- [x] 3b9d74e all four checks passed. Unified Android 3718d37 export and title-to-world smoke succeeded (46687147581); separate installed package, water enabled. APK verified, device untested.
+- [x] Add protected shell overlay: oval gold trim, five coloured star crests, one animated energy surface, ornamental treads and sword, three mesh batches per portal. Existing v3 terrain and save unchanged. Reuse oval/star visual in native title. Original grand stone monument retained.
+- [x] Entry confirmation modal shows rarity, route description, availability and planned grand timed affixes. Locked destinations cannot confirm. Collision-admitted automatic walk and short red/blue rim channel; cancel on health loss, pause, timeout, back or save; validate existing landing before teleport. No invulnerability or reward changes. Unified title enables water/perf on development branch too.
+- [ ] Exact CI and graphical/actual transport verification. Grand timed affixes remain metadata/description only, no timer or renewal implementation. Reconcile unified Android packaging after regression pass, preserve prior downloadable APK.

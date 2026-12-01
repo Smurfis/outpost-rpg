@@ -109,6 +109,12 @@ var hub_enabled := "--native-hub" in OS.get_cmdline_user_args()
 const PORTAL_REGISTRY = preload("res://scripts/world/native_portal_registry.gd")
 var hub_portals: Dictionary={}
 var hub_portal_clock:=0.0
+const PORTAL_ART=preload("res://scripts/world/native_portal_art.gd")
+const PORTAL_PANEL=preload("res://scripts/ui/native_portal_entry.gd")
+const PORTAL_FX=preload("res://scripts/world/native_portal_channel_fx.gd")
+var portal_panel:PORTAL_PANEL
+var portal_channel:Dictionary={}
+var portal_fx:PORTAL_FX
 const NATIVE_LOD = preload("res://scripts/world/voxel_native_distant_lod.gd")
 var native_lod: NATIVE_LOD
 const NATIVE_WATER_FLOW = preload("res://scripts/world/voxel_water_flow.gd")
@@ -184,6 +190,8 @@ func _make_world() -> void:
 func _ready() -> void:
 	if bool(get_tree().root.get_meta("outpost_native_unified",false)):
 		hub_enabled=true
+		water_enabled=true
+		perf_enabled=true
 	if hub_enabled:
 		settlement_profile=HUB_PROFILE.new()
 	if touch_enabled and not OS.has_feature("mobile"):
@@ -292,6 +300,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if hub_enabled:
 		_tick_hub_portals(delta)
+		_tick_portal_channel(delta)
 	_tick_native_water(delta)
 	_tick_player_checkpoint(delta)
 	_tick_exploration_map(delta)
@@ -408,6 +417,11 @@ func _near_rpg_station(id: String) -> bool:
 	return player.global_position.distance_to(station.global_position+Vector3.UP*0.7) <= 3.8
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _portal_modal() or not portal_channel.is_empty():
+		if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ESCAPE:
+			_cancel_portal_entry()
+		get_viewport().set_input_as_handled()
+		return
 	if touch_enabled and event is InputEventMouse:
 		get_viewport().set_input_as_handled()
 		return
@@ -658,6 +672,19 @@ func _update_preview() -> void:
 	super._update_preview()
 
 func _movement_input() -> Vector2:
+	if not portal_channel.is_empty():
+		var toward:Vector3=Vector3(portal_channel.target)-player.global_position
+		toward.y=0.0
+		if toward.length()<0.42:
+			return Vector2.ZERO
+		var right:=camera.global_basis.x
+		var forward:=camera.global_basis.z
+		right.y=0.0
+		forward.y=0.0
+		var direction:=toward.normalized()
+		return Vector2(direction.dot(right.normalized()),direction.dot(forward.normalized()))*minf(0.65,toward.length())
+	if _portal_modal():
+		return Vector2.ZERO
 	if _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible):
 		return Vector2.ZERO
 	var keys:=super._movement_input()
@@ -676,6 +703,9 @@ func _horizontal_impulse(delta: float) -> Vector3:
 	return push
 
 func _mine(delta: float) -> void:
+	if _portal_modal() or not portal_channel.is_empty():
+		_cancel_mining()
+		return
 	if _diorama_open() or _dialogue_open():
 		_cancel_mining()
 		return
@@ -1260,6 +1290,8 @@ func _commit_player_position() -> void:
 		_fail("Player position checkpoint failed: "+ledger.error)
 
 func _save(exit_after: bool) -> void:
+	if _portal_modal() or not portal_channel.is_empty():
+		_cancel_portal_entry()
 	# Terrain edits already own pending.bin; their completion must not
 	# interleave with position writes. A normal manual/exit save may checkpoint.
 	if ledger.pending.is_empty():
@@ -1470,7 +1502,7 @@ func _update_quartermaster_status() -> void:
 		quartermaster.update_quest(status)
 
 func _touch_modal() -> bool:
-	return _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible)
+	return _portal_modal() or not portal_channel.is_empty() or _diorama_open() or _dialogue_open() or (is_instance_valid(menu) and menu.visible)
 
 func _set_touch_aim(at: Vector2) -> void:
 	touch_aim=at
@@ -1590,6 +1622,10 @@ func _update_native_torch() -> void:
 		actor.set_torch(below)
 
 func _notification(what: int) -> void:
+	if (_portal_modal() or not portal_channel.is_empty()) and what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_GO_BACK_REQUEST,NOTIFICATION_WM_CLOSE_REQUEST]:
+		_cancel_portal_entry()
+		if what==NOTIFICATION_WM_GO_BACK_REQUEST:
+			return
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST and touch_enabled:
 		if _dialogue_open():
 			hud.quest_dialogue.close_dialogue()
@@ -1747,21 +1783,10 @@ func _tick_hub_portals(delta:float) -> void:
 			node.name="Portal_"+id
 			add_child(node)
 			node.position=Vector3(p)+Vector3(0.5,0,0.5)
-			var tint:=PORTAL_REGISTRY.tint(int(row.tier))
 			var unlocked:=PORTAL_REGISTRY.available(row,_portal_city_available())
-			var gate:=MeshInstance3D.new()
-			var box:=BoxMesh.new()
-			box.size=Vector3(float(half*2-1)*0.92,float(top)*0.96,0.09)
-			gate.mesh=box
-			var mat:=StandardMaterial3D.new()
-			mat.albedo_color=Color(tint,0.62 if unlocked else 0.22)
-			mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
-			gate.material_override=mat
-			gate.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.add_child(gate)
-			gate.position.y=float(top)*0.5
+			var art:=PORTAL_ART.new()
+			node.add_child(art)
+			art.setup(row,unlocked)
 			var title:=Label3D.new()
 			title.name="PortalTitle"
 			title.text=String(row.title)+("\nUSE / F" if unlocked else "\nLOCKED")
@@ -1769,15 +1794,7 @@ func _tick_hub_portals(delta:float) -> void:
 			title.pixel_size=0.006
 			title.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 			node.add_child(title)
-			title.position.y=float(top)+1.08
-			var stars:=Label3D.new()
-			stars.text=PORTAL_REGISTRY.stars(int(row.tier))
-			stars.modulate=tint
-			stars.font_size=44
-			stars.pixel_size=0.007
-			stars.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-			node.add_child(stars)
-			stars.position.y=float(top)+0.68
+			title.position.y=float(top)+1.45
 			hub_portals[id]=node
 		hub_portals[id].visible=distance<20.0
 
@@ -1796,12 +1813,71 @@ func _try_nearby_hub_portal() -> bool:
 			nearest=row
 	if nearest.is_empty():
 		return false
-	if not PORTAL_REGISTRY.available(nearest,_portal_city_available()):
-		notice=String(nearest.title)+" — not available yet"
-		return true
-	if not _travel_hub_portal(String(nearest.id)):
-		notice="Portal landing unavailable — follow the east road"
+	clear_touch_input()
+	if not is_instance_valid(portal_panel):
+		portal_panel=PORTAL_PANEL.new()
+		hud.root.add_child(portal_panel)
+		portal_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		portal_panel.confirmed.connect(_confirm_portal_entry)
+		portal_panel.cancelled.connect(_cancel_portal_entry)
+	portal_panel.show_destination(nearest,PORTAL_REGISTRY.available(nearest,_portal_city_available()))
 	return true
+
+func _portal_modal()->bool:
+	return is_instance_valid(portal_panel) and portal_panel.visible
+
+func _confirm_portal_entry(id:String)->void:
+	if not _portal_modal() or portal_panel.selected_id!=id or not native_combat_ready() or not ledger.pending.is_empty():
+		return
+	var row:=PORTAL_REGISTRY.by_id(id)
+	if not PORTAL_REGISTRY.available(row,_portal_city_available()):
+		return
+	var center:=Vector3(row.center)+Vector3(0.5,0.8,0.5)
+	if player.global_position.distance_to(center)>=3.2 or not native_melee_clear(player.global_position,center,player.get_rid()):
+		_cancel_portal_entry()
+		notice="Move closer to the portal"
+		return
+	portal_panel.hide()
+	clear_touch_input()
+	# Use the native movement controller and collision admission for
+	# the approach. No tween may push a capsule through a solid voxel.
+	var target:=center+Vector3.BACK*0.72
+	portal_channel={"id":id,"target":target,"elapsed":0.0,"hold":0.0,"health":float(actor.health)}
+	portal_fx=PORTAL_FX.new()
+	player.add_child(portal_fx)
+	portal_fx.setup(rig)
+	notice="Channeling portal..."
+
+func _cancel_portal_entry()->void:
+	if is_instance_valid(portal_panel):
+		portal_panel.hide()
+	portal_channel.clear()
+	if is_instance_valid(portal_fx):
+		portal_fx.restore()
+		portal_fx.queue_free()
+		portal_fx=null
+
+func _tick_portal_channel(delta:float)->void:
+	if portal_channel.is_empty():
+		return
+	portal_channel.elapsed=float(portal_channel.elapsed)+delta
+	if not native_combat_ready() or not ledger.pending.is_empty() or actor.health<float(portal_channel.health) or float(portal_channel.elapsed)>4.0:
+		_cancel_portal_entry()
+		notice="Portal channel interrupted"
+		return
+	var target:Vector3=portal_channel.target
+	var offset:=target-player.global_position
+	offset.y=0.0
+	if offset.length()>0.48 or not player.is_on_floor():
+		portal_channel.hold=0.0
+		return
+	portal_channel.hold=float(portal_channel.hold)+delta
+	if float(portal_channel.hold)<0.65:
+		return
+	var id:String=portal_channel.id
+	_cancel_portal_entry()
+	if not _travel_hub_portal(id):
+		notice="Portal landing unavailable — follow the east road"
 
 func _travel_hub_portal(_id:String) -> bool:
 	return false
