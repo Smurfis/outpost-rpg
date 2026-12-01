@@ -1,7 +1,7 @@
 extends Node3D
 ## Reuse Cyclops cube art; a stack is one mesh, never one physics body per item.
 const VISUAL=preload("res://scripts/world/continental_voxel_break_visual.gd")
-const MATERIALS={"wood":7,"stone":3}
+const MATERIALS={"wood":7,"stone":3,"dirt":2,"grass":1,"sand":4,"snow":5,"leaves":6}
 const MERGE_RADIUS:=1.6
 const PICKUP_RADIUS:=1.35
 const MAX_STACKS:=1024
