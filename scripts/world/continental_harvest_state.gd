@@ -19,7 +19,7 @@ static func valid_id(id: Variant, extent:int=1024) -> bool:
 static func integer(value: Variant,low: int,high: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)>=low and float(value)<=high and float(value)==floorf(float(value))
 
-static func pack(history: Dictionary,seed_value: int,profile: String,now_ticks: int,now_unix_ms: int, extent:int=1024) -> Dictionary:
+static func pack(history: Dictionary,seed_value: int,profile: String,now_ticks: int,now_unix_ms: int, extent:int=1024, extended:bool=false) -> Dictionary:
 	var records: Dictionary = {}
 	for id in history:
 		if not valid_id(id,extent): continue
@@ -27,12 +27,12 @@ static func pack(history: Dictionary,seed_value: int,profile: String,now_ticks: 
 		if bool(state.active):
 			records[id] = {"hits":int(state.hits),"remaining_ms":0}
 		else:
-			var remaining := clampi(int(state.until)-now_ticks,0,MAX_COOLDOWN_MS)
+			var remaining := clampi(int(state.until)-now_ticks,0,150000 if extended else MAX_COOLDOWN_MS)
 			if remaining>0: records[id] = {"hits":0,"remaining_ms":remaining}
 		while records.size()>LIMIT: records.erase(records.keys()[0])
 	return {"schema":SCHEMA,"seed":str(seed_value),"profile":profile,"saved_at_ms":str(now_unix_ms),"records":records}
 
-static func unpack(raw: Variant,seed_value: int,profile: String,now_ticks: int,now_unix_ms: int, extent:int=1024) -> Dictionary:
+static func unpack(raw: Variant,seed_value: int,profile: String,now_ticks: int,now_unix_ms: int, extent:int=1024, extended:bool=false) -> Dictionary:
 	if not raw is Dictionary or raw.get("schema")!=SCHEMA or raw.get("seed")!=str(seed_value) or raw.get("profile")!=profile: return {"ok":false}
 	var saved_at: Variant = raw.get("saved_at_ms")
 	if not saved_at is String or saved_at.length()>16 or not saved_at.is_valid_int() or int(saved_at)<0: return {"ok":false}
