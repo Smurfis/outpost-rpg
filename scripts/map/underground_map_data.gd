@@ -15,6 +15,14 @@ var nav:=NAV.new()
 static func band(y: int) -> int:
 	return y>>3
 
+# Restoration records traversed floor cells, not arbitrary altitude bands
+# or camera-visible geometry. No full terrain scan on the phone.
+func record_visited(foot:Vector3i)->bool:
+	if cells.has(foot) or cells.size()>=LIMIT: return false
+	cells[foot]=true
+	revision+=1
+	return true
+
 func observe(world,at: Vector3) -> bool:
 	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
 	if not world.is_underground(at): return false
