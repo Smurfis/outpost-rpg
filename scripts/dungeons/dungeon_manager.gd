@@ -61,7 +61,8 @@ func _bind_game() -> void:
 		push_warning("DungeonManager waiting for Outpost player initialization")
 		return
 	hero = ref as CharacterBody3D
-	if demo_chunk_fallback:
+	# Classic restoration is a streamed RPG, not the fixed preview arena.
+	if demo_chunk_fallback and not bool(get_tree().root.get_meta("outpost_classic_restoration", false)):
 		_register_demo_chunks()
 
 # v4 world streamer calls this for each loaded chunk. 'bounds' maps X/Z in
