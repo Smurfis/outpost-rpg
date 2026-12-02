@@ -94,7 +94,8 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		# Only the bounded restored adventure opts into this integration.
 		# Logical scene geometry stays under the game root; the physical
 		# publisher is independent and publishes directly in the local frame.
-		if restoration_checkpoint and OS.get_environment("OUTPOST_FLOATING_ORIGIN")=="1":
+		var origin_override:String=OS.get_environment("OUTPOST_FLOATING_ORIGIN")
+		if restoration_checkpoint and (origin_override=="1" or (origin_override!="0" and OS.has_feature("outpost_regional_preview"))):
 			stream.publisher.top_level=true
 			stream.publisher.global_transform=Transform3D.IDENTITY
 			floating_origin_preview=stream.rebase_publication([0,0,0],[0,0,0],[])
