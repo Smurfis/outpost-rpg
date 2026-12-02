@@ -1158,6 +1158,8 @@ func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1
 	parent.add_child(resource)
 	resource.global_position = site
 	resource.setup(kind, count)
+	if parent==self and is_instance_valid(terrain_surface) and terrain_surface._field_state_enabled():
+		terrain_surface._restore_field_resource(resource)
 	prop_placement.reserve(site, radius, resource)
 	return resource
 
@@ -1183,6 +1185,8 @@ func gather(selected: Node3D = null) -> void:
 		desired = 2
 	elif expected_item in ["fiber", "reeds"] and str(equipment.get("tool_forage", "")) == "satchel":
 		desired = 2
+	# Rare mature sites reward a bonus on their final harvest action.
+	if resource.ecology_enabled and resource.resource_rarity>=2 and resource.hits_left==1: desired+=1
 	# Do not deplete a resource node when there is literally no bag room.
 	if CARRY.max_fit(inventory, expected_item, desired, equipped_bag_id(), equipped_bag_stars()) <= 0:
 		hud.toast("Bag full! Equip a larger bag or unload materials.")
