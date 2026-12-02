@@ -152,6 +152,12 @@ var coop_reward_receipts: Dictionary = {}
 var last_hit_node: Node3D
 var workshop: Vector3 = Vector3(3.5, 0.0, 0.6)
 
+# The isolated Android restoration candidate exercises the same region
+# persistence profile as CI. Release Alpha has no such custom feature.
+func _regional_saves_requested() -> bool:
+	var override: String = OS.get_environment("OUTPOST_REGIONAL_SAVES")
+	return override == "1" or (override != "0" and OS.has_feature("outpost_regional_preview") and bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
+
 func _enter_tree() -> void:
 	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
 	if restoration:
@@ -169,7 +175,7 @@ func _enter_tree() -> void:
 			restoration_boot_checked=true
 			var existing:bool=FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak")
 			if existing:
-				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1")
+				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,not _regional_saves_requested())
 				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
 				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
 			else:
@@ -245,7 +251,7 @@ func _ready() -> void:
 		get_tree().root.remove_meta("outpost_new_adventure")
 	if not fresh_start:
 		_load()
-	if continuous_world_enabled and OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1":
+	if continuous_world_enabled and _regional_saves_requested():
 		var region_world:Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(region_world) and region_world.restoration_checkpoint and not region_world.edit_checkpoint_rejected and region_world.stream.region_cache==null:
 			if not region_world.stream.enable_region_cache(save_path):
@@ -2384,7 +2390,7 @@ func _save(include_resume:bool=true) -> bool:
 				if manifest.is_empty(): return false
 				data["player_voxel_region_manifest"]=manifest
 			else: data["player_voxel_edits"]=mainland.export_player_edits()
-		var regional:bool=mainland.restoration_checkpoint and (mainland.stream.region_cache!=null or OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1")
+		var regional:bool=mainland.restoration_checkpoint and (mainland.stream.region_cache!=null or _regional_saves_requested())
 		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
@@ -2404,7 +2410,7 @@ func _save(include_resume:bool=true) -> bool:
 func _load() -> void:
 	if not FileAccess.file_exists(save_path) and not (continuous_world_enabled and FileAccess.file_exists(save_path+".bak")):
 		return
-	var data: Variant = restoration_boot_progress if restoration_boot_checked else CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1") if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var data: Variant = restoration_boot_progress if restoration_boot_checked else CONTINENTAL_PROGRESS.load_progress(save_path,not _regional_saves_requested()) if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
 	restoration_boot_progress={}
 	if not (data is Dictionary):
 		return
