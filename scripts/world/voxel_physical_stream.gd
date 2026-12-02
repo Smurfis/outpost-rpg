@@ -163,6 +163,18 @@ func is_physics_ready(section: Vector3i) -> bool:
 	var key := STORE.section_key(section.x,section.y,section.z)
 	return is_published(section) and published_frames.has(key) and Engine.get_physics_frames() > int(published_frames[key])
 
+# The future RPG region controller calls this only at a coordinated
+# physics boundary with movement paused and ALL local actor roots supplied.
+# Worker snapshots use logical section keys and local mesh vertices, so
+# pending results remain valid; their publication uses the new frame.
+# Never shift during an inventory/terrain transaction or temporary crater.
+func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D])->bool:
+	if not initialized or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	if not publisher.rebase_origin(previous,next,anchors): return false
+	for key:String in publisher.residents:
+		published_frames[key]=Engine.get_physics_frames()
+	return true
+
 ## After a teleport or major priority change, discard queued generation.
 ## Still-visible sections are requested again on subsequent physics ticks;
 ## already-running mesh jobs are protected by their revision checks.
