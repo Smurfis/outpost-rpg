@@ -11,6 +11,8 @@ var mesher := MESHER.new()
 var native_collision:RefCounted
 var revisions: Dictionary = {}
 var residents: Dictionary = {}
+# Explicitly enabled only by a coordinated local-world owner.
+var managed_origin:Array=[]
 var retained: Dictionary = {}
 var material: Material
 var architecture := ""
@@ -139,15 +141,53 @@ func set_retained(keys: Array[String]) -> void:
 	retained.clear()
 	for key in keys: retained[key] = true
 
+# A coordinated owner supplies every independent movable actor/camera
+# root. Validate the whole shift before touching any resident transform.
+# Logical keys, revisions, meshes, shapes and occupancy never change.
+func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D])->bool:
+	if not is_inside_tree() or not global_transform.is_equal_approx(Transform3D.IDENTITY): return false
+	if not LOGICAL.valid_cell(previous) or not LOGICAL.valid_cell(next): return false
+	if previous!=LOGICAL.region_origin(previous) or next!=LOGICAL.region_origin(next): return false
+	if not managed_origin.is_empty() and managed_origin!=previous: return false
+	var targets:Dictionary={}
+	for key:String in residents:
+		var node:Node3D=residents[key]
+		if not is_instance_valid(node): return false
+		var parts:PackedStringArray=key.split(":")
+		if parts.size()!=3: return false
+		var cell:Array=[int(parts[0])*STORE.SIZE,int(parts[1])*STORE.SIZE,int(parts[2])*STORE.SIZE]
+		var old:Vector3=LOGICAL.local_position(cell,previous)
+		var shifted:Vector3=LOGICAL.local_position(cell,next)
+		if not old.is_finite() or not shifted.is_finite() or not node.position.is_equal_approx(old): return false
+		targets[node]=shifted
+	for anchor:Node3D in anchors:
+		if not is_instance_valid(anchor) or not anchor.is_inside_tree() or anchor.get_world_3d()!=get_world_3d() or anchor==self or is_ancestor_of(anchor) or anchor.is_ancestor_of(self) or targets.has(anchor): return false
+		for other:Node3D in anchors:
+			if is_instance_valid(other) and other!=anchor and (other.is_ancestor_of(anchor) or anchor.is_ancestor_of(other)): return false
+		var shifted:Vector3=LOGICAL.shifted_position(anchor.global_position,previous,next)
+		if not shifted.is_finite(): return false
+		targets[anchor]=shifted
+	_restore_screen_occlusion()
+	for node:Node3D in targets:
+		node.global_position=targets[node]
+		node.reset_physics_interpolation()
+	managed_origin=next.duplicate()
+	for node:Node3D in residents.values(): _apply_view(node)
+	return true
+
 ## Build mesh and shape before touching the tree; reject stale prepared results.
 ## Call from a main-thread physics synchronization point, never from workers.
-func publish(data: Dictionary, revision: int, origin: Variant = Vector3i.ZERO) -> bool:
+func publish(data: Dictionary, revision: int, origin: Variant = null) -> bool:
 	return publish_batch([{"data":data,"revision":revision}],origin)
 
 ## Validate and allocate every replacement before changing any resident.
 ## An invalid or stale member leaves the entire previous group untouched.
-func publish_batch(entries: Array, origin: Variant = Vector3i.ZERO) -> bool:
+func publish_batch(entries: Array, origin: Variant = null) -> bool:
 	var started:=Time.get_ticks_usec()
+	if origin==null: origin=managed_origin if not managed_origin.is_empty() else Vector3i.ZERO
+	if not managed_origin.is_empty() and origin!=managed_origin:
+		rejected_groups+=1
+		return false
 	if not _preflight(entries):
 		rejected_groups+=1
 		return false
