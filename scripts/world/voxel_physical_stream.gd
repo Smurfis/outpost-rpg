@@ -86,6 +86,8 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 	if is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and publisher.architecture=="terrain":
 		var atlas:Texture2D=preload("res://scripts/voxel/voxel_palette.gd").get_material().albedo_texture
 		publisher.material.set_shader_parameter("classic_atlas",atlas)
+		publisher.material.set_shader_parameter("classic_coast_atlas",preload("res://scripts/voxel/voxel_palette.gd").coast_texture())
+		publisher.material.set_shader_parameter("classic_tree_atlas",preload("res://scripts/voxel/foliage_renderer.gd").material().albedo_texture)
 		publisher.material.set_shader_parameter("classic_atlas_enabled",true)
 
 	publisher.cutaway_culling=OS.get_environment("OUTPOST_CUTAWAY_CULLING")=="1"
