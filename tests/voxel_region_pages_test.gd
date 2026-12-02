@@ -1,0 +1,66 @@
+extends SceneTree
+const PAGES=preload("res://scripts/world/voxel_region_pages.gd")
+const STORE=preload("res://scripts/world/voxel_section_store.gd")
+
+func _initialize()->void:
+	call_deferred("_run")
+
+func _fail(reason:String)->void:
+	push_error("REGIONAL VOXEL PAGES FAIL: "+reason)
+	quit(1)
+
+func _run()->void:
+	var directory:String="user://region-page-test-"+str(Time.get_ticks_usec())
+	var sx:int=-62500000001
+	var sz:int=62500000000
+	var region:Array=PAGES.region_for_section(sx,sz)
+	var rx:int=region[0]
+	var rz:int=region[1]
+	if PAGES.region_for_section(-1,-16)!=[-1,-1] or PAGES.region_for_section(-17,16)!=[-2,1]:
+		_fail("Negative boundary floor division")
+		return
+	var store=STORE.new()
+	store.set_generated_uniform_xyz(sx,0,sz,3)
+	var x:int=sx*16+2
+	var z:int=sz*16+4
+	store.set_edit_xyz(x,5,z,0)
+	store.set_edit_xyz(x+1,5,z,7)
+	var original:Array=store.serialise_edits()
+	var hash_a:String=PAGES.save_page(directory,rx,rz,original)
+	var reversed:Array=original.duplicate()
+	reversed.reverse()
+	if hash_a.is_empty() or PAGES.save_page(directory,rx,rz,reversed)!=hash_a:
+		_fail("Immutable page not deterministic")
+		return
+	var page:Dictionary=PAGES.load_page(directory,rx,rz,hash_a)
+	var restored=STORE.new()
+	restored.set_generated_uniform_xyz(sx,0,sz,3)
+	if page.is_empty() or not restored.load_edits(page.records) or restored.serialise_edits()!=original or restored.voxel_at_xyz(x,5,z)!=0 or restored.voxel_at_xyz(x+1,5,z)!=7:
+		_fail("Far-coordinate excavation and construction did not round trip")
+		return
+	if PAGES.save_page(directory,rx+1,rz,original)!="" or PAGES.save_page(directory,rx,rz,[original[0],original[0]])!="":
+		_fail("Foreign region or duplicate cell accepted")
+		return
+	if not PAGES.load_page(directory,rx+1,rz,hash_a).is_empty() or not PAGES.load_page(directory,rx,rz,"../invalid").is_empty():
+		_fail("Foreign or invalid page reference accepted")
+		return
+	store.set_edit_xyz(x,5,z,3)
+	var hash_b:String=PAGES.save_page(directory,rx,rz,store.serialise_edits())
+	var empty_hash:String=PAGES.save_page(directory,rx,rz,[])
+	if hash_b.is_empty() or hash_b==hash_a or empty_hash.is_empty() or PAGES.load_page(directory,rx,rz,empty_hash).get("records",null)!=[]:
+		_fail("Replacement or valid empty page failed")
+		return
+	if PAGES.load_page(directory,rx,rz,hash_a).get("records",[])!=original:
+		_fail("New checkpoint overwrote previous immutable page")
+		return
+	var file:=FileAccess.open(PAGES._page_path(directory,rx,rz,hash_b),FileAccess.WRITE)
+	if file==null:
+		_fail("Could not prepare corrupt page fixture")
+		return
+	file.store_string("truncated")
+	file.close()
+	if not PAGES.load_page(directory,rx,rz,hash_b).is_empty() or PAGES.load_page(directory,rx,rz,hash_a).get("records",[])!=original:
+		_fail("Corruption accepted or previous page lost")
+		return
+	print("REGIONAL VOXEL PAGES PASS")
+	quit(0)
