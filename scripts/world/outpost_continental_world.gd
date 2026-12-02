@@ -69,6 +69,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	half_extent=RESTORATION_HALF if restoration else HALF
 	var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
+	source.camps_enabled=restoration and bool(game.get("restoration_camps_enabled"))
 	# A new geography is opt-in until existing terrain-edit saves have a migration contract.
 	if restoration and OS.get_environment("OUTPOST_ARCHIPELAGO_BLEND")=="1": source.legacy_ocean_half=RESTORED_OCEAN_HALF
 	stream = STREAM.new()
@@ -78,7 +79,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		aperture=APERTURE.new()
 		add_child(aperture)
 	add_child(stream)
-	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile,source.legacy_ocean_half)
+	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile,source.legacy_ocean_half,source.camps_enabled)
 	if initialized:
 		if restoration_checkpoint:
 			stream.edit_published.connect(_water_edit_published)
