@@ -159,12 +159,14 @@ func portal_site(index: int) -> Vector3:
 		if a.x!=b.x: return a.x<b.x
 		return a.y<b.y
 	)
+	# Compact monuments use the same portal art and dungeon identity.
+	# The full six-block-wide plinth was impossible on island 1's hills.
 	for p:Vector2i in candidates:
 		var h: int = height_at(p.x,p.y)
 		if h<=SEA_LEVEL+0.4 or margin_at(p.x+0.5,p.y+0.5)<6.0: continue
 		var valid: bool = true
-		for dx in range(-3,3):
-			for dz in range(-2,2):
+		for dx in range(-1,2):
+			for dz in range(-1,2):
 				var x: int = p.x+dx
 				var z: int = p.y+dz
 				if height_at(x,z)!=h or margin_at(x+0.5,z+0.5)<5.0 or caves.has_cave(x,z):
@@ -174,11 +176,11 @@ func portal_site(index: int) -> Vector3:
 		if not valid: continue
 		var approach: bool = false
 		for side:int in [-1,1]:
-			var z: int = p.y+side*3
+			var z: int = p.y+side*2
 			if margin_at(p.x+0.5,z+0.5)>=5.0 and not caves.has_cave(p.x,z) and absi(height_at(p.x,z)-h)<=1:
 				approach=true
 		if not approach: continue
-		portal_sites[index]=Vector3(p.x,h+0.055,p.y)
+		portal_sites[index]=Vector3(p.x+0.5,h+0.055,p.y+0.5)
 		return portal_sites[index]
 	portal_sites[index]=Vector3.INF
 	return Vector3.INF
