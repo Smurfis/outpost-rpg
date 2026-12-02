@@ -849,6 +849,11 @@ func _physics_process(delta:float)->bool:
 				return false
 			world.menu.close_page()
 			print("CLASSIC STARTER CASTLE PASS")
+			var arrival:Vector3=world.washed_ashore_site()
+			if not arrival.is_finite() or arrival.y<=world.terrain_surface.SEA_LEVEL or arrival.z<28.0 or world.castle_excludes_actor(arrival):
+				_fail("Washed ashore preview has no dry original-island start outside the castle")
+				return false
+			print("CLASSIC WASHED ASHORE SITE PASS")
 			var diorama:Node=world.world_map
 			if not world.diorama_map_enabled or diorama.get_script().resource_path!="res://scripts/ui/classic_diorama_map.gd" or diorama.gm_teleport or not diorama.open_map():
 				_fail("Original tilted Diorama unavailable")
