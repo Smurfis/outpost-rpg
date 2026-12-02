@@ -410,6 +410,34 @@ func _physics_process(delta:float)->bool:
 				_fail("Ocean horizon mesh or shader state mismatch")
 				return false
 			print("CLASSIC EXACT OCEAN GEOMETRY PASS")
+			# Each original remote island has a deterministic, dry dungeon
+			# entrance independent of the physical cave/mine registry.
+			for index:int in range(islands.terrain.islands.size()):
+				var gate:Vector3=islands.terrain.portal_site(index)
+				if not gate.is_finite() or gate!=islands.terrain.portal_site(index):
+					_fail("Missing stable remote island portal: "+str(index))
+					return false
+				var gate_x:int=floori(gate.x)
+				var gate_z:int=floori(gate.z)
+				for dx:int in range(-3,3):
+					for dz:int in range(-2,2):
+						if absf(float(islands.terrain.height_at(gate_x+dx,gate_z+dz))+0.055-gate.y)>0.08 or islands.terrain.caves.has_cave(gate_x+dx,gate_z+dz):
+							_fail("Remote portal footprint crosses an unsupported or cave cell")
+							return false
+				var gate_key:Vector2i=islands._cell_at(gate)
+				var dungeon_manager:Node=world.get_node("Dungeons")
+				var gate_id:String=islands._remote_portal_key(index)
+				# Exercise the stream registration contract without teleporting
+				# the player or forcing a distant chunk into the physics window.
+				islands._sync_remote_portal(gate_key,true)
+				if not dungeon_manager.entrances.has(gate_id+":0"):
+					_fail("Remote portal not registered by its owning chunk")
+					return false
+				islands._sync_remote_portal(gate_key,false)
+				if dungeon_manager.entrances.has(gate_id+":0"):
+					_fail("Remote portal survived chunk retirement")
+					return false
+			print("CLASSIC REMOTE ISLAND PORTAL CONTRACT PASS")
 			var path_planner=preload("res://scripts/world/intentional_island_paths.gd")
 			islands.terrain.plan_trails(0)
 			var mine_route:Array=islands.terrain.planned_routes.get("island_0_cave",[])
