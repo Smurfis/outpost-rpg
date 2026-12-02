@@ -32,6 +32,10 @@ const LOG_END: int = 11
 static var _material: StandardMaterial3D
 static var _peer_material:ShaderMaterial
 static var _meshes: Dictionary = {}
+static var _peer_enabled: bool = false
+static var _peer_foot: Vector3 = Vector3.ZERO
+static var _peer_direction: Vector3 = Vector3.BACK
+static var _peer_distance: float = 0.0
 
 static func material() -> StandardMaterial3D:
 	if _material != null:
@@ -60,12 +64,30 @@ static func peer_material()->ShaderMaterial:
 	return _peer_material
 
 static func update_peer(foot:Vector3,eye:Vector3,direction:Vector3,enabled:bool)->void:
+	_peer_enabled = enabled
+	_peer_foot = foot
+	_peer_direction = direction.normalized()
+	_peer_distance = foot.distance_to(eye)
 	if _peer_material==null: return
 	_peer_material.set_shader_parameter("peer_enabled",enabled)
 	if not enabled: return
 	_peer_material.set_shader_parameter("hero_feet",foot)
 	_peer_material.set_shader_parameter("camera_direction",direction)
 	_peer_material.set_shader_parameter("camera_distance",foot.distance_to(eye))
+
+## Same projected capsule as foliage_peer_in.gdshader. Picking can pass
+## through a clipped fragment without disabling the tree's solid collision.
+static func peer_hides_point(point: Vector3) -> bool:
+	if not _peer_enabled or absf(_peer_direction.y) >= 0.999:
+		return false
+	var ray: Vector3 = _peer_direction
+	var up: Vector3 = (Vector3.UP - ray * ray.y).normalized()
+	var right: Vector3 = up.cross(ray).normalized()
+	var relative: Vector3 = point - _peer_foot
+	var ahead: float = relative.dot(ray)
+	var vertical: float = relative.dot(up)
+	var projected := Vector2(relative.dot(right), vertical - clampf(vertical, 0.0, 1.45))
+	return ahead > 0.12 and ahead < _peer_distance and projected.length_squared() < 1.35 * 1.35
 
 static func species_at(x: float, z: float, seed: int = 64012) -> int:
 	# Stable clumps rather than per-frame randomness; reloading a chunk is exact.
