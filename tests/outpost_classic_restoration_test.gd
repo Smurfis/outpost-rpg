@@ -423,6 +423,18 @@ func _check_archipelago_mainland_blend()->bool:
 
 func _check_logical_world_origin()->bool:
 	var logical=preload("res://scripts/world/logical_world_coordinates.gd")
+	# The live RPG compatibility adapter must preserve fractions and
+	# reject addresses it cannot represent rather than wrap them.
+	var bridge_origin:Array=[4096,0,-8192]
+	var scene_at:=Vector3(-0.25,5.125,16.75)
+	var world_at:Vector3=logical.legacy_world_position(scene_at,bridge_origin)
+	if world_at!=Vector3(4095.75,5.125,-8175.25) or logical.legacy_local_position(world_at,bridge_origin)!=scene_at:
+		_fail("Legacy RPG logical/scene adapter lost signed location or fraction")
+		return false
+	if logical.legacy_world_position(scene_at,[1000000000000,0,0]).is_finite() or logical.legacy_local_position(Vector3(32767,0,0),bridge_origin).is_finite():
+		_fail("Legacy adapter accepted unsupported distant scene address")
+		return false
+	print("CLASSIC LOGICAL SCENE ADAPTER PASS")
 	var cell:Array=[1000000000003,4,-1000000000001]
 	var origin:Array=logical.region_origin(cell)
 	var local:Vector3=logical.local_position(cell,origin)+Vector3(0.25,0.5,0.75)
