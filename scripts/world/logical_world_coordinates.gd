@@ -73,6 +73,22 @@ static func position_in_frame(raw:Variant,origin:Array)->Vector3:
 	var local:Vector3=local_position(decoded.cell,origin)
 	return local+decoded.fraction if local.is_finite() else Vector3.INF
 
+# Compute section addresses from small local positions before adding the
+# exact origin. Never multiply an absolute coordinate into a Vector3.
+static func swept_sections(at:Vector3,target:Vector3,origin:Array,radius:float=0.40,headroom:float=2.9)->Array:
+	if not at.is_finite() or not target.is_finite() or at.distance_to(target)>8.0 or radius<0.0 or radius>1.0 or headroom<0.0 or headroom>4.0: return []
+	var lo:Vector3=at.min(target)-Vector3(radius,1.1,radius)
+	var hi:Vector3=at.max(target)+Vector3(radius,headroom,radius)
+	var a:Array=logical_cell(lo,origin)
+	var b:Array=logical_cell(hi,origin)
+	if a.is_empty() or b.is_empty(): return []
+	var sections:Array=[]
+	for z in range(a[2]>>4,(b[2]>>4)+1):
+		for x in range(a[0]>>4,(b[0]>>4)+1):
+			for y in range(a[1]>>4,(b[1]>>4)+1):
+				sections.append([x,y,z])
+	return sections
+
 # Compatibility bridge for legacy RPG systems still using Vector3/Vector2i
 # logical coordinates. Only the current bounded world is representable here;
 # the exact address API above remains authoritative for far regions.
