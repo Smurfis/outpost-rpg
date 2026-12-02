@@ -150,7 +150,7 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 			var tree: Node3D = target if target.is_in_group("resources") else collider.get_parent() as Node3D
 			if is_instance_valid(tree) and tree.is_in_group("resources") and tree.get("kind") == "wood":
 				var art: MeshInstance3D = tree.get_node_or_null("HarvestableModel") as MeshInstance3D
-				if is_instance_valid(art) and art.material_override is ShaderMaterial and art.material_override.shader == preload("res://scripts/voxel/foliage_peer_in.gdshader"):
+				if is_instance_valid(art) and art.material_override is ShaderMaterial and (art.material_override as ShaderMaterial).shader == preload("res://scripts/voxel/foliage_peer_in.gdshader"):
 					if collider == tree.get("resource_body"):
 						excluded.append(collider.get_rid())
 						continue
