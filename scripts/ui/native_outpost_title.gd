@@ -64,7 +64,7 @@ func _build_adventure_panel()->void:
 		var button:Button=node
 		if button.text.begins_with("SOLO"):
 			button.text="NATIVE TERRAIN DIAGNOSTIC"
-			button.visible=OS.has_feature("voxel_emulator_probe") or OS.get_environment("OUTPOST_NATIVE_LAB")=="1"
+			button.visible=OS.has_feature("voxel_emulator_probe")
 		if button.text.begins_with("HOST LAN") or button.text.begins_with("JOIN FRIEND"):
 			button.disabled=true
 			button.tooltip_text="Multiplayer is not available in this restoration playtest"
@@ -79,9 +79,13 @@ func _build_adventure_panel()->void:
 func _open_adventure_panel(new_game:bool)->void:
 	super._open_adventure_panel(new_game)
 	_adventure_heading.text="Your Outpost adventure"
-	_classic_entry.text="CONTINUE OUTPOST" if _has_expanded_save() else "ENTER CLASSIC OUTPOST"
-	_adventure_feedback.text="Explore the original Outpost and its surrounding islands."
+	_classic_entry.text="CONTINUE OUTPOST" if _has_expanded_save() else "PLAY OUTPOST"
+	_adventure_feedback.text="Explore Outpost, its islands and the expanded voxel wilderness."
 	
+func _on_play()->void:
+	# Play goes straight through the original world loading screen.
+	_launch_classic()
+
 func _begin_continue()->void:
 	if _has_expanded_save(): _launch_classic()
 	else: _open_adventure_panel(false)
@@ -109,11 +113,15 @@ func _launch_classic()->void:
 		_adventure_feedback.text="Could not open classic world: "+error_string(result)
 
 func _launch_game(_new_adventure:bool,_lan_mode:String="solo",_address:String="",_preferred_name:String="Adventurer")->void:
-	if _launch_in_progress or not is_inside_tree():
-		return
 	if _lan_mode!="solo":
-		_adventure_feedback.text="Native multiplayer is not available"
+		_adventure_feedback.text="Multiplayer is not available in this restoration playtest"
 		return
+	# The exported RPG has one adventure entry. Only the dedicated
+	# developer emulator fixture may enter the standalone native lab.
+	if not OS.has_feature("voxel_emulator_probe"):
+		_launch_classic()
+		return
+	if _launch_in_progress or not is_inside_tree(): return
 	_launch_in_progress=true
 	var tree:=get_tree()
 	tree.root.set_meta("outpost_native_unified",true)
@@ -121,7 +129,7 @@ func _launch_game(_new_adventure:bool,_lan_mode:String="solo",_address:String=""
 	if result!=OK:
 		tree.root.remove_meta("outpost_native_unified")
 		_launch_in_progress=false
-		_adventure_feedback.text="Could not open native loading screen: "+error_string(result)
+		_adventure_feedback.text="Could not open native diagnostic: "+error_string(result)
 
 func _copy_startup_report()->void:
 	DisplayServer.clipboard_set(startup_report)
