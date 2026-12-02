@@ -46,3 +46,23 @@ static func decode_cell(raw:Variant)->Array:
 		if not value is String or value.length()>16 or not value.is_valid_int() or str(int(value))!=value: return []
 		cell.append(int(value))
 	return cell if valid_cell(cell) else []
+
+# Compatibility bridge for legacy RPG systems still using Vector3/Vector2i
+# logical coordinates. Only the current bounded world is representable here;
+# the exact address API above remains authoritative for far regions.
+const LEGACY_BRIDGE_LIMIT:int=65536
+
+static func legacy_world_position(local:Vector3,origin:Array)->Vector3:
+	if origin==[0,0,0]: return local
+	var cell:Array=logical_cell(local,origin)
+	if cell.is_empty(): return Vector3.INF
+	for value:int in cell:
+		if absi(value)>=LEGACY_BRIDGE_LIMIT: return Vector3.INF
+	return Vector3(cell[0],cell[1],cell[2])+(local-local.floor())
+
+static func legacy_local_position(world:Vector3,origin:Array)->Vector3:
+	if origin==[0,0,0]: return world
+	if not world.is_finite() or absf(world.x)>=LEGACY_BRIDGE_LIMIT or absf(world.y)>=LEGACY_BRIDGE_LIMIT or absf(world.z)>=LEGACY_BRIDGE_LIMIT: return Vector3.INF
+	var cell:Array=[floori(world.x),floori(world.y),floori(world.z)]
+	var local:Vector3=local_position(cell,origin)
+	return local+(world-world.floor()) if local.is_finite() else Vector3.INF
