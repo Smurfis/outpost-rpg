@@ -44,7 +44,7 @@ func _check_macro_geology()->bool:
 		return false
 	store.set_temporary(Vector3i(16,8,8),true)
 	var edge:Dictionary=mesher.build_data(store,Vector3i.ZERO)
-	if edge.get("macro_mesh",false) or edge.exposed!=1:
+	if edge.get("macro_mesh",false) or not edge.get("macro_boundary",false) or edge.exposed!=1 or edge.quads!=mesher._greedy(mesher._padded(store,0,0,0)).quads:
 		_fail("Neighbour destruction did not refine the shared boundary")
 		return false
 	var source=generator.new(64012,generator.UNDERGROUND_PROFILE)
