@@ -20,7 +20,9 @@ static func actor_overlaps_cell(cell: Vector3i, actor: CharacterBody3D) -> bool:
 	for child in actor.get_children():
 		if child is CollisionShape3D and not child.disabled and child.shape is CapsuleShape3D:
 			var capsule: CapsuleShape3D = child.shape as CapsuleShape3D
-			if not child.global_basis.is_equal_approx(Basis.IDENTITY):
+			# A yaw-rotated upright capsule is geometrically identical.
+			var basis:Basis=child.global_basis
+			if not basis.y.is_equal_approx(Vector3.UP) or not basis.is_equal_approx(basis.orthonormalized()):
 				return true # Unknown shape transform: fail closed.
 			return capsule_overlaps_cell(cell, child.global_position, capsule.radius, capsule.height)
 	return true
