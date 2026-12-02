@@ -107,7 +107,7 @@ jobs:
           runnable=true
           advanced_options=false
           dedicated_server=false
-          custom_features="voxel_phone_test,voxel_admin_test,voxel_baked_probe"
+          custom_features="voxel_phone_test,voxel_admin_test,voxel_baked_probe,outpost_regional_preview"
           export_filter="all_resources"
           include_filter="data/*.json,*.json,data/native06_seed64012.sqlite,data/native06_seed64012.sha256"
           exclude_filter="artifacts/*,docs/*,tests/*,third_party/*,tools/*,addons/zylann.voxel/editor/*"
@@ -185,6 +185,16 @@ jobs:
           "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee "$RUNNER_TEMP/classic-restoration.log"
           grep -Fq 'CLASSIC RESTORATION PASS' "$RUNNER_TEMP/classic-restoration.log"
           if grep -Ei 'SCRIPT ERROR|Parse Error|CLASSIC RESTORATION FAIL' "$RUNNER_TEMP/classic-restoration.log"; then exit 1; fi
+      - name: Verify the regional adventure profile before phone export
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/classic-restore-regional"
+          export OUTPOST_REGIONAL_SAVES=1 OUTPOST_FLOATING_ORIGIN=1 OUTPOST_PROCEDURAL_CAMPS=1
+          timeout 240 "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee "$RUNNER_TEMP/classic-regional.log"
+          for marker in 'CLASSIC RESTORATION PASS' 'CLASSIC FIRST PLAY BEACH INTRO PASS' 'CLASSIC FIND OUTPOST QUEST PASS' 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' 'CLASSIC CUTOUT FOLIAGE AND WATER MATERIAL CONTRACT PASS'; do
+            grep -Fq "$marker" "$RUNNER_TEMP/classic-regional.log"
+          done
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|CLASSIC RESTORATION FAIL' "$RUNNER_TEMP/classic-regional.log"; then exit 1; fi
       - name: Export and verify signed native APK
         env:
           WORLD: ${{ matrix.world }}
@@ -211,6 +221,7 @@ jobs:
               assert any("native_portal_entry.gdc" in n for n in z.namelist()), "Missing new entry UI"
               assert b"voxel_admin_test" in settings, "Missing diagnostic-only admin feature"
               assert b"voxel_baked_probe" in settings, "Missing generator isolation feature"
+              assert b"outpost_regional_preview" in settings, "Missing regional exploration preview feature"
               assert "assets/data/native06_seed64012.sqlite" in z.namelist(), "Missing baked world seed"
               import hashlib
               assert hashlib.sha256(z.read("assets/data/native06_seed64012.sqlite")).hexdigest() == z.read("assets/data/native06_seed64012.sha256").decode().strip(), "Embedded seed mismatch"
