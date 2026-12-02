@@ -24,6 +24,7 @@ const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
 var washed_ashore_pending:bool=false
 var saved_mainland_cell:Array=[]
+var saved_mainland_position:Dictionary={}
 var restoration_camps_enabled:bool=false
 var restoration_coast_blend:bool=false
 var restoration_boot_progress:Dictionary={}
@@ -304,7 +305,7 @@ func _ready() -> void:
 	if not saved_mainland_cell.is_empty() and continuous_world_enabled:
 		var resume_world:Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(resume_world) and resume_world.restoration_checkpoint and not resume_world.edit_checkpoint_rejected:
-			if resume_world.queue_saved_surface_cell(saved_mainland_cell):
+			if resume_world.queue_saved_logical_position(saved_mainland_position) or resume_world.queue_saved_surface_cell(saved_mainland_cell):
 				hud.toast("Preparing your saved exploration location.")
 				return
 	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")!="0")):
@@ -2383,7 +2384,10 @@ func _save(include_resume:bool=true) -> bool:
 			data["restored_path_cells"]=terrain_surface.export_restored_paths()
 			if include_resume:
 				var resume:Array=mainland.checkpoint_surface_cell()
-				if not resume.is_empty(): data["mainland_surface_cell"]=resume
+				if not resume.is_empty():
+					data["mainland_surface_cell"]=resume
+					var exact_resume:Dictionary=mainland.checkpoint_logical_position()
+					if exact_resume.get("cell",[])==resume: data["mainland_logical_position"]=exact_resume
 			if mainland.edit_checkpoint_rejected: return false
 			if mainland.stream.region_cache!=null:
 				if not mainland.stream.staged_edit.is_empty(): return false
@@ -2420,6 +2424,8 @@ func _load() -> void:
 		return
 	if is_instance_valid(starter_castle):
 		if data.get("mainland_surface_cell") is Array: saved_mainland_cell=data.mainland_surface_cell.duplicate()
+		var exact:Variant=data.get("mainland_logical_position")
+		if exact is Dictionary and exact.get("cell",[])==saved_mainland_cell: saved_mainland_position=exact.duplicate(true)
 		washed_ashore_pending=data.get("washed_ashore_pending",false)==true
 		var decoded:Dictionary=CASTLE_STORAGE.decode(data.get("castle_storage",{}))
 		castle_storage_invalid=not bool(decoded.ok)
