@@ -159,4 +159,65 @@ func _run()->void:
 		return
 	print("NATIVE SECTION ASYNC ORIGIN FRAME PASS")
 	stream.free()
+	# Use the real async worker, not a synthetic cube or a narrowed
+	# Vector3i address. Physics remains local at signed trillion blocks.
+	var far_stream=preload("res://scripts/world/voxel_physical_stream.gd").new()
+	far_stream.native_section_collision_enabled=require_native
+	root.add_child(far_stream)
+	if not far_stream.configure(64012):
+		fail("Far stream configuration failed")
+		return
+	var origin:Array=[1000000000000,0,-1000000000000]
+	if not far_stream.rebase_publication([0,0,0],origin,no_anchors):
+		fail("Far stream could not initialise local frame")
+		return
+	var far_h:int=int(far_stream.streamer.world.terrain.column(origin[0]+4,origin[2]+4).height)
+	var far_section:Array=[origin[0]>>4,STORE.section_coord(far_h-1),-62500000000]
+	var far_key:String=STORE.section_key(far_section[0],far_section[1],far_section[2])
+	if not far_stream.show_logical_section(far_section,1000) or far_stream.show_logical_section([0,0,0]):
+		fail("Far logical section admission did not enforce local frame")
+		return
+	for tick in range(600):
+		await physics_frame
+		if far_stream.is_logical_physics_ready(far_section): break
+	if not far_stream.is_logical_physics_ready(far_section):
+		fail("Far logical worker did not publish terrain")
+		return
+	if far_stream.publisher.residents[far_key].position!=Vector3(0,far_section[1]*16,0):
+		fail("Far logical worker narrowed section coordinates")
+		return
+	if not far_stream.set_logical_actor_sections([far_section]) or far_stream.hide_logical_section(far_section):
+		fail("Far logical actor reservation did not protect floor")
+		return
+	var far_actor:=CharacterBody3D.new()
+	var far_camera:=Camera3D.new()
+	root.add_child(far_actor)
+	root.add_child(far_camera)
+	far_actor.position=Vector3(4.5,far_h+0.05,4.5)
+	far_camera.position=far_actor.position+Vector3(8,12,8)
+	var far_anchors:Array[Node3D]=[far_actor,far_camera]
+	var next:Array=[origin[0]+256,0,origin[2]-256]
+	var far_query:=PhysicsRayQueryParameters3D.create(Vector3(4.5,far_h+1.0,4.5),Vector3(4.5,far_h-1.0,4.5),1)
+	var before:Dictionary=root.world_3d.direct_space_state.intersect_ray(far_query)
+	if before.is_empty() or not is_equal_approx(before.position.y,float(far_h)):
+		fail("Far generated ground missing actual collision")
+		return
+	if not far_stream.rebase_publication(origin,next,far_anchors) or far_stream.is_logical_physics_ready(far_section):
+		fail("Far stream could not shift occupied frame")
+		return
+	await physics_frame
+	await physics_frame
+	far_query.from+=Vector3(-256,0,256)
+	far_query.to+=Vector3(-256,0,256)
+	var after:Dictionary=root.world_3d.direct_space_state.intersect_ray(far_query)
+	if after.is_empty() or not is_equal_approx(after.position.y,float(far_h)) or far_actor.position!=Vector3(-251.5,far_h+0.05,260.5) or not far_stream.is_logical_physics_ready(far_section):
+		fail("Far origin shift lost actor or collision")
+		return
+	if not far_stream.set_logical_actor_sections([]) or not far_stream.hide_logical_section(far_section):
+		fail("Far stream could not retire released section")
+		return
+	far_actor.free()
+	far_camera.free()
+	far_stream.free()
+	print("NATIVE SECTION FAR LOGICAL STREAM PASS")
 	quit()
