@@ -299,8 +299,11 @@ func _tick_scene_origin()->bool:
 	if pending_teleport.is_finite():
 		if not terrain.initial_generation_complete(): return false
 		return _shift_scene_origin(_target_origin(pending_teleport),true)
-	var at:Vector3=hero_world_position()
-	var next:Array=_target_origin(at)
+	# Choose the next frame from the exact signed actor cell, not a
+	# rounded absolute-world float. Original archipelago stays at zero.
+	var cell:Array=LOGICAL.logical_cell(game.hero.global_position,current_origin())
+	if cell.is_empty(): return false
+	var next:Array=[0,0,0] if absi(cell[0])<RESTORED_OCEAN_HALF and absi(cell[2])<RESTORED_OCEAN_HALF else LOGICAL.region_origin(cell)
 	if next==current_origin(): return true
 	var local:Vector3=game.hero.global_position
 	if next!=[0,0,0] and current_origin()!=[0,0,0] and local.x>=-ORIGIN_MARGIN and local.x<LOGICAL.REGION+ORIGIN_MARGIN and local.z>=-ORIGIN_MARGIN and local.z<LOGICAL.REGION+ORIGIN_MARGIN: return true
@@ -330,7 +333,22 @@ func admit_scene_motion(at:Vector3,to:Vector3)->bool:
 		return false
 	var from_world:Vector3=world_position(at)
 	var to_world:Vector3=world_position(to)
-	return from_world.is_finite() and to_world.is_finite() and admit_motion(from_world,to_world)
+	if not from_world.is_finite() or not to_world.is_finite(): return false
+	if not floating_origin_preview: return admit_motion(from_world,to_world)
+	# Exact local collision footprint in the original RPG movement path.
+	# The bounded legacy streamer still expects Vector3i section keys;
+	# reject out-of-range cells before conversion instead of wrapping.
+	var exact:Array=LOGICAL.swept_sections(at,to,current_origin())
+	if exact.is_empty(): return false
+	var required:Dictionary={}
+	for section:Array in exact:
+		var x:int=section[0]*16+8
+		var z:int=section[2]*16+8
+		if x < -half_extent or x >= half_extent or z < -half_extent or z >= half_extent: continue
+		if not contains(x,z): continue
+		var p:=Vector3i(section[0],section[1],section[2])
+		required[_key(p)]=p
+	return admit_motion(from_world,to_world,required)
 
 func flooded_scene_at(at:Vector3)->bool:
 	var p:Vector3=world_position(at)
@@ -583,14 +601,14 @@ func _request_sections(required: Dictionary) -> bool:
 
 # Preserve the last successful reservation if any proposed section is absent.
 # Existing CharacterBody3D collisions still decide whether motion is legal.
-func admit_motion(at: Vector3,to: Vector3) -> bool:
+func admit_motion(at: Vector3,to: Vector3,exact_required:Variant=null) -> bool:
 	if not active_overworld(): return true
 	if not initialized or pending_teleport.is_finite(): return false
 	if absf(to.x)>=half_extent-1 or absf(to.z)>=half_extent-1: return false
 	if not _home_ready(at,to):
 		movement_wait_frame=Engine.get_physics_frames()
 		return false
-	var required := _collect(at,to)
+	var required:Dictionary=exact_required if exact_required is Dictionary else _collect(at,to)
 	motion_required = required
 	# Predict the next few blocks from the requested movement, even if
 	# this tick is held for a collider. No extra collision reservations.
