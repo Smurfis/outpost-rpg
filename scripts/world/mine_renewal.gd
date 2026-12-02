@@ -35,6 +35,9 @@ static func advance(island, game) -> String:
 	# Reconstruct in an isolated terrain object. Only cave data is transferred
 	# on commit so references held by unrelated island occupants remain valid.
 	var terrain = DATA.new(island.terrain.seed)
+	terrain.planned_roads=island.terrain.planned_roads.duplicate()
+	terrain.planned_routes=island.terrain.planned_routes.duplicate()
+	terrain.road_regions=island.terrain.road_regions.duplicate()
 	var descriptor := site.duplicate(true)
 	descriptor.cycle = int(site.cycle) + 1
 	descriptor.layout_seed = REGISTRY.cycle_seed(terrain.seed, id, descriptor.cycle, site.event_id)
