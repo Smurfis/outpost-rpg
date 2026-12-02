@@ -88,6 +88,30 @@ func _physics_process(delta:float)->bool:
 			if not loaded.get("ok",false) or not loaded.history.has("natural:3074:-3070"):
 				_fail("Expanded harvest state lost")
 				return false
+			# Independent synchronous visual-only fixture: no physics or worker.
+			var fixture_lod:Node3D=lod_script.new()
+			root.add_child(fixture_lod)
+			if not fixture_lod.configure(64012,mainland.source.profile):
+				fixture_lod.free()
+				_fail("LOD handoff fixture configuration failed")
+				return false
+			var empty_columns:Array[Vector2i]=[]
+			fixture_lod.tick(Vector3(400,0,400),empty_columns)
+			if fixture_lod._nodes.is_empty():
+				fixture_lod.free()
+				_fail("LOD handoff fixture failed to publish a proxy")
+				return false
+			var tile:Vector2i=fixture_lod._nodes.keys()[0]
+			var requested:Array[Vector2i]=[tile]
+			var previous:Node3D=fixture_lod._nodes[tile]
+			fixture_lod.tick(Vector3(400,0,400),requested,true,false,{},[],null,{tile:true})
+			var retained:bool=fixture_lod._nodes.get(tile)==previous
+			fixture_lod.retire_column(tile)
+			var retired:bool=not fixture_lod._nodes.has(tile)
+			fixture_lod.free()
+			if not retained or not retired:
+				_fail("LOD proxy was removed early or survived publication")
+				return false
 			print("CLASSIC EXPANDED WORLD BOUNDS PASS")
 			var hud:Node=world.get("hud")
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
