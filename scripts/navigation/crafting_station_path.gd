@@ -32,10 +32,16 @@ static func plan(start: Vector3, station_id: String, stations: Dictionary, surfa
 	graph.cell_size = Vector2.ONE * GRID_STEP
 	graph.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	graph.update()
+	var castle:Node3D=null
+	if is_instance_valid(surface) and is_instance_valid(surface.get_parent()) and "starter_castle" in surface.get_parent():
+		castle=surface.get_parent().starter_castle
 	for x in range(minimum.x, maximum.x):
 		for z in range(minimum.y, maximum.y):
 			var cell := Vector2i(x, z)
 			var horizontal := Vector2(float(x), float(z))
+			if is_instance_valid(castle) and castle.blocks_navigation(horizontal):
+				graph.set_point_solid(cell)
+				continue
 			# Crafting stations are obstacles, not the place the avatar should
 			# walk through. Approach the accessible perimeter instead.
 			for key in stations:
