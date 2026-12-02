@@ -442,6 +442,8 @@ func _camera(delta: float) -> void:
 	var raised_focus: Vector3 = focus + Vector3.UP * camera_occlusion_rise
 	camera.global_position = raised_focus + orbit
 	camera.look_at(raised_focus, Vector3.UP)
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		preload("res://scripts/voxel/foliage_renderer.gd").update_peer(hero.global_position,camera.global_position,camera.global_basis.z,not underground and ($Dungeons.active_instance==null))
 
 func _camera_clearance_rise(destination: Vector3) -> float:
 	if _camera_clearance_query == null:
