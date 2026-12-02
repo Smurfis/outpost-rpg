@@ -56,13 +56,15 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	half_extent=RESTORATION_HALF if restoration else HALF
 	var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
+	# A new geography is opt-in until existing terrain-edit saves have a migration contract.
+	if restoration and OS.get_environment("OUTPOST_ARCHIPELAGO_BLEND")=="1": source.legacy_ocean_half=RESTORED_OCEAN_HALF
 	stream = STREAM.new()
 	stream.full_city_geometry=underground
 	if underground:
 		aperture=APERTURE.new()
 		add_child(aperture)
 	add_child(stream)
-	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
+	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile,source.legacy_ocean_half)
 	if initialized:
 		# Existing journal is read as a baseline; all subsequent restoration
 		# edits and inventory are checkpointed together by game._save().
@@ -97,6 +99,7 @@ func _start_site_plan()->void:
 # Generation worker still owns a separate deterministic voxel snapshot source.
 func _prepare_site(seed_value: int) -> Variant:
 	var private_source:=DATA.new(seed_value,DATA.UNDERGROUND_PROFILE)
+	private_source.legacy_ocean_half=source.legacy_ocean_half
 	if not private_source.underground_site.build(seed_value,func(x: int,z: int)->int:return int(private_source.column(x,z).height)): return null
 	return private_source.underground_site
 
