@@ -30,6 +30,7 @@ const TWILIGHT_LEAVES: int = 10
 const LOG_END: int = 11
 
 static var _material: StandardMaterial3D
+static var _peer_material:ShaderMaterial
 static var _meshes: Dictionary = {}
 
 static func material() -> StandardMaterial3D:
@@ -50,6 +51,21 @@ static func material() -> StandardMaterial3D:
 	mat.metallic = 0.0
 	_material = mat
 	return mat
+
+static func peer_material()->ShaderMaterial:
+	if _peer_material==null:
+		_peer_material=ShaderMaterial.new()
+		_peer_material.shader=preload("res://scripts/voxel/foliage_peer_in.gdshader")
+		_peer_material.set_shader_parameter("foliage_atlas",material().albedo_texture)
+	return _peer_material
+
+static func update_peer(foot:Vector3,eye:Vector3,direction:Vector3,enabled:bool)->void:
+	if _peer_material==null: return
+	_peer_material.set_shader_parameter("peer_enabled",enabled)
+	if not enabled: return
+	_peer_material.set_shader_parameter("hero_feet",foot)
+	_peer_material.set_shader_parameter("camera_direction",direction)
+	_peer_material.set_shader_parameter("camera_distance",foot.distance_to(eye))
 
 static func species_at(x: float, z: float, seed: int = 64012) -> int:
 	# Stable clumps rather than per-frame randomness; reloading a chunk is exact.
