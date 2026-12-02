@@ -827,6 +827,47 @@ func _physics_process(delta:float)->bool:
 			if hud.desktop_mode or hud.smart_button.get_global_rect().get_center().x<world.get_viewport().get_visible_rect().size.x*0.75:
 				_fail("Mobile Interact did not retain its original right-side radial location")
 				return false
+			# Exercise the actual original movement touch handler, not just
+			# the presence of a decorative stick on the left.
+			var old_floating:bool=hud.floating_joystick_enabled
+			var old_adaptive:bool=hud.adaptive_joystick_enabled
+			var old_sticky:bool=hud.sticky_movement_enabled
+			hud.floating_joystick_enabled=false
+			hud.adaptive_joystick_enabled=false
+			hud.sticky_movement_enabled=false
+			hud._reset_touch()
+			hud._position_stick()
+			var stick_center:Vector2=hud.joystick.get_global_rect().get_center()
+			var viewport_size:Vector2=world.get_viewport().get_visible_rect().size
+			if not hud.joystick.is_visible_in_tree() or stick_center.x>=viewport_size.x*0.35 or stick_center.y<=viewport_size.y*0.5:
+				_fail("Original fixed movement joystick lost its lower-left location")
+				return false
+			var stick_down:=InputEventScreenTouch.new()
+			stick_down.index=0
+			stick_down.position=stick_center
+			stick_down.pressed=true
+			hud._input(stick_down)
+			var stick_drag:=InputEventScreenDrag.new()
+			stick_drag.index=0
+			stick_drag.position=stick_center+Vector2(hud.joystick.size.x*0.25,0)
+			hud._input(stick_drag)
+			if hud.finger!=0 or hud.move_vector.x<=0.2 or absf(hud.move_vector.y)>0.02:
+				_fail("Original joystick drag did not generate movement input")
+				return false
+			var stick_up:=InputEventScreenTouch.new()
+			stick_up.index=0
+			stick_up.position=stick_drag.position
+			stick_up.pressed=false
+			hud._input(stick_up)
+			if hud.finger!=-1 or not hud.move_vector.is_zero_approx():
+				_fail("Original joystick release left movement stuck")
+				return false
+			hud.floating_joystick_enabled=old_floating
+			hud.adaptive_joystick_enabled=old_adaptive
+			hud.sticky_movement_enabled=old_sticky
+			hud._reset_touch()
+			hud._position_stick()
+			print("CLASSIC ORIGINAL MOVEMENT JOYSTICK PASS")
 			# The mobile wallet must use the approved unframed pixel icons,
 			# not the old dark strip or a second native-lab HUD.
 			if not hud.wallet_frame.get_theme_stylebox("panel") is StyleBoxEmpty or hud.wallet_frame.mouse_filter!=Control.MOUSE_FILTER_IGNORE or hud.wallet_collapse.visible:
