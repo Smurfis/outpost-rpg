@@ -22,6 +22,8 @@ const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
+var restored_guide_art:Node3D
+const QUARTERMASTER_ART=preload("res://scripts/world/voxel_camp_quartermaster.gd")
 const WORLD_OBJECT = preload("res://scripts/interaction/world_object.gd")
 const MAP_SERVICE = preload("res://scripts/map/map_service.gd")
 const WORLD_MAP = preload("res://scripts/ui/world_map.gd")
@@ -161,6 +163,7 @@ func _ready() -> void:
 	gathering_skill_xp["fishing"] = 0
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 		station_positions=STARTER_CASTLE.STATIONS.duplicate(true)
+		workshop=station_positions["workbench"]
 		STARTER_CASTLE.reserve_layout(prop_placement)
 	for point in station_positions.values():
 		prop_placement.reserve(point, 1.7)
@@ -185,6 +188,7 @@ func _ready() -> void:
 	add_child(hero)
 	hero.position = Vector3(0, 0.35, 0)
 	hero.setup(self, hud, camera)
+	if is_instance_valid(restored_guide_art): restored_guide_art.player=hero
 	if not continuous_world_enabled and OS.get_environment("OUTPOST_PLAYABLE_WORLD") == "1" and terrain_surface != null:
 		var physical_city := PHYSICAL_CITY.new()
 		physical_city.name = "ExperimentalPhysicalCity"
@@ -581,7 +585,7 @@ func _world() -> void:
 	var guide = WORLD_OBJECT.new()
 	guide.name = "CampGuideNPC"
 	add_child(guide)
-	guide.position = Vector3(0, 0, 4.5)
+	guide.position = STARTER_CASTLE.GUIDE_POSITION if is_instance_valid(starter_castle) else Vector3(0, 0, 4.5)
 	var guide_art := Node3D.new()
 	guide_art.name = "GuideOutfit"
 	for part_id in ["adventurer_torso", "adventurer_head"]:
@@ -615,7 +619,12 @@ func _world() -> void:
 	guide_name.pixel_size = 0.006
 	guide_name.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	guide_art.add_child(guide_name)
-	guide.setup(self, "camp_guide", "Outpost guide", "npc", guide_art)
+	if is_instance_valid(starter_castle):
+		guide_art.free()
+		restored_guide_art=QUARTERMASTER_ART.new()
+		guide_art=restored_guide_art
+		guide_art.setup(null)
+	guide.setup(self, "camp_guide", "Quartermaster" if is_instance_valid(starter_castle) else "Outpost guide", "npc", guide_art)
 	guide.message = "Gather fibre, craft a Shrimp net at the Workbench, then fish coastal pools. Cook shrimp at the Campfire."
 	prop_placement.reserve(guide.position, 0.6, guide)
 	# Make the Fields truly walkable. Keep the original small camp collision
