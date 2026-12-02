@@ -1722,6 +1722,25 @@ func _build_control_settings() -> void:
 			)
 			stack.add_child(distance_preset_button)
 			settings_touch_buttons.append(distance_preset_button)
+	if game!=null and game.experimental_building_enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+		var build_script=preload("res://scripts/interaction/experimental_building.gd")
+		for option:String in ["single_tap","auto_pillar"]:
+			var button:=Button.new()
+			button.name="BuildPreference_"+option
+			button.custom_minimum_size.y=44
+			var title:String="Single-tap building" if option=="single_tap" else "Auto pillar jump"
+			var current:bool=build_script.preference(option,option=="auto_pillar")
+			button.text=title+": "+("ON" if current else "OFF")
+			SKIN.apply_translucent_button(button,"wood")
+			button.pressed.connect(func()->void:
+				if not is_instance_valid(game.building): return
+				var next:bool=not bool(game.building.get(option))
+				var saved:bool=game.building.set_preference(option,next)
+				button.text=title+": "+("ON" if next else "OFF")
+				if not saved: toast("Build preference applied; could not save.")
+			)
+			stack.add_child(button)
+			settings_touch_buttons.append(button)
 	mouse_binding_button = Button.new()
 	mouse_binding_button.name = "MouseBindingButton"
 	mouse_binding_button.custom_minimum_size.y = 40
@@ -3778,8 +3797,7 @@ func _input(event: InputEvent) -> void:
 			camera_hold_ready = false
 			if tapped and game.controls != null:
 				if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
-					game.building.update_preview(event.position)
-					if not game.building.place_preview(): game.hud.toast("Cannot place: check materials, reach and space")
+					game.building.tap_at(event.position)
 				else:
 					game.controls.primary_at(event.position, false)
 			get_viewport().set_input_as_handled()
