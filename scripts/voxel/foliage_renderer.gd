@@ -86,8 +86,13 @@ static func peer_hides_point(point: Vector3) -> bool:
 	var relative: Vector3 = point - _peer_foot
 	var ahead: float = relative.dot(ray)
 	var vertical: float = relative.dot(up)
-	var projected := Vector2(relative.dot(right), vertical - clampf(vertical, 0.0, 1.45))
-	return ahead > 0.12 and ahead < _peer_distance and projected.length_squared() < 1.35 * 1.35
+	var head_height:float=1.75*up.y
+	var body_height:float=clampf(vertical,0.0,head_height)
+	var projected := Vector2(relative.dot(right), vertical-body_height)
+	# Compare depth against the matching height on the avatar, not
+	# against its feet; rear foliage must not be clipped near the head.
+	var avatar_depth:float=body_height*ray.y/maxf(up.y,0.001)
+	return ahead > avatar_depth+0.12 and ahead < _peer_distance and projected.length_squared() < 1.35 * 1.35
 
 static func species_at(x: float, z: float, seed: int = 64012) -> int:
 	# Stable clumps rather than per-frame randomness; reloading a chunk is exact.
