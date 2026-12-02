@@ -1,6 +1,7 @@
 extends Node3D
 ## Owns the Skeletal City occupation encounter. Uses only published
 ## physical sections, one shared retention union, and existing RPG rewards.
+const CAMPS=preload("res://scripts/world/procedural_goblin_camp.gd")
 const POP=preload("res://scripts/world/goblin_city_combat_population.gd")
 const DATA=preload("res://scripts/world/expansion_terrain_data.gd")
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
@@ -8,6 +9,8 @@ const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
 var world
 var game: Node
 var rows: Array=[]
+var camp_cache:Dictionary={}
+var active_site:String=""
 var population: Node3D
 var nav:=NAV.new()
 var last_route_frame: int=-1
@@ -29,19 +32,31 @@ func tick() -> void:
 	if not world.restoration_checkpoint and not world.is_underground(at):
 		suspend()
 		return
-	if rows.is_empty() and not world.source.underground_site.plan.is_empty(): rows=world.source.underground_site.plan.encounters
-	if rows.is_empty(): return
-	if world.restoration_checkpoint:
-		var nearby: bool = false
-		for marker: Dictionary in rows:
-			var feet := Vector3(marker.position)+Vector3(0.5,0,0.5)
-			if at.distance_squared_to(feet)<=POP.RETIRE_DISTANCE*POP.RETIRE_DISTANCE:
-				nearby=true
-				break
-		if not nearby:
-			suspend()
-			return
-	if is_instance_valid(population): return
+	var city_rows:Array=[]
+	if world.source.underground_site!=null and not world.source.underground_site.plan.is_empty():
+		city_rows=world.source.underground_site.plan.encounters
+	var chosen:Array=[]
+	var site_id:String=""
+	for marker:Dictionary in city_rows:
+		var feet:=Vector3(marker.position)+Vector3(0.5,0,0.5)
+		if not world.restoration_checkpoint or at.distance_squared_to(feet)<=POP.RETIRE_DISTANCE*POP.RETIRE_DISTANCE:
+			chosen=city_rows
+			site_id="original_skeletal_city"
+			break
+	if site_id.is_empty() and world.restoration_checkpoint and not world.is_underground(at) and OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")=="1":
+		var camp:Dictionary=_nearby_camp(at)
+		if not camp.is_empty():
+			site_id=camp.id
+			for marker:Dictionary in camp.markers:
+				var cell:Array=marker.cell
+				chosen.append({"id":marker.id,"role":marker.role,"position":Vector3i(cell[0],cell[1],cell[2])})
+	if site_id.is_empty():
+		suspend()
+		return
+	if is_instance_valid(population) and active_site==site_id: return
+	suspend()
+	rows=chosen
+	active_site=site_id
 	if world.craters!=null: world.craters.set_posts(rows)
 	population=POP.new()
 	add_child(population)
@@ -53,6 +68,28 @@ func tick() -> void:
 	}):
 		population.queue_free()
 		population=null
+
+func _nearby_camp(at:Vector3)->Dictionary:
+	if not world.contains(at.x,at.z): return {}
+	var rx:int=world.source.geography.cell_at(floori(at.x),CAMPS.SPACING)
+	var rz:int=world.source.geography.cell_at(floori(at.z),CAMPS.SPACING)
+	var best:Dictionary={}
+	var best_distance:float=INF
+	for dz in range(-1,2):
+		for dx in range(-1,2):
+			var key:String="%d:%d" % [rx+dx,rz+dz]
+			if not camp_cache.has(key):
+				if camp_cache.size()>=64: camp_cache.clear()
+				camp_cache[key]=CAMPS.plan(world.source,rx+dx,rz+dz)
+			var camp:Dictionary=camp_cache[key]
+			if camp.is_empty(): continue
+			var cell:Array=camp.cell
+			if not world.contains(cell[0],cell[2]): continue
+			var distance:float=at.distance_to(Vector3(cell[0]+0.5,cell[1],cell[2]+0.5))
+			if distance<=POP.RETIRE_DISTANCE and distance<best_distance:
+				best=camp
+				best_distance=distance
+	return best
 
 func _ready_cell(p: Vector3i) -> bool:
 	for q in [p+Vector3i.DOWN,p,p+Vector3i.UP]:
@@ -154,6 +191,7 @@ func snapshot_health() -> void:
 		if is_instance_valid(actor) and actor.alive and not _defeated(id): game.natural_cave_encounters[id]=actor.hp
 
 func suspend() -> void:
+	active_site=""
 	if is_instance_valid(population):
 		population.shutdown()
 		population.queue_free()
