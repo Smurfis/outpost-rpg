@@ -1,5 +1,13 @@
 # World development TODO
 
+## 2 December — original resource ecology and replacement portals
+
+- The actual RPG dungeon portal now reuses native oval energy, gold frame, stars and ornament art (conservative mobile energy material), replacing the old square gate in restoration only. Keep entrance IDs, generated rarity, touch/click/Interact, dungeon entry, clear records, safe dry foundation and no hub portals; compact remote/mainland scale retained.
+- Supplement original island and remote-island resource placement with separately seeded stone/coal/iron candidates; do not reroll original trees, reeds or pools. Preserve path/cave/portal and footprint checks. ResourceNode remains authoritative for hit/tool/gather/XP and inventory.
+- Trees leave a non-interactable sapling, ores/rock leave depleted rubble. Mature again after 60s (tree) or 90s (mineral) plus 15s per rarity tier. Deterministic rarity based on stable coordinates; original five-tier colors/stars, rare+ final-hit +1 capacity-checked yield. Rarity and times are provisional. Extended cooldowns persist across unloading/reload, including fixed starter props; legacy non-restoration cooldown contract unchanged.
+- Next ecology design: persist stable site ID distinct from material, cycle counter, maturity age, deadline, current ore kind and permanent removal tombstone. On rubble recovery choose weighted stone/coal/iron by biome, site rarity and cycle; no reload reroll. Consider longer untouched maturation improving quality within biome caps, intentional sapling collection/replanting and destructive removal of rubble/sapling with confirmation/tool and durable tombstone. Do not implement permanent exhaustion by evictable 2048-entry cooldown history; protect finite resource access, and never let scenery turn into duplicated loot. Current saplings/rubble are recovery visuals only, no permanent destruction, ore reroll or age-upgrading yet.
+- Prior integrated original-RPG restoration and general smoke passed at 445eaa6; native workflow aborted in extension-enabled editor import before integrated native mainland assertions (46891088103). New portal/ecology regressions pending. Visual/Android validation, genuine native backend, Goblin settlements/repair and seam still open. APK last.
+
 ## 2 December — single RPG consolidated playtest and map restoration
 
 - Surface Diorama is the default even with GM enabled; explicit GM teleport toggle switches to overhead and refits the map. Restore island silhouettes and original fog/marker controls. Actual castle masonry is included in explored relief. Avoid repeated search rebuilding when closed and skip surface entity discovery underground.
