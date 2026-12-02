@@ -290,14 +290,14 @@ func _ready() -> void:
 	chat = PC_CHAT.new()
 	chat.setup(self)
 	add_child(chat)
-	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")=="1")):
-		if _begin_washed_ashore(): return
 	if not saved_mainland_cell.is_empty() and continuous_world_enabled:
 		var resume_world:Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(resume_world) and resume_world.restoration_checkpoint and not resume_world.edit_checkpoint_rejected:
 			if resume_world.queue_saved_surface_cell(saved_mainland_cell):
 				hud.toast("Preparing your saved exploration location.")
 				return
+	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")=="1")):
+		if _begin_washed_ashore(): return
 	hud.toast("Welcome to OUTPOST! Find resources and visit a crafting station.")
 
 # Intro preview uses the original island's real dry beach and terrain.
@@ -2293,9 +2293,11 @@ func take_tombstone_item(tombstone_id: String, item_id: String) -> int:
 func save_and_return_to_title() -> void:
 	# Single exit path for solo and LAN. Dismantle active sessions before saving
 	# so the next title visit starts offline and no ghost avatars remain.
+	if not _save():
+		if is_instance_valid(hud): hud.toast("Save not ready. Remain in the adventure and retry.")
+		return
 	if coop != null:
 		coop.disconnect_session()
-	_save()
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 		get_tree().root.remove_meta("outpost_classic_restoration")
 		get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
@@ -2319,6 +2321,7 @@ func _save() -> bool:
 		if not is_instance_valid(mainland) or not mainland.initialized: return false
 		data["continental_harvest"] = mainland.ecology.export_state()
 		if mainland.restoration_checkpoint:
+			if mainland.pending_teleport.is_finite(): return false
 			if castle_storage_invalid: return false
 			data["castle_storage"]=castle_storage
 			data["procedural_camps_version"]=1 if mainland.source.camps_enabled else 0

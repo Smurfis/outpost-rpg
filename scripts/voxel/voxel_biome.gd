@@ -231,6 +231,11 @@ func _process(_delta: float) -> void:
 	var player = owner.get("hero")
 	if player == null:
 		return
+	# Initial chunks have their own boot queue. Never let a pending
+	# destination or an early actor relocation starve the title loader.
+	if defer_streaming and not _initial_completed:
+		_build_pending_chunks()
+		return
 	var point: Vector3 = to_local(player.global_position)
 	if is_instance_valid(continental_world) and continental_world.active_overworld():
 		var destination: Vector3 = continental_world.focus_for_stream(point)

@@ -540,6 +540,14 @@ func _update_oxygen(delta:float,submerged:bool)->void:
 		hud.show_oxygen(oxygen,MAX_OXYGEN,submerged)
 
 func _physics_process(delta: float) -> void:
+	# A queued physical arrival can retire old terrain before the new
+	# collision is synchronized. Do not simulate drowning, input or
+	# gravity against that transitional scene.
+	var arrival_world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	if is_instance_valid(arrival_world) and arrival_world.pending_teleport.is_finite():
+		velocity=Vector3.ZERO
+		knockback_velocity=Vector3.ZERO
+		return
 	update_combat(delta)
 	combat_facing_time = maxf(0.0, combat_facing_time - delta)
 	block_impact = maxf(0.0, block_impact - delta)

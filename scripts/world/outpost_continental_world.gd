@@ -41,6 +41,8 @@ var edit_checkpoint_rejected:=false
 var pending_teleport := Vector3.INF
 var resume_cell:Array=[]
 var resume_seconds:float=0.0
+const ARRIVAL_TIMEOUT:float=30.0
+var arrival_recovering:bool=false
 var wanted: Dictionary = {}
 var motion_required: Dictionary = {}
 var water: Dictionary = {}
@@ -268,7 +270,7 @@ func _shift_scene_origin(next:Array,relocation:bool=false)->bool:
 func _tick_scene_origin()->bool:
 	if not floating_origin_preview: return true
 	if pending_teleport.is_finite():
-		if not resume_cell.is_empty() and not terrain.initial_generation_complete(): return false
+		if not terrain.initial_generation_complete(): return false
 		return _shift_scene_origin(_target_origin(pending_teleport),true)
 	var at:Vector3=hero_world_position()
 	var next:Array=_target_origin(at)
@@ -402,6 +404,7 @@ func queue_teleport(at: Vector3) -> bool:
 	queued_site_command=""
 	resume_cell.clear()
 	resume_seconds=0.0
+	arrival_recovering=false
 	if encounters!=null: encounters.suspend()
 	pending_teleport = at
 	if lod_bridge!=null: lod_bridge.clear()
@@ -411,6 +414,14 @@ func queue_teleport(at: Vector3) -> bool:
 	if game.controls != null: game.controls.cancel()
 	game.hero.stop_interaction_move()
 	return true
+
+# Recovery is a real streamed arrival, not a cancellation that leaves
+# the hero standing on the retired floor at the previous destination.
+func _recover_arrival(message:String)->void:
+	if arrival_recovering: return
+	if queue_teleport(Vector3(0,0.35,0)):
+		arrival_recovering=true
+		if game.hud!=null: game.hud.toast(message)
 
 func _column_at(at: Vector3) -> Vector2i:
 	return Vector2i(floori(at.x)>>4,floori(at.z)>>4)
@@ -786,6 +797,11 @@ func _physics_process(delta: float) -> void:
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
 		return
+	if pending_teleport.is_finite():
+		if not terrain.initial_generation_complete(): return
+		resume_seconds+=delta
+		if resume_seconds>ARRIVAL_TIMEOUT and not arrival_recovering:
+			_recover_arrival("Destination unavailable. Returning to Outpost.")
 	if not _tick_scene_origin(): return
 	var at: Vector3 = focus_for_stream(hero_world_position())
 	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
@@ -805,14 +821,6 @@ func _physics_process(delta: float) -> void:
 		# The original loading screen waits on the starter chunk queue.
 		# Moving the hero to the mainland before that queue completes stops
 		# the home streamer, leaving the loading screen permanently stuck.
-		if not resume_cell.is_empty() and not terrain.initial_generation_complete(): return
-		if not resume_cell.is_empty():
-			resume_seconds+=delta
-			if resume_seconds>20.0:
-				pending_teleport=Vector3.INF
-				resume_cell.clear()
-				if game.hud!=null: game.hud.toast("Saved terrain unavailable; returned to Outpost.")
-				return
 		var target := pending_teleport
 		var required := _collect(target,target)
 		if _home_ready(target,target) and _request_sections(required):
@@ -821,9 +829,7 @@ func _physics_process(delta: float) -> void:
 			if is_underground(target) or not resume_cell.is_empty():
 				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
 				if not NAV.new().walkable(stream.streamer.world.voxels,foot):
-					pending_teleport=Vector3.INF
-					resume_cell.clear()
-					if game.hud!=null: game.hud.toast("Destination floor no longer available.")
+					_recover_arrival("Destination floor no longer available. Returning to Outpost.")
 					return
 			if _reserve_player(required):
 				ecology.clear()
@@ -833,6 +839,7 @@ func _physics_process(delta: float) -> void:
 				game.camera_focus_smooth = Vector3.ZERO
 				pending_teleport = Vector3.INF
 				resume_cell.clear()
+				arrival_recovering=false
 				game.hero.reset_physics_interpolation()
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
 	if lod_bridge!=null: lod_bridge.tick(hero_world_position(),not pending_teleport.is_finite() and not is_underground(hero_world_position()))
