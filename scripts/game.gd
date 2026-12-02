@@ -2273,7 +2273,8 @@ func on_player_defeated(at: Vector3) -> void:
 		weapon_enchants.clear()
 		_spawn_tombstone_node(tombstone_id)
 	_apply_equipment()
-	_save()
+	# Death resumes at Outpost, not next to the tombstone just created.
+	_save(false)
 	if hud != null:
 		hud.toast("Defeated! Your items are in a tombstone near where you fell." if not carried.is_empty() else "Defeated! Respawned at Outpost.")
 
@@ -2344,7 +2345,7 @@ func save_and_return_to_title() -> void:
 	else:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
-func _save() -> bool:
+func _save(include_resume:bool=true) -> bool:
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
@@ -2366,7 +2367,7 @@ func _save() -> bool:
 			data["castle_storage"]=castle_storage
 			data["procedural_camps_version"]=1 if mainland.source.camps_enabled else 0
 			data["field_harvest"]=terrain_surface.export_field_harvest()
-			if mainland.stream.region_cache!=null:
+			if include_resume:
 				var resume:Array=mainland.checkpoint_surface_cell()
 				if not resume.is_empty(): data["mainland_surface_cell"]=resume
 			if mainland.edit_checkpoint_rejected: return false

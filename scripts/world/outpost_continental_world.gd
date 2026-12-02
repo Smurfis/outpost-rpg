@@ -380,27 +380,45 @@ func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
 
-# Save only an admitted dry mainland surface cell. The logical address is
-# stored as decimal strings; Continue centres the original hero in that
-# cell after collision becomes ready. Underground/water saves still use
-# the existing safe Outpost fallback until their arrival rules are ready.
-func checkpoint_surface_cell()->Array:
-	if not resume_cell.is_empty(): return LOGICAL.encode_cell(resume_cell)
-	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return []
+# The historical mainland_surface_cell save key now represents any
+# admitted permanent walkable floor, including mined caves and built stairs.
+# Save the last safe floor during a jump/swim, not an arbitrary midair pose.
+var last_safe_mainland_cell:Array=[]
+var checkpoint_clock:float=0.0
+
+func _permanent_walk_cell(foot:Vector3i)->bool:
+	var store:STORE=stream.streamer.world.voxels
+	if not NAV.new().walkable(store,foot): return false
+	for p:Vector3i in [foot+Vector3i.DOWN,foot,foot+Vector3i.UP]:
+		if not stream.is_physics_ready(STORE.section_of(p)) or store.has_temporary(p): return false
+	return true
+
+func _refresh_safe_mainland_cell()->void:
+	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return
 	var at:Vector3=hero_world_position()
-	if not at.is_finite() or not contains(at.x,at.z) or game.hero.swimming or not game.hero.is_on_floor(): return []
+	if not at.is_finite(): return
+	if not contains(at.x,at.z):
+		last_safe_mainland_cell.clear()
+		return
+	if game.hero.swimming or not game.hero.is_on_floor(): return
 	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
-	var height:float=surface_y_at(foot.x,foot.z)
-	if height<=SEA+0.5 or absf(height-float(foot.y))>0.1: return []
-	if not NAV.new().walkable(stream.streamer.world.voxels,foot): return []
-	return LOGICAL.encode_cell([foot.x,foot.y,foot.z])
+	if absi(foot.y)>128 or absi(foot.x)>=half_extent-2 or absi(foot.z)>=half_extent-2: return
+	if absf(at.y-float(foot.y))>0.18 or not _permanent_walk_cell(foot): return
+	# Do not record submerged floors as dry resume points.
+	if flooded_at(Vector3(foot)+Vector3(0.5,0.1,0.5)): return
+	last_safe_mainland_cell=[foot.x,foot.y,foot.z]
+
+func checkpoint_surface_cell()->Array:
+	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return []
+	_refresh_safe_mainland_cell()
+	return LOGICAL.encode_cell(last_safe_mainland_cell)
 
 func queue_saved_surface_cell(raw:Variant)->bool:
 	var cell:Array=LOGICAL.decode_cell(raw)
 	if cell.is_empty() or absi(cell[0])>=half_extent-2 or absi(cell[2])>=half_extent-2 or absi(cell[1])>128: return false
 	if not contains(cell[0],cell[2]): return false
-	var height:float=surface_y_at(cell[0],cell[2])
-	if height<=SEA+0.5 or absf(height-float(cell[1]))>0.1: return false
+	# Terrain may be edited or underground: validate its permanent floor
+	# only AFTER saved pages and collision have been admitted.
 	if not queue_teleport(Vector3(cell[0]+0.5,cell[1]+0.05,cell[2]+0.5)): return false
 	resume_cell=cell
 	resume_seconds=0.0
@@ -846,7 +864,7 @@ func _physics_process(delta: float) -> void:
 			# with headroom after synchronized publication, not a map pixel.
 			if is_underground(target) or not resume_cell.is_empty():
 				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
-				if not NAV.new().walkable(stream.streamer.world.voxels,foot):
+				if not _permanent_walk_cell(foot) or (not resume_cell.is_empty() and flooded_at(target)):
 					_recover_arrival("Destination floor no longer available. Returning to Outpost.")
 					return
 			if _reserve_player(required):
@@ -855,6 +873,8 @@ func _physics_process(delta: float) -> void:
 				game.hero.velocity = Vector3.ZERO
 				game.hero.knockback_velocity = Vector3.ZERO
 				game.camera_focus_smooth = Vector3.ZERO
+				last_safe_mainland_cell.clear()
+				if not resume_cell.is_empty(): last_safe_mainland_cell=resume_cell.duplicate()
 				pending_teleport = Vector3.INF
 				resume_cell.clear()
 				arrival_recovering=false
@@ -862,6 +882,10 @@ func _physics_process(delta: float) -> void:
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
 	if lod_bridge!=null: lod_bridge.tick(hero_world_position(),not pending_teleport.is_finite() and not is_underground(hero_world_position()))
 	if encounters!=null: encounters.tick()
+	checkpoint_clock+=delta
+	if checkpoint_clock>=0.5:
+		checkpoint_clock=0.0
+		_refresh_safe_mainland_cell()
 	save_clock += delta
 	if save_clock >= 10.0:
 		save_clock = 0.0
