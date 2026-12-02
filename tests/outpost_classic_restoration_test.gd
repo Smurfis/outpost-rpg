@@ -120,6 +120,30 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(world.terrain_surface._distant_ocean) or world.terrain_surface._island_ocean_mask.get_width()!=768:
 				_fail("Legacy ocean horizon or bounded island mask missing")
 				return false
+			var path_planner=preload("res://scripts/world/intentional_island_paths.gd")
+			islands.terrain.plan_trails(0)
+			var mine_route:Array=islands.terrain.planned_routes.get("island_0_cave",[])
+			if mine_route.size()<2 or mine_route.back()!=Vector2i(floori(islands.mine.entrance.x),floori(islands.mine.entrance.z)):
+				_fail("No intentional route to original Goblin mine")
+				return false
+			for i in range(1,mine_route.size()):
+				var a:Vector2i=mine_route[i-1]
+				var b:Vector2i=mine_route[i]
+				if absi(a.x-b.x)+absi(a.y-b.y)!=1 or absi(path_planner.surface_floor(islands.terrain,a)-path_planner.surface_floor(islands.terrain,b))>1:
+					_fail("Intentional mine route crosses an unsafe step")
+					return false
+			if islands.terrain.caves.natural==null:
+				_fail("Original natural cave and sinkhole were not enabled")
+				return false
+			var natural:Variant=islands.terrain.caves.natural
+			var shaft_open:=false
+			for cell:Vector2i in natural.shaft:
+				var top:int=islands.terrain.height_at(cell.x,cell.y)
+				if not islands.terrain.is_solid(cell.x,top-1,cell.y): shaft_open=true
+			if not shaft_open:
+				_fail("Natural cave shaft never intersects surface occupancy")
+				return false
+			print("CLASSIC INTENTIONAL CAVE ROUTE PASS")
 			print("CLASSIC ARCHIPELAGO AND OCEAN PASS")
 			var hud:Node=world.get("hud")
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
