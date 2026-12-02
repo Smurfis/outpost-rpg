@@ -1,7 +1,8 @@
 extends RefCounted
 ## Dedicated, nearest-filtered 16px foliage atlas and single-surface voxel meshes.
-## The checked-in padded PNG prevents bleeding and is independent of terrain/water.
-const ATLAS_PATH: String = "res://assets/textures/trees/tree_atlas_padded_16.png"
+## The checked-in padded atlas prevents bleeding and is independent of terrain/water.
+const ATLAS_PATH: String = "res://assets/textures/trees/tree_atlas_cutout_16.svg"
+const LEGACY_ATLAS_PATH: String = "res://assets/textures/trees/tree_atlas_padded_16.png"
 const ATLAS_WIDTH: float = 80.0
 const ATLAS_HEIGHT: float = 60.0
 const CELL: int = 20
@@ -42,6 +43,8 @@ static func material() -> StandardMaterial3D:
 		return _material
 	var texture: Texture2D = load(ATLAS_PATH) as Texture2D
 	if texture == null or texture.get_size() != Vector2(80, 60):
+		texture = load(LEGACY_ATLAS_PATH) as Texture2D
+	if texture == null or texture.get_size() != Vector2(80, 60):
 		push_error("Missing or invalid Outpost foliage atlas: " + ATLAS_PATH)
 		var backup := Image.create(80, 60, false, Image.FORMAT_RGBA8)
 		backup.fill(Color("628f42"))
@@ -49,6 +52,8 @@ static func material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = texture
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.5
 	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 1.0
