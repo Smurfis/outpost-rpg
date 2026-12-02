@@ -106,6 +106,7 @@ func save_edits() -> bool:
 
 func show_section(section: Vector3i, priority: int = 0) -> bool:
 	if not initialized: return false
+	if not publisher.managed_origin.is_empty() and not _fits_origin(_coords(section),publisher.managed_origin): return false
 	var key := STORE.section_key(section.x,section.y,section.z)
 	if visible_sections.has(key):
 		priorities[key] = priority
@@ -136,7 +137,7 @@ static func _neighbours(section:Array)->Array:
 static func _fits_origin(section:Variant,origin:Array)->bool:
 	if not section is Array or section.size()!=3: return false
 	for value in section:
-		if not value is int or absi(value)>(LOGICAL.LIMIT>>4): return false
+		if not value is int or value<-(LOGICAL.LIMIT>>4) or value>(LOGICAL.LIMIT>>4): return false
 	return LOGICAL.local_position([section[0]*16,section[1]*16,section[2]*16],origin).is_finite()
 
 func show_logical_section(section:Array,priority:int=0)->bool:
@@ -376,11 +377,9 @@ func _mark_pending(key: String) -> void:
 
 func _update_retention() -> void:
 	var keep: Dictionary = {}
-	for section: Vector3i in visible_sections.values():
-		keep[STORE.section_key(section.x,section.y,section.z)] = true
-		for d in NORMALS:
-			var p: Vector3i = section+d
-			keep[STORE.section_key(p.x,p.y,p.z)] = true
+	for section in visible_sections.values():
+		for p:Array in _neighbours(_coords(section)):
+			keep[_section_key(p)]=true
 	var keys: Array[String] = []
 	for key: String in keep: keys.append(key)
 	streamer.set_retained_sections(keys)
