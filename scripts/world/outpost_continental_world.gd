@@ -7,6 +7,8 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STREAM = preload("res://scripts/world/voxel_physical_stream.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ECOLOGY = preload("res://scripts/world/continental_ecology.gd")
+const TRAILS=preload("res://scripts/world/mainland_trails.gd")
+var trails:TRAILS
 const LOD_BRIDGE = preload("res://scripts/world/continental_lod_bridge.gd")
 const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
@@ -107,6 +109,10 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
 		ecology.configure(self,game)
+		if restoration_checkpoint:
+			trails=TRAILS.new()
+			add_child(trails)
+			trails.setup(self)
 		if restoration or OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
 			lod_bridge=LOD_BRIDGE.new()
 			if not lod_bridge.configure(self,seed_value,source.profile): lod_bridge=null
@@ -336,7 +342,8 @@ func map_cell_at(x: int,z: int) -> Dictionary:
 	var sample: Dictionary = source.column(x,z)
 	var h := float(sample.height)
 	var submerged := h < SEA
-	return {"height":SEA if submerged else h,"ground_height":h,"ground_tile":0,"zone":"water" if submerged else "inland","biome":sample.biome,"map_color":source.color_at(sample)}
+	var road:bool=not submerged and is_instance_valid(trails) and trails.is_road(x,z)
+	return {"height":SEA if submerged else h,"ground_height":h,"ground_tile":5 if road else 0,"zone":"water" if submerged else "inland","biome":sample.biome,"map_color":Color("#b79c6b") if road else source.color_at(sample)}
 
 func underground_region(at: Vector3) -> bool:
 	return source.profile==DATA.UNDERGROUND_PROFILE and DATA.UNDERGROUND.intersects(floori(at.x)>>4,floori(at.y)>>4,floori(at.z)>>4)
@@ -873,6 +880,7 @@ func _physics_process(delta: float) -> void:
 		flood_dirty=true
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
+		if is_instance_valid(trails): trails.tick(Vector3.ZERO,delta,false)
 		return
 	if pending_teleport.is_finite():
 		if not terrain.initial_generation_complete(): return
@@ -890,6 +898,7 @@ func _physics_process(delta: float) -> void:
 		_sync_mainland_portals(at)
 	_tick_flood(at,delta)
 	_sync_water()
+	if is_instance_valid(trails): trails.tick(at,delta,contains(at.x,at.z) and not pending_teleport.is_finite() and not is_underground(at))
 	if not pending_teleport.is_finite():
 		if is_underground(hero_world_position()):
 			if not ecology.columns.is_empty(): ecology.clear()

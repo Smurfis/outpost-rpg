@@ -93,6 +93,7 @@ func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
 func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	# 0 wait, 1 spawn, -1 unsuitable. Do not trust unloaded cells as air.
 	var at: Vector3 = candidate.position
+	if is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
 	var feet := Vector3i(floori(at.x),roundi(at.y),floori(at.z))
 	var stream = mainland.stream
 	for p: Vector3i in [feet+Vector3i.DOWN,feet,feet+Vector3i.UP]:
