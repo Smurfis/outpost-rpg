@@ -23,6 +23,7 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
 	lod.name="DistantTerrainLOD"
+	lod.half_extent=world.half_extent
 	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",OS.get_environment("OUTPOST_ASYNC_LOD")=="1"):
 		lod.free()
 		lod=null
@@ -45,7 +46,8 @@ func _on_section_requested(section: Vector3i) -> void:
 ## structure is requested or rendered. Reservations persist until released.
 func reserve_site(id: String,bounds: Rect2i) -> bool:
 	if id.is_empty() or bounds.size.x<=0 or bounds.size.y<=0 or bounds.size.x>2048 or bounds.size.y>2048: return false
-	if bounds.position.x< -1024 or bounds.position.y< -1024 or bounds.end.x>1024 or bounds.end.y>1024: return false
+	var extent:int=world.half_extent
+	if bounds.position.x< -extent or bounds.position.y< -extent or bounds.end.x>extent or bounds.end.y>extent: return false
 	var cells: Array[Vector2i]=[]
 	for z in range(bounds.position.y>>4,((bounds.end.y-1)>>4)+1):
 		for x in range(bounds.position.x>>4,((bounds.end.x-1)>>4)+1):
