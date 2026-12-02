@@ -202,6 +202,8 @@ func _publish_validated(entries: Array,origin: Vector3i) -> bool:
 			old.queue_free()
 	return true
 
+var native_collision:RefCounted
+
 func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if not data.has("section") or not data.has("quads"): return {}
 	var section: Array = data.section
@@ -219,6 +221,13 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	if mesh==null:
 		mesh=mesher.publish_mesh(data,architecture)
 		shape=mesher.publish_collision(mesh) if mesh!=null else null
+	# Keep original mesh and only accept the exact matching native shape.
+	var native_used:bool=false
+	if native_collision!=null and mesh!=null and data.has("native_collision_snapshot"):
+		var native_shape:ConcavePolygonShape3D=native_collision.build_collision(data.native_collision_snapshot,data.quads)
+		if native_shape!=null:
+			shape=native_shape
+			native_used=true
 	if not data.quads.is_empty() and mesh==null: return {}
 	if mesh != null and shape == null: return {}
 	var replacement := Node3D.new()
@@ -235,6 +244,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
 		body.set_meta("physical_voxel_section",true)
+		body.set_meta("voxel_tools_collision",native_used)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var collider := CollisionShape3D.new()
