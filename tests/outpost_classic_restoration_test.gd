@@ -71,8 +71,41 @@ func _check_macro_geology()->bool:
 	print("CLASSIC MACRO GEOLOGY PASS")
 	return true
 
+func _check_orbit_cutaway()->bool:
+	var store=preload("res://scripts/world/voxel_section_store.gd").new()
+	var aperture_script=preload("res://scripts/world/underground_aperture.gd")
+	var aperture:Node3D=aperture_script.new()
+	root.add_child(aperture)
+	var material=preload("res://scripts/world/voxel_block_material.gd").create()
+	store.set_generated_uniform(Vector3i.ZERO,3)
+	# Narrow east-west passage, plus a separate chamber behind solid rock.
+	for x in range(4,13):
+		for y in range(4,7):
+			store.set_edit(Vector3i(x,y,8),0)
+			store.set_edit(Vector3i(x,y,11),0)
+	var foot:=Vector3i(8,4,8)
+	var floor_hit:=Vector3(8.5,4,8.5)
+	var south_wall:=Vector3(8.5,4.5,9)
+	var north_wall:=Vector3(8.5,4.5,8)
+	var separate_wall:=Vector3(8.5,4.5,11)
+	var valid:bool=aperture.refresh(store,material,foot,0.0,1)
+	valid=valid and aperture.hides(south_wall,Vector3.FORWARD) and not aperture.hides(north_wall,Vector3.BACK)
+	valid=valid and not aperture.hides(floor_hit,Vector3.UP) and aperture.hides(separate_wall,Vector3.BACK)
+	valid=valid and aperture.refresh(store,material,foot,PI,1)
+	valid=valid and aperture.hides(north_wall,Vector3.BACK) and not aperture.hides(south_wall,Vector3.FORWARD)
+	valid=valid and not aperture.hides(floor_hit,Vector3.UP)
+	# Camera presentation cannot destroy terrain or its support.
+	valid=valid and store.voxel_at(foot+Vector3i.DOWN)==3 and store.voxel_at(foot+Vector3i.BACK)==3
+	aperture.free()
+	if not valid:
+		_fail("Orbit aperture did not reveal the foreground feet while preserving the floor, rear wall and isolated chamber")
+		return false
+	print("CLASSIC ORBIT FOOT CLEARANCE PASS")
+	return true
+
 func _start()->void:
 	if not _check_macro_geology(): return
+	if not _check_orbit_cutaway(): return
 	if change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")!=OK:
 		_fail("Title unavailable")
 
