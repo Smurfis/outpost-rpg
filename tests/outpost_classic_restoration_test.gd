@@ -1084,14 +1084,14 @@ func _physics_process(delta:float)->bool:
 			if garden_texture==null or garden_texture.get_size()!=Vector2(32,32):
 				_fail("Cultivated soil atlas missing or incorrect size")
 				return false
-			for tile:int in [5,16,19,20,21,22,23]:
+			for art_tile:int in [5,16,19,20,21,22,23]:
 				var soil_mesh:=SurfaceTool.new()
 				soil_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-				terrain_art.tiled_quad(soil_mesh,Vector3.ZERO,Vector3.BACK,Vector3(1,0,1),Vector3.RIGHT,tile,"top")
+				terrain_art.tiled_quad(soil_mesh,Vector3.ZERO,Vector3.BACK,Vector3(1,0,1),Vector3.RIGHT,art_tile,"top")
 				var soil_arrays:Array=soil_mesh.commit().surface_get_arrays(0)
 				var soil_uvs:PackedVector2Array=soil_arrays[Mesh.ARRAY_TEX_UV2]
-				if soil_uvs.size()!=6 or int(soil_uvs[0].x)!=tile:
-					_fail("Terrain art tile ID not preserved: "+str(tile))
+				if soil_uvs.size()!=6 or int(soil_uvs[0].x)!=art_tile:
+					_fail("Terrain art art_tile ID not preserved: "+str(art_tile))
 					return false
 			var trees=preload("res://scripts/voxel/foliage_renderer.gd")
 			var tree_art:StandardMaterial3D=trees.material()
