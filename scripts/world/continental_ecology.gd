@@ -104,7 +104,8 @@ func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	var query := PhysicsRayQueryParameters3D.create(at+Vector3.UP*1.5,at-Vector3.UP*0.8,1,[hero.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return -1
-	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
+	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))):
+		return 0 if mainland.restoration_checkpoint else -1
 	return 1
 
 func tick(hero: CharacterBody3D) -> void:
@@ -125,6 +126,16 @@ func tick(hero: CharacterBody3D) -> void:
 			ordered.append(key)
 	ordered.sort_custom(func(a: Vector2i,b: Vector2i)->bool: return Vector2(a*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))<Vector2(b*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z)))
 	if mainland.restoration_checkpoint and ordered.size()>12:
+		# Always keep the central nine columns. Within the outer ring,
+		# prefer already resident scenery over a barely nearer new column.
+		# This prevents a one-block movement from repeatedly swapping trees.
+		ordered.sort_custom(func(a:Vector2i,b:Vector2i)->bool:
+			var da:int=maxi(absi(a.x-center.x),absi(a.y-center.y))
+			var db:int=maxi(absi(b.x-center.x),absi(b.y-center.y))
+			if (da<=RADIUS)!=(db<=RADIUS): return da<=RADIUS
+			if da>RADIUS and columns.has(a)!=columns.has(b): return columns.has(a)
+			return Vector2(a*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))<Vector2(b*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))
+		)
 		for key:Vector2i in ordered.slice(12): wanted.erase(key)
 		ordered.resize(12)
 	for key: Vector2i in columns.keys():
