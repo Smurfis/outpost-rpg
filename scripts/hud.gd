@@ -25,6 +25,10 @@ var camera_drag_finger: int = -1
 var camera_hold_seconds: float = 0.0
 var camera_hold_ready: bool = false
 var camera_hold_origin: Vector2 = Vector2.ZERO
+const BREAK_HOLD_DRIFT:float=8.0
+var world_touch_building:bool=false
+var world_touch_break_target:Dictionary={}
+var world_touch_break_consumed:bool=false
 var station_touch_finger: int = -1
 var station_touch_name: String = ""
 var station_touch_start: Vector2 = Vector2.ZERO
@@ -3479,10 +3483,15 @@ func _process(delta: float) -> void:
 		camera_hold_seconds += delta
 		if camera_hold_seconds >= 0.50 and not world_touch_dragged and not world_touch_inspected and game.controls != null:
 			world_touch_inspected = true
-			if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
-				game.building.break_at(camera_hold_origin)
+			if world_touch_building:
+				# Only the exact block initially pressed can receive a hold.
+				# A swipe cancels the target before the orbit threshold.
+				if game.building!=null and game.building.enabled and not world_touch_break_target.is_empty() and game.building.break_target_at(camera_hold_origin)==world_touch_break_target:
+					world_touch_break_consumed=true
+					game.building.break_at(camera_hold_origin,world_touch_break_target)
 			else:
-				game.controls.inspect_at(camera_hold_origin)
+				if game.building==null or not game.building.enabled:
+					game.controls.inspect_at(camera_hold_origin)
 		if camera_hold_seconds >= 0.82:
 			camera_hold_ready = true
 	if (quick_hold_finger >= 0 or quick_hold_mouse) and not quick_tray_open:
@@ -3820,6 +3829,9 @@ func _input(event: InputEvent) -> void:
 			camera_hold_origin = event.position
 			world_touch_dragged = false
 			world_touch_inspected = false
+			world_touch_building=game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration")
+			world_touch_break_consumed=false
+			world_touch_break_target=game.building.break_target_at(event.position) if world_touch_building else {}
 			get_viewport().set_input_as_handled()
 			return
 		elif not event.pressed and event.index == camera_drag_finger:
@@ -3827,6 +3839,8 @@ func _input(event: InputEvent) -> void:
 			camera_drag_finger = -1
 			camera_hold_seconds = 0.0
 			camera_hold_ready = false
+			world_touch_break_target.clear()
+			world_touch_break_consumed=false
 			if tapped and game.controls != null:
 				if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
 					game.building.tap_at(event.position)
@@ -3835,6 +3849,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and event.index == camera_drag_finger and game != null:
+		# A committed mining hold owns this finger until release.
+		if world_touch_break_consumed:
+			get_viewport().set_input_as_handled()
+			return
+		if world_touch_building and event.position.distance_to(camera_hold_origin)>=BREAK_HOLD_DRIFT:
+			world_touch_break_target.clear()
 		# A deliberate free-world swipe orbits immediately, while small finger
 		# jitter is ignored. The previous implementation cancelled the gesture
 		# once it passed 26 px before a 0.82s hold, making orbit feel broken.
@@ -3907,6 +3927,9 @@ func _reset_touch() -> void:
 	camera_drag_finger = -1
 	camera_hold_seconds = 0.0
 	camera_hold_ready = false
+	world_touch_building=false
+	world_touch_break_target.clear()
+	world_touch_break_consumed=false
 	station_touch_finger = -1
 	station_touch_name = ""
 	station_mouse_candidate = ""
