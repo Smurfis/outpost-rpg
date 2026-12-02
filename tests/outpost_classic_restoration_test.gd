@@ -1079,6 +1079,20 @@ func _physics_process(delta:float)->bool:
 				if not icon_valid or world.menu._bag_type(item)!=("EQUIPMENT" if item=="hoe" else "MATERIAL"):
 					_fail("Gardening bag icon or filter missing: "+item)
 					return false
+			var terrain_art=preload("res://scripts/voxel/greedy_mesher.gd")
+			var garden_texture:Texture2D=terrain_art.material().get_shader_parameter("gardening_texture") as Texture2D
+			if garden_texture==null or garden_texture.get_size()!=Vector2(32,32):
+				_fail("Cultivated soil atlas missing or incorrect size")
+				return false
+			for tile:int in [5,16,19,20,21,22,23]:
+				var soil_mesh:=SurfaceTool.new()
+				soil_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+				terrain_art.tiled_quad(soil_mesh,Vector3.ZERO,Vector3.BACK,Vector3(1,0,1),Vector3.RIGHT,tile,"top")
+				var soil_arrays:Array=soil_mesh.commit().surface_get_arrays(0)
+				var soil_uvs:PackedVector2Array=soil_arrays[Mesh.ARRAY_TEX_UV2]
+				if soil_uvs.size()!=6 or int(soil_uvs[0].x)!=tile:
+					_fail("Terrain art tile ID not preserved: "+str(tile))
+					return false
 			print("CLASSIC GARDENING STATION AND BAG REGISTRATION PASS")
 			var station_path=preload("res://scripts/navigation/crafting_station_path.gd")
 			for id:String in world.station_positions:
