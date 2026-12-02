@@ -112,8 +112,37 @@ static func _local(face: int, plane: int, u: int, v: int) -> Vector3i:
 func build_data(store: Store, section: Vector3i) -> Dictionary:
 	return build_data_xyz(store, section.x, section.y, section.z)
 
+# A solid untouched 16-cube section is one logical macro block (4096
+# cells). Only its six exterior planes can contain faces. If all neighbours
+# are known uniform sections, emit at most six rectangles without expanding
+# a padded array. Unknown neighbours, mixed materials and any local edit
+# fall back to exact greedy meshing; no change to occupancy or save IDs.
+func _uniform_macro(store:Store,sx:int,sy:int,sz:int)->Dictionary:
+	var key:=Store.section_key(sx,sy,sz)
+	var center:Dictionary=store.generated.get(key,{})
+	if not center.has("uniform") or store.edits.has(key) or store.temporary_air.has(key): return {}
+	var id:int=int(center.uniform)
+	var quads:Array=[]
+	if id==Store.AIR: return {"quads":quads,"exposed":0}
+	var exposed:=0
+	for face in NORMALS.size():
+		var d:Vector3i=NORMALS[face]
+		var neighbour:=Store.section_key(sx+d.x,sy+d.y,sz+d.z)
+		var state:Dictionary=store.generated.get(neighbour,{})
+		if not state.has("uniform") or store.edits.has(neighbour) or store.temporary_air.has(neighbour): return {}
+		if int(state.uniform)!=Store.AIR: continue
+		var plane:=Store.SIZE-1 if d.x+d.y+d.z>0 else 0
+		quads.append([Vector3i(face,plane,id-1),0,0,Store.SIZE,Store.SIZE])
+		exposed+=Store.SIZE*Store.SIZE
+	return {"quads":quads,"exposed":exposed}
+
 func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=false,native_packed: bool=false,architecture: String="") -> Dictionary:
 	var occupancy_started:=Time.get_ticks_usec()
+	if not city_view and _native==null and OS.get_environment("OUTPOST_SECTION_VISIBILITY")!="1" and OS.get_environment("OUTPOST_DISABLE_MACRO_MESH")!="1":
+		var macro:=_uniform_macro(store,sx,sy,sz)
+		if not macro.is_empty():
+			macro.merge({"section":[sx,sy,sz],"occupancy_usec":Time.get_ticks_usec()-occupancy_started,"greedy_usec":0,"native_greedy":false,"macro_mesh":true})
+			return macro
 	var voxels:=_padded(store,sx,sy,sz,city_view)
 	var occupancy_usec:=Time.get_ticks_usec()-occupancy_started
 	var greedy_started:=Time.get_ticks_usec()
