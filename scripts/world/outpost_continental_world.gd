@@ -34,6 +34,9 @@ var player_sections: Dictionary={}
 var npc_sections: Dictionary={}
 var initialized := false
 var restoration_checkpoint:=false
+var floating_origin_preview:bool=false
+var origin_shift_count:int=0
+var origin_shift_frame:int=-1
 var edit_checkpoint_rejected:=false
 var pending_teleport := Vector3.INF
 var resume_cell:Array=[]
@@ -81,6 +84,13 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	add_child(stream)
 	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile,source.legacy_ocean_half,source.camps_enabled)
 	if initialized:
+		# Only the bounded restored adventure opts into this integration.
+		# Logical scene geometry stays under the game root; the physical
+		# publisher is independent and publishes directly in the local frame.
+		if restoration_checkpoint and OS.get_environment("OUTPOST_FLOATING_ORIGIN")=="1":
+			stream.publisher.top_level=true
+			stream.publisher.global_transform=Transform3D.IDENTITY
+			floating_origin_preview=stream.rebase_publication([0,0,0],[0,0,0],[])
 		if restoration_checkpoint:
 			stream.edit_published.connect(_water_edit_published)
 			stream.section_published.connect(_water_section_published)
@@ -195,16 +205,86 @@ func current_origin()->Array:
 		return stream.publisher.managed_origin
 	return [0,0,0]
 
-func world_position(scene_position:Vector3)->Vector3:
-	return LOGICAL.legacy_world_position(scene_position,current_origin())
+func world_position(scene_at:Vector3)->Vector3:
+	if floating_origin_preview:
+		# Legacy bounded roots can be well outside the active local terrain
+		# window (e.g. the original castle). Preserve their logical address.
+		var root:Node3D=game as Node3D
+		return root.to_local(scene_at)
+	return LOGICAL.legacy_world_position(scene_at,current_origin())
 
 func scene_position(world_at:Vector3)->Vector3:
+	if floating_origin_preview:
+		var root:Node3D=game as Node3D
+		return root.to_global(world_at)
 	return LOGICAL.legacy_local_position(world_at,current_origin())
+
+func _target_origin(at:Vector3)->Array:
+	# Keep the original island, cave shaders and harbour in the zero frame.
+	if absf(at.x)<RESTORED_OCEAN_HALF and absf(at.z)<RESTORED_OCEAN_HALF: return [0,0,0]
+	return LOGICAL.region_origin([floori(at.x),0,floori(at.z)])
+
+func _shift_scene_origin(next:Array,relocation:bool=false)->bool:
+	var previous:Array=current_origin()
+	if next==previous: return true
+	if not floating_origin_preview or not active_overworld() or not stream.staged_edit.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
+	# A live encounter owns cached local attack routes and projectile aims.
+	# Do not move them mid-combat; a quiet population can be safely retired.
+	if encounters!=null and is_instance_valid(encounters.population):
+		if game.hero.in_combat and not relocation: return false
+		encounters.suspend()
+	if relocation:
+		player_sections.clear()
+		npc_sections.clear()
+		if not stream.set_actor_sections([]): return false
+		for section in stream.visible_sections.values():
+			if not stream.hide_section(section): return false
+		stream.cancel_pending_generation()
+		center=Vector2i(99999,99999)
+		wanted.clear()
+		motion_required.clear()
+	var root:Node3D=game as Node3D
+	if root==null or not root.global_basis.is_equal_approx(Basis.IDENTITY): return false
+	var shift:=Vector3(next[0]-previous[0],0,next[2]-previous[2])
+	var anchors:Array[Node3D]=[]
+	if not stream.rebase_publication(previous,next,anchors): return false
+	root.global_position=Vector3(-next[0],0,-next[2])
+	root.force_update_transform()
+	root.reset_physics_interpolation()
+	game.hero.force_update_transform()
+	game.camera.force_update_transform()
+	game.camera_focus_smooth-=shift
+	if game.controls!=null: game.controls.cancel()
+	game.hero.stop_interaction_move()
+	game.cancel_station_walk()
+	if is_instance_valid(game.building):
+		game.building.clear_selection()
+		game.building.range_dirty=true
+	if aperture!=null: aperture.close()
+	origin_shift_count+=1
+	origin_shift_frame=Engine.get_physics_frames()
+	return true
+
+func _tick_scene_origin()->bool:
+	if not floating_origin_preview: return true
+	if pending_teleport.is_finite():
+		if not resume_cell.is_empty() and not terrain.initial_generation_complete(): return false
+		return _shift_scene_origin(_target_origin(pending_teleport),true)
+	var at:Vector3=hero_world_position()
+	var next:Array=_target_origin(at)
+	if next==current_origin(): return true
+	var local:Vector3=game.hero.global_position
+	if next!=[0,0,0] and local.x>=-64.0 and local.x<320.0 and local.z>=-64.0 and local.z<320.0: return true
+	# Normal walking can defer an origin shift while a transaction or
+	# attack is active; the existing admission still owns the floor.
+	_shift_scene_origin(next,false)
+	return true
 
 func hero_world_position()->Vector3:
 	return world_position(game.hero.global_position)
 
 func admit_scene_motion(at:Vector3,to:Vector3)->bool:
+	if Engine.get_physics_frames()==origin_shift_frame: return false
 	var from_world:Vector3=world_position(at)
 	var to_world:Vector3=world_position(to)
 	return from_world.is_finite() and to_world.is_finite() and admit_motion(from_world,to_world)
@@ -274,7 +354,9 @@ func update_cutaway(at: Vector3) -> bool:
 	material.set_shader_parameter("underground_cutaway",enabled)
 	if enabled:
 		material.set_shader_parameter("room_cutaway",true)
-		material.set_shader_parameter("cutaway_focus",Vector2(at.x,at.z))
+		var scene_at:Vector3=scene_position(at)
+		material.set_shader_parameter("cutaway_focus",Vector2(scene_at.x,scene_at.z))
+		material.set_shader_parameter("mask_origin",scene_position(Vector3(aperture.origin)))
 	else:
 		aperture.close()
 	# The local opening can retain rock at any elevation.
@@ -284,7 +366,7 @@ func update_cutaway(at: Vector3) -> bool:
 ## Match shader visibility; keep physical collision independent.
 func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
 	if not is_underground(hero_world_position()): return false
-	return aperture!=null and aperture.hides(point,normal)
+	return aperture!=null and aperture.hides(world_position(point),normal)
 
 func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
@@ -704,6 +786,7 @@ func _physics_process(delta: float) -> void:
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
 		return
+	if not _tick_scene_origin(): return
 	var at: Vector3 = focus_for_stream(hero_world_position())
 	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
 		_start_site_plan()
