@@ -23,8 +23,18 @@ var _ridges: FastNoiseLite
 var _height_cache: Dictionary = {}
 var _margin_cache: Dictionary = {}
 
-func _init(world_seed: int = 64012) -> void:
+var expanded:bool=false
+
+func _init(world_seed: int = 64012, expand:bool=false) -> void:
 	seed = world_seed
+	expanded=expand
+	if expanded:
+		# Extend the legacy ocean without moving the three original islands.
+		# Keep generous separation and remain inside the legacy water mask.
+		islands.append({"center":Vector2i(285,-205),"radius":42.0,"strength":1.25,"faction":"goblin"})
+		islands.append({"center":Vector2i(-275,205),"radius":40.0,"strength":1.1,"faction":"goblin"})
+		islands.append({"center":Vector2i(160,-285),"radius":31.0,"strength":0.8})
+
 	_fuzz = FastNoiseLite.new()
 	_fuzz.seed = seed + 17
 	_fuzz.noise_type = FastNoiseLite.TYPE_PERLIN
