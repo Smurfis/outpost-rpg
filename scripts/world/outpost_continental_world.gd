@@ -35,6 +35,11 @@ var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
 var motion_required: Dictionary = {}
 var water: Dictionary = {}
+const FLOOD=preload("res://scripts/world/coastal_excavation_flood.gd")
+var flood:FLOOD=FLOOD.new()
+var flood_clock:float=0.0
+var flood_dirty:bool=true
+
 var center := Vector2i(99999,99999)
 var clock := 0.0
 var save_clock := 0.0
@@ -67,6 +72,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	add_child(stream)
 	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile,source.legacy_ocean_half)
 	if initialized:
+		if restoration_checkpoint: stream.edit_published.connect(_water_edit_published)
 		# Existing journal is read as a baseline; all subsequent restoration
 		# edits and inventory are checkpointed together by game._save().
 		if restoration_checkpoint: stream.journal_path=""
@@ -458,6 +464,63 @@ func _sync_mainland_portals(at:Vector3)->void:
 			mainland_portals[key]=site
 			return
 
+func _flood_air(cell:Vector3i)->bool:
+	return contains(cell.x,cell.z) and stream.is_physics_ready(STORE.section_of(cell)) and stream.streamer.world.voxels.voxel_at(cell)==STORE.AIR
+
+func _ocean_column(x:int,z:int)->bool:
+	return contains(x,z) and surface_y_at(x,z)<=SEA and _flood_air(Vector3i(x,-3,z)) and _flood_air(Vector3i(x,-2,z))
+
+func flooded_at(point:Vector3)->bool:
+	if not initialized or not active_overworld() or point.y>=SEA or not _flood_air(Vector3i(point.floor())): return false
+	# Open ocean near the surface is responsive even before the bounded
+	# interior flood fill has finished. Deep or roofed air uses connectivity.
+	return (point.y>=SEA-1.2 and _ocean_column(floori(point.x),floori(point.z))) or flood.contains(point)
+
+func flood_current_at(point:Vector3)->Vector3:
+	return flood.current_at(point) if flooded_at(point) else Vector3.ZERO
+
+func _invalidate_water_column(cell:Vector2i)->void:
+	if not water.has(cell): return
+	var old:Variant=water[cell]
+	if is_instance_valid(old):
+		old.hide()
+		old.queue_free()
+	water.erase(cell)
+
+func _water_edit_published(position:Vector3i,_material:int)->void:
+	if position.y>-2: return
+	flood_dirty=true
+	# A sealed breach must never retain stale flood connectivity.
+	var old_wet:Dictionary=flood.wet
+	flood.clear()
+	for p:Vector3i in old_wet:
+		if p.y==-3 and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
+	_invalidate_water_column(Vector2i(position.x>>4,position.z>>4))
+
+func _tick_flood(at:Vector3,delta:float)->void:
+	if not restoration_checkpoint: return
+	if not contains(at.x,at.z) or at.y>SEA+1.0:
+		if not flood.wet.is_empty():
+			for p:Vector3i in flood.wet:
+				if p.y==-3 and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
+		flood.clear()
+		flood_dirty=true
+		return
+	flood_clock+=delta
+	var cell:=Vector2i(floori(at.x),floori(at.z))
+	if not flood.running and (flood_dirty or flood_clock>=0.75 or (flood.center-cell).length_squared()>9):
+		flood.begin(cell,_flood_air,_ocean_column)
+		flood_clock=0.0
+		flood_dirty=false
+	if flood.running:
+		# Preserve the previous complete result while the new wave advances.
+		var before:Dictionary=flood.wet
+		if flood.advance():
+			for p:Vector3i in before:
+				if p.y==-3 and not flood.wet.has(p) and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
+			for p:Vector3i in flood.wet:
+				if p.y==-3 and not before.has(p) and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
+
 func _sync_water() -> void:
 	# Water is deliberately visual-only. The same streamed occupancy decides
 	# which cells are flooded, so it cannot cover dry terrain.
@@ -477,6 +540,7 @@ func _sync_water() -> void:
 		for z in range(cell.y*16,cell.y*16+16):
 			for x in range(cell.x*16,cell.x*16+16):
 				if stream.streamer.world.voxels.voxel_at_xyz(x,-3,z) != STORE.AIR: continue
+				if restoration_checkpoint and surface_y_at(x,z)>SEA and not flood.wet.has(Vector3i(x,-3,z)): continue
 				var a := Vector3(x,SEA,z)
 				var b := a+Vector3.BACK
 				var c := a+Vector3(1,0,1)
@@ -509,6 +573,7 @@ func _physics_process(delta: float) -> void:
 		clock = 0.0
 		_plan_window(at)
 		_sync_mainland_portals(at)
+	_tick_flood(game.hero.global_position,delta)
 	_sync_water()
 	if not pending_teleport.is_finite():
 		if is_underground(game.hero.global_position):
