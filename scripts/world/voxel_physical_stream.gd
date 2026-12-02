@@ -9,6 +9,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
 const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
+const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
 const MAX_VISIBLE := 32
 const MAX_EDIT_CELLS := 16
 const MAX_EDIT_SECTIONS := 4
@@ -51,6 +52,7 @@ signal edit_published(position: Vector3i, material_id: int)
 signal player_edit_finished(committed:bool)
 signal section_requested(section: Vector3i)
 signal section_published(section:Vector3i)
+signal logical_section_published(section:Array)
 signal temporary_finished(id: int,committed: bool)
 var temporary_guard: Callable
 
@@ -116,13 +118,68 @@ func show_section(section: Vector3i, priority: int = 0) -> bool:
 	_update_retention()
 	return true
 
+# Existing RPG callers keep their Vector3i interface. Managed-frame callers
+# can address exact far sections without narrowing to a 32-bit vector.
+static func _coords(section:Variant)->Array:
+	if section is Vector3i: return [section.x,section.y,section.z]
+	return section
+
+static func _section_key(section:Array)->String:
+	return STORE.section_key(section[0],section[1],section[2])
+
+static func _neighbours(section:Array)->Array:
+	var result:Array=[section]
+	for d:Vector3i in NORMALS:
+		result.append([section[0]+d.x,section[1]+d.y,section[2]+d.z])
+	return result
+
+static func _fits_origin(section:Variant,origin:Array)->bool:
+	if not section is Array or section.size()!=3: return false
+	for value in section:
+		if not value is int or absi(value)>(LOGICAL.LIMIT>>4): return false
+	return LOGICAL.local_position([section[0]*16,section[1]*16,section[2]*16],origin).is_finite()
+
+func show_logical_section(section:Array,priority:int=0)->bool:
+	if not initialized or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
+	var key:String=_section_key(section)
+	if visible_sections.has(key):
+		priorities[key]=priority
+		return true
+	if visible_sections.size()>=MAX_VISIBLE: return false
+	visible_sections[key]=section.duplicate()
+	priorities[key]=priority
+	_mark_pending(key)
+	_update_retention()
+	return true
+
+func is_logical_physics_ready(section:Array)->bool:
+	if not initialized or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
+	var key:String=_section_key(section)
+	return publisher.residents.has(key) and not pending_meshes.has(key) and published_frames.has(key) and Engine.get_physics_frames()>int(published_frames[key])
+
+func set_logical_actor_sections(sections:Array)->bool:
+	var next:Dictionary={}
+	for section in sections:
+		if not section is Array or not is_logical_physics_ready(section): return false
+		next[_section_key(section)]=true
+	actor_sections=next
+	_update_retention()
+	return true
+
+func hide_logical_section(section:Array)->bool:
+	if not initialized or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
+	return _hide_coords(section)
+
 func hide_section(section: Vector3i) -> bool:
-	var key := STORE.section_key(section.x,section.y,section.z)
+	return _hide_coords(_coords(section))
+
+func _hide_coords(section:Array)->bool:
+	var key:String=_section_key(section)
 	if actor_sections.has(key) or (not staged_edit.is_empty() and staged_edit.keys_set.has(key)): return false
 	# Keep transient crater owners and their seam neighbours resident until
 	# recovery; bounded by the impact controller, never persisted.
-	for p: Vector3i in [section,section+Vector3i.LEFT,section+Vector3i.RIGHT,section+Vector3i.UP,section+Vector3i.DOWN,section+Vector3i.FORWARD,section+Vector3i.BACK]:
-		if streamer.world.voxels.temporary_air.has(STORE.section_key(p.x,p.y,p.z)): return false
+	for p:Array in _neighbours(section):
+		if streamer.world.voxels.temporary_air.has(_section_key(p)): return false
 	if not visible_sections.has(key): return false
 	visible_sections.erase(key)
 	pending_meshes.erase(key)
@@ -170,6 +227,8 @@ func is_physics_ready(section: Vector3i) -> bool:
 # Never shift during an inventory/terrain transaction or temporary crater.
 func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D])->bool:
 	if not initialized or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	for section in visible_sections.values():
+		if not _fits_origin(_coords(section),next): return false
 	if not publisher.rebase_origin(previous,next,anchors): return false
 	for key:String in publisher.residents:
 		published_frames[key]=Engine.get_physics_frames()
@@ -360,7 +419,8 @@ func _physics_process(_delta: float) -> void:
 			elif publisher.publish(result.data,int(result.revision)):
 				pending_meshes.erase(key)
 				published_frames[key] = Engine.get_physics_frames()
-				section_published.emit(visible_sections[key])
+				if visible_sections[key] is Vector3i: section_published.emit(visible_sections[key])
+				else: logical_section_published.emit(_coords(visible_sections[key]).duplicate())
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	_try_commit_edit()
 	if busy: return
@@ -369,21 +429,20 @@ func _physics_process(_delta: float) -> void:
 	for key: String in ordered:
 		if not visible_sections.has(key): continue
 		if not staged_edit.is_empty() and staged_edit.prepared.has(key): continue
-		var p: Vector3i = visible_sections[key]
+		var p:Array=_coords(visible_sections[key])
 		var ready := true
-		var required: Array[Vector3i] = [p]
-		for d in NORMALS: required.append(p+d)
-		for q in required:
-			var neighbour := STORE.section_key(q.x,q.y,q.z)
+		var required:Array=_neighbours(p)
+		for q:Array in required:
+			var neighbour:String=_section_key(q)
 			if not streamer.world.voxels.generated.has(neighbour):
-				streamer.request(q.x,q.y,q.z,int(priorities.get(key,0)) + (1 if q==p else 0))
+				streamer.request(q[0],q[1],q[2],int(priorities.get(key,0)) + (1 if q==p else 0))
 				ready = false
 		if not ready: continue
 		# Copy only this section and its six culling neighbours. Neither the
 		# worker nor its private store can mutate the authoritative world.
 		var snapshot := STORE.new()
-		for q in required:
-			var neighbour := STORE.section_key(q.x,q.y,q.z)
+		for q:Array in required:
+			var neighbour:String=_section_key(q)
 			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
 			if streamer.world.voxels.city_floors.has(neighbour): snapshot.city_floors[neighbour]=streamer.world.voxels.city_floors[neighbour]
 			if streamer.world.voxels.edits.has(neighbour):
@@ -422,13 +481,13 @@ func _mesh_work() -> void:
 		mesh_job = {}
 		mesh_mutex.unlock()
 		var started := Time.get_ticks_usec()
-		var section: Vector3i=job.section
+		var section:Array=job.section
 		var direct: bool=job.get("packed",false)
-		var data := mesher.build_data_xyz(job.store,section.x,section.y,section.z,false,direct,str(job.architecture))
+		var data := mesher.build_data_xyz(job.store,section[0],section[1],section[2],false,direct,str(job.architecture))
 		if native_section_collision_enabled and not data.quads.is_empty():
-			data["native_collision_snapshot"]=mesher._padded(job.store,section.x,section.y,section.z,false)
-		if not full_city_geometry and job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
-			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true,direct,str(job.architecture))
+			data["native_collision_snapshot"]=mesher._padded(job.store,section[0],section[1],section[2],false)
+		if not full_city_geometry and job.store.city_floors.has(_section_key(section)):
+			data["city_view"]=mesher.build_data_xyz(job.store,section[0],section[1],section[2],true,direct,str(job.architecture))
 		var occupancy_usec: int=data.occupancy_usec
 		var greedy_usec: int=data.greedy_usec
 		if data.has("city_view"):
