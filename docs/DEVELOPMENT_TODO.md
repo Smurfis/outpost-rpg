@@ -1,5 +1,11 @@
 # World development TODO
 
+## 2 December — limited sloping coastal flow (owner direction)
+
+- Refine the bounded flood calculation into four-cell lateral spread per elevation (provisional tuning); gravity can renew the range when water falls, but flow cannot propagate uphill or create independent water sources. Ocean source remains at the original sea level. Player can move along wet tunnels and automatically rise in connected vertical water; use local water height rather than sea level for shallow flow buoyancy. Underwater building remains disabled.
+- Use shared voxel-shape top triangle/interpolation helpers, with fractional fluid heights and shared corners for continuous sloped surfaces. Render a bounded non-colliding mesh of flowing tops and exposed falling edges with the original animated ocean material; preserve original flat ocean ownership. Swimming, oxygen and placement queries use the same fractional height. No water IDs in solid block storage, native collision or terrain edit saves.
+- Added deterministic tests for four-cell reach, downhill renewal, no uphill flow, shared edge continuity, fractional wet membership and earlier sealed cave behavior. Latest runs pending at b44320a. Prior water milestone at 3956e96 passed restoration, general smoke, fractal and real native section collision validation (rerun after transient extension-enabled editor import abort). Real graphical and flooded-shaft traversal, performance and distant/remote island simulation remain unverified. Native full terrain/fluids are not complete. No APK export.
+
 ## 2 December — surface-first water and coastal excavation (owner direction)
 
 - Keep original ocean, shoreline, surface swimming pose and automatic buoyancy. No dive controls or underwater construction in this milestone; reject placement while swimming or in wet target cells, including partially submerged blocks. Dry excavation below sea level is still allowed where existing edit guards permit it.
