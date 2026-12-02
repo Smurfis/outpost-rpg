@@ -48,7 +48,7 @@ func _draw() -> void:
 	_draw_island_circles()
 	var service: Node = map.service
 	var hero: Node3D = map.game.hero
-	var hero_at: Vector2 = map.project(hero.global_position)
+	var hero_at: Vector2 = map.project(service.hero_world_position())
 	var occupied: Dictionary = {}
 	occupied[Vector2i(hero_at / 20.0)] = true
 	for record in service.markers(map.view_span < 90):
@@ -77,7 +77,7 @@ func _draw() -> void:
 			break
 	if Rect2(Vector2.ZERO, size).has_point(hero_at):
 		var forward: Vector3 = -hero.visual.global_basis.z
-		var heading: Vector2 = map.project(hero.global_position + forward) - hero_at
+		var heading: Vector2 = map.project(service.hero_world_position() + forward) - hero_at
 		glyph(self, hero_at, "", true, heading.angle() + PI * 0.5)
 
 func inspect(at: Vector2) -> Dictionary:

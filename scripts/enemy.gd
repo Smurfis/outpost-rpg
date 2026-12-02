@@ -89,7 +89,7 @@ func _physics_process(delta: float) -> void:
 			alive = true
 			hp = max_hp
 			death_display = 0.0
-			global_position = spawn_pos
+			position = spawn_pos
 			visible = true
 			visual.visible = true
 			if avatar != null:
@@ -140,7 +140,7 @@ func _physics_process(delta: float) -> void:
 	var previous_at:Vector3=global_position
 	move_and_slide()
 	if is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(global_position):
-		global_position=spawn_pos if game.castle_excludes_actor(previous_at) else previous_at
+		global_position=(get_parent() as Node3D).to_global(spawn_pos) if game.castle_excludes_actor(previous_at) else previous_at
 		velocity.x=0.0
 		velocity.z=0.0
 		knockback_velocity=Vector3.ZERO

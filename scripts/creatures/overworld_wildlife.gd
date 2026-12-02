@@ -117,7 +117,7 @@ func _physics_process(delta: float) -> void:
 		wander_timer -= delta
 		if wander_timer <= 0.0:
 			_choose_wander()
-		var leash: Vector3 = spawn_pos - global_position
+		var leash: Vector3 = (get_parent() as Node3D).to_global(spawn_pos) - global_position
 		leash.y = 0.0
 		if leash.length() > 5.0:
 			direction = leash.normalized()
@@ -125,7 +125,7 @@ func _physics_process(delta: float) -> void:
 			direction = wander_direction
 		speed = 1.0 if species == "pig" else 1.15 if species == "raccoon" else 1.25
 	# Keep creatures in their overworld neighbourhood, not on dungeon portals.
-	var outward: Vector3 = global_position - spawn_pos
+	var outward: Vector3 = global_position - (get_parent() as Node3D).to_global(spawn_pos)
 	outward.y = 0.0
 	if outward.length() > 8.5 and direction.dot(outward) > 0.0:
 		direction = -outward.normalized()
@@ -137,7 +137,7 @@ func _physics_process(delta: float) -> void:
 	var previous_at:Vector3=global_position
 	move_and_slide()
 	if is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(global_position):
-		global_position=spawn_pos if game.castle_excludes_actor(previous_at) else previous_at
+		global_position=(get_parent() as Node3D).to_global(spawn_pos) if game.castle_excludes_actor(previous_at) else previous_at
 		velocity.x=0.0
 		velocity.z=0.0
 		knockback_velocity=Vector3.ZERO
@@ -162,7 +162,7 @@ func _respawn() -> void:
 	cooldown = 1.5
 	knockback_velocity = Vector3.ZERO
 	velocity = Vector3.ZERO
-	global_position = spawn_pos
+	position = spawn_pos
 	collision_layer = 2
 	collision_mask = 1
 	visible = true

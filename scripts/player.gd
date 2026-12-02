@@ -485,7 +485,7 @@ func _rescue_remote_ledge_snag(direction: Vector3, requested_motion: Vector3, pr
 		remote_ledge_stall_frames = 0
 		return
 	var remote: Variant = terrain.get("archipelago")
-	if remote == null or remote.terrain == null or not remote.terrain.near_island(global_position, 6.0):
+	if remote == null or remote.terrain == null or not remote.terrain.near_island(game.to_local(global_position), 6.0):
 		remote_ledge_stall_frames = 0
 		return
 	var intended: float = requested_motion.length()
@@ -497,7 +497,7 @@ func _rescue_remote_ledge_snag(direction: Vector3, requested_motion: Vector3, pr
 		return
 	remote_ledge_stall_frames = 0
 	var forward: Vector3 = direction.normalized() * 0.30
-	var landing: Vector3 = global_position + forward
+	var landing: Vector3 = game.to_local(global_position + forward)
 	var top: float = remote.height_at(floori(landing.x), floori(landing.z))
 	var rise: float = top - global_position.y
 	if rise < -0.40 or rise > max_auto_step_height:
@@ -875,6 +875,8 @@ func take_hit(amount: float, source: Vector3 = Vector3.ZERO, environmental:bool=
 		health = 100.0
 		oxygen=MAX_OXYGEN
 		drowning_clock=0.0
-		global_position = Vector3(0, 0.35, 0)
+		var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+		if not is_instance_valid(mainland) or not mainland.floating_origin_preview or not mainland.queue_teleport(Vector3(0,0.35,0)):
+			global_position = game.to_global(Vector3(0,0.35,0))
 		visual.visible = true
 

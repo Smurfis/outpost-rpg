@@ -391,6 +391,9 @@ func rebind_key(action: String, physical_key: int) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	pass # Shared controller routes InputMap actions after GUI consumption.
 
+func _hero_logical_position()->Vector3:
+	return to_local(hero.global_position)
+
 func _process(delta: float) -> void:
 	if OS.has_feature("voxel_classic_emulator_probe") and not restoration_survival_reported and get_tree().current_scene==self and visible and is_instance_valid(hero) and is_instance_valid(hud):
 		restoration_survival+=delta
@@ -419,8 +422,8 @@ func _process(delta: float) -> void:
 	# Failsafe for players that were already outside the submerged map
 	# before upgrading an Alpha build. Private dungeons are far away and
 	# must never be affected by this overworld-only recovery.
-	if voxel_art_enabled and chunk_streaming_enabled and not hero.swimming and hero.global_position.y < -9.0 and absf(hero.global_position.x) < 110.0 and absf(hero.global_position.z) < 110.0:
-		hero.global_position = Vector3(0, 0.35, 0)
+	if voxel_art_enabled and chunk_streaming_enabled and not hero.swimming and hero.global_position.y < -9.0 and absf(_hero_logical_position().x) < 110.0 and absf(_hero_logical_position().z) < 110.0:
+		hero.global_position = to_global(Vector3(0, 0.35, 0))
 		hero.velocity = Vector3.ZERO
 		hero.knockback_velocity = Vector3.ZERO
 		hud.toast("Recovered from beneath the seabed.")
@@ -441,7 +444,7 @@ func _process(delta: float) -> void:
 			if not event.is_empty() and not event.get("completed", false):
 				goal = event.get("objective", goal)
 	if washed_ashore_pending:
-		if is_instance_valid(starter_castle) and STARTER_CASTLE.protected_ground(hero.global_position.x,hero.global_position.z) and hero.global_position.y>=-1.0 and hero.global_position.y<4.0:
+		if is_instance_valid(starter_castle) and STARTER_CASTLE.protected_ground(_hero_logical_position().x,_hero_logical_position().z) and hero.global_position.y>=-1.0 and hero.global_position.y<4.0:
 			washed_ashore_pending=false
 			hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
 			_save()
@@ -520,7 +523,7 @@ func _camera(delta: float) -> void:
 	# hero on screen without clearing the obstruction. Only protect the
 	# actual camera position, keeping player and world collisions unchanged.
 	var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(hero.global_position)
+	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(mainland.hero_world_position())
 	var required_rise: float = 0.0 if underground else _camera_clearance_rise(destination)
 	if underground: camera_occlusion_rise = 0.0
 	# Never ease into solid terrain; only smooth the descent after clearance.
@@ -617,7 +620,7 @@ func _update_shadow_budget() -> void:
 	# A sliced mountain should not darken the entire interior with its roof
 	# shadow. Avoid the extra directional shadow pass on the test laptop.
 	var mainland: Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-	if is_instance_valid(mainland) and mainland.is_underground(hero.global_position) and OS.get_environment("OUTPOST_UNDERGROUND_SHADOWS")!="1":
+	if is_instance_valid(mainland) and mainland.is_underground(mainland.hero_world_position()) and OS.get_environment("OUTPOST_UNDERGROUND_SHADOWS")!="1":
 		day_night.sunlight.shadow_enabled=false
 		hero.torch_light.shadow_enabled=false
 		return
@@ -862,7 +865,7 @@ func closest_station() -> String:
 	var distance: float = 4.0
 	for station_id in station_positions:
 		var pos: Vector3 = station_positions[station_id]
-		var horizontal: Vector2 = Vector2(hero.global_position.x - pos.x, hero.global_position.z - pos.z)
+		var horizontal: Vector2 = Vector2(_hero_logical_position().x - pos.x, _hero_logical_position().z - pos.z)
 		var d: float = horizontal.length()
 		if d < distance:
 			distance = d
@@ -896,18 +899,19 @@ func visit_crafting_station(station_id: String) -> bool:
 	# If standing beside the clicked station, open immediately. Otherwise
 	# navigate to the closest usable perimeter, never into the station mesh.
 	var target: Vector3 = station_positions[station_id]
-	var horizontal: float = Vector2(hero.global_position.x - target.x, hero.global_position.z - target.z).length()
+	var horizontal: float = Vector2(_hero_logical_position().x - target.x, _hero_logical_position().z - target.z).length()
 	if horizontal <= 3.0 and closest_station() == station_id:
 		hero.stop_interaction_move()
 		station_walk_target = ""
 		show_crafting()
 		return true
-	var path: PackedVector3Array = STATION_PATH.plan(hero.global_position, station_id, station_positions, terrain_surface)
+	var path: PackedVector3Array = STATION_PATH.plan(_hero_logical_position(), station_id, station_positions, terrain_surface)
 	if path.is_empty():
 		hud.toast("No safe route to this Crafting Station.")
 		return false
 	station_walk_target = station_id
 	station_walk_timeout = 22.0
+	for i in path.size(): path[i]=to_global(path[i])
 	hero.move_along_station_path(path)
 	hud.toast("Walking to %s Crafting Station" % station_id.capitalize())
 	return true
@@ -929,7 +933,7 @@ func _update_station_walk(delta: float) -> void:
 		cancel_station_walk()
 		return
 	var point: Vector3 = station_positions[station_walk_target]
-	var distance: float = Vector2(hero.global_position.x - point.x, hero.global_position.z - point.z).length()
+	var distance: float = Vector2(_hero_logical_position().x - point.x, _hero_logical_position().z - point.z).length()
 	if distance <= 3.25 and closest_station() == station_walk_target:
 		hero.stop_interaction_move()
 		cancel_station_walk()
@@ -982,7 +986,7 @@ func castle_excludes_actor(at:Vector3)->bool:
 	if not is_instance_valid(starter_castle): return false
 	var dungeon:Node=get_node_or_null("Dungeons")
 	if dungeon!=null and dungeon.get("active_instance")!=null: return false
-	return starter_castle.excludes_actor(at)
+	return starter_castle.excludes_actor(to_local(at))
 
 func _castle_spawn(at:Vector3)->Vector3:
 	if not is_instance_valid(starter_castle): return at
@@ -1259,7 +1263,7 @@ func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1
 		site.y = -2.78 if kind == "shrimp" else terrain_surface._tile_height(floori(site.x), floori(site.z)) + 0.055
 	var resource = NODE.new()
 	parent.add_child(resource)
-	resource.global_position = site
+	resource.global_position = to_global(site)
 	resource.setup(kind, count)
 	if parent==self and is_instance_valid(terrain_surface) and terrain_surface._field_state_enabled():
 		terrain_surface._restore_field_resource(resource)
@@ -2194,7 +2198,7 @@ func _spawn_tombstone_node(tombstone_id: String) -> void:
 	var grave = WORLD_OBJECT.new()
 	grave.name = "DeathTombstone_" + tombstone_id
 	add_child(grave)
-	grave.global_position = Vector3(float(coords[0]), float(coords[1]), float(coords[2]))
+	grave.position = Vector3(float(coords[0]), float(coords[1]), float(coords[2]))
 	grave.setup(self, tombstone_id, "Your Tombstone", "tombstone", art, record.get("contents", {}))
 	tombstone_nodes[tombstone_id] = grave
 
@@ -2214,7 +2218,7 @@ func on_player_defeated(at: Vector3) -> void:
 	for slot in quick_slots:
 		quick_slots[slot] = ""
 	if not carried.is_empty():
-		var site: Vector3 = _tombstone_position(at)
+		var site: Vector3 = to_local(_tombstone_position(at))
 		var tombstone_id: String = "grave_%d" % next_tombstone_id
 		next_tombstone_id += 1
 		death_tombstones[tombstone_id] = {

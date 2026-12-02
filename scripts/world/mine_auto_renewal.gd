@@ -134,15 +134,15 @@ func _physical_blocker(island, game) -> String:
 	if horizontal.length_squared() > 0.0025:
 		return "player still moving"
 	var entrance: Vector3 = mine.entrance
-	if not mine.access.clear_of_player(game.hero.global_position):
+	if not mine.access.clear_of_player(game.to_local(game.hero.global_position)):
 		return "player inside mine footprint"
-	var hero_at: Vector3 = game.hero.global_position
+	var hero_at: Vector3 = game.to_local(game.hero.global_position)
 	if Vector2(hero_at.x - entrance.x, hero_at.z - entrance.z).length() < ENTRANCE_CLEARANCE:
 		return "player within entrance clearance"
 	for actor in game.get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(actor) or actor.is_queued_for_deletion():
 			continue
-		var pos: Vector3 = actor.global_position
+		var pos: Vector3 = game.to_local(actor.global_position)
 		if not mine.access.clear_of_player(pos):
 			return "actor inside mine footprint: " + str(actor.name)
 		if Vector2(pos.x - entrance.x, pos.z - entrance.z).length() < 2.0 and absf(pos.y - entrance.y) < 4.0:
