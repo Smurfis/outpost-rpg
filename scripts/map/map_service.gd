@@ -31,6 +31,8 @@ func setup(owner_game: Node) -> void:
 	if biome == null:
 		return
 	world_id = ("underground-v1:%s" if OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1" else "continental-v2:%s") % str(biome.world_seed) if is_instance_valid(biome.get("continental_world")) else "fields:%s" % str(biome.world_seed)
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		world_id="restored-archipelago-v1:%s"%str(biome.world_seed)
 	cache = CACHE.new(biome)
 
 func in_overworld() -> bool:
