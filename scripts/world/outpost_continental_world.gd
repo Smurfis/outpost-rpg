@@ -11,7 +11,7 @@ const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Legacy opt-in playtest envelope.
-const RESTORATION_HALF := 2048
+const RESTORATION_HALF := 4096
 var half_extent:int=HALF
 const RADIUS := 1
 const SEA := -2.82
@@ -322,8 +322,12 @@ func _plan_window(at: Vector3) -> void:
 	var desired: Dictionary = immediate.duplicate()
 	if not pending_teleport.is_finite(): desired.merge(motion_required)
 	var candidates: Array[Dictionary] = []
-	for dz in range(-RADIUS,RADIUS+1):
-		for dx in range(-RADIUS,RADIUS+1):
+	var preload_radius:int=2 if restoration_checkpoint and not is_underground(at) else RADIUS
+	var heading:=Vector2.ZERO
+	if restoration_checkpoint and is_instance_valid(game.hero) and not pending_teleport.is_finite():
+		heading=Vector2(game.hero.velocity.x,game.hero.velocity.z).normalized()
+	for dz in range(-preload_radius,preload_radius+1):
+		for dx in range(-preload_radius,preload_radius+1):
 			var cell := next_center+Vector2i(dx,dz)
 			var x := cell.x*16
 			var z := cell.y*16
@@ -344,7 +348,10 @@ func _plan_window(at: Vector3) -> void:
 				var section := Vector3i(cell.x,sy,cell.y)
 				var key := _key(section)
 				if not desired.has(key):
-					candidates.append({"section":section,"key":key,"priority":100-(dx*dx+dz*dz)*10-absi(sy-((high-1)>>4))})
+					var priority:=100-(dx*dx+dz*dz)*10-absi(sy-((high-1)>>4))
+					if restoration_checkpoint and not heading.is_zero_approx():
+						priority+=roundi(heading.dot(Vector2(dx,dz))*12.0)
+					candidates.append({"section":section,"key":key,"priority":priority})
 	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a.priority)>int(b.priority))
 	# Keep capacity for motion reservations and previously retained ground.
 	for entry: Dictionary in candidates:
@@ -355,9 +362,11 @@ func _plan_window(at: Vector3) -> void:
 	for key: String in stream.visible_sections.keys():
 		if not wanted.has(key) and not stream.actor_sections.has(key):
 			stream.hide_section(stream.visible_sections[key])
+	var priorities:Dictionary={}
+	for entry:Dictionary in candidates: priorities[entry.key]=entry.priority
 	for key: String in wanted:
 		var section: Vector3i = wanted[key]
-		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else 100)
+		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else int(priorities.get(key,100)))
 
 func _sync_water() -> void:
 	# Water is deliberately visual-only. The same streamed occupancy decides
