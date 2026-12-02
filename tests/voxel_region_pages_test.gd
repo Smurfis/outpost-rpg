@@ -38,6 +38,27 @@ func _run()->void:
 	if page.is_empty() or not restored.load_edits(page.records) or restored.serialise_edits()!=original or restored.voxel_at_xyz(x,5,z)!=0 or restored.voxel_at_xyz(x+1,5,z)!=7:
 		_fail("Far-coordinate excavation and construction did not round trip")
 		return
+	# Loading or evicting a page must never erase edits in another region.
+	var neighbour_x:int=x+256
+	restored.set_generated_uniform_xyz(sx+16,0,sz,3)
+	restored.set_edit_xyz(neighbour_x,5,z,8)
+	var neighbour:Array=restored.serialise_region_edits(rx+1,rz)
+	if neighbour.size()!=1 or restored.serialise_region_edits(rx,rz)!=original:
+		_fail("Scoped edit snapshot crossed a region boundary")
+		return
+	if restored.replace_region_edits(rx,rz,neighbour) or restored.serialise_region_edits(rx,rz)!=original:
+		_fail("Invalid region load changed existing edits")
+		return
+	restored.take_dirty()
+	if not restored.replace_region_edits(rx,rz,[]) or restored.voxel_at_xyz(x,5,z)!=3 or restored.voxel_at_xyz(neighbour_x,5,z)!=8:
+		_fail("Region eviction lost generated occupancy or another region")
+		return
+	if not restored.take_dirty().has(STORE.section_key(sx,0,sz)):
+		_fail("Region eviction failed to invalidate physical geometry")
+		return
+	if not restored.replace_region_edits(rx,rz,page.records) or restored.voxel_at_xyz(x,5,z)!=0 or restored.voxel_at_xyz(neighbour_x,5,z)!=8 or restored.serialise_region_edits(rx+1,rz)!=neighbour:
+		_fail("Reloading a region lost local or neighbouring edits")
+		return
 	if PAGES.save_page(directory,rx+1,rz,original)!="" or PAGES.save_page(directory,rx,rz,[original[0],original[0]])!="":
 		_fail("Foreign region or duplicate cell accepted")
 		return
