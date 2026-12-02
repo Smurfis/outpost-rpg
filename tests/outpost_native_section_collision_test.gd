@@ -50,12 +50,54 @@ func _run()->void:
 	if require_native and (not bool(bodies[0].get_meta("voxel_tools_collision",false)) or adapter.accepted!=1):
 		fail("native extension did not supply validated collision")
 		return
+	# Shift the real resident collider, independent character and camera
+	# together. Mesh identity and global logical address must survive.
+	var actor:=CharacterBody3D.new()
+	var camera:=Camera3D.new()
+	root.add_child(actor)
+	root.add_child(camera)
+	actor.position=Vector3(14.5,5.05,7.5)
+	camera.position=actor.position+Vector3(8,12,8)
+	var relative:Vector3=camera.position-actor.position
+	var anchors:Array[Node3D]=[actor,camera]
+	var prior_mesh:Mesh=resident.get_node("PhysicalVisual").mesh
+	await physics_frame
+	await physics_frame
+	var query:=PhysicsRayQueryParameters3D.create(Vector3(15.5,9,7.5),Vector3(15.5,3,7.5),1)
+	var hit:=root.world_3d.direct_space_state.intersect_ray(query)
+	if hit.is_empty() or not is_equal_approx(hit.position.y,5.0):
+		fail("Original collider unavailable before origin shift")
+		return
+	if not publisher.rebase_origin([0,0,0],[256,0,0],anchors):
+		fail("Coordinated resident origin shift rejected")
+		return
+	if resident.position!=Vector3(-256,0,0) or actor.position!=Vector3(-241.5,5.05,7.5) or not (camera.position-actor.position).is_equal_approx(relative) or resident.get_node("PhysicalVisual").mesh!=prior_mesh:
+		fail("Origin shift lost resident mesh or actor/camera relative placement")
+		return
+	if publisher.rebase_origin([256,0,0],[16384,0,0],anchors) or resident.position!=Vector3(-256,0,0):
+		fail("Invalid origin shift partially moved terrain")
+		return
+	await physics_frame
+	await physics_frame
+	hit=root.world_3d.direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		fail("Old collision remained at pre-shift address")
+		return
+	query.from.x-=256.0
+	query.to.x-=256.0
+	hit=root.world_3d.direct_space_state.intersect_ray(query)
+	if hit.is_empty() or not is_equal_approx(hit.position.y,5.0):
+		fail("Shifted terrain collider no longer supports original floor")
+		return
 	# Replace existing section after staged edit. The collider must be
 	# regenerated from the changed snapshot, not cached native terrain.
 	store.set_edit(Vector3i(15,4,7),0)
 	result=mesher.build_data(store,Vector3i.ZERO)
 	result["native_collision_snapshot"]=mesher._padded(store,0,0,0)
 	publisher.set_revision("0:0:0",2)
+	if publisher.publish(result,2,[0,0,0]):
+		fail("Stale explicit frame was allowed to replace resident")
+		return
 	if not publisher.publish(result,2):
 		fail("edited section publication failed")
 		return
@@ -64,6 +106,17 @@ func _run()->void:
 	if bodies.size()!=1 or (require_native and (not bool(bodies[0].get_meta("voxel_tools_collision",false)) or adapter.accepted!=2)):
 		fail("edited section did not use a single refreshed collider")
 		return
+	if resident.position!=Vector3(-256,0,0):
+		fail("Edited publication reverted to the old origin")
+		return
+	await physics_frame
+	await physics_frame
+	if not root.world_3d.direct_space_state.intersect_ray(query).is_empty():
+		fail("Edited collision remained after origin shift")
+		return
+	actor.free()
+	camera.free()
+	print("NATIVE SECTION ORIGIN SHIFT AND EDIT PASS")
 	print("NATIVE SECTION COLLISION PASS accepted=",adapter.accepted," rejected=",adapter.rejected," unavailable=",adapter.unavailable)
 	publisher.free()
 	quit()
