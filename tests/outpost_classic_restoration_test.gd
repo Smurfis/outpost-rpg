@@ -543,10 +543,10 @@ func _physics_process(delta:float)->bool:
 			if remote_tiles.is_empty() or remote_tiles.size()>lod_script.MAX_TILES:
 				_fail("Distant LOD exceeds local streaming budget")
 				return false
-			var remote_history={"natural:16400:-16400":{"hits":1,"active":true,"until":0}}
+			var remote_history={"natural:16402:-16402":{"hits":1,"active":true,"until":0}}
 			var remote_packed:Dictionary=harvest.pack(remote_history,64012,mainland.source.profile,0,100,32768)
 			var remote_loaded:Dictionary=harvest.unpack(remote_packed,64012,mainland.source.profile,0,100,32768)
-			if not remote_loaded.get("ok",false) or not remote_loaded.history.has("natural:16400:-16400"):
+			if not remote_loaded.get("ok",false) or not remote_loaded.history.has("natural:16402:-16402"):
 				_fail("Distant resource save rejected")
 				return false
 			print("CLASSIC EXTENDED PROCEDURAL WORLD PASS")
