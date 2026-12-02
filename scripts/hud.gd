@@ -1705,7 +1705,7 @@ func _build_control_settings() -> void:
 	stack.add_child(shadow_budget_button)
 	settings_touch_buttons.append(shadow_budget_button)
 	_refresh_shadow_budget_label()
-	if game!=null and is_instance_valid(game.terrain_surface):
+	if game!=null and "terrain_surface" in game and is_instance_valid(game.terrain_surface):
 		var mainland:Variant=game.terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and mainland.restoration_checkpoint and mainland.lod_bridge!=null:
 			distance_preset_button=Button.new()
