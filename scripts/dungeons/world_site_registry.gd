@@ -162,6 +162,12 @@ func import_state(data: Variant) -> bool:
 	return true
 
 static func _valid_mine_record(site: Dictionary) -> bool:
+	if site.has("builder_steps"):
+		var steps:Variant=site.builder_steps
+		if site.state!="cleared" or typeof(steps) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(steps)) or steps!=int(steps) or steps<0 or steps>4096:
+			return false
+		if site.reward_claims.get(treasure_receipt(site))!=true:
+			return false
 	if site.has("auto_renew_remaining_ms"):
 		var timer: Variant = site.auto_renew_remaining_ms
 		if typeof(timer) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(timer)) or int(timer) != timer or timer < 0 or timer > 3600000:
