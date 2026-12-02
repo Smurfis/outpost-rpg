@@ -469,22 +469,36 @@ func place_preview() -> bool:
 	range_dirty=true
 	return true
 
-func break_at(screen:Vector2)->bool:
-	clear_selection()
-	range_dirty=true
-	if not enabled or game.controls.point_over_ui(screen): return false
+# Capture a logical block identity, never a collider reference that may
+# be replaced by streaming or origin rebasing during a touch hold.
+func break_target_at(screen:Vector2)->Dictionary:
+	if not enabled or game.controls.point_over_ui(screen): return {}
 	var hit:Dictionary=PICKER.resolve(game,screen)
 	var body:Variant=hit.get("collider")
-	if not is_instance_valid(body): return false
-	if body.has_meta("placed_cell"): return break_cell(body.get_meta("placed_cell"))
-	if not body.get_meta("physical_voxel_section",false): return false
+	if not is_instance_valid(body): return {}
+	if body.has_meta("placed_cell"):
+		var placed:Vector3i=body.get_meta("placed_cell")
+		if not blocks.has(placed): return {}
+		return {"kind":"placed","cell":placed,"body_id":body.get_instance_id()}
+	if not body.get_meta("physical_voxel_section",false): return {}
 	var world_hit:Vector3=_world_at(Vector3(hit.position)-Vector3(hit.normal)*0.05)
-	if not world_hit.is_finite(): return false
+	if not world_hit.is_finite(): return {}
 	var cell:=Vector3i(world_hit.floor())
 	var mainland:Variant=_mainland()
-	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return false
+	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
+	if item==null: return {}
+	return {"kind":"terrain","cell":cell,"material":material}
+
+func break_at(screen:Vector2,expected:Dictionary={})->bool:
+	clear_selection()
+	range_dirty=true
+	var target:Dictionary=break_target_at(screen)
+	if target.is_empty() or (not expected.is_empty() and target!=expected): return false
+	var cell:Vector3i=target.cell
+	if target.kind=="placed": return break_cell(cell)
+	var item:Variant=DROPS.MATERIALS.find_key(int(target.material))
 	return item!=null and _request_terrain(cell,0,str(item))
 
 func _mainland()->Variant:
