@@ -107,7 +107,14 @@ func serialize() -> Array:
 	return result
 
 func set_enabled(value: bool) -> void:
+	if enabled!=value and is_instance_valid(game.controls):
+		# Enter construction without the previous click/harvest route
+		# continuing underneath the selection preview.
+		game.controls.cancel()
+		game.clear_interaction_focus()
+		game.focus_target=null
 	enabled = value
+	pillar_request=false
 	clear_selection()
 	range_dirty=true
 	if not enabled: range_visual.hide()

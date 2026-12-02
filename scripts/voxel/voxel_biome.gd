@@ -715,9 +715,30 @@ func _spawn_chunk_interactables(chunk_x: int, chunk_z: int) -> Node3D:
 		return null
 	return container
 
-func _chunk_decoration(_chunk_x: int, _chunk_z: int) -> MeshInstance3D:
-	# Resource-shaped scenery now belongs to the harvestable population.
-	return null
+func _chunk_decoration(chunk_x: int, chunk_z: int) -> MeshInstance3D:
+	# Restore the original atlas grass and wildflowers as one lightweight
+	# mesh per streamed tile. No duplicate resource trees or colliders.
+	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return null
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count:int=0
+	var game:Node=get_parent()
+	var portal:Vector3=streamed_portal_site(chunk_x,chunk_z)
+	for z:int in range(chunk_z,chunk_z+CHUNK_SIZE):
+		for x:int in range(chunk_x,chunk_x+CHUNK_SIZE):
+			var hash_value:int=posmod(world_seed+x*731+z*193+x*z*17,31)
+			if hash_value>=5 or _ground_tile(x,z) not in [0,1,2,7]: continue
+			var at:=Vector3(x+0.28+float(hash_value%3)*0.17,_tile_height(x,z),z+0.35+float(hash_value%2)*0.22)
+			if at.y<-2.7 or (portal.is_finite() and Vector2(at.x-portal.x,at.z-portal.z).length()<4.0): continue
+			if not game.prop_placement.available(at,0.18): continue
+			var h:float=0.11+float(hash_value%4)*0.035
+			PIXELS.box(st,at+Vector3.UP*(h*0.5+0.02),Vector3(0.10,h,0.10),1,9)
+			if hash_value==0: PIXELS.box(st,at+Vector3.UP*(h+0.08),Vector3(0.17,0.12,0.17),14,14)
+			count+=1
+	if count==0: return null
+	var detail:MeshInstance3D=PIXELS.as_instance(st,"StreamedWildflowers_%d_%d"%[chunk_x,chunk_z])
+	detail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return detail
 
 func _chunk_foliage(_chunk_x: int, _chunk_z: int) -> MeshInstance3D:
 	# Avoid a second, unharvestable copy of visible trees.
