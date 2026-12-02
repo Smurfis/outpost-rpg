@@ -434,6 +434,16 @@ func _physics_process(delta:float)->bool:
 					if not site.is_finite():
 						continue
 					gate_count += 1
+					var manager:Node=world.get_node("Dungeons")
+					var key:String="fields_%d_%d"%[x,z]
+					var already_registered:bool=manager.chunks.has(key)
+					portal_biome._register_streamed_portal(x,z)
+					var gate:Node3D=manager.entrances.get(key+":0")
+					if not is_instance_valid(gate) or not gate.get_meta("oval_portal",false) or not gate.global_position.is_equal_approx(site):
+						_fail("Old home island did not receive the new oval gate")
+						return false
+					if not already_registered: portal_biome._unregister_streamed_portal(Vector2i(x,z))
+
 					if site != portal_biome.streamed_portal_site(x,z) or maxf(absf(site.x),absf(site.z)) < 32.0:
 						_fail("Streamed portal placement is not deterministic or outside camp")
 						return false
@@ -527,6 +537,30 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(islands) or islands.mine==null or islands.mine_load_failed or islands.terrain.islands.size()!=6 or mainland.contains(172,62) or mainland.contains(18,232) or mainland.contains(-200,-58) or not mainland.contains(640,708):
 				_fail("Legacy island/mine ownership not restored or city overwritten")
 				return false
+			# Codex geography is the reference, not the lab map. The three
+			# original island centers/radii survive the expanded population.
+			var original_centers:Array[Vector2i]=[Vector2i(172,62),Vector2i(-200,-58),Vector2i(18,232)]
+			var original_radii:Array[float]=[36.0,44.0,46.0]
+			for i:int in range(3):
+				if islands.terrain.islands[i].center!=original_centers[i] or not is_equal_approx(float(islands.terrain.islands[i].radius),original_radii[i]):
+					_fail("Original Codex archipelago moved")
+					return false
+			if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION")=="1":
+				var mine_end:Vector3=islands.terrain.caves.chests[0]
+				var mine_key:Vector2i=islands._cell_at(mine_end)
+				var members:Array=islands._build_chunk_geometry(mine_key,islands.terrain)
+				var native_body:StaticBody3D
+				for member:Node in members:
+					if member is StaticBody3D: native_body=member
+				var native_ok:bool=is_instance_valid(native_body) and bool(native_body.get_meta("voxel_tools_collision",false)) and native_body.has_meta("island_roof_shape_index")
+				if native_ok:
+					var roof:int=int(native_body.get_meta("island_roof_shape_index"))
+					native_ok=roof>=0 and roof<native_body.get_child_count()
+				for member:Node in members: member.free()
+				if not native_ok:
+					_fail("Physical Goblin mine did not use native occupancy collision with original roof picking")
+					return false
+				print("CLASSIC NATIVE GOBLIN MINE COLLISION PASS")
 			var biome:Node=world.terrain_surface
 			if not is_instance_valid(biome._distant_ocean) or biome.ocean_mask_half!=384 or biome._island_ocean_mask!=null or biome.ocean_water_rects.is_empty():
 				_fail("Exact texture-free restored ocean horizon missing")
