@@ -201,7 +201,7 @@ func city_floor_at(at: Vector3) -> float:
 func update_cutaway(at: Vector3) -> bool:
 	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
 	var material:ShaderMaterial=stream.publisher.material
-	var enabled:=is_underground(at) and not game.hero.swimming
+	var enabled:bool=is_underground(at) and not bool(game.hero.swimming)
 	if enabled:
 		enabled=aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
 	var floor_height:=city_floor_at(at) if enabled else INF
