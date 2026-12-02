@@ -19,6 +19,7 @@ var game
 var root: Control
 var status: Label
 var health_numbers: Label
+var oxygen_label:Label
 var bag_weight_label: Label
 var camera_drag_finger: int = -1
 var camera_hold_seconds: float = 0.0
@@ -3957,6 +3958,18 @@ func render_status(hp: float, inventory: Dictionary, xp: int, _kills: int, weapo
 	_refresh_wallet(inventory)
 	_update_quest_tracker(objective)
 	_update_context_prompt(helper)
+
+func show_oxygen(seconds:float,maximum:float,submerged:bool)->void:
+	if oxygen_label==null and not submerged: return
+	if oxygen_label==null:
+		oxygen_label=_label("",17,Color("#bfe9ff"),0.37,0.16,0.63,0.20)
+		oxygen_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		oxygen_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	oxygen_label.visible=submerged or seconds<maximum
+	if oxygen_label.visible:
+		var message:String="OXYGEN  %d / %d"%[ceili(seconds),ceili(maximum)]
+		if oxygen_label.text!=message: oxygen_label.text=message
+		oxygen_label.modulate=Color("#ff9079") if seconds<=5.0 else Color.WHITE
 
 func update_context(has_resource: bool, has_enemy: bool, at_bench: bool) -> void:
 	context_is_actionable = has_resource or has_enemy or at_bench
