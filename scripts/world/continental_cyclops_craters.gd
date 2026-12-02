@@ -41,7 +41,7 @@ func _clearance(p: Vector3i,_remove: bool) -> bool:
 	if is_instance_valid(game.hero): actors.append(game.hero)
 	for body in actors:
 		if not is_instance_valid(body) or not body is CharacterBody3D or not body.is_inside_tree(): continue
-		var at: Vector3=body.global_position
+		var at: Vector3=world.world_position(body.global_position)
 		var raw: Variant=body.get("body_radius") if "body_radius" in body else null
 		var radius:=maxf(0.5,float(raw)) if raw!=null else 0.5
 		var raw_h: Variant=body.get("body_height") if "body_height" in body else null

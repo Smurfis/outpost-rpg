@@ -83,7 +83,7 @@ static func execute(game: Node, raw: String) -> String:
 						report+=" | actors %d / batched %d / surfaces %d" % [actors.size(),batched,surfaces]
 			return report
 		".where", ".pos":
-			var p: Vector3 = game.hero.global_position
+			var p: Vector3 = game.to_local(game.hero.global_position)
 			return "Position: X %.1f  Y %.1f  Z %.1f" % [p.x, p.y, p.z]
 		".mountain":
 			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
@@ -308,7 +308,7 @@ static func _visibility_report(game: Node) -> String:
 		# by physical occupancy. Treat it, stale and missing metadata as open.
 		if not world.stream.pending_meshes.has(key) and publisher.city_view_active and node.has_meta("has_city_view"):
 			record=node.get_meta("city_visibility",{})
-		elif not world.is_underground(game.hero.global_position) and not world.stream.pending_meshes.has(key):
+		elif not world.is_underground(world.hero_world_position()) and not world.stream.pending_meshes.has(key):
 			record=node.get_meta("physical_visibility",{})
 		records[section]=record
 		section_bounds[section]=node.global_transform*AABB(Vector3.ZERO,Vector3(16,16,16))

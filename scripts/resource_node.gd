@@ -23,6 +23,10 @@ var active: bool = true
 var hits_left: int = 3
 var cooldown: float = 0.0
 var recovery: float = 18.0
+const RARITY=preload("res://scripts/dungeons/dungeon_rarity.gd")
+var resource_rarity:int=0
+var recovery_art:Node3D
+var ecology_enabled:bool=false
 var initial_scale: Vector3 = Vector3.ONE
 var target_label: Label3D
 var target_ring: MeshInstance3D
@@ -74,6 +78,11 @@ func setup(resource_type: String, count: int = 1) -> void:
 	max_hits = (3 if kind in ["wood", "stone", "iron", "coal", "clay", "shrimp"] else 2) * bundle_count
 	hits_left = max_hits
 	recovery = 28.0 if kind in ["iron", "coal", "herbs"] else 18.0
+	ecology_enabled=is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and kind in ["wood","stone","iron","coal"]
+	if ecology_enabled:
+		resource_rarity=rarity_for(kind,global_position)
+		recovery=(60.0 if kind=="wood" else 90.0)+15.0*resource_rarity
+
 	initial_scale = scale
 	if kind in ["wood", "stone", "iron", "coal", "clay"]:
 		resource_body = SOLID.new()
@@ -122,7 +131,7 @@ func _setup_target_marker() -> void:
 	target_label.font_size = 43
 	target_label.pixel_size = 0.006
 	target_label.position = Vector3(0, 1.85, 0)
-	target_label.modulate = Color("fff0c4")
+	target_label.modulate = RARITY.color(resource_rarity) if ecology_enabled else Color("fff0c4")
 	target_label.visible = false
 	add_child(target_label)
 	var halo_mesh := TorusMesh.new()
@@ -144,7 +153,7 @@ func _setup_target_marker() -> void:
 func set_targeted(selected: bool) -> void:
 	if target_label != null:
 		target_label.visible = selected and active
-		target_label.text = "%s%s · %d actions" % ["Shrimp pool" if kind == "shrimp" else kind.capitalize(), " ×%d" % bundle_count if bundle_count > 1 else "", hits_left]
+		target_label.text = "%s%s%s · %d actions" % [("★".repeat(resource_rarity+1)+" ") if ecology_enabled else "", "Shrimp pool" if kind == "shrimp" else kind.capitalize(), " ×%d" % bundle_count if bundle_count > 1 else "", hits_left]
 	if target_ring != null:
 		target_ring.visible = selected and active
 
@@ -250,11 +259,53 @@ func _reeds() -> void:
 		_spike(0.12, 0.09, 0.33, Vector3(x, height - 0.09, z), Color("a78851"), 5)
 		_orb(Vector3(x + 0.16, height * 0.60, z), Vector3(0.46, 0.14, 0.20), Color("74a88a"))
 
+static func rarity_for(resource_type:String,at:Vector3)->int:
+	var digest:PackedByteArray=("%s:%d:%d"%[resource_type,roundi(at.x*100.0),roundi(at.z*100.0)]).sha256_buffer()
+	var roll:int=int(digest[0])
+	return 4 if roll==255 else 3 if roll>=248 else 2 if roll>=225 else 1 if roll>=174 else 0
+
+# Recovery art belongs to the resource site, not another gatherable.
+# Original model, hit count and collision return together on maturation.
+func show_depleted()->void:
+	active=false
+	hits_left=0
+	if is_instance_valid(resource_body): resource_body.set_deferred("collision_layer",0)
+	var pick:Node=get_node_or_null("WorldPickGeometry")
+	if is_instance_valid(pick): pick.set_deferred("collision_layer",0)
+	if not ecology_enabled:
+		visible=false
+		return
+	visible=true
+	for mesh in _mesh_scales:
+		if is_instance_valid(mesh): mesh.hide()
+	if is_instance_valid(target_label): target_label.hide()
+	if is_instance_valid(target_ring): target_ring.hide()
+	if recovery_art==null:
+		recovery_art=Node3D.new()
+		recovery_art.name="Sapling" if kind=="wood" else "DepletedRubble"
+		add_child(recovery_art)
+		var palette=preload("res://scripts/voxel/voxel_palette.gd")
+		var st:=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		if kind=="wood":
+			palette.box(st,Vector3(0,0.13,0),Vector3(0.17,0.26,0.17),11,11)
+			palette.box(st,Vector3(0,0.31,0),Vector3(0.37,0.22,0.32),9,9)
+		else:
+			palette.box(st,Vector3(-0.22,0.11,0),Vector3(0.38,0.22,0.38),4,4)
+			palette.box(st,Vector3(0.22,0.08,0.12),Vector3(0.25,0.16,0.23),4,4)
+		recovery_art.add_child(palette.as_instance(st,"RegrowthArt"))
+	recovery_art.show()
+
 func _process(delta: float) -> void:
 	if not active:
 		cooldown -= delta
 		if cooldown <= 0.0:
 			active = true
+			var pick:Node=get_node_or_null("WorldPickGeometry")
+			if is_instance_valid(pick): pick.set_deferred("collision_layer",PICKER.PICK_LAYER)
+			if is_instance_valid(recovery_art): recovery_art.hide()
+			for mesh in _mesh_scales:
+				if is_instance_valid(mesh): mesh.show()
 			if resource_body != null:
 				resource_body.set_deferred("collision_layer", 1)
 			hits_left = max_hits
@@ -283,10 +334,7 @@ func harvest() -> String:
 	for mesh in _mesh_scales:
 		_harvest_tween.tween_property(mesh, "scale", _mesh_scales[mesh], 0.10)
 	if hits_left <= 0:
-		active = false
-		if resource_body != null:
-			resource_body.set_deferred("collision_layer", 0)
-		visible = false
+		show_depleted()
 		cooldown = recovery
 	return kind
 

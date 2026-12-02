@@ -22,13 +22,14 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	profile_name=OS.get_environment("OUTPOST_GRAPHICS_PROFILE")
 	if profile_name.is_empty(): profile_name="legacy"
 	camera_budget_enabled=OS.get_environment("OUTPOST_CAMERA_LOD")=="1"
-	vegetation=world.restoration_checkpoint or OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
+	# Until felling, occlusion and handoff are ready, only original live resource trees populate the restored adventure by default.
+	vegetation=OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
 	lod.name="DistantTerrainLOD"
 	lod.half_extent=world.half_extent
 	if world.restoration_checkpoint: lod.radius_limit=LOD.EXTENDED_RADIUS
-	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1"):
+	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1",world.source.legacy_ocean_half):
 		lod.free()
 		lod=null
 		return false
@@ -123,7 +124,8 @@ func _non_natural() -> Dictionary:
 func exclusions() -> Array[Vector2i]:
 	var result:=_non_natural()
 	if world.restoration_checkpoint:
-		var focus:Vector2i=Vector2i(floori(world.game.hero.global_position.x)>>4,floori(world.game.hero.global_position.z)>>4)
+		var at:Vector3=world.hero_world_position()
+		var focus:Vector2i=Vector2i(floori(at.x)>>4,floori(at.z)>>4)
 		for dz in range(-lod.visual_radius(),lod.visual_radius()+1):
 			for dx in range(-lod.visual_radius(),lod.visual_radius()+1):
 				var cell:=focus+Vector2i(dx,dz)
@@ -207,7 +209,7 @@ func tick(focus: Vector3,active: bool) -> void:
 	var publisher: Node=world.stream.publisher
 	var recent_expensive: bool=Engine.get_physics_frames()-int(publisher.last_publish_frame)<=1 and int(publisher.last_publish_usec)>4000
 	var camera: Camera3D=null
-	if camera_budget_enabled and is_instance_valid(world.game) and world.game.gameplay_camera_budget:
+	if camera_budget_enabled and world.current_origin()==[0,0,0] and is_instance_valid(world.game) and world.game.gameplay_camera_budget:
 		camera=world.game.camera
 	var allow_lod:bool=not recent_expensive and (world.stream.pending_meshes.is_empty() or (world.restoration_checkpoint and lod._async_enabled and Engine.get_physics_frames()%4==0))
 	lod.tick(focus,exclusions(),true,allow_lod,hidden,natural,camera,_pending_handoff())

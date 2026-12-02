@@ -128,6 +128,15 @@ func build(key: Vector2i) -> void:
 		if entry.category != "stations" or Vector2i(floori(at.x / CHUNK), floori(at.z / CHUNK)) != key:
 			continue
 		box(st, at + Vector3.UP * 0.55, Vector3(1.4,1.1,1.0), Color("ae8154"))
+	# Render actual protected masonry, not the old empty starter clearing.
+	var castle:Variant=service.game.get("starter_castle")
+	if is_instance_valid(castle):
+		for cell:Vector2i in castle.walls:
+			if Vector2i(floori(float(cell.x)/CHUNK),floori(float(cell.y)/CHUNK))!=key: continue
+			var at:=Vector3(cell.x+0.5,0,cell.y+0.5)
+			if service.visibility_at(at)==0: continue
+			var height:float=float(castle.walls[cell])
+			box(st,at+Vector3.UP*height*0.5,Vector3(1,height,1),Color("#a29c8c"))
 	if meshes.has(key):
 		meshes[key].queue_free()
 		meshes.erase(key)

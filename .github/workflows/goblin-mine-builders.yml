@@ -1,0 +1,38 @@
+name: Goblin mine barricade verification
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'fix/classic-surface-gameplay-parity' || github.ref == 'refs/heads/fix/classic-surface-gameplay-parity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.7.2-stable_linux.x86_64
+      - name: Import
+        run: |
+          set -o pipefail
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee import.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' import.log | grep -Ev 'resource_name'; then exit 1; fi
+      - name: Physical barricade prefix and live mine renewal
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/mine-builder-data"
+          export OUTPOST_GM_MODE=1
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/mine_builder_barricade.gd 2>&1 | tee builder.log
+          grep -Fq 'MINE BUILDER BARRICADE TEST PASS' builder.log
+          timeout 240 ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/mine_auto_live.gd 2>&1 | tee renewal.log
+          grep -Fq 'AUTO LIVE RESULT: true' renewal.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|Assertion failed' builder.log renewal.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mine-builder-logs
+          path: '*.log'

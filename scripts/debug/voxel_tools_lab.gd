@@ -341,9 +341,8 @@ func _placement_error(cell: Vector3i, id: int) -> String:
 		return "Target chunk not editable yet"
 	if tool.get_voxel(cell) != AIR:
 		return "Target already occupied"
-	# Conservative player bounds; no placement inside the body.
-	var body_box := AABB(player.global_position - Vector3(0.36, 0.76, 0.36), Vector3(0.72, 1.52, 0.72))
-	if body_box.intersects(AABB(Vector3(cell), Vector3.ONE)):
+	# Use the real capsule, not an expanded rectangle around its center.
+	if preload("res://scripts/interaction/voxel_placement_clearance.gd").actor_overlaps_cell(cell, player):
 		return "Would intersect player"
 	for offset in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
 		if _editable(cell + offset) and tool.get_voxel(cell + offset) != AIR:

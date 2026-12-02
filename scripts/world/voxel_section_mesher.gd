@@ -37,7 +37,7 @@ func _native_packed(voxels: PackedByteArray,architecture: String) -> Dictionary:
 	var city:=CITY_MESHER.new()
 	if architecture!="": city.set_architecture(architecture)
 	var profiles:=PackedInt32Array()
-	for i in city.palette.size(): profiles.append([8,9,11,10,12,13,9][i] if city.terrain_profiles else i)
+	for i in city.palette.size(): profiles.append([8,9,11,10,12,13,15][i] if city.terrain_profiles else i)
 	var result: Variant=_native.call("build_packed",voxels,PackedColorArray(city.palette),profiles)
 	if not result is Dictionary or not result.get("records") is PackedInt32Array or not result.get("exposed") is int: return {}
 	var records: PackedInt32Array=result.records

@@ -1,6 +1,7 @@
 extends Node3D
 ## Owns the Skeletal City occupation encounter. Uses only published
 ## physical sections, one shared retention union, and existing RPG rewards.
+const CAMPS=preload("res://scripts/world/procedural_goblin_camp.gd")
 const POP=preload("res://scripts/world/goblin_city_combat_population.gd")
 const DATA=preload("res://scripts/world/expansion_terrain_data.gd")
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
@@ -8,6 +9,7 @@ const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
 var world
 var game: Node
 var rows: Array=[]
+var active_site:String=""
 var population: Node3D
 var nav:=NAV.new()
 var last_route_frame: int=-1
@@ -22,16 +24,42 @@ func tick() -> void:
 	if not world.active_overworld() or world.pending_teleport.is_finite() or not is_instance_valid(game.hero):
 		suspend()
 		return
-	var at: Vector3=game.hero.global_position
-	if not world.is_underground(at):
+	var at: Vector3=world.hero_world_position()
+	# The settlement has entrance/outdoor patrol markers too. In the
+	# restored adventure, activate by actual marker proximity, not the
+	# underground camera classification (which can change on stairs).
+	if not world.restoration_checkpoint and not world.is_underground(at):
 		suspend()
 		return
-	if rows.is_empty() and not world.source.underground_site.plan.is_empty(): rows=world.source.underground_site.plan.encounters
-	if rows.is_empty() or is_instance_valid(population): return
+	var city_rows:Array=[]
+	if world.source.underground_site!=null and not world.source.underground_site.plan.is_empty():
+		city_rows=world.source.underground_site.plan.encounters
+	var chosen:Array=[]
+	var site_id:String=""
+	for marker:Dictionary in city_rows:
+		var feet:=Vector3(marker.position)+Vector3(0.5,0,0.5)
+		if not world.restoration_checkpoint or at.distance_squared_to(feet)<=POP.RETIRE_DISTANCE*POP.RETIRE_DISTANCE:
+			chosen=city_rows
+			site_id="original_skeletal_city"
+			break
+	if site_id.is_empty() and world.restoration_checkpoint and not world.is_underground(at) and world.source.camps_enabled:
+		var camp:Dictionary=_nearby_camp(at)
+		if not camp.is_empty():
+			site_id=camp.id
+			for marker:Dictionary in camp.markers:
+				var cell:Array=marker.cell
+				chosen.append({"id":marker.id,"role":marker.role,"position":Vector3i(cell[0],cell[1],cell[2])})
+	if site_id.is_empty():
+		suspend()
+		return
+	if is_instance_valid(population) and active_site==site_id: return
+	suspend()
+	rows=chosen
+	active_site=site_id
 	if world.craters!=null: world.craters.set_posts(rows)
 	population=POP.new()
 	add_child(population)
-	if not population.configure("goblin",rows,Vector3.ZERO,game.hero,{
+	if not population.configure("goblin",rows,world.scene_position(Vector3.ZERO),game.hero,{
 		"register":_register,"unregister":_unregister,"admit":_admit,
 		"route":_route,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
 		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death,
@@ -39,6 +67,24 @@ func tick() -> void:
 	}):
 		population.queue_free()
 		population=null
+
+func _nearby_camp(at:Vector3)->Dictionary:
+	if not world.contains(at.x,at.z): return {}
+	var rx:int=world.source.geography.cell_at(floori(at.x),CAMPS.SPACING)
+	var rz:int=world.source.geography.cell_at(floori(at.z),CAMPS.SPACING)
+	var best:Dictionary={}
+	var best_distance:float=INF
+	for dz in range(-1,2):
+		for dx in range(-1,2):
+			var camp:Dictionary=world.source.camp_plan_at(rx+dx,rz+dz)
+			if camp.is_empty(): continue
+			var cell:Array=camp.cell
+			if not world.contains(cell[0],cell[2]): continue
+			var distance:float=at.distance_to(Vector3(cell[0]+0.5,cell[1],cell[2]+0.5))
+			if distance<=POP.RETIRE_DISTANCE and distance<best_distance:
+				best=camp
+				best_distance=distance
+	return best
 
 func _ready_cell(p: Vector3i) -> bool:
 	for q in [p+Vector3i.DOWN,p,p+Vector3i.UP]:
@@ -50,7 +96,7 @@ func _spawn_ready(at: Vector3) -> bool:
 
 func _large_spawn_ready(at: Vector3,radius: float,height: float) -> bool:
 	if game.hero.global_position.distance_to(at)<3.0: return false
-	if not _footprint_ready(at,radius,height,true): return false
+	if not _footprint_ready(world.world_position(at),radius,height,true): return false
 	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP*0.5,1)
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return false
@@ -90,7 +136,7 @@ func _admit(body: CharacterBody3D,motion: Vector3) -> bool:
 		var at:=body.global_position
 		if absf(motion.y)>0.2: return false
 		for i in range(3):
-			if not _footprint_ready(at+motion*float(i)*0.5,radius,height,true): return false
+			if not _footprint_ready(world.world_position(at+motion*float(i)*0.5),radius,height,true): return false
 	return world.admit_npc(body,motion)
 
 func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
@@ -99,25 +145,29 @@ func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
 	last_route_frame=frame
 	var started_at:=Time.get_ticks_usec()
 	route_searches+=1
-	var a:=Vector3i(floori(body.global_position.x),floori(body.global_position.y+0.15),floori(body.global_position.z))
-	var b:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
+	var from_world:Vector3=world.world_position(body.global_position)
+	var goal_world:Vector3=world.world_position(goal)
+	var a:=Vector3i(floori(from_world.x),floori(from_world.y+0.15),floori(from_world.z))
+	var b:=Vector3i(floori(goal_world.x),floori(goal_world.y+0.15),floori(goal_world.z))
 	var result: Array[Vector3i]=[]
 	if float(body.get("body_radius"))>0.40:
 		result=nav.route_local(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
 			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),3500)
 	else: result=nav.route_local(world.stream.streamer.world.voxels,a,b,_ready_cell,3500)
 	route_peak_usec=maxi(route_peak_usec,Time.get_ticks_usec()-started_at)
-	return result
+	var scene_route:Array[Vector3i]=[]
+	for cell:Vector3i in result: scene_route.append(Vector3i(world.scene_position(Vector3(cell))))
+	return scene_route
 
 func _segment_ready(a: Vector3,b: Vector3) -> bool:
 	var count:=maxi(1,ceili(a.distance_to(b)*2.0))
 	for i in range(count+1):
-		var at:=a.lerp(b,float(i)/count)
+		var at:Vector3=world.world_position(a.lerp(b,float(i)/count))
 		if not world.stream.is_physics_ready(STORE.section_of(Vector3i(at.floor()))): return false
 	return true
 
 func _impact(id: String,at: Vector3,radius: float,depth: int,recovery: float) -> bool:
-	return world.craters!=null and world.craters.impact(id,at,radius,depth,recovery)
+	return world.craters!=null and world.craters.impact(id,world.world_position(at),radius,depth,recovery)
 
 func _restore(id: String) -> Dictionary:
 	return {"hp":game.natural_cave_encounters.get(id,32.0)} if game.natural_cave_encounters.has(id) else {}
@@ -140,6 +190,7 @@ func snapshot_health() -> void:
 		if is_instance_valid(actor) and actor.alive and not _defeated(id): game.natural_cave_encounters[id]=actor.hp
 
 func suspend() -> void:
+	active_site=""
 	if is_instance_valid(population):
 		population.shutdown()
 		population.queue_free()

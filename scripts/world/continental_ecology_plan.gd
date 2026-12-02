@@ -12,6 +12,7 @@ static func plan(source: DATA,cx: int,cz: int) -> Array[Dictionary]:
 		for dx in range(2,16,STEP):
 			var x := cx*16+dx
 			var z := cz*16+dz
+			if source.camp_overlaps(x,z,2): continue
 			var sample: Dictionary = source.column(x,z)
 			var h := int(sample.height)
 			if h <= DATA.SEA+1: continue

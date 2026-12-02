@@ -19,11 +19,16 @@ var game
 var root: Control
 var status: Label
 var health_numbers: Label
+var oxygen_label:Label
 var bag_weight_label: Label
 var camera_drag_finger: int = -1
 var camera_hold_seconds: float = 0.0
 var camera_hold_ready: bool = false
 var camera_hold_origin: Vector2 = Vector2.ZERO
+const BREAK_HOLD_DRIFT:float=8.0
+var world_touch_building:bool=false
+var world_touch_break_target:Dictionary={}
+var world_touch_break_consumed:bool=false
 var station_touch_finger: int = -1
 var station_touch_name: String = ""
 var station_touch_start: Vector2 = Vector2.ZERO
@@ -122,6 +127,7 @@ var smart_selected_index: int = -1
 var smart_hold_finger: int = -1
 var smart_hold_mouse: bool = false
 var smart_hold_seconds: float = 0.0
+var smart_hold_focus:WeakRef
 var smart_hold_origin: Vector2 = Vector2.ZERO
 var smart_tray_open: bool = false
 var smart_icon_id: String = ""
@@ -255,7 +261,7 @@ var mouse_binding_button: Button
 const INSPECTION = preload("res://scripts/interaction/inspection.gd")
 
 func set_desktop_mode(value: bool) -> void:
-	desktop_mode = value
+	desktop_mode = value and not OS.has_feature("mobile") and OS.get_name()!="Android"
 	_layout_touch_hud()
 	_position_stick()
 
@@ -876,6 +882,20 @@ func _ready() -> void:
 			if is_instance_valid(game.building): game.building.cycle_mode()
 		)
 		top_menu_actions.append(build_entry)
+		# Building never replaces normal ARPG touch controls permanently.
+		# Leave build mode in one action, without cycling every material.
+		var adventure_entry := Button.new()
+		adventure_entry.name = "AdventureModeButton"
+		adventure_entry.text = "ADVENTURE / MOVE"
+		SKIN.apply_translucent_button(adventure_entry, "wood")
+		root.add_child(adventure_entry)
+		adventure_entry.pressed.connect(func() -> void:
+			_set_top_menu(false)
+			if is_instance_valid(game.building): game.building.set_enabled(false)
+			if is_instance_valid(game.controls): game.controls.cancel()
+			toast("Adventure mode - tap to move or interact.")
+		)
+		top_menu_actions.append(adventure_entry)
 	# Integrate approved matching art into each real menu action, without
 	# creating fake extra tabs or sacrificing their existing pressed signals.
 	for option in top_menu_actions:
@@ -1269,6 +1289,10 @@ func _toggle_wallet() -> void:
 
 func _apply_wallet_layout() -> void:
 	wallet_open = false
+	# Keep the original mobile currency artwork and real amounts, but
+	# never restore the old dark rectangular backing on layout changes.
+	wallet_frame.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	wallet_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	wallet_frame.visible = true
 	wallet_popup_title.visible = false
 	wallet_collapse.visible = false
@@ -2333,7 +2357,7 @@ func _layout_touch_hud() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	if screen.x <= 0.0 or screen.y <= 0.0:
 		return
-	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.2)
+	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 	var edge: float = 18.0 * scale
 	# The live minimap stays a real square instead of becoming an oval on
 	# phones with wider aspect ratios. Footer and menu sit directly below it.
@@ -2527,7 +2551,7 @@ func _layout_player_chrome() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	if screen.x <= 0.0 or screen.y <= 0.0:
 		return
-	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.2)
+	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 	_layout_player_chrome_for_size(screen, scale)
 
 func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
@@ -2615,6 +2639,10 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 		_place_px(icon, screen, Rect2(Vector2(x + 2.0, 27.0) * unit,
 				Vector2(currency_icon_size, currency_icon_size) * unit))
 		var line: Label = wallet_currency_rows[key] as Label
+		# Scale the number with the available cell, not the terrain or
+		# the previous desktop layout. Keep outlined zero balances visible.
+		var number_width:float=maxf(10.0,currency_cell-currency_icon_size-6.0)*unit
+		line.add_theme_font_size_override("font_size",clampi(floori(minf(14.0*unit,number_width/3.0)),8,18))
 		_place_px(line, screen, Rect2(Vector2(x + currency_icon_size + 4.0, 17.0) * unit,
 				Vector2(maxf(10.0, currency_cell - currency_icon_size - 6.0), 43.0) * unit))
 
@@ -3111,6 +3139,7 @@ func _cancel_smart_hold() -> void:
 	smart_hold_finger = -1
 	smart_hold_mouse = false
 	smart_hold_seconds = 0.0
+	smart_hold_focus=null
 	smart_tray_open = false
 	smart_selected_index = -1
 	if smart_tray != null:
@@ -3197,6 +3226,7 @@ func _handle_smart_input(event: InputEvent) -> bool:
 			smart_hold_finger = event.index
 			smart_hold_origin = event.position
 			smart_hold_seconds = 0.0
+			smart_hold_focus=weakref(game.interaction_focus) if game.valid_interaction_focus() else null
 			game.smart_interact()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3216,6 +3246,7 @@ func _handle_smart_input(event: InputEvent) -> bool:
 			smart_hold_mouse = true
 			smart_hold_origin = event.position
 			smart_hold_seconds = 0.0
+			smart_hold_focus=weakref(game.interaction_focus) if game.valid_interaction_focus() else null
 			game.smart_interact()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3280,7 +3311,7 @@ func _refresh_smart_button() -> void:
 		icon.texture = load(ACTION_FRAME_ROOT + requested + ".svg") as Texture2D
 	var title: Label = smart_button.get_node_or_null("ActionLabel") as Label
 	if title != null:
-		title.text = ""
+		title.text = str(context.get("label","")) if game.valid_interaction_focus() else ""
 	var kind: String = str(context.get("kind", "none"))
 	# When no action is in range, dim the Interact art but keep it receptive
 	# to a tap as context changes. Tool selection uses its own button.
@@ -3346,9 +3377,11 @@ func _resolve_zone_name() -> String:
 		return "DUNGEON"
 	var biome: Node = game.get_node_or_null("VoxelAtmosphere")
 	var mainland: Variant=biome.get("continental_world") if is_instance_valid(biome) else null
-	if is_instance_valid(mainland) and mainland.is_underground(hero_ref.global_position):
+	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite(): return ""
+	var world_at:Vector3=mainland.world_position(hero_ref.global_position) if is_instance_valid(mainland) else hero_ref.global_position
+	if is_instance_valid(mainland) and mainland.is_underground(world_at):
 		return "SKELETAL CITY" if mainland.city_view_active else "MOUNTAIN INTERIOR"
-	return ZONE_NAMES.resolve(hero_ref.global_position, biome, false)
+	return ZONE_NAMES.resolve(world_at, biome, false)
 
 func _update_zone_state(delta: float) -> void:
 	zone_poll_seconds += delta
@@ -3402,7 +3435,7 @@ func _update_enemy_target_frame() -> void:
 	# Notifications can coexist with the fixed bar, without floating over it.
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	if screen.x > 0.0 and screen.y > 0.0 and toast_panel != null and toast_label != null:
-		var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.2)
+		var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 		var width: float = minf(298.0 * scale, screen.x * 0.30)
 		var left: float = (screen.x - width) * 0.5
 		var context_y: float = maxf(129.0 * scale, screen.y * 0.175)
@@ -3441,14 +3474,21 @@ func _process(delta: float) -> void:
 		smart_hold_seconds += delta
 		if smart_hold_seconds >= 0.38:
 			smart_hold_seconds = 0.16
-			if str(game.smart_context().get("kind", "")) in ["attack", "gather"]:
-				game.smart_interact()
+			# A held gather action must stop when its explicit target is
+			# depleted/unloaded, not silently attack a nearby creature.
+			if smart_hold_focus==null or (is_instance_valid(smart_hold_focus.get_ref()) and game.valid_interaction_focus() and game.interaction_focus==smart_hold_focus.get_ref()):
+				if str(game.smart_context().get("kind", "")) in ["attack", "gather"]:
+					game.smart_interact()
 	if camera_drag_finger >= 0 and not camera_hold_ready:
 		camera_hold_seconds += delta
 		if camera_hold_seconds >= 0.50 and not world_touch_dragged and not world_touch_inspected and game.controls != null:
 			world_touch_inspected = true
-			if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
-				game.building.break_at(camera_hold_origin)
+			if world_touch_building:
+				# Only the exact block initially pressed can receive a hold.
+				# A swipe cancels the target before the orbit threshold.
+				if game.building!=null and game.building.enabled and not world_touch_break_target.is_empty() and game.building.break_target_at(camera_hold_origin)==world_touch_break_target:
+					world_touch_break_consumed=true
+					game.building.break_at(camera_hold_origin,world_touch_break_target)
 			else:
 				game.controls.inspect_at(camera_hold_origin)
 		if camera_hold_seconds >= 0.82:
@@ -3788,6 +3828,9 @@ func _input(event: InputEvent) -> void:
 			camera_hold_origin = event.position
 			world_touch_dragged = false
 			world_touch_inspected = false
+			world_touch_building=game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration")
+			world_touch_break_consumed=false
+			world_touch_break_target=game.building.break_target_at(event.position) if world_touch_building else {}
 			get_viewport().set_input_as_handled()
 			return
 		elif not event.pressed and event.index == camera_drag_finger:
@@ -3795,6 +3838,8 @@ func _input(event: InputEvent) -> void:
 			camera_drag_finger = -1
 			camera_hold_seconds = 0.0
 			camera_hold_ready = false
+			world_touch_break_target.clear()
+			world_touch_break_consumed=false
 			if tapped and game.controls != null:
 				if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
 					game.building.tap_at(event.position)
@@ -3803,6 +3848,13 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and event.index == camera_drag_finger and game != null:
+		# A committed mining hold owns this finger until release.
+		if world_touch_break_consumed:
+			get_viewport().set_input_as_handled()
+			return
+		if world_touch_building and event.position.distance_to(camera_hold_origin)>=BREAK_HOLD_DRIFT:
+			world_touch_break_target.clear()
+			world_touch_dragged=true # A cancelled mining gesture is not a placement tap.
 		# A deliberate free-world swipe orbits immediately, while small finger
 		# jitter is ignored. The previous implementation cancelled the gesture
 		# once it passed 26 px before a 0.82s hold, making orbit feel broken.
@@ -3875,6 +3927,9 @@ func _reset_touch() -> void:
 	camera_drag_finger = -1
 	camera_hold_seconds = 0.0
 	camera_hold_ready = false
+	world_touch_building=false
+	world_touch_break_target.clear()
+	world_touch_break_consumed=false
 	station_touch_finger = -1
 	station_touch_name = ""
 	station_mouse_candidate = ""
@@ -3943,6 +3998,18 @@ func render_status(hp: float, inventory: Dictionary, xp: int, _kills: int, weapo
 	_refresh_wallet(inventory)
 	_update_quest_tracker(objective)
 	_update_context_prompt(helper)
+
+func show_oxygen(seconds:float,maximum:float,submerged:bool)->void:
+	if oxygen_label==null and not submerged: return
+	if oxygen_label==null:
+		oxygen_label=_label("",17,Color("#bfe9ff"),0.37,0.16,0.63,0.20)
+		oxygen_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		oxygen_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	oxygen_label.visible=submerged or seconds<maximum
+	if oxygen_label.visible:
+		var message:String="OXYGEN  %d / %d"%[ceili(seconds),ceili(maximum)]
+		if oxygen_label.text!=message: oxygen_label.text=message
+		oxygen_label.modulate=Color("#ff9079") if seconds<=5.0 else Color.WHITE
 
 func update_context(has_resource: bool, has_enemy: bool, at_bench: bool) -> void:
 	context_is_actionable = has_resource or has_enemy or at_bench

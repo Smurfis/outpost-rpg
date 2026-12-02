@@ -82,18 +82,20 @@ static func plan(start: Vector3, station_id: String, stations: Dictionary, surfa
 
 static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0) -> PackedVector3Array:
 	var mainland: Variant=game.terrain_surface.get("continental_world") if game.terrain_surface!=null else null
-	if is_instance_valid(mainland) and mainland.is_underground(start):
-		var a:=Vector3i(floori(start.x),floori(start.y+0.15),floori(start.z))
-		var b:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+	var world_start:Vector3=game.to_local(start)
+	var world_target:Vector3=game.to_local(target)
+	if is_instance_valid(mainland) and mainland.is_underground(world_start):
+		var a:=Vector3i(floori(world_start.x),floori(world_start.y+0.15),floori(world_start.z))
+		var b:=Vector3i(floori(world_target.x),floori(world_target.y+0.15),floori(world_target.z))
 		var stream: Node=mainland.stream
 		var path:=VOXEL_NAV.new().route(stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
 			return stream.is_physics_ready(VOXEL_STORE.section_of(p)) and stream.is_physics_ready(VOXEL_STORE.section_of(p+Vector3i.DOWN)) and stream.is_physics_ready(VOXEL_STORE.section_of(p+Vector3i.UP)))
 		var underground_result:=PackedVector3Array()
-		for i in range(1,path.size()): underground_result.append(Vector3(path[i])+Vector3(0.5,0.0,0.5))
+		for i in range(1,path.size()): underground_result.append(game.to_global(Vector3(path[i])+Vector3(0.5,0.0,0.5)))
 		return underground_result
 	# Use the actual carved 3D floor when both ends are within a cavern.
 	# A sky-down physics ray would otherwise pick the mountain roof.
-	var cavern: Dictionary = CAVE_PATH.try_plan(game, start, target, reach)
+	var cavern: Dictionary = CAVE_PATH.try_plan(game, start, target, reach) if not is_instance_valid(mainland) or mainland.current_origin()==[0,0,0] else {}
 	if cavern.get("applicable", false):
 		return cavern.get("path", PackedVector3Array())
 	# Reuse the station grid/perimeter model, but validate each edge against
@@ -127,8 +129,9 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 			# walking node, making clicks in the tunnel impossible to route.
 			# Sample from inside the carved air column down to its true floor.
 			if archipelago != null and archipelago.terrain != null:
-				var floor_y: int = archipelago.terrain.caves.floor_at(x, z)
-				if floor_y != -99999 and (closed_access == null or not closed_access.roofed.has(cell)):
+				var logical_cell:Vector3=game.to_local(Vector3(x,0,z))
+				var floor_y: int = archipelago.terrain.caves.floor_at(floori(logical_cell.x),floori(logical_cell.z))
+				if floor_y != -99999 and (closed_access == null or not closed_access.roofed.has(Vector2i(floori(logical_cell.x),floori(logical_cell.z)))):
 					ray_top = float(floor_y) + 1.60
 					ray_bottom = float(floor_y) - 2.0
 			var query := PhysicsRayQueryParameters3D.create(Vector3(x, ray_top, z), Vector3(x, ray_bottom, z), 1, excluded)
@@ -136,12 +139,12 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 			if hit.is_empty() or (hit.normal as Vector3).y < 0.7:
 				continue
 			var point: Vector3 = hit.position
-			if closed_access != null and closed_access.blocks_destination(point):
+			if closed_access != null and closed_access.blocks_destination(game.to_local(point)):
 				continue
 			# Click routes stay on dry loaded ground. Manual swimming is retained.
-			if absf(point.x) < 100.0 and absf(point.z) < 100.0 and point.y < -2.7:
+			if absf(game.to_local(point).x) < 100.0 and absf(game.to_local(point).z) < 100.0 and point.y < -2.7:
 				continue
-			if cell != first and not game.prop_placement.available(point, 0.35):
+			if cell != first and not game.prop_placement.available(game.to_local(point), 0.35):
 				continue
 			var id: int = graph.get_available_point_id()
 			graph.add_point(id, point + Vector3.UP * 0.08)

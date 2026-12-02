@@ -1,0 +1,64 @@
+name: Outpost restoration gameplay validation
+on:
+  push:
+    branches: [fix/classic-surface-gameplay-parity]
+  pull_request:
+    branches: [feature/outpost-classic-world-ui-restoration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gameplay:
+    if: github.head_ref == 'fix/classic-surface-gameplay-parity' || github.ref == 'refs/heads/fix/classic-surface-gameplay-parity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download pinned Godot
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Validate restored gameplay without exporting Android
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          export XDG_DATA_HOME="$RUNNER_TEMP/classic-import"
+          "$engine" --headless --editor --path . --quit 2>&1 | tee logs/import.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' logs/import.log; then exit 1; fi
+          export XDG_DATA_HOME="$RUNNER_TEMP/region-page-test"
+          timeout 60 "$engine" --headless --path . --script res://tests/voxel_region_pages_test.gd 2>&1 | tee logs/region-pages.log
+          grep -Fq 'REGIONAL VOXEL PAGES PASS' logs/region-pages.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|REGIONAL VOXEL PAGES FAIL' logs/region-pages.log; then exit 1; fi
+          export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration-regional"
+          export OUTPOST_REGIONAL_SAVES=1
+          export OUTPOST_PROCEDURAL_CAMPS=1
+          export OUTPOST_FLOATING_ORIGIN=1
+          timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration-regional.log
+          grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration-regional.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|CLASSIC RESTORATION FAIL' logs/restoration-regional.log; then exit 1; fi
+          grep -Fq 'CLASSIC REAL RPG PROCEDURAL GOBLIN CAMP PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC FIRST PLAY BEACH INTRO PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC FIND OUTPOST QUEST PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC SAFE TRAVEL RECOVERY PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC PENDING ARRIVAL SAVE PROTECTION PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC TRAVEL INPUT AND MAP GUARD PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC ACTIVE ROUTE REBASE PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC CONTINUOUS EAST REGION WALK PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC CONTINUOUS WEST REGION WALK PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' logs/restoration-regional.log
+          unset OUTPOST_REGIONAL_SAVES OUTPOST_PROCEDURAL_CAMPS OUTPOST_FLOATING_ORIGIN
+          export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration"
+          timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration.log
+          grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|CLASSIC RESTORATION FAIL' logs/restoration.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: classic-restoration-gameplay-logs
+          path: logs/
+          retention-days: 5

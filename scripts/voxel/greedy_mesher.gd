@@ -3,6 +3,11 @@ extends RefCounted
 ## UV encodes world tile-repeat coordinates; UV2.x encodes atlas tile index.
 const PIXELS = preload("res://scripts/voxel/voxel_palette.gd")
 const SHADER = preload("res://scripts/voxel/greedy_atlas.gdshader")
+const GARDEN_ATLAS = preload("res://assets/voxel/gardening_terrain_16px.svg")
+const TILE_HOED_SOIL: int = 20
+const TILE_HOED_SOIL_CROSS: int = 21
+const TILE_MOIST_SOIL: int = 22
+const TILE_MOIST_SOIL_CROSS: int = 23
 static var _material: ShaderMaterial
 
 static func material() -> ShaderMaterial:
@@ -12,6 +17,7 @@ static func material() -> ShaderMaterial:
 	result.shader = SHADER
 	result.set_shader_parameter("atlas_texture", PIXELS.get_material().albedo_texture)
 	result.set_shader_parameter("coast_texture", PIXELS.coast_texture())
+	result.set_shader_parameter("gardening_texture", GARDEN_ATLAS)
 	_material = result
 	return result
 
@@ -25,5 +31,5 @@ static func tiled_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: V
 		elif axes == "z":
 			uv = Vector2(at.x, at.y)
 		st.set_uv(uv)
-		st.set_uv2(Vector2(float(clampi(tile, 0, 19)), -9999.0 if axes == "top" else maxf(maxf(a.y, b.y), maxf(c.y, d.y))))
+		st.set_uv2(Vector2(float(clampi(tile, 0, 23)), -9999.0 if axes == "top" else maxf(maxf(a.y, b.y), maxf(c.y, d.y))))
 		st.add_vertex(at)

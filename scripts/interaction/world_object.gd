@@ -16,7 +16,7 @@ func setup(ref: Node, id: String, label: String, kind: String, art: Node3D, loot
 	contents = loot.duplicate()
 	add_child(art)
 	set_meta("display_name", title)
-	set_meta("world_action", "Recover" if kind == "tombstone" else "Open" if kind == "chest" else "Collect" if kind == "loot" else "Talk" if kind == "npc" else "Inspect")
+	set_meta("world_action", "Recover" if kind == "tombstone" else "Open" if kind in ["chest","storage"] else "Collect" if kind == "loot" else "Talk" if kind == "npc" else "Inspect")
 	PICKER.attach(self, kind)
 
 func inspection_text() -> String:
@@ -31,7 +31,9 @@ func interact(_hero: Node3D) -> void:
 	# Controller and mobile context both enter here only after range validation.
 	if not game.target_in_range(self):
 		return
-	if action_kind == "tombstone":
+	if action_kind == "storage":
+		game.open_castle_storage()
+	elif action_kind == "tombstone":
 		game.open_tombstone(object_id)
 	elif action_kind in ["chest", "loot"]:
 		var pending: Dictionary = remaining()

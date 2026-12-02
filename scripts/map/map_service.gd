@@ -9,6 +9,7 @@ const RARITY = preload("res://scripts/dungeons/dungeon_rarity.gd")
 const CELL: int = 4
 const REVEAL_RADIUS: float = 18.0
 const LIVE_RADIUS: float = 24.0
+const DISCOVERY_PAGE:int=64 # 256 world blocks per side, 512 bytes per explored region
 var game: Node
 var biome: Node
 var cache: RefCounted
@@ -39,21 +40,34 @@ func in_overworld() -> bool:
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	return dungeon == null or dungeon.active_instance == null
 
+# Map records remain logical coordinates even if the live physical
+# scene is rebased. Map UI callers can obtain a logical hero position here.
+func world_position(scene_at:Vector3)->Vector3:
+	var mainland:Variant=biome.get("continental_world") if is_instance_valid(biome) else null
+	return mainland.world_position(scene_at) if is_instance_valid(mainland) else scene_at
+
+func hero_world_position()->Vector3:
+	return world_position(game.hero.global_position)
+
 func cell_at(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / CELL), floori(point.z / CELL))
 
 func inside(point: Vector3) -> bool:
-	return biome != null and absf(point.x) < biome.map_world_half and absf(point.z) < biome.map_world_half
+	return point.is_finite() and biome != null and absf(point.x) < biome.map_world_half and absf(point.z) < biome.map_world_half
 
 func visibility_at(point: Vector3) -> int:
 	if not inside(point) or not discovered.has(cell_at(point)):
 		return 0
-	if in_overworld() and Vector2(point.x - game.hero.global_position.x, point.z - game.hero.global_position.z).length() <= REVEAL_RADIUS:
+	if in_overworld() and Vector2(point.x - hero_world_position().x, point.z - hero_world_position().z).length() <= REVEAL_RADIUS:
 		return 2
 	return 1
 
 func _process(delta: float) -> void:
 	if biome == null or game.hero == null:
+		return
+	if game.has_method("travel_pending") and game.travel_pending():
+		creatures.clear()
+		resources.clear()
 		return
 	clock += delta
 	save_clock += delta
@@ -61,7 +75,10 @@ func _process(delta: float) -> void:
 		clock = 0.0
 		if in_overworld():
 			observe_player()
-			refresh_entities()
+			if underground_active():
+				creatures.clear()
+				resources.clear()
+			else: refresh_entities()
 		else:
 			creatures.clear()
 			resources.clear()
@@ -71,12 +88,29 @@ func _process(delta: float) -> void:
 
 func underground_active() -> bool:
 	var world: Variant = biome.get("continental_world") if is_instance_valid(biome) else null
-	return is_instance_valid(world) and is_instance_valid(game.hero) and world.is_underground(game.hero.global_position)
+	if not is_instance_valid(game.hero): return false
+	var at:Vector3=hero_world_position()
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		if game.hero.swimming: return false
+		var islands:Variant=biome.get("archipelago") if is_instance_valid(biome) else null
+		if is_instance_valid(islands) and islands.has_chunk_at(at.x,at.z) and islands.terrain.caves.has_cave(floori(at.x),floori(at.z)):
+			if at.y<islands.height_at(floori(at.x),floori(at.z))-0.8: return true
+	return is_instance_valid(world) and world.is_underground(at)
 
 func observe_player() -> void:
-	var point: Vector3 = game.hero.global_position
+	# A shifted root during travel can place the old actor far from the
+	# destination. Only reveal ground after actual collision admission.
+	if game.has_method("travel_pending") and game.travel_pending(): return
+	var point: Vector3 = hero_world_position()
+	if not point.is_finite(): return
 	if underground_active():
-		if underground_map.observe(biome.continental_world,point):
+		var discovered_floor:bool=false
+		if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+			if game.hero.is_on_floor():
+				discovered_floor=underground_map.record_visited(Vector3i(floori(point.x),floori(point.y+0.15),floori(point.z)))
+		else:
+			discovered_floor=underground_map.observe(biome.continental_world,point)
+		if discovered_floor:
 			dirty=true
 			changed.emit()
 		return
@@ -96,6 +130,13 @@ func observe_player() -> void:
 				added = true
 	var zone: String = ZONES.resolve(point, biome)
 	remember("zone:" + zone, zone, "zones", point)
+	var mainland:Variant=biome.get("continental_world")
+	if is_instance_valid(mainland) and mainland.source.camps_enabled:
+		var camp:Dictionary=mainland.source.camp_at(floori(point.x),floori(point.z))
+		if not camp.is_empty():
+			var address:Array=camp.cell
+			var camp_at:=Vector3(address[0]+0.5,address[1],address[2]+0.5)
+			remember(camp.id,"Goblin Encampment","zones",camp_at)
 	if added:
 		revision += 1
 		dirty = true
@@ -142,12 +183,12 @@ func refresh_entities() -> void:
 			remember(marker.id,marker.label,"zones",marker.position)
 	for id in game.stations:
 		var station: Node3D = game.stations[id]
-		remember("station:" + id, str(id).capitalize(), "stations", station.global_position)
+		remember("station:" + id, str(id).capitalize(), "stations", world_position(station.global_position))
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null:
 		for id in dungeon.entrances:
 			var portal: Node3D = dungeon.entrances[id]
-			remember("portal:" + id, portal.dungeon_title, "portals", portal.global_position, {"quality": portal.quality})
+			remember("portal:" + id, portal.dungeon_title, "portals", world_position(portal.global_position), {"quality": portal.quality})
 	# Only currently loaded client entities are eligible. No seed-spawned mobs.
 	for entity in get_tree().get_nodes_in_group("map_creatures"):
 		if not entity.has_method("map_record"):
@@ -155,8 +196,9 @@ func refresh_entities() -> void:
 		var record: Dictionary = entity.map_record()
 		if record.get("dimension", "") != "overworld" or not record.get("alive", false) or not record.get("visible_on_radar", false):
 			continue
-		var at: Vector3 = record.position
-		if visibility_at(at) != 2 or at.distance_to(game.hero.global_position) > LIVE_RADIUS:
+		var at: Vector3 = world_position(record.position)
+		record["position"]=at
+		if visibility_at(at) != 2 or at.distance_to(hero_world_position()) > LIVE_RADIUS:
 			continue
 		record["entity"] = weakref(entity)
 		creatures.append(record)
@@ -164,7 +206,7 @@ func refresh_entities() -> void:
 			break
 	var scenery_changed := false
 	for resource in get_tree().get_nodes_in_group("resources"):
-		var at: Vector3 = resource.global_position
+		var at: Vector3 = world_position(resource.global_position)
 		if visibility_at(at) != 2:
 			continue
 		var id: String = "%s:%d:%d" % [resource.kind, roundi(at.x * 10), roundi(at.z * 10)]
@@ -197,8 +239,10 @@ func markers(close_zoom: bool = true) -> Array[Dictionary]:
 			var entity: Node = record.entity.get_ref()
 			if entity == null or not entity.is_inside_tree() or entity.is_queued_for_deletion(): continue
 			var live: Dictionary = entity.map_record()
-			if live.alive and live.visible_on_radar and live.dimension == "overworld" and visibility_at(live.position) == 2:
-				result.append(live)
+			if live.alive and live.visible_on_radar and live.dimension == "overworld":
+				live.position=world_position(live.position)
+				if visibility_at(live.position)==2 and Vector3(live.position).distance_to(hero_world_position())<=LIVE_RADIUS:
+					result.append(live)
 	if close_zoom and preferences.resources:
 		for entry in resources:
 			if preferences.resource_type == "all" or entry.kind == preferences.resource_type:
@@ -213,10 +257,61 @@ func search(query: String) -> Array[Dictionary]:
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.label) < str(b.label))
 	return result
 
+# Preserve all explored terrain beyond the old 65,536-cell import
+# limit. Negative cells use signed region origins and positive bit indices.
+# Keep the legacy list for small maps and migrate large maps without
+# changing the original fog/discovery runtime contract.
+func _pack_discovery_pages()->Array:
+	var pages:Dictionary={}
+	for cell:Vector2i in discovered:
+		var region:=Vector2i(cell.x>>6,cell.y>>6)
+		if not pages.has(region):
+			var empty:=PackedByteArray()
+			empty.resize(512)
+			pages[region]=empty
+		var bits:PackedByteArray=pages[region]
+		var index:int=(cell.y&63)*DISCOVERY_PAGE+(cell.x&63)
+		bits[index>>3]=bits[index>>3]|(1<<(index&7))
+		pages[region]=bits
+	var result:Array=[]
+	for region:Vector2i in pages:
+		result.append([region.x,region.y,Marshalls.raw_to_base64(pages[region])])
+	return result
+
+func _restore_discovery_pages(raw:Variant)->void:
+	if not raw is Array: return
+	var extent:int=ceili(float(biome.map_world_half)/float(CELL*DISCOVERY_PAGE))
+	var seen:Dictionary={}
+	for row in raw:
+		if not row is Array or row.size()!=3 or not row[2] is String or row[2].length()!=684: continue
+		var valid:bool=true
+		for axis:int in [0,1]:
+			var value:Variant=row[axis]
+			if not (value is int or value is float) or not is_finite(float(value)) or float(value)!=floorf(float(value)) or absi(int(value))>extent:
+				valid=false
+		if not valid: continue
+		var region:=Vector2i(int(row[0]),int(row[1]))
+		if seen.has(region): continue
+		var bits:=Marshalls.base64_to_raw(row[2])
+		if bits.size()!=512: continue
+		seen[region]=true
+		for byte_index:int in range(bits.size()):
+			if bits[byte_index]==0: continue
+			for bit:int in range(8):
+				if (bits[byte_index]&(1<<bit))==0: continue
+				var index:int=byte_index*8+bit
+				var cell:=region*DISCOVERY_PAGE+Vector2i(index&63,index>>6)
+				var at:=Vector3((cell.x+0.5)*CELL,0,(cell.y+0.5)*CELL)
+				if inside(at): discovered[cell]=true
+
 func export_state() -> Dictionary:
 	var cells: Array = []
-	for cell in discovered:
-		cells.append([cell.x, cell.y])
+	var pages:Array=[]
+	if discovered.size()>32768 and world_id.begins_with("restored-archipelago-v1:"):
+		pages=_pack_discovery_pages()
+	else:
+		for cell in discovered:
+			cells.append([cell.x, cell.y])
 	var pins: Array = []
 	for entry in known.values():
 		var saved: Dictionary = entry.duplicate()
@@ -227,7 +322,7 @@ func export_state() -> Dictionary:
 	for id in scenery:
 		var entry: Dictionary = scenery[id]
 		objects.append({"id": id, "kind": entry.kind, "position": [entry.position.x, entry.position.y, entry.position.z], "size": [entry.size.x, entry.size.y, entry.size.z]})
-	return {"schema": 1, "world_id": world_id, "cells": cells, "known": pins, "scenery": objects, "preferences": preferences.duplicate(), "underground_cells": underground_map.export_cells()}
+	return {"schema": 1, "world_id": world_id, "cells": cells, "discovery_pages":pages, "known": pins, "scenery": objects, "preferences": preferences.duplicate(), "underground_cells": underground_map.export_cells()}
 
 func import_state(data: Variant) -> void:
 	underground_map.import_cells([])
@@ -250,6 +345,8 @@ func import_state(data: Variant) -> void:
 				# a chunk outside the finite biome cannot ever finish sampling.
 				if inside(at):
 					discovered[cell] = true
+	if world_id.begins_with("restored-archipelago-v1:"):
+		_restore_discovery_pages(data.get("discovery_pages",[]))
 	for list_id in ["known", "scenery"]:
 		if not data.get(list_id) is Array:
 			continue

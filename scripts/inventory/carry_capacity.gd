@@ -21,6 +21,7 @@ const WEIGHTS: Dictionary = {
 	"shrimp":0.15, "cooked_shrimp":0.20, "shrimp_net":0.8,
 	"meal":0.65, "tonic":0.40, "stew":0.65,
 	"spear":2.5, "axe":2.2, "pickaxe":2.5, "shield":3.0,
+	"hoe":1.8, "berry_seeds":0.04, "herb_seeds":0.04,
 	"torch":1.0, "satchel":1.0, "iron_blade":3.0, "cloak":1.0,
 	"backpack_t1":1.5, "backpack_t2":2.0,
 	"wood_satchel_t1":1.5, "wood_satchel_t2":2.0,

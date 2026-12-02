@@ -39,7 +39,7 @@ func populate(island, game, key: Vector2i, members: Array) -> void:
 func try_spawn(island, game) -> void:
 	if not pending or not island._loaded.has(guard_key):
 		return
-	var hero: Vector3 = game.hero.global_position
+	var hero: Vector3 = game.to_local(game.hero.global_position)
 	var cell := Vector3i(hero.floor())
 	if last_cell == cell:
 		return

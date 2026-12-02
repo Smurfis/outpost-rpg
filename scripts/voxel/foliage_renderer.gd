@@ -1,7 +1,8 @@
 extends RefCounted
 ## Dedicated, nearest-filtered 16px foliage atlas and single-surface voxel meshes.
-## The checked-in padded PNG prevents bleeding and is independent of terrain/water.
-const ATLAS_PATH: String = "res://assets/textures/trees/tree_atlas_padded_16.png"
+## The checked-in padded atlas prevents bleeding and is independent of terrain/water.
+const ATLAS_PATH: String = "res://assets/textures/trees/tree_atlas_cutout_16.svg"
+const LEGACY_ATLAS_PATH: String = "res://assets/textures/trees/tree_atlas_padded_16.png"
 const ATLAS_WIDTH: float = 80.0
 const ATLAS_HEIGHT: float = 60.0
 const CELL: int = 20
@@ -32,11 +33,17 @@ const LOG_END: int = 11
 static var _material: StandardMaterial3D
 static var _peer_material:ShaderMaterial
 static var _meshes: Dictionary = {}
+static var _peer_enabled: bool = false
+static var _peer_foot: Vector3 = Vector3.ZERO
+static var _peer_direction: Vector3 = Vector3.BACK
+static var _peer_distance: float = 0.0
 
 static func material() -> StandardMaterial3D:
 	if _material != null:
 		return _material
 	var texture: Texture2D = load(ATLAS_PATH) as Texture2D
+	if texture == null or texture.get_size() != Vector2(80, 60):
+		texture = load(LEGACY_ATLAS_PATH) as Texture2D
 	if texture == null or texture.get_size() != Vector2(80, 60):
 		push_error("Missing or invalid Outpost foliage atlas: " + ATLAS_PATH)
 		var backup := Image.create(80, 60, false, Image.FORMAT_RGBA8)
@@ -45,6 +52,8 @@ static func material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = texture
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.5
 	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 1.0
@@ -60,12 +69,35 @@ static func peer_material()->ShaderMaterial:
 	return _peer_material
 
 static func update_peer(foot:Vector3,eye:Vector3,direction:Vector3,enabled:bool)->void:
+	_peer_enabled = enabled
+	_peer_foot = foot
+	_peer_direction = direction.normalized()
+	_peer_distance = foot.distance_to(eye)
 	if _peer_material==null: return
 	_peer_material.set_shader_parameter("peer_enabled",enabled)
 	if not enabled: return
 	_peer_material.set_shader_parameter("hero_feet",foot)
 	_peer_material.set_shader_parameter("camera_direction",direction)
 	_peer_material.set_shader_parameter("camera_distance",foot.distance_to(eye))
+
+## Same projected capsule as foliage_peer_in.gdshader. Picking can pass
+## through a clipped fragment without disabling the tree's solid collision.
+static func peer_hides_point(point: Vector3) -> bool:
+	if not _peer_enabled or absf(_peer_direction.y) >= 0.999:
+		return false
+	var ray: Vector3 = _peer_direction
+	var up: Vector3 = (Vector3.UP - ray * ray.y).normalized()
+	var right: Vector3 = up.cross(ray).normalized()
+	var relative: Vector3 = point - _peer_foot
+	var ahead: float = relative.dot(ray)
+	var vertical: float = relative.dot(up)
+	var head_height:float=1.75*up.y
+	var body_height:float=clampf(vertical,0.0,head_height)
+	var projected := Vector2(relative.dot(right), vertical-body_height)
+	# Compare depth against the matching height on the avatar, not
+	# against its feet; rear foliage must not be clipped near the head.
+	var avatar_depth:float=body_height*ray.y/maxf(up.y,0.001)
+	return ahead > avatar_depth+0.12 and ahead < _peer_distance and projected.length_squared() < 1.35 * 1.35
 
 static func species_at(x: float, z: float, seed: int = 64012) -> int:
 	# Stable clumps rather than per-frame randomness; reloading a chunk is exact.

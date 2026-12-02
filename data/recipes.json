@@ -218,7 +218,7 @@
     "seconds": 2.4,
     "strokes": 4,
     "category": "Backpacks",
-    "desc": "Tier 1 \u00e2\u20ac\u00a2 +26 carry weight. Recraft to raise quality, up to three stars.",
+    "desc": "Tier 1 â€¢ +26 carry weight. Recraft to raise quality, up to three stars.",
     "ingredients": {
       "fiber": 7,
       "hide": 3
@@ -233,7 +233,7 @@
     "seconds": 3.1,
     "strokes": 5,
     "category": "Backpacks",
-    "desc": "Tier 2 \u00e2\u20ac\u00a2 +52 carry weight. Recraft to improve star quality.",
+    "desc": "Tier 2 â€¢ +52 carry weight. Recraft to improve star quality.",
     "ingredients": {
       "linen": 4,
       "hide": 4,
@@ -249,7 +249,7 @@
     "seconds": 2.4,
     "strokes": 4,
     "category": "Backpacks",
-    "desc": "Tier 1 \u00e2\u20ac\u00a2 +15 carry weight and 38% reduced wood weight. Improve quality by recrafting.",
+    "desc": "Tier 1 â€¢ +15 carry weight and 38% reduced wood weight. Improve quality by recrafting.",
     "ingredients": {
       "wood": 5,
       "hide": 3,
@@ -265,7 +265,7 @@
     "seconds": 3.2,
     "strokes": 5,
     "category": "Backpacks",
-    "desc": "Tier 2 \u00e2\u20ac\u00a2 +27 carry weight and 50% reduced wood weight.",
+    "desc": "Tier 2 â€¢ +27 carry weight and 50% reduced wood weight.",
     "ingredients": {
       "wood": 8,
       "linen": 3,
@@ -282,7 +282,7 @@
     "seconds": 2.5,
     "strokes": 4,
     "category": "Backpacks",
-    "desc": "Tier 1 \u00e2\u20ac\u00a2 +15 carry weight and 38% reduced ore, coal and stone weight.",
+    "desc": "Tier 1 â€¢ +15 carry weight and 38% reduced ore, coal and stone weight.",
     "ingredients": {
       "stone": 5,
       "hide": 3,
@@ -298,7 +298,7 @@
     "seconds": 3.3,
     "strokes": 5,
     "category": "Backpacks",
-    "desc": "Tier 2 \u00e2\u20ac\u00a2 +27 carry weight and 50% reduced ore, coal and stone weight.",
+    "desc": "Tier 2 â€¢ +27 carry weight and 50% reduced ore, coal and stone weight.",
     "ingredients": {
       "iron_ingot": 3,
       "hide": 3,
@@ -328,7 +328,7 @@
     "result": "shrimp_net",
     "amount": 1,
     "station": "workbench",
-    "seconds": 2.0,
+    "seconds": 2,
     "strokes": 3,
     "category": "Tools",
     "desc": "Your first fishing net. Equip it to catch shrimp in coastal pools.",
@@ -348,6 +348,49 @@
     "desc": "Cook your first fish. Restores 30 HP; assign to the Food slot.",
     "ingredients": {
       "shrimp": 2
+    }
+  },
+  {
+    "id": "hoe",
+    "name": "Stone Hoe",
+    "result": "hoe",
+    "amount": 1,
+    "station": "gardening",
+    "seconds": 1.7,
+    "strokes": 3,
+    "category": "Tools",
+    "desc": "A gardening tool for preparing soil. Soil preparation is under development.",
+    "ingredients": {
+      "wood": 3,
+      "stone": 2
+    }
+  },
+  {
+    "id": "berry_seeds",
+    "name": "Extract Berry Seeds",
+    "result": "berry_seeds",
+    "amount": 2,
+    "station": "gardening",
+    "seconds": 1.4,
+    "strokes": 2,
+    "category": "Gardening",
+    "desc": "Prepare berry seeds for future planting.",
+    "ingredients": {
+      "berries": 1
+    }
+  },
+  {
+    "id": "herb_seeds",
+    "name": "Prepare Herb Seeds",
+    "result": "herb_seeds",
+    "amount": 2,
+    "station": "gardening",
+    "seconds": 1.4,
+    "strokes": 2,
+    "category": "Gardening",
+    "desc": "Prepare herb seeds for future planting.",
+    "ingredients": {
+      "herbs": 1
     }
   }
 ]

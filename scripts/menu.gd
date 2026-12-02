@@ -37,9 +37,9 @@ var action_button: Button
 var action_art: TextureRect
 var preview_rig: Node3D
 var preview_angle: float = 0.0
-var station_names: Dictionary = {"workbench":"WOODWORK", "forge":"FORGE", "loom":"LOOM", "campfire":"CAMPFIRE", "enchanting":"ENCHANT"}
-var action_names: Dictionary = {"workbench":"HAMMER", "forge":"STRIKE", "loom":"WEAVE", "campfire":"STIR", "enchanting":"IMBUE"}
-var item_ids: Array = ["dirt","grass","sand","snow","leaves","shrimp", "shrimp_net", "cooked_shrimp", "wood", "stone", "fiber", "berries", "iron", "coal", "clay", "herbs", "mushrooms", "reeds", "hide", "coins", "iron_ingot", "linen", "bricks", "meal", "tonic", "stew", "cooked_shrimp", "spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak", "backpack_t1", "backpack_t2", "wood_satchel_t1", "wood_satchel_t2", "ore_satchel_t1", "ore_satchel_t2", "fiery_weapon"]
+var station_names: Dictionary = {"workbench":"WOODWORK", "forge":"FORGE", "loom":"LOOM", "campfire":"CAMPFIRE", "enchanting":"ENCHANT", "gardening":"GARDENING"}
+var action_names: Dictionary = {"workbench":"HAMMER", "forge":"STRIKE", "loom":"WEAVE", "campfire":"STIR", "enchanting":"IMBUE", "gardening":"PREPARE"}
+var item_ids: Array = ["dirt","grass","sand","snow","leaves","shrimp", "shrimp_net", "cooked_shrimp", "wood", "stone", "fiber", "berries", "iron", "coal", "clay", "herbs", "mushrooms", "reeds", "hide", "coins", "iron_ingot", "linen", "bricks", "meal", "tonic", "stew", "cooked_shrimp", "spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak", "backpack_t1", "backpack_t2", "wood_satchel_t1", "wood_satchel_t2", "ore_satchel_t1", "ore_satchel_t2", "fiery_weapon", "hoe", "berry_seeds", "herb_seeds"]
 
 func setup(ref: Node) -> void:
 	game = ref
@@ -310,6 +310,10 @@ func open_storage(label: String, contents: Dictionary, tombstone_id: String = ""
 	inventory_window.set_storage_view(label, contents, tombstone_id)
 	open("storage")
 
+func open_castle_storage()->void:
+	inventory_window.set_storage_view("Outpost storage",game.castle_storage,"",true)
+	open("storage")
+
 func close_page() -> void:
 	# A completed receipt is acknowledged when leaving the station. Opening
 	# it again must show recipes, never trap the player on Craft Another.
@@ -385,7 +389,7 @@ func _recipe_change(id: String) -> void:
 func refresh() -> void:
 	if not visible:
 		return
-	if current_page == "bag" or current_page == "equipment":
+	if current_page in ["bag","equipment","storage"]:
 		inventory_window.refresh()
 		return
 	progress_bar = null
@@ -570,6 +574,8 @@ func _render_bag() -> void:
 		SKIN.apply_button(use_button, "green")
 		use_button.pressed.connect(_use_food.bind(focused))
 		detail.add_child(use_button)
+	elif focused == "hoe":
+		detail.add_child(_label("Soil preparation is not available yet.", 17, SKIN.CREAM))
 	elif _bag_type(focused) == "EQUIPMENT":
 		var equip_button := Button.new()
 		equip_button.text = "UNEQUIP" if game.is_equipped(focused) else "EQUIP"
@@ -594,7 +600,7 @@ func _set_bag_filter(category: String) -> void:
 	refresh()
 
 func _bag_type(id: String) -> String:
-	if id in ["spear", "iron_blade", "shield", "torch", "cloak", "axe", "pickaxe", "satchel"] or CARRY.is_bag(id):
+	if id in ["spear", "iron_blade", "shield", "torch", "cloak", "axe", "pickaxe", "satchel", "hoe"] or CARRY.is_bag(id):
 		return "EQUIPMENT"
 	if id in ["meal", "tonic", "stew", "cooked_shrimp"]:
 		return "CONSUMABLE"
@@ -749,7 +755,7 @@ func _render_craft() -> void:
 	if station.is_empty():
 		subtitle.text = "Move closer to a crafting station to see its items."
 		recipes_list.add_child(_label("No crafting station nearby.", 18, SKIN.INK))
-		details.add_child(_label("Use INTERACT beside a workbench, forge, loom, campfire or enchanting table.", 18, SKIN.INK))
+		details.add_child(_label("Use INTERACT beside a workbench, forge, loom, campfire, enchanting table or gardening bench.", 18, SKIN.INK))
 		return
 	var count: int = 0
 	for candidate in game.recipes:

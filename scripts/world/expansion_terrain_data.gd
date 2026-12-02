@@ -1,5 +1,6 @@
 extends RefCounted
 ## Global terrain columns, deterministic trees and exact chunk address helpers.
+const CAMPS=preload("res://scripts/world/procedural_goblin_camp.gd")
 const Geography = preload("res://scripts/world/world_geography.gd")
 const UNDERGROUND = preload("res://scripts/world/continental_mountain_site.gd")
 const SIZE := 16
@@ -15,17 +16,40 @@ const OUTPOST_OFFSET := Vector2i(6528,-2944)
 const HOME_HALF := 96
 var geography := Geography.new()
 var profile := ""
+var legacy_ocean_half:int=HOME_HALF
 var underground_site: UNDERGROUND
 # Each generator instance is thread-private. Reuse immutable horizontal
 # columns for vertical sections, bounded to 16 horizontal tiles.
 const COLUMN_CACHE_LIMIT:=16
 var _section_columns:Dictionary={}
-var _section_order:Array[Vector2i]=[]
+var _section_order:Array[String]=[]
+var camps_enabled:bool=false
+var _camp_plans:Dictionary={}
+var _camp_order:Array[String]=[]
 
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	geography = Geography.new(seed_value)
 	profile = terrain_profile
 	if profile == UNDERGROUND_PROFILE: underground_site = UNDERGROUND.new()
+
+func camp_plan_at(rx:int,rz:int)->Dictionary:
+	if not camps_enabled: return {}
+	var key:String="%d:%d" % [rx,rz]
+	if _camp_plans.has(key):
+		_camp_order.erase(key)
+		_camp_order.append(key)
+		return _camp_plans[key]
+	if _camp_order.size()>=64: _camp_plans.erase(_camp_order.pop_front())
+	_camp_order.append(key)
+	var plan:Dictionary=CAMPS.plan(self,rx,rz)
+	_camp_plans[key]=plan
+	return plan
+
+func camp_at(x:int,z:int)->Dictionary:
+	return camp_plan_at(geography.cell_at(x,CAMPS.SPACING),geography.cell_at(z,CAMPS.SPACING))
+
+func camp_overlaps(x:int,z:int,padding:int=0)->bool:
+	return CAMPS.overlaps(camp_at(x,z),x,z,padding)
 
 func chunk_at(x: int,z: int) -> Array[int]:
 	return [geography.cell_at(x,SIZE),geography.cell_at(z,SIZE)]
@@ -76,14 +100,18 @@ func column(x: int,z: int) -> Dictionary:
 		# blending ring is terrain, not a separate platform or solid wall.
 		if data.biome == "ocean":
 			h = roundi(lerpf(-7.0,-3.0,smoothstep(0.44,0.48,float(data.land_signal))))
-		var distance := float(maxi(absi(x),absi(z)))
-		var blend := smoothstep(float(HOME_HALF),160.0,distance)
+		# Square ownership matches contains(): the negative edge is
+		# inclusive and the positive edge is exclusive. Start the mainland
+		# submerged at that exact seam, then blend into its existing biome.
+		var distance := float(maxi(maxi(-x-1,x),maxi(-z-1,z))) if legacy_ocean_half>HOME_HALF else float(maxi(absi(x),absi(z)))
+		var coast_end:float=float(legacy_ocean_half+64)
+		var blend := smoothstep(float(legacy_ocean_half),coast_end,distance)
 		h = roundi(lerpf(-5.0,float(h),blend))
 		if h < -2:
 			data.biome = "ocean"
 			data.architecture = "none"
 			data.canopy = 0.0
-		elif distance < 160.0:
+		elif distance < coast_end:
 			data.biome = "coast"
 			data.architecture = "coastal"
 			data.canopy = 0.0
@@ -102,7 +130,8 @@ func column(x: int,z: int) -> Dictionary:
 	return data
 
 func section_columns(sx:int,sz:int)->Array:
-	var key:=Vector2i(sx,sz)
+	# Exact keys avoid aliasing columns separated by 2^32 sections.
+	var key:String=chunk_key(sx,sz)
 	if _section_columns.has(key):
 		_section_order.erase(key)
 		_section_order.append(key)

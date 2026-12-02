@@ -17,6 +17,7 @@ const REVEAL_RADIUS: int = 16
 const REVEAL_PATH_LIMIT: int = 18
 const REVEAL_SIZE: int = REVEAL_RADIUS * 2 + 1
 var terrain
+var native_island_collision:RefCounted
 var _loaded: Dictionary = {} # chunk origin -> meshes/collision/chest nodes
 var _pending: Array[Vector2i] = []
 var _center := Vector2i(99999, 99999)
@@ -537,7 +538,7 @@ func setup(world_seed: int, physical_mineshaft := true) -> void:
 	natural_population = null
 	mine_pending = false
 	mine_load_failed = false
-	terrain = DATA.new(world_seed)
+	terrain = DATA.new(world_seed,is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
 	mine = null
 	side_chamber = null
 	if OS.get_environment("OUTPOST_TEST_SIDE_CHAMBER") == "1":
@@ -576,8 +577,8 @@ func finish_mine_loading(game) -> void:
 			mine_load_failed = true
 			push_error("Renewed mine unavailable: player construction save is missing or invalid")
 			return
-		var original = DATA.new(terrain.seed)
-		var proposal = DATA.new(terrain.seed)
+		var original = DATA.new(terrain.seed,terrain.expanded)
+		var proposal = DATA.new(terrain.seed,terrain.expanded)
 		if not original.caves.carve_mine(original, MINE.REGISTRY.cycle_seed(terrain.seed, id, 0, "initial")) or not proposal.caves.carve_mine(proposal, int(site.layout_seed)):
 			mine_load_failed = true
 			push_error("Cannot reconstruct the saved physical mine")
@@ -678,7 +679,7 @@ func _process(delta: float) -> void:
 	# The scheduler must keep gameplay time while the player is off-island.
 	# It only checks the mine once per second and uses the existing journal.
 	mine_auto.tick(self, game, delta)
-	var position: Vector3 = hero.global_position
+	var position: Vector3 = to_local(hero.global_position)
 	var mainland:Variant=get_parent().get("continental_world")
 	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite() and terrain.near_island(mainland.pending_teleport):
 		prepare_arrival(mainland.pending_teleport)
@@ -913,7 +914,7 @@ func _plan_nearby_trails(at:Vector3)->void:
 		if Vector2(at.x,at.z).distance_to(Vector2(row.center))<float(row.radius)+70.0:
 			# Paint-only trails never mutate saved construction or reroute
 			# according to the player save. Seeded terrain remains canonical.
-			terrain.plan_trails(i)
+			terrain.plan_trails(i,{},true)
 
 func prepare_arrival(at:Vector3)->void:
 	_plan_nearby_trails(at)
@@ -985,7 +986,27 @@ func _clear_stream() -> void:
 		_unload(key)
 	_center = Vector2i(99999, 99999)
 
+func _remote_portal_key(index:int) -> String:
+	return "archipelago_gate_%d" % index
+
+func _sync_remote_portal(key:Vector2i,register:bool) -> void:
+	if not is_inside_tree() or not bool(get_tree().root.get_meta("outpost_classic_restoration",false)) or terrain==null: return
+	var game: Node = get_parent().get_parent()
+	var manager: Node = game.get_node_or_null("Dungeons") if is_instance_valid(game) else null
+	if not is_instance_valid(manager): return
+	for index:int in terrain.portal_sites:
+		var site:Vector3 = terrain.portal_sites[index]
+		if not site.is_finite() or _cell_at(site)!=key: continue
+		var id: String = _remote_portal_key(index)
+		if register:
+			manager.register_chunk(id,Rect2(Vector2(key),Vector2(CHUNK,CHUNK)),mini(index+1,3),[site],false)
+			var portal: Node3D = manager.entrances.get(id+":0") as Node3D
+			if is_instance_valid(portal): portal.scale=Vector3.ONE*0.45
+		else:
+			manager.unregister_chunk(id)
+
 func _unload(key: Vector2i) -> void:
+	_sync_remote_portal(key,false)
 	if _shown.has(key):
 		_restore_section()
 	if terrain != null and not terrain.caves.entrances.is_empty() and _cell_at(terrain.caves.entrances[0]) == key:
@@ -994,6 +1015,7 @@ func _unload(key: Vector2i) -> void:
 		if manager != null and manager.has_method("unregister_world_site"):
 			manager.unregister_world_site(MINE_SITE_ID)
 	var members: Array = _loaded.get(key, [])
+	if terrain!=null and terrain.expanded and is_instance_valid(get_parent()): get_parent()._remember_field_members(members)
 	for node in members:
 		if node != null and is_instance_valid(node):
 			if node is MeshInstance3D:
@@ -1123,12 +1145,21 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 		body.name = "IslandCollision_%d_%d" % [key.x, key.y]
 		body.collision_layer = 1
 		body.collision_mask = 1
+		var native_shapes:Array[ConcavePolygonShape3D]=[]
+		if source.expanded and (OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")=="1" or (OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")!="0" and OS.has_feature("outpost_regional_preview"))):
+			if native_island_collision==null:
+				native_island_collision=preload("res://scripts/world/native_section_collision.gd").new()
+			var reference:Array[PackedVector3Array]=[]
+			for mesh:MeshInstance3D in meshed: reference.append(mesh.mesh.get_faces())
+			native_shapes=native_island_collision.build_island_collision(columns,CHUNK,DATA.BEDROCK,key,reference)
+		var native_used:bool=native_shapes.size()==meshed.size()
+		body.set_meta("voxel_tools_collision",native_used)
 		var shape_index: int = 0
 		for mesh in meshed:
 			if mesh.name.begins_with("CaveCutaway_"):
 				body.set_meta("island_roof_shape_index", shape_index)
 			var collider := CollisionShape3D.new()
-			var collision_mesh: ConcavePolygonShape3D = mesh.mesh.create_trimesh_shape()
+			var collision_mesh: ConcavePolygonShape3D = native_shapes[shape_index] if native_used else mesh.mesh.create_trimesh_shape()
 			# Match the established Outpost terrain collision contract.
 			# Without double-sided triangles the avatar can collide with
 			# cliff edges but miss the adjoining top face and fall/stall.
@@ -1138,6 +1169,64 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 			shape_index += 1
 		members.append(body)
 	return members
+
+# Original Outpost ResourceNode art, tool interaction, health and regrowth.
+# Remote island surfaces use their own exact collision heights, not the
+# starter island's height function. No dungeon scenery in wilderness.
+func _populate_surface_resources(key:Vector2i,game:Node,members:Array)->void:
+	var parent:=Node3D.new()
+	parent.name="ChunkInteractables_remote_%d_%d"%[key.x,key.y]
+	add_child(parent)
+	var kinds:Array[String]=["wood","wood","stone","fiber","berries","iron","coal","clay","herbs","mushrooms","reeds"]
+	for x:int in range(key.x+3,key.x+CHUNK,6):
+		for z:int in range(key.y+3,key.y+CHUNK,6):
+			var h:int=terrain.height_at(x,z)
+			if h<=DATA.SEA_LEVEL+0.4 or terrain.margin_at(x+0.5,z+0.5)<5.0 or terrain.caves.has_cave(x,z): continue
+			if terrain.road_tile(x,h-1,z)>=0: continue
+			var rng:=RandomNumberGenerator.new()
+			rng.seed=absi(terrain.seed*43+x*2257+z*4861)
+			var point:=Vector3(x+0.5+rng.randf_range(-0.25,0.25),h+0.055,z+0.5+rng.randf_range(-0.25,0.25))
+			var kind:String=kinds[rng.randi_range(0,kinds.size()-1)]
+			var count:int=rng.randi_range(2,3) if rng.randf()<0.2 else 1
+			var clear:bool=true
+			for gate:Vector3 in terrain.portal_sites.values():
+				if gate.is_finite() and Vector2(point.x-gate.x,point.z-gate.z).length()<3.0+game.PLACEMENT.radius_for(kind,count): clear=false
+			if not clear: continue
+			var resource:Node3D=game.spawn_resource(parent,kind,point,count,false,true)
+			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
+	# Supplemental deposits preserve all original seeded gathering sites.
+	if posmod(key.x*31+key.y*17+terrain.seed,5)<3:
+		var x:int=key.x+6
+		var z:int=key.y+6
+		var h:int=terrain.height_at(x,z)
+		var at:=Vector3(x+0.5,h+0.055,z+0.5)
+		var clear:bool=h>DATA.SEA_LEVEL+0.4 and terrain.margin_at(at.x,at.z)>=5.0 and not terrain.caves.has_cave(x,z) and terrain.road_tile(x,h-1,z)<0
+		for gate:Vector3 in terrain.portal_sites.values():
+			if gate.is_finite() and Vector2(at.x-gate.x,at.z-gate.z).length()<4.5: clear=false
+		if clear:
+			var ore:String=["stone","coal","iron"][posmod(key.x+key.y*7+terrain.seed,3)]
+			var resource:Node3D=game.spawn_resource(parent,ore,at,1,false,true)
+			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
+	# Original shallow fishing pool contract, within one step of dry shore.
+	var pool:bool=false
+	for x:int in range(key.x+1,key.x+CHUNK-1):
+		if pool: break
+		for z:int in range(key.y+1,key.y+CHUNK-1):
+			var h:int=terrain.height_at(x,z)
+			if h!=floori(DATA.SEA_LEVEL) or terrain.caves.has_cave(x,z): continue
+			var reachable:bool=false
+			for d:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				var shore:int=terrain.height_at(x+d.x,z+d.y)
+				if shore>DATA.SEA_LEVEL and shore<=h+2: reachable=true
+			if not reachable: continue
+			var resource:Node3D=game.spawn_resource(parent,"shrimp",Vector3(x+0.5,-2.78,z+0.5),1,false,true)
+			if is_instance_valid(resource):
+				game.terrain_surface._restore_field_resource(resource)
+				pool=true
+				break
+	if parent.get_child_count()==0:
+		parent.queue_free()
+	else: members.append(parent)
 
 func _install_chunk(key: Vector2i, members: Array) -> void:
 	for member in members:
@@ -1160,6 +1249,9 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 			"Cavern cache", "chest", PROPS.crate(), {"stone": 3, "iron": 1})
 		members.append(chest)
 	_loaded[key] = members
+	_sync_remote_portal(key,true)
+	if terrain.expanded and is_instance_valid(game):
+		_populate_surface_resources(key,game,members)
 	if natural_population != null:
 		natural_population.populate(self,game,key,members)
 	if mine != null:

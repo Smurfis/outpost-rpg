@@ -1,6 +1,6 @@
 extends Node3D
 const VOXEL_PALETTE = preload("res://scripts/voxel/voxel_palette.gd")
-## Five clickable 3D Crafting Stations. Built-in meshes; original, mobile-friendly.
+## Clickable 3D Crafting Stations. Built-in meshes; original, mobile-friendly.
 var station_id: String = "workbench"
 var activity: float = 0.0
 var effect: MeshInstance3D
@@ -118,6 +118,25 @@ func _build() -> void:
 			_block(Vector3(0.31, 0.11, 0.17), Vector3(0.70, 1.77, 0.53), Color("aaa9a0"))
 			effect = _block(Vector3(0.50, 0.12, 0.31), Vector3(0.08, 1.24, -0.11), Color("cad0c7"))
 			_label("WORKBENCH • CRAFTING STATION", Color("f3dc9e"))
+		"gardening":
+			# One atlas batch: timber potting bench, soil trays, green shoots,
+			# terracotta pots and a small seed shelf. Shared pick geometry.
+			var st:=SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			VOXEL_PALETTE.box(st,Vector3(0,0.95,0),Vector3(2.6,0.18,1.4),11,8)
+			for x:float in [-1.0,1.0]:
+				for z:float in [-0.48,0.48]:
+					VOXEL_PALETTE.box(st,Vector3(x,0.43,z),Vector3(0.22,0.86,0.22),11,8)
+			VOXEL_PALETTE.box(st,Vector3(0,0.28,0),Vector3(2.25,0.12,1.1),11,8)
+			VOXEL_PALETTE.box(st,Vector3(0,1.36,0.56),Vector3(2.45,0.16,0.34),11,8)
+			for x:float in [-0.8,0.0,0.8]:
+				VOXEL_PALETTE.box(st,Vector3(x,1.13,-0.12),Vector3(0.62,0.18,0.65),3,11)
+				for z:float in [-0.29,0.04]:
+					VOXEL_PALETTE.box(st,Vector3(x,1.34,z),Vector3(0.08,0.28,0.08),1,9)
+					VOXEL_PALETTE.box(st,Vector3(x,1.45,z),Vector3(0.23,0.08,0.13),1,9)
+				VOXEL_PALETTE.box(st,Vector3(x,1.58,0.56),Vector3(0.23,0.3,0.23),3,3,3,Color("d1a17b"))
+			add_child(VOXEL_PALETTE.as_instance(st,"GardeningBenchArt"))
+			_label("GARDENING BENCH",Color("c6e79a"))
 		"forge":
 			# Tiered cobblestone and dark hearth; tall chimney reads from iso view.
 			_block(Vector3(2.96, 0.39, 2.35), Vector3(0, 0.19, 0), Color("6b6660"))

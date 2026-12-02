@@ -9,7 +9,8 @@ const STATIONS={
 	"forge":Vector3(9,0,-5.5),
 	"loom":Vector3(-9,0,5.5),
 	"campfire":Vector3(3.2,0,4.4),
-	"enchanting":Vector3(9,0,5.5)
+	"enchanting":Vector3(9,0,5.5),
+	"gardening":Vector3(-4,0,-5.5)
 }
 const GUIDE_POSITION:=Vector3(-3.2,0,4.4)
 var walls:Dictionary={}
@@ -68,3 +69,11 @@ func blocks_navigation(point:Vector2,margin:float=0.4)->bool:
 			if absf(point.x-cell.x-0.5)<0.5+margin and absf(point.y-cell.y-0.5)<0.5+margin:
 				return true
 	return false
+
+# Protected land extends one block beyond the walls. Vertical edits must
+# not bypass the hub protection by pillaring above or digging below it.
+static func protected_ground(x:float,z:float)->bool:
+	return x>=-14.0 and x<15.0 and z>=-11.0 and z<12.0
+
+func excludes_actor(at:Vector3)->bool:
+	return protected_ground(at.x,at.z)

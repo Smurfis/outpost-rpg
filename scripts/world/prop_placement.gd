@@ -10,9 +10,13 @@ func reserve(at: Vector3, radius: float, owner: Node = null) -> void:
 func available(at: Vector3, radius: float) -> bool:
 	for i in range(entries.size() - 1, -1, -1):
 		var entry: Dictionary = entries[i]
-		if entry.owner != null and entry.owner.get_ref() == null:
-			entries.remove_at(i)
-			continue
+		if entry.owner != null:
+			var owner: Node = entry.owner.get_ref() as Node
+			# A retired chunk is detached immediately, but queue_free is
+			# deferred. Its footprint must not reject replacement props.
+			if not is_instance_valid(owner) or owner.is_queued_for_deletion() or not owner.is_inside_tree():
+				entries.remove_at(i)
+				continue
 		if Vector2(at.x, at.z).distance_to(entry.at) < radius + float(entry.radius) + 0.3:
 			return false
 	return true

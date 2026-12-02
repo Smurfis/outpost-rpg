@@ -22,6 +22,18 @@ const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
+var washed_ashore_pending:bool=false
+var saved_mainland_cell:Array=[]
+var saved_mainland_position:Dictionary={}
+var restoration_camps_enabled:bool=false
+var restoration_coast_blend:bool=false
+var restoration_boot_progress:Dictionary={}
+var restoration_boot_checked:bool=false
+const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
+var castle_storage:Dictionary={}
+var castle_storage_chest:Node3D
+var castle_storage_invalid:=false
+
 var restored_guide_art:Node3D
 const QUARTERMASTER_ART=preload("res://scripts/world/voxel_camp_quartermaster.gd")
 const RESTORE_TRACE=preload("res://scripts/debug/native_startup_trace.gd")
@@ -37,6 +49,7 @@ var chat: CanvasLayer
 var controls
 var prop_placement = PLACEMENT.new()
 var focus_target: Node3D
+var interaction_focus:Node3D
 # Last successfully attacked enemy stays in the central target HUD briefly.
 var recent_attack_target: Node3D
 var recent_target_seconds: float = 0.0
@@ -140,6 +153,12 @@ var coop_reward_receipts: Dictionary = {}
 var last_hit_node: Node3D
 var workshop: Vector3 = Vector3(3.5, 0.0, 0.6)
 
+# The isolated Android restoration candidate exercises the same region
+# persistence profile as CI. Release Alpha has no such custom feature.
+func _regional_saves_requested() -> bool:
+	var override: String = OS.get_environment("OUTPOST_REGIONAL_SAVES")
+	return override == "1" or (override != "0" and OS.has_feature("outpost_regional_preview") and bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
+
 func _enter_tree() -> void:
 	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
 	if restoration:
@@ -151,6 +170,21 @@ func _enter_tree() -> void:
 		# overwrite ordinary character or dungeon progress.
 		var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 		if save_path == SAVE: save_path = "user://outpost_restored_archipelago_progress_v1.json" if restoration else "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
+		if restoration:
+			# Bind generated camp geometry to the save, not a mutable process
+			# setting. Existing saves keep the old terrain baseline.
+			restoration_boot_checked=true
+			var existing:bool=FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak")
+			if existing:
+				# A migrated checkpoint stays lazy even when the preview flag is absent.
+				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,false)
+				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
+				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
+			else:
+				var legacy_journal:String="user://outpost_restored_archipelago_voxels_v1.json"
+				var clean_geography:bool=not FileAccess.file_exists(legacy_journal) and not FileAccess.file_exists(legacy_journal+".bak")
+				restoration_camps_enabled=OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")!="0" and clean_geography
+				restoration_coast_blend=OS.get_environment("OUTPOST_ARCHIPELAGO_BLEND")!="0" and clean_geography
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
 			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
@@ -219,6 +253,13 @@ func _ready() -> void:
 		get_tree().root.remove_meta("outpost_new_adventure")
 	if not fresh_start:
 		_load()
+	if continuous_world_enabled and _regional_saves_requested():
+		var region_world:Variant=terrain_surface.get("continental_world")
+		if is_instance_valid(region_world) and region_world.restoration_checkpoint and not region_world.edit_checkpoint_rejected and region_world.stream.region_cache==null:
+			if not region_world.stream.enable_region_cache(save_path):
+				region_world.edit_checkpoint_rejected=true
+				experimental_building_enabled=false
+				push_warning("Regional terrain migration rejected; save preserved.")
 	var previous_skill_xp: int = int(gathering_skill_xp.get(last_trained_skill, 0)) if gathering_skill_xp.has(last_trained_skill) else int(weapon_mastery_xp.get(last_trained_skill, 0))
 	hud.set_trained_skill(last_trained_skill, previous_skill_xp)
 	menu = MENU.new()
@@ -261,7 +302,66 @@ func _ready() -> void:
 	chat = PC_CHAT.new()
 	chat.setup(self)
 	add_child(chat)
+	if not saved_mainland_cell.is_empty() and continuous_world_enabled:
+		var resume_world:Variant=terrain_surface.get("continental_world")
+		if is_instance_valid(resume_world) and resume_world.restoration_checkpoint and not resume_world.edit_checkpoint_rejected:
+			if resume_world.queue_saved_logical_position(saved_mainland_position) or resume_world.queue_saved_surface_cell(saved_mainland_cell):
+				hud.toast("Preparing your saved exploration location.")
+				return
+	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")!="0")):
+		if _begin_washed_ashore(): return
 	hud.toast("Welcome to OUTPOST! Find resources and visit a crafting station.")
+
+# Intro preview uses the original island's real dry beach and terrain.
+# Do not change seed, coastline, castle positions or existing saves.
+func washed_ashore_site()->Vector3:
+	if not is_instance_valid(terrain_surface): return Vector3.INF
+	if terrain_surface.starter_beach.is_finite(): return terrain_surface.starter_beach
+	# Search from the southern castle approach, rather than demand an
+	# entirely straight route across the original irregular terraces.
+	var start:=Vector2i(0,13)
+	var queue:Array[Vector2i]=[start]
+	var seen:Dictionary={start:true}
+	var cursor:int=0
+	var half:int=int(terrain_surface.map_half)
+	while cursor<queue.size():
+		var p:Vector2i=queue[cursor]
+		cursor+=1
+		var h:float=terrain_surface._tile_height(p.x,p.y)
+		var margin:float=terrain_surface._coast_margin(p.x+0.5,p.y+0.5)
+		if p.y>=28 and margin>=3.5 and margin<=8.0 and h>=terrain_surface.SEA_LEVEL+0.5:
+			var at:=Vector3(p.x+0.5,h+0.08,p.y+0.5)
+			if prop_placement.available(at,1.0): return at
+		for d:Vector2i in [Vector2i(0,1),Vector2i(1,0),Vector2i(-1,0),Vector2i(0,-1)]:
+			var q:Vector2i=p+d
+			if seen.has(q) or absi(q.x)>32 or q.y<13 or q.y>=half-1: continue
+			var next_h:float=terrain_surface._tile_height(q.x,q.y)
+			if next_h<terrain_surface.SEA_LEVEL+0.25 or absf(next_h-h)>1.05: continue
+			seen[q]=true
+			queue.append(q)
+	return Vector3.INF
+
+func _begin_washed_ashore()->bool:
+	var at:Vector3=washed_ashore_site()
+	if not at.is_finite():
+		washed_ashore_pending=false
+		return false
+	# Use the same collision-admitted travel path as mainland Continue.
+	# The initial home queue must finish before the beach arrival.
+	var mainland:Variant=terrain_surface.get("continental_world")
+	if is_instance_valid(mainland) and mainland.restoration_checkpoint:
+		if not mainland.queue_teleport(at): return false
+		washed_ashore_pending=true
+		hud.toast("Washed ashore. Find the Outpost.")
+		return true
+	terrain_surface.update_streaming_for(at)
+	hero.global_position=at
+	hero.velocity=Vector3.ZERO
+	hero.knockback_velocity=Vector3.ZERO
+	washed_ashore_pending=true
+	_camera(1.0)
+	hud.toast("Washed ashore. Find the Outpost.")
+	return true
 
 func toggle_world_map() -> void:
 	if world_map == null:
@@ -311,6 +411,28 @@ func rebind_key(action: String, physical_key: int) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	pass # Shared controller routes InputMap actions after GUI consumption.
 
+# Actual quest gate, shared by the HUD refresh and gameplay regression.
+func _complete_washed_ashore()->bool:
+	if not washed_ashore_pending or not is_instance_valid(starter_castle) or not is_instance_valid(hero): return false
+	var travel_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	if is_instance_valid(travel_world) and travel_world.pending_teleport.is_finite(): return false
+	var at:Vector3=_hero_logical_position()
+	if not STARTER_CASTLE.protected_ground(at.x,at.z) or at.y<-1.0 or at.y>=4.0: return false
+	washed_ashore_pending=false
+	if not _save():
+		washed_ashore_pending=true
+		return false
+	hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
+	return true
+
+func travel_pending()->bool:
+	if not is_instance_valid(terrain_surface): return false
+	var mainland:Variant=terrain_surface.get("continental_world")
+	return is_instance_valid(mainland) and mainland.restoration_checkpoint and mainland.pending_teleport.is_finite()
+
+func _hero_logical_position()->Vector3:
+	return to_local(hero.global_position)
+
 func _process(delta: float) -> void:
 	if OS.has_feature("voxel_classic_emulator_probe") and not restoration_survival_reported and get_tree().current_scene==self and visible and is_instance_valid(hero) and is_instance_valid(hud):
 		restoration_survival+=delta
@@ -322,7 +444,7 @@ func _process(delta: float) -> void:
 	attack_delay = maxf(0.0, attack_delay - delta)
 	gather_delay = maxf(0.0, gather_delay - delta)
 	recent_target_seconds = maxf(0.0, recent_target_seconds - delta)
-	_advance_whirlwind_ticks(delta)
+	if not travel_pending(): _advance_whirlwind_ticks(delta)
 	for id in skill_cooldowns:
 		skill_cooldowns[id] = maxf(0.0, float(skill_cooldowns[id]) - delta)
 	for slot in quick_use_cooldowns:
@@ -333,14 +455,24 @@ func _process(delta: float) -> void:
 	_update_shadow_budget()
 	if hero == null or hud == null:
 		return
+	if travel_pending():
+		# Reuse the original status cadence and quest text rather than
+		# rebuilding a new panel over the joystick or currency strip.
+		status_refresh_clock+=delta
+		if status_refresh_clock>=0.083:
+			status_refresh_clock=0.0
+			var mainland:Variant=terrain_surface.get("continental_world")
+			hud.render_status(hero.health,inventory,experience,kills,str(equipment.get("weapon","training_blade")),"Travelling",mainland.arrival_status())
+			hud.update_context(false,false,false)
+		return
 	# Swimming now handles the shore and surface. Only recover if the hero
 	# somehow falls below the seabed; don't teleport normal swimmers home.
 	# Dungeon instances remain isolated from overworld depth checks.
 	# Failsafe for players that were already outside the submerged map
 	# before upgrading an Alpha build. Private dungeons are far away and
 	# must never be affected by this overworld-only recovery.
-	if voxel_art_enabled and chunk_streaming_enabled and not hero.swimming and hero.global_position.y < -9.0 and absf(hero.global_position.x) < 110.0 and absf(hero.global_position.z) < 110.0:
-		hero.global_position = Vector3(0, 0.35, 0)
+	if voxel_art_enabled and chunk_streaming_enabled and not hero.swimming and hero.global_position.y < -9.0 and absf(_hero_logical_position().x) < 110.0 and absf(_hero_logical_position().z) < 110.0:
+		hero.global_position = to_global(Vector3(0, 0.35, 0))
 		hero.velocity = Vector3.ZERO
 		hero.knockback_velocity = Vector3.ZERO
 		hud.toast("Recovered from beneath the seabed.")
@@ -360,7 +492,11 @@ func _process(delta: float) -> void:
 			var event: Dictionary = dungeons.world_sites.sites[mine.site_id].get("world_event", {})
 			if not event.is_empty() and not event.get("completed", false):
 				goal = event.get("objective", goal)
+	if washed_ashore_pending and not _complete_washed_ashore():
+		goal="Washed ashore: Find the Outpost"
 	var resource = _nearest_resource() if controls == null or not controls.desktop else null
+	if valid_interaction_focus():
+		resource=interaction_focus if interaction_focus.is_in_group("resources") else null
 	if resource != last_hit_node:
 		if is_instance_valid(last_hit_node):
 			last_hit_node.set_targeted(false)
@@ -431,7 +567,7 @@ func _camera(delta: float) -> void:
 	# hero on screen without clearing the obstruction. Only protect the
 	# actual camera position, keeping player and world collisions unchanged.
 	var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(hero.global_position)
+	var underground: bool = is_instance_valid(mainland) and mainland.update_cutaway(mainland.hero_world_position())
 	var required_rise: float = 0.0 if underground else _camera_clearance_rise(destination)
 	if underground: camera_occlusion_rise = 0.0
 	# Never ease into solid terrain; only smooth the descent after clearance.
@@ -528,7 +664,7 @@ func _update_shadow_budget() -> void:
 	# A sliced mountain should not darken the entire interior with its roof
 	# shadow. Avoid the extra directional shadow pass on the test laptop.
 	var mainland: Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-	if is_instance_valid(mainland) and mainland.is_underground(hero.global_position) and OS.get_environment("OUTPOST_UNDERGROUND_SHADOWS")!="1":
+	if is_instance_valid(mainland) and mainland.is_underground(mainland.hero_world_position()) and OS.get_environment("OUTPOST_UNDERGROUND_SHADOWS")!="1":
 		day_night.sunlight.shadow_enabled=false
 		hero.torch_light.shadow_enabled=false
 		return
@@ -541,7 +677,7 @@ func _update_shadow_budget() -> void:
 func _world() -> void:
 	var floor_body := StaticBody3D.new()
 	floor_body.name = "Terrain"
-	floor_body.position.y = -0.55
+	floor_body.position.y = -0.66 if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else -0.55
 	var collider := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(46, 1, 46)
@@ -651,6 +787,14 @@ func _world() -> void:
 	guide.setup(self, "camp_guide", "Quartermaster" if is_instance_valid(starter_castle) else "Outpost guide", "npc", guide_art)
 	guide.message = "Gather fibre, craft a Shrimp net at the Workbench, then fish coastal pools. Cook shrimp at the Campfire."
 	prop_placement.reserve(guide.position, 0.6, guide)
+	if is_instance_valid(starter_castle):
+		castle_storage_chest=WORLD_OBJECT.new()
+		castle_storage_chest.name="CastleStorageChest"
+		add_child(castle_storage_chest)
+		castle_storage_chest.position=Vector3(-6.0,0.05,-1.0)
+		castle_storage_chest.setup(self,"castle_storage","Outpost storage","storage",VOXEL_PROPS.crate())
+		prop_placement.reserve(castle_storage_chest.position,1.1,castle_storage_chest)
+
 	# Make the Fields truly walkable. Keep the original small camp collision
 	# underneath its centre; outside it the chunk trimeshes own collision.
 	var half_extent: float = float(terrain_surface.map_world_half) if continuous_world_enabled else 384.0 if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else 48.0 if voxel_art_enabled and fields_biome_enabled else 23.0
@@ -765,7 +909,7 @@ func closest_station() -> String:
 	var distance: float = 4.0
 	for station_id in station_positions:
 		var pos: Vector3 = station_positions[station_id]
-		var horizontal: Vector2 = Vector2(hero.global_position.x - pos.x, hero.global_position.z - pos.z)
+		var horizontal: Vector2 = Vector2(_hero_logical_position().x - pos.x, _hero_logical_position().z - pos.z)
 		var d: float = horizontal.length()
 		if d < distance:
 			distance = d
@@ -794,23 +938,25 @@ func station_at_screen(screen_pos: Vector2) -> String:
 	return closest
 
 func visit_crafting_station(station_id: String) -> bool:
+	if travel_pending(): return false
 	if hero == null or menu == null or menu.visible or not station_positions.has(station_id):
 		return false
 	# If standing beside the clicked station, open immediately. Otherwise
 	# navigate to the closest usable perimeter, never into the station mesh.
 	var target: Vector3 = station_positions[station_id]
-	var horizontal: float = Vector2(hero.global_position.x - target.x, hero.global_position.z - target.z).length()
+	var horizontal: float = Vector2(_hero_logical_position().x - target.x, _hero_logical_position().z - target.z).length()
 	if horizontal <= 3.0 and closest_station() == station_id:
 		hero.stop_interaction_move()
 		station_walk_target = ""
 		show_crafting()
 		return true
-	var path: PackedVector3Array = STATION_PATH.plan(hero.global_position, station_id, station_positions, terrain_surface)
+	var path: PackedVector3Array = STATION_PATH.plan(_hero_logical_position(), station_id, station_positions, terrain_surface)
 	if path.is_empty():
 		hud.toast("No safe route to this Crafting Station.")
 		return false
 	station_walk_target = station_id
 	station_walk_timeout = 22.0
+	for i in path.size(): path[i]=to_global(path[i])
 	hero.move_along_station_path(path)
 	hud.toast("Walking to %s Crafting Station" % station_id.capitalize())
 	return true
@@ -832,7 +978,7 @@ func _update_station_walk(delta: float) -> void:
 		cancel_station_walk()
 		return
 	var point: Vector3 = station_positions[station_walk_target]
-	var distance: float = Vector2(hero.global_position.x - point.x, hero.global_position.z - point.z).length()
+	var distance: float = Vector2(_hero_logical_position().x - point.x, _hero_logical_position().z - point.z).length()
 	if distance <= 3.25 and closest_station() == station_walk_target:
 		hero.stop_interaction_move()
 		cancel_station_walk()
@@ -875,11 +1021,17 @@ func _enemies() -> void:
 	for pos in [Vector3(6, 0.2, -9), Vector3(-7, 0.2, 13)]:
 		var pig = WILDLIFE.new()
 		add_child(pig)
-		pig.setup(self, hero, pos, "pig")
+		pig.setup(self, hero, _castle_spawn(pos), "pig")
 	for pos in [Vector3(15, 0.2, 7), Vector3(-17, 0.2, -5)]:
 		var wolf = WILDLIFE.new()
 		add_child(wolf)
 		wolf.setup(self, hero, _castle_spawn(pos), "wolf")
+
+func castle_excludes_actor(at:Vector3)->bool:
+	if not is_instance_valid(starter_castle): return false
+	var dungeon:Node=get_node_or_null("Dungeons")
+	if dungeon!=null and dungeon.get("active_instance")!=null: return false
+	return starter_castle.excludes_actor(to_local(at))
 
 func _castle_spawn(at:Vector3)->Vector3:
 	if not is_instance_valid(starter_castle): return at
@@ -1031,6 +1183,23 @@ func _nearest_enemy():
 func near_workshop() -> bool:
 	return near_station("workbench")
 
+# Explicit non-combat focus is separate from the weapon target. Combat
+# skills still target enemies; the large Interact button honors player intent.
+func valid_interaction_focus()->bool:
+	if not is_instance_valid(interaction_focus) or not target_available(interaction_focus) or not is_instance_valid(hero) or hero.global_position.distance_to(interaction_focus.global_position)>32.0:
+		interaction_focus=null
+		return false
+	return true
+
+func set_interaction_focus(node:Node3D)->bool:
+	if not target_available(node) or node.is_in_group("enemies") or hero.global_position.distance_to(node.global_position)>32.0: return false
+	interaction_focus=node
+	focus_target=null
+	return true
+
+func clear_interaction_focus()->void:
+	interaction_focus=null
+
 func valid_focus() -> bool:
 	if not is_instance_valid(focus_target) or not target_available(focus_target) or hero.global_position.distance_to(focus_target.global_position) > 32.0:
 		focus_target = null
@@ -1038,6 +1207,7 @@ func valid_focus() -> bool:
 	return true
 
 func focus_nearest_enemy() -> void:
+	clear_interaction_focus()
 	var nearest: Node3D
 	var distance: float = 24.0
 	for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -1065,6 +1235,7 @@ func perform_action(action: String) -> void:
 		"interact": smart_interact()
 
 func target_available(target: Node3D) -> bool:
+	if travel_pending(): return false
 	if not is_instance_valid(target) or not target.is_inside_tree() or not target.is_visible_in_tree():
 		return false
 	if target.is_in_group("resources"):
@@ -1094,6 +1265,7 @@ func interact_target(target: Node3D) -> void:
 	if not target_in_range(target) or (menu != null and menu.visible):
 		return
 	if target.is_in_group("enemies"):
+		clear_interaction_focus()
 		focus_target = target
 		attack(target)
 	elif target.is_in_group("resources"):
@@ -1117,10 +1289,10 @@ func interact_target(target: Node3D) -> void:
 static func healing_for(item: String) -> float:
 	return 65.0 if item == "tonic" else 75.0 if item == "stew" else 30.0 if item == "cooked_shrimp" else 40.0
 
-func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1, relocate: bool = false):
+func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1, relocate: bool = false, preserve_height:bool=false):
 	var radius: float = PLACEMENT.radius_for(kind, count)
 	var site: Vector3 = point
-	if not prop_placement.available(site, radius):
+	if not prop_placement.available(site, radius) or (is_instance_valid(terrain_surface) and kind!="shrimp" and terrain_surface.starter_trail_conflicts(site,radius)):
 		if not relocate:
 			return null
 		var found: bool = false
@@ -1128,21 +1300,24 @@ func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1
 			var angle: float = float(i) * 2.39996
 			var offset := Vector3(cos(angle), 0, sin(angle)) * (2.0 + float(i / 8))
 			site = point + offset
-			if prop_placement.available(site, radius):
+			if prop_placement.available(site, radius) and (not is_instance_valid(terrain_surface) or kind=="shrimp" or not terrain_surface.starter_trail_conflicts(site,radius)):
 				found = true
 				break
 		if not found:
 			return null
-	if terrain_surface != null:
+	if terrain_surface != null and not preserve_height:
 		site.y = -2.78 if kind == "shrimp" else terrain_surface._tile_height(floori(site.x), floori(site.z)) + 0.055
 	var resource = NODE.new()
 	parent.add_child(resource)
-	resource.global_position = site
+	resource.global_position = to_global(site)
 	resource.setup(kind, count)
+	if parent==self and is_instance_valid(terrain_surface) and terrain_surface._field_state_enabled():
+		terrain_surface._restore_field_resource(resource)
 	prop_placement.reserve(site, radius, resource)
 	return resource
 
 func gather(selected: Node3D = null) -> void:
+	if travel_pending(): return
 	if gather_delay > 0.0 or (menu != null and menu.visible):
 		return
 	var resource = selected if selected != null else _nearest_resource()
@@ -1164,6 +1339,8 @@ func gather(selected: Node3D = null) -> void:
 		desired = 2
 	elif expected_item in ["fiber", "reeds"] and str(equipment.get("tool_forage", "")) == "satchel":
 		desired = 2
+	# Rare mature sites reward a bonus on their final harvest action.
+	if resource.ecology_enabled and resource.resource_rarity>=2 and resource.hits_left==1: desired+=1
 	# Do not deplete a resource node when there is literally no bag room.
 	if CARRY.max_fit(inventory, expected_item, desired, equipped_bag_id(), equipped_bag_stars()) <= 0:
 		hud.toast("Bag full! Equip a larger bag or unload materials.")
@@ -1288,6 +1465,13 @@ func select_quick_tool(item_id: String) -> bool:
 	return true
 
 func smart_context() -> Dictionary:
+	if travel_pending(): return {"kind":"none","label":"TRAVELLING","icon":"hand"}
+	if valid_interaction_focus():
+		if interaction_focus.is_in_group("resources"):
+			var kind:String=str(interaction_focus.kind)
+			return {"kind":"gather","label":"CHOP" if kind=="wood" else "MINE" if kind in ["stone","iron","coal"] else "GATHER","icon":"axe" if kind=="wood" else "pickaxe" if kind in ["stone","iron","coal"] else "hand"}
+		var action:String=str(interaction_focus.get_meta("world_action","Interact"))
+		return {"kind":"focused","label":action.to_upper(),"icon":"hand"}
 	if valid_focus():
 		return {"kind": "attack", "label": "ATTACK", "icon": "sword"}
 	# One smart action, showing its REAL current intent; never a redundant
@@ -1313,7 +1497,15 @@ func smart_context() -> Dictionary:
 	return {"kind": "none", "label": "INTERACT", "icon": "hand"}
 
 func smart_interact() -> void:
+	if travel_pending(): return
 	if menu != null and menu.visible:
+		return
+	if valid_interaction_focus():
+		var selected:Node3D=interaction_focus
+		if target_in_range(selected):
+			interact_target(selected)
+		elif controls!=null:
+			controls.approach(selected)
 		return
 	if valid_focus():
 		if target_in_range(focus_target):
@@ -1382,6 +1574,32 @@ func claim_overflow() -> int:
 		_refresh_menu()
 	if hud != null:
 		hud.toast("Recovered %d stored loot items." % moved if moved > 0 else "Make more room in your bag first.")
+	return moved
+
+func can_access_castle_storage()->bool:
+	return not castle_storage_invalid and is_instance_valid(castle_storage_chest) and target_in_range(castle_storage_chest) and not hero.in_combat
+
+func open_castle_storage()->void:
+	if not can_access_castle_storage(): return
+	menu.open_castle_storage()
+
+func castle_storage_transfer(id:String,amount:int,deposit:bool)->int:
+	if not can_access_castle_storage() or amount<=0 or not crafting.is_empty(): return 0
+	if deposit and (not can_discard_item(id) or not CASTLE_STORAGE.valid_item(id)): return 0
+	var old_bag:Dictionary=inventory.duplicate(true)
+	var old_chest:Dictionary=castle_storage.duplicate(true)
+	var moved:int=0
+	if deposit:
+		moved=CASTLE_STORAGE.deposit(inventory,castle_storage,id,amount)
+	else:
+		var fitting:int=CARRY.max_fit(inventory,id,mini(amount,int(castle_storage.get(id,0))),equipped_bag_id(),equipped_bag_stars())
+		moved=CASTLE_STORAGE.withdraw(inventory,castle_storage,id,amount,fitting)
+	if moved<=0: return 0
+	if not _save():
+		inventory=old_bag
+		castle_storage=old_chest
+		hud.toast("Storage checkpoint failed. No items moved.")
+		return 0
 	return moved
 
 func can_discard_item(item_id: String) -> bool:
@@ -1494,7 +1712,7 @@ func _apply_equipment() -> void:
 	hero.set_cloak(str(equipment.get("back", "")) == "cloak")
 
 func owns_unique(item_id: String) -> bool:
-	return item_id in ["spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak"] and int(inventory.get(item_id, 0)) > 0
+	return item_id in ["spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak", "hoe"] and int(inventory.get(item_id, 0)) > 0
 
 func can_craft(id: String) -> bool:
 	var recipe: Dictionary = _recipe_by_id(id)
@@ -1788,6 +2006,7 @@ func apply_crafted_lifesteal() -> void:
 		hero.health = minf(100.0, hero.health + 2.0)
 
 func use_weapon_skill(slot: int) -> bool:
+	if travel_pending(): return false
 	if slot < 0 or slot >= unlocked_skill_slots() or hero == null or (menu != null and menu.visible):
 		return false
 	# LAN dungeon combat remains host-authoritative; never apply local
@@ -1866,6 +2085,7 @@ func set_quick_consumable(slot: String, item_id: String) -> bool:
 	return true
 
 func use_quick_consumable(slot: String) -> bool:
+	if travel_pending(): return false
 	if slot not in ["potion", "consumable"]:
 		return false
 	if float(quick_use_cooldowns.get(slot, 0.0)) > 0.0:
@@ -1898,9 +2118,11 @@ func consume(item_id: String, heal: float) -> void:
 	_refresh_menu()
 
 func use_meal() -> void:
+	if travel_pending(): return
 	consume("meal", 40.0)
 
 func attack(selected: Node3D = null) -> void:
+	if travel_pending(): return
 	if attack_delay > 0.0 or menu != null and menu.visible:
 		return
 	var target = selected if selected != null else focus_target if valid_focus() else _nearest_enemy()
@@ -2029,7 +2251,7 @@ func _spawn_tombstone_node(tombstone_id: String) -> void:
 	var grave = WORLD_OBJECT.new()
 	grave.name = "DeathTombstone_" + tombstone_id
 	add_child(grave)
-	grave.global_position = Vector3(float(coords[0]), float(coords[1]), float(coords[2]))
+	grave.position = Vector3(float(coords[0]), float(coords[1]), float(coords[2]))
 	grave.setup(self, tombstone_id, "Your Tombstone", "tombstone", art, record.get("contents", {}))
 	tombstone_nodes[tombstone_id] = grave
 
@@ -2049,7 +2271,7 @@ func on_player_defeated(at: Vector3) -> void:
 	for slot in quick_slots:
 		quick_slots[slot] = ""
 	if not carried.is_empty():
-		var site: Vector3 = _tombstone_position(at)
+		var site: Vector3 = to_local(_tombstone_position(at))
 		var tombstone_id: String = "grave_%d" % next_tombstone_id
 		next_tombstone_id += 1
 		death_tombstones[tombstone_id] = {
@@ -2064,7 +2286,8 @@ func on_player_defeated(at: Vector3) -> void:
 		weapon_enchants.clear()
 		_spawn_tombstone_node(tombstone_id)
 	_apply_equipment()
-	_save()
+	# Death resumes at Outpost, not next to the tombstone just created.
+	_save(false)
 	if hud != null:
 		hud.toast("Defeated! Your items are in a tombstone near where you fell." if not carried.is_empty() else "Defeated! Respawned at Outpost.")
 
@@ -2124,20 +2347,23 @@ func take_tombstone_item(tombstone_id: String, item_id: String) -> int:
 func save_and_return_to_title() -> void:
 	# Single exit path for solo and LAN. Dismantle active sessions before saving
 	# so the next title visit starts offline and no ghost avatars remain.
+	if not _save():
+		if is_instance_valid(hud): hud.toast("Save not ready. Remain in the adventure and retry.")
+		return
 	if coop != null:
 		coop.disconnect_session()
-	_save()
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 		get_tree().root.remove_meta("outpost_classic_restoration")
 		get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
 	else:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
-func _save() -> void:
+func _save(include_resume:bool=true) -> bool:
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
 	var data: Dictionary = {"version": 5, "equipment": equipment, "inventory": inventory, "experience": experience, "kills": kills, "spear": spear_crafted, "day_phase": day_night.phase if day_night != null else 0.38, "night_quote_seen": night_quote_seen, "coop_reward_receipts": coop_reward_receipts, "active_quick_tool": active_quick_tool, "bag_quality": bag_quality, "best_craft_rolls": best_craft_rolls, "overflow_loot": overflow_loot, "weapon_mastery_xp": weapon_mastery_xp, "gathering_skill_xp": gathering_skill_xp, "mana": mana, "last_trained_skill": last_trained_skill, "weapon_enchants": weapon_enchants, "quick_slots": quick_slots, "opened_world_objects": opened_world_objects, "death_tombstones": death_tombstones, "next_tombstone_id": next_tombstone_id}
+	if is_instance_valid(starter_castle): data["washed_ashore_pending"]=washed_ashore_pending
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
@@ -2146,39 +2372,81 @@ func _save() -> void:
 		data["map_state"] = map_service.export_state()
 	if continuous_world_enabled:
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-		if not is_instance_valid(mainland) or not mainland.initialized: return
+		if not is_instance_valid(mainland) or not mainland.initialized: return false
 		data["continental_harvest"] = mainland.ecology.export_state()
 		if mainland.restoration_checkpoint:
-			if mainland.edit_checkpoint_rejected: return
-			data["player_voxel_edits"]=mainland.export_player_edits()
-		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
+			if mainland.pending_teleport.is_finite(): return false
+			if castle_storage_invalid: return false
+			data["castle_storage"]=castle_storage
+			data["procedural_camps_version"]=1 if mainland.source.camps_enabled else 0
+			data["archipelago_coast_version"]=1 if restoration_coast_blend else 0
+			data["field_harvest"]=terrain_surface.export_field_harvest()
+			data["restored_path_cells"]=terrain_surface.export_restored_paths()
+			if include_resume:
+				var resume:Array=mainland.checkpoint_surface_cell()
+				if not resume.is_empty():
+					data["mainland_surface_cell"]=resume
+					var exact_resume:Dictionary=mainland.checkpoint_logical_position()
+					if exact_resume.get("cell",[])==resume: data["mainland_logical_position"]=exact_resume
+			if mainland.edit_checkpoint_rejected: return false
+			if mainland.stream.region_cache!=null:
+				if not mainland.stream.staged_edit.is_empty(): return false
+				var manifest:Dictionary=mainland.stream.region_cache.checkpoint_manifest()
+				if manifest.is_empty(): return false
+				data["player_voxel_region_manifest"]=manifest
+			else: data["player_voxel_edits"]=mainland.export_player_edits()
+		var regional:bool=mainland.restoration_checkpoint and (mainland.stream.region_cache!=null or _regional_saves_requested())
+		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
+			return true
 		else:
 			push_warning("Continental progress checkpoint failed; existing save preserved.")
-		return
+		return false
 	var f: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(data))
 		f.close()
 		if map_service != null:
 			map_service.dirty = false
+		return true
+	return false
 
 func _load() -> void:
 	if not FileAccess.file_exists(save_path) and not (continuous_world_enabled and FileAccess.file_exists(save_path+".bak")):
 		return
-	var data: Variant = CONTINENTAL_PROGRESS.load_progress(save_path) if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var data: Variant = restoration_boot_progress if restoration_boot_checked else CONTINENTAL_PROGRESS.load_progress(save_path,not _regional_saves_requested()) if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	restoration_boot_progress={}
 	if not (data is Dictionary):
 		return
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	if is_instance_valid(starter_castle):
+		if data.get("mainland_surface_cell") is Array: saved_mainland_cell=data.mainland_surface_cell.duplicate()
+		var exact:Variant=data.get("mainland_logical_position")
+		if exact is Dictionary and exact.get("cell",[])==saved_mainland_cell: saved_mainland_position=exact.duplicate(true)
+		washed_ashore_pending=data.get("washed_ashore_pending",false)==true
+		var decoded:Dictionary=CASTLE_STORAGE.decode(data.get("castle_storage",{}))
+		castle_storage_invalid=not bool(decoded.ok)
+		if not castle_storage_invalid: castle_storage=decoded.items
+		else: push_warning("Castle storage checkpoint invalid; save preserved.")
+	if continuous_world_enabled and data.has("player_voxel_region_manifest") and not data.has("player_voxel_edits"):
+		var region_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		if is_instance_valid(region_world) and region_world.restoration_checkpoint:
+			if not region_world.stream.enable_region_cache(save_path,data.player_voxel_region_manifest):
+				region_world.edit_checkpoint_rejected=true
+				experimental_building_enabled=false
+				push_warning("Regional terrain checkpoint rejected; save preserved.")
 	if continuous_world_enabled and data.has("player_voxel_edits"):
 		var edit_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(edit_world) and edit_world.restoration_checkpoint:
 			if not edit_world.import_player_edits(data.player_voxel_edits):
 				push_warning("Player terrain checkpoint rejected; construction disabled and save preserved.")
 				experimental_building_enabled=false
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and data.has("field_harvest") and is_instance_valid(terrain_surface):
+		if not terrain_surface.import_field_harvest(data["field_harvest"]):
+			push_warning("Original island harvest state rejected; resource state starts fresh.")
 	if continuous_world_enabled and data.has("continental_harvest"):
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(mainland) and mainland.initialized:
@@ -2253,7 +2521,7 @@ func _load() -> void:
 	if data.get("best_craft_rolls", {}) is Dictionary:
 		for raw_id in data.get("best_craft_rolls", {}):
 			var item_id: String = str(raw_id)
-			if QUALITY.is_gear(item_id) and int(inventory.get(item_id, 0)) > 0:
+			if QUALITY.is_gear(item_id) and (int(inventory.get(item_id, 0)) > 0 or int(castle_storage.get(item_id,0))>0):
 				var clean_roll: Dictionary = QUALITY.sanitise_roll(data["best_craft_rolls"][raw_id])
 				if not clean_roll.is_empty():
 					best_craft_rolls[item_id] = clean_roll

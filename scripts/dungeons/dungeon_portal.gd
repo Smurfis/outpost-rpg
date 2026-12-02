@@ -32,43 +32,53 @@ func configure(id: String, owner_chunk: String, tier: int) -> void:
 	trigger.position.y = 2.9
 	add_child(trigger)
 
-	# Entire architectural shell is ONE pixel-atlas mesh. The glow is kept
-	# separate for rarity tint and a gentle emissive pulse.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	PIXELS.box(st, Vector3(0, 0.17, 0), Vector3(5.9, 0.34, 2.1), 12, 4)
-	PIXELS.box(st, Vector3(0, 0.38, 0), Vector3(5.2, 0.26, 1.55), 4, 12)
-	for side in [-1.0, 1.0]:
-		var x: float = side * 1.99
-		PIXELS.box(st, Vector3(x, 0.48, 0), Vector3(1.22, 0.94, 1.32), 12, 4)
-		PIXELS.box(st, Vector3(x, 1.53, 0), Vector3(0.94, 1.24, 1.05), 4, 12)
-		PIXELS.box(st, Vector3(x, 2.72, 0), Vector3(1.04, 1.18, 1.12), 12, 4)
-		PIXELS.box(st, Vector3(x, 3.82, 0), Vector3(1.08, 1.08, 1.18), 4, 12)
-		PIXELS.box(st, Vector3(x, 4.45, 0), Vector3(1.35, 0.38, 1.38), 7, 12)
-		PIXELS.box(st, Vector3(x + side * 0.2, 4.96, 0), Vector3(0.9, 0.42, 1.22), 12, 4)
-	PIXELS.box(st, Vector3(0, 5.03, 0), Vector3(4.9, 0.76, 1.28), 12, 4)
-	PIXELS.box(st, Vector3(0, 5.48, 0), Vector3(2.05, 0.24, 1.43), 7, 12)
-	PIXELS.box(st, Vector3(0, 5.76, 0), Vector3(0.80, 0.40, 0.92), 13, 12)
-	add_child(PIXELS.as_instance(st, "VoxelStoneMonument"))
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		# Reuse the actual new oval portal art, not the old square gate.
+		# Grand proportions match the existing 5.9-wide site contract;
+		# compact island/mainland sites scale the whole entrance together.
+		var art=preload("res://scripts/world/native_portal_art.gd").new()
+		art.name="RarityOvalPortal"
+		add_child(art)
+		art.setup({"class":"grand","tier":quality},true,OS.has_feature("mobile"))
+		set_meta("oval_portal",true)
+	else:
+		# Entire architectural shell is ONE pixel-atlas mesh. The glow is kept
+		# separate for rarity tint and a gentle emissive pulse.
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		PIXELS.box(st, Vector3(0, 0.17, 0), Vector3(5.9, 0.34, 2.1), 12, 4)
+		PIXELS.box(st, Vector3(0, 0.38, 0), Vector3(5.2, 0.26, 1.55), 4, 12)
+		for side in [-1.0, 1.0]:
+			var x: float = side * 1.99
+			PIXELS.box(st, Vector3(x, 0.48, 0), Vector3(1.22, 0.94, 1.32), 12, 4)
+			PIXELS.box(st, Vector3(x, 1.53, 0), Vector3(0.94, 1.24, 1.05), 4, 12)
+			PIXELS.box(st, Vector3(x, 2.72, 0), Vector3(1.04, 1.18, 1.12), 12, 4)
+			PIXELS.box(st, Vector3(x, 3.82, 0), Vector3(1.08, 1.08, 1.18), 4, 12)
+			PIXELS.box(st, Vector3(x, 4.45, 0), Vector3(1.35, 0.38, 1.38), 7, 12)
+			PIXELS.box(st, Vector3(x + side * 0.2, 4.96, 0), Vector3(0.9, 0.42, 1.22), 12, 4)
+		PIXELS.box(st, Vector3(0, 5.03, 0), Vector3(4.9, 0.76, 1.28), 12, 4)
+		PIXELS.box(st, Vector3(0, 5.48, 0), Vector3(2.05, 0.24, 1.43), 7, 12)
+		PIXELS.box(st, Vector3(0, 5.76, 0), Vector3(0.80, 0.40, 0.92), 13, 12)
+		add_child(PIXELS.as_instance(st, "VoxelStoneMonument"))
 
-	var gate_mesh := BoxMesh.new()
-	gate_mesh.size = Vector3(3.0, 3.9, 0.13)
-	orb = _add_mesh(gate_mesh, Vector3(0, 2.5, 0), RARITY.color(quality))
-	orb.name = "RarityGate"
-	orb.material_override = _emissive(RARITY.color(quality), 1.75, 0.65)
-	var inner := BoxMesh.new()
-	inner.size = Vector3(2.46, 3.24, 0.12)
-	aura = _add_mesh(inner, Vector3(0, 2.5, -0.1), RARITY.color(quality))
-	aura.name = "RarityPulse"
-	aura.material_override = _emissive(RARITY.color(quality).lightened(0.30), 1.3, 0.28)
+		var gate_mesh := BoxMesh.new()
+		gate_mesh.size = Vector3(3.0, 3.9, 0.13)
+		orb = _add_mesh(gate_mesh, Vector3(0, 2.5, 0), RARITY.color(quality))
+		orb.name = "RarityGate"
+		orb.material_override = _emissive(RARITY.color(quality), 1.75, 0.65)
+		var inner := BoxMesh.new()
+		inner.size = Vector3(2.46, 3.24, 0.12)
+		aura = _add_mesh(inner, Vector3(0, 2.5, -0.1), RARITY.color(quality))
+		aura.name = "RarityPulse"
+		aura.material_override = _emissive(RARITY.color(quality).lightened(0.30), 1.3, 0.28)
 
-	for x in [-2.08, 0.0, 2.08]:
-		var glyph_mesh := BoxMesh.new()
-		glyph_mesh.size = Vector3(0.32, 0.32, 0.25)
-		var glyph: MeshInstance3D = _add_mesh(glyph_mesh,
-			Vector3(x, 5.13 if x == 0.0 else 3.40, -0.70), RARITY.color(quality))
-		glyph.material_override = _emissive(RARITY.color(quality), 1.2, 1.0)
-		glyph.rotation.z = PI / 4.0
+		for x in [-2.08, 0.0, 2.08]:
+			var glyph_mesh := BoxMesh.new()
+			glyph_mesh.size = Vector3(0.32, 0.32, 0.25)
+			var glyph: MeshInstance3D = _add_mesh(glyph_mesh,
+				Vector3(x, 5.13 if x == 0.0 else 3.40, -0.70), RARITY.color(quality))
+			glyph.material_override = _emissive(RARITY.color(quality), 1.2, 1.0)
+			glyph.rotation.z = PI / 4.0
 
 	label = Label3D.new()
 	label.text = "%s  •  %s" % [RARITY.quality_name(quality).to_upper(), dungeon_title]

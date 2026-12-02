@@ -46,10 +46,24 @@ func _prune_unloaded() -> void:
 		var parent: Node3D = entry.root
 		var pending: Array = entry.pending
 		for node in parent.get_children():
-			var at: Vector3 = node.global_position
+			var at: Vector3 = mainland.world_position(node.global_position)
+			# A trail can finish planning after nearby resources were streamed.
+			# Retire conflicting natural scenery only out of interaction range;
+			# preserve harvest state and retry the candidate on future visits.
+			if is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(node.kind))) and node.global_position.distance_to(game.hero.global_position)>8.0:
+				_remember(node)
+				parent.remove_child(node)
+				node.queue_free()
+				continue
 			var floor_cell := Vector3i(floori(at.x),floori(at.y)-1,floori(at.z))
 			var section := STORE.section_of(floor_cell)
-			if mainland.stream.is_physics_ready(section) and mainland.stream.streamer.world.voxels.voxel_at(floor_cell)!=STORE.AIR: continue
+			# A staged remesh is not an unload. The publisher retains its
+			# existing collider until the replacement is committed. Keep
+			# the live resource and its hit state during that interval.
+			var section_key: String = STORE.section_key(section.x,section.y,section.z)
+			if mainland.stream.publisher.residents.has(section_key):
+				if not mainland.stream.is_physics_ready(section): continue
+				if mainland.stream.streamer.world.voxels.voxel_at(floor_cell)!=STORE.AIR: continue
 			_remember(node)
 			var id := str(node.get_meta("natural_id"))
 			pending.append({"id":id,"position":at-Vector3.UP*0.02,"kind":node.kind,"species":node.environment_tree_species,"size":node.environment_size})
@@ -65,11 +79,8 @@ func _restore(node: Node,id: String) -> void:
 		return
 	var remaining := float(int(state.until)-Time.get_ticks_msec())/1000.0
 	if remaining <= 0.0: return
-	node.active = false
-	node.visible = false
-	node.hits_left = 0
-	node.cooldown = remaining
-	if node.resource_body != null: node.resource_body.collision_layer = 0
+	node.cooldown = minf(remaining,node.recovery)
+	node.show_depleted()
 
 func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
 	var at: Vector3 = candidate.position
@@ -81,15 +92,16 @@ func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
 	node.set_meta("natural_id",id)
 	var parent: Node3D = entry.root
 	parent.add_child(node)
-	node.global_position = at + Vector3.UP*0.02
+	node.global_position = mainland.scene_position(at) + Vector3.UP*0.02
 	node.setup(kind,1)
 	_restore(node,id)
-	game.prop_placement.reserve(node.global_position,PLACEMENT.radius_for(kind),node)
+	game.prop_placement.reserve(at+Vector3.UP*0.02,PLACEMENT.radius_for(kind),node)
 	spawned_count += 1
 
 func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	# 0 wait, 1 spawn, -1 unsuitable. Do not trust unloaded cells as air.
 	var at: Vector3 = candidate.position
+	if is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
 	var feet := Vector3i(floori(at.x),roundi(at.y),floori(at.z))
 	var stream = mainland.stream
 	for p: Vector3i in [feet+Vector3i.DOWN,feet,feet+Vector3i.UP]:
@@ -97,16 +109,20 @@ func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	var voxels = stream.streamer.world.voxels
 	if voxels.voxel_at(feet+Vector3i.DOWN)==STORE.AIR or voxels.voxel_at(feet)!=STORE.AIR or voxels.voxel_at(feet+Vector3i.UP)!=STORE.AIR: return -1
 	# Never materialize a trunk or rock around the player's capsule.
-	if Vector2(hero.global_position.x-at.x,hero.global_position.z-at.z).length()<2.4: return 0
-	var query := PhysicsRayQueryParameters3D.create(at+Vector3.UP*1.5,at-Vector3.UP*0.8,1,[hero.get_rid()])
+	var scene_at:Vector3=mainland.scene_position(at)
+	if not scene_at.is_finite(): return 0
+	if Vector2(hero.global_position.x-scene_at.x,hero.global_position.z-scene_at.z).length()<2.4: return 0
+	var query := PhysicsRayQueryParameters3D.create(scene_at+Vector3.UP*1.5,scene_at-Vector3.UP*0.8,1,[hero.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return -1
-	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
+	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))):
+		return 0 if mainland.restoration_checkpoint else -1
 	return 1
 
 func tick(hero: CharacterBody3D) -> void:
 	var started := Time.get_ticks_usec()
-	var at := hero.global_position
+	var at:Vector3=mainland.world_position(hero.global_position)
+	if not at.is_finite(): return
 	var center := Vector2i(floori(at.x)>>4,floori(at.z)>>4)
 	var wanted: Dictionary = {}
 	var ordered: Array[Vector2i] = []
@@ -122,6 +138,16 @@ func tick(hero: CharacterBody3D) -> void:
 			ordered.append(key)
 	ordered.sort_custom(func(a: Vector2i,b: Vector2i)->bool: return Vector2(a*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))<Vector2(b*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z)))
 	if mainland.restoration_checkpoint and ordered.size()>12:
+		# Always keep the central nine columns. Within the outer ring,
+		# prefer already resident scenery over a barely nearer new column.
+		# This prevents a one-block movement from repeatedly swapping trees.
+		ordered.sort_custom(func(a:Vector2i,b:Vector2i)->bool:
+			var da:int=maxi(absi(a.x-center.x),absi(a.y-center.y))
+			var db:int=maxi(absi(b.x-center.x),absi(b.y-center.y))
+			if (da<=RADIUS)!=(db<=RADIUS): return da<=RADIUS
+			if da>RADIUS and columns.has(a)!=columns.has(b): return columns.has(a)
+			return Vector2(a*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))<Vector2(b*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))
+		)
 		for key:Vector2i in ordered.slice(12): wanted.erase(key)
 		ordered.resize(12)
 	for key: Vector2i in columns.keys():
@@ -135,6 +161,16 @@ func tick(hero: CharacterBody3D) -> void:
 		add_child(root)
 		var candidates:=PLAN.plan(mainland.source,key.x,key.y)
 		if mainland.restoration_checkpoint:
+			# Reserve the deterministic dungeon site before either ecology
+			# or its portal is published; ordering cannot bury it in trees.
+			var region:=Vector2i(floori(float(key.x)/4.0),floori(float(key.y)/4.0))
+			var gate:Vector3=mainland.mainland_gate_site(region)
+			if gate.is_finite():
+				for index:int in range(candidates.size()-1,-1,-1):
+					var candidate:Dictionary=candidates[index]
+					var point:Vector3=candidate.position
+					if Vector2(point.x-gate.x,point.z-gate.z).length()<2.3+PLACEMENT.radius_for(str(candidate.kind)):
+						candidates.remove_at(index)
 			# Reverse traversal below takes the nearest candidate first.
 			candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return Vector3(a.position).distance_squared_to(at)>Vector3(b.position).distance_squared_to(at))
 		columns[key] = {"root":root,"pending":candidates}
@@ -164,13 +200,13 @@ func export_state() -> Dictionary:
 			snapshot.erase(id)
 			if node.active and node.hits_left == node.max_hits: continue
 			snapshot[id] = {"hits":int(node.hits_left),"active":bool(node.active),"until":now+int(maxf(0.0,float(node.cooldown))*1000.0)}
-	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
+	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent,mainland.restoration_checkpoint)
 
 func import_state(raw: Variant) -> bool:
 	# Only at startup, before any resource is allocated. Never partially
 	# replace a live population or restore an incompatible world profile.
 	if not columns.is_empty(): return false
-	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
+	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent,mainland.restoration_checkpoint)
 	if not bool(decoded.get("ok",false)): return false
 	history = decoded.history
 	return true

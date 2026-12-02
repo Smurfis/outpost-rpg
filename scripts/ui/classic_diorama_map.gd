@@ -1,4 +1,9 @@
 extends CanvasLayer
+const UNDERGROUND_VIEW = preload("res://scripts/ui/classic_explored_cave_view.gd")
+var underground_panel: Control
+var underground_view: Control
+const GM = preload("res://scripts/debug/gm_commands.gd")
+var gm_teleport := false
 const RELIEF = preload("res://scripts/map/map_relief.gd")
 const MARKERS = preload("res://scripts/ui/map_marker_layer.gd")
 const UNCHARTED = preload("res://scripts/map/uncharted_island_silhouettes.gd")
@@ -64,7 +69,7 @@ func setup(owner_game: Node, source: Node) -> void:
 	map_camera = Camera3D.new()
 	map_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	map_camera.keep_aspect = Camera3D.KEEP_HEIGHT
-	map_camera.far = 4000
+	map_camera.far = 16000
 	world.add_child(map_camera)
 	map_camera.current = true
 	mini_viewport = SubViewport.new()
@@ -80,7 +85,10 @@ func setup(owner_game: Node, source: Node) -> void:
 	mini_viewport.add_child(mini_camera)
 	mini_camera.current = true
 	_build_ui()
-	service.changed.connect(func(): dirty = true; _search(search_box.text))
+	service.changed.connect(func():
+		dirty = true
+		if is_open() and search_box.has_focus() and not service.underground_active(): _search(search_box.text)
+	)
 	game.hero.combat_state_changed.connect(func(active: bool):
 		if active: close_map())
 	get_viewport().size_changed.connect(_resize)
@@ -126,6 +134,9 @@ func _build_ui() -> void:
 	top.add_child(title)
 	_button(top, "Player", centre_player)
 	_button(top, "Islands" if has_remote_islands else "Island", overview)
+	if GM.enabled():
+		var toggle:=_button(top,"GM TP: OFF",func(): gm_teleport=not gm_teleport; dirty=true; overview())
+		toggle.pressed.connect(func(): toggle.text="GM TP: ON" if gm_teleport else "GM TP: OFF")
 	_button(top, "Close", close_map)
 	var left := VBoxContainer.new()
 	left.position = Vector2(12, 68)
@@ -177,7 +188,28 @@ func _build_ui() -> void:
 	footer.offset_right = -250
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_color_override("font_color", Color("e4ce9f"))
-	footer.text = "Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom"
+	footer.text = "GM: click to teleport | Drag to pan | Wheel to zoom" if GM.enabled() else ("Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom")
+	underground_panel=Control.new()
+	screen.add_child(underground_panel)
+	underground_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	underground_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	underground_view=UNDERGROUND_VIEW.new()
+	underground_panel.add_child(underground_view)
+	underground_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	underground_view.offset_bottom=-64
+	underground_view.setup(service)
+	if GM.enabled():
+		underground_view.mouse_filter=Control.MOUSE_FILTER_STOP
+		underground_view.gui_input.connect(_underground_gm_input)
+	var floor_buttons:=HBoxContainer.new()
+	underground_panel.add_child(floor_buttons)
+	floor_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	floor_buttons.offset_left=12
+	floor_buttons.offset_right=-12
+	floor_buttons.offset_top=-56
+	floor_buttons.offset_bottom=-8
+	_button(floor_buttons,"Close",close_map)
+	underground_panel.hide()
 	screen.hide()
 
 func _resize() -> void:
@@ -205,6 +237,16 @@ func overview() -> void:
 			right = maxf(right, float(centre.x) + radius)
 			north = minf(north, float(centre.y) - radius)
 			south = maxf(south, float(centre.y) + radius)
+	if GM.enabled() and gm_teleport and is_instance_valid(service.biome.get("continental_world")):
+		# The larger world must not shrink the familiar archipelago into
+		# a tiny dot. Fit a local region around the player for GM travel;
+		# panning and coordinate teleport can explore beyond that region.
+		var at:Vector3=service.hero_world_position()
+		var half:float=minf(4096.0,float(service.biome.map_world_half))
+		left=maxf(-float(service.biome.map_world_half),at.x-half)
+		right=minf(float(service.biome.map_world_half),at.x+half)
+		north=maxf(-float(service.biome.map_world_half),at.z-half)
+		south=minf(float(service.biome.map_world_half),at.z+half)
 	target_focus = Vector3((left + right) * 0.5, 0.0, (north + south) * 0.5)
 	var extent: float = maxf(right - left, south - north)
 	target_span = extent * sqrt(2.0) * maxf(sin(PITCH), 1.0 / aspect) * 1.20
@@ -222,7 +264,7 @@ func set_island_circles_visible(enabled: bool) -> bool:
 	return true
 
 func centre_player() -> void:
-	target_focus = game.hero.global_position
+	target_focus = service.hero_world_position()
 	target_span = 64.0
 	dirty = true
 
@@ -239,6 +281,10 @@ func open_map() -> bool:
 	game.hud.move_vector = Vector2.ZERO
 	fingers.clear()
 	screen.show()
+	underground_panel.visible=service.underground_active()
+	if underground_panel.visible:
+		underground_view.follow_player()
+		return true
 	_resize()
 	overview()
 	focus = target_focus
@@ -254,6 +300,7 @@ func close_map() -> void:
 	if screen == null or not screen.visible:
 		return
 	screen.hide()
+	underground_panel.hide()
 	fingers.clear()
 	dragging = false
 	rotating = false
@@ -268,6 +315,11 @@ func is_open() -> bool:
 	return screen != null and screen.visible
 
 func _update_camera(camera: Camera3D, at: Vector3, yaw: float, span: float) -> void:
+	if camera==map_camera and GM.enabled() and gm_teleport:
+		camera.position=at+Vector3.UP*600.0
+		camera.look_at(at,Vector3(sin(yaw),0,-cos(yaw)))
+		camera.size=span
+		return
 	camera.position = at + Vector3(sin(yaw) * cos(PITCH), sin(PITCH), cos(yaw) * cos(PITCH)) * 600.0
 	camera.look_at(at, Vector3.UP)
 	camera.size = span
@@ -282,13 +334,21 @@ func _process(delta: float) -> void:
 		return
 	game.hud.map_expand_button.visible = game.hud.minimap.visible
 	game.hud.map_expand_button.disabled = game.hero.in_combat
+	if service.underground_active():
+		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		if is_open() and not underground_panel.visible:
+			underground_panel.show()
+			underground_view.follow_player()
+		return
+	if underground_panel.visible: underground_panel.hide()
 	var blend: float = 1.0 - exp(-12.0 * delta)
 	var moving: bool = focus.distance_to(target_focus) > 0.01 or absf(view_span - target_span) > 0.01
 	if is_open():
 		focus = focus.lerp(target_focus, blend)
 		view_span = lerpf(view_span, target_span, blend)
 		_update_camera(map_camera, focus, map_yaw, view_span)
-	var at: Vector3 = focus if is_open() else game.hero.global_position
+	var at: Vector3 = focus if is_open() else service.hero_world_position()
 	schedule_clock += delta
 	if schedule_clock > 0.5 and (relief.seen_revision != service.revision or at.distance_to(last_schedule) > 12):
 		schedule_clock = 0
@@ -298,7 +358,7 @@ func _process(delta: float) -> void:
 	mini_clock += delta
 	if mini_clock >= 0.12:
 		mini_clock = 0
-		_update_camera(mini_camera, game.hero.global_position, game.camera_angle, 72.0)
+		_update_camera(mini_camera, service.hero_world_position(), game.camera_angle, 72.0)
 		mini_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		if is_open():
 			marker_layer.queue_redraw()
@@ -325,7 +385,7 @@ func pan(relative: Vector2) -> void:
 
 func zoom_by(factor: float, cursor: Vector2 = Vector2.INF) -> void:
 	var old: float = target_span
-	target_span = clampf(target_span * factor, MIN_VIEW_SIZE, maxf(512.0, service.biome.map_world_half * 8.0))
+	target_span = clampf(target_span * factor, MIN_VIEW_SIZE, minf(16000.0,maxf(512.0,service.biome.map_world_half*8.0)))
 	if cursor != Vector2.INF:
 		var anchor := ground_at(cursor)
 		target_focus += (anchor - focus) * (1.0 - target_span / old)
@@ -362,10 +422,38 @@ func _canvas_input(event: InputEvent) -> void:
 		fingers[event.index] = event.position
 	map_art.accept_event()
 
+func _underground_gm_input(event: InputEvent) -> void:
+	if not GM.enabled() or not gm_teleport or not is_open() or not service.underground_active(): return
+	var point:=Vector2.INF
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and event.device!=-1: point=event.position
+	elif event is InputEventScreenTouch and not event.pressed: point=event.position
+	if not point.is_finite(): return
+	var at: Vector3=underground_view.destination_at(point)
+	if not at.is_finite(): return
+	var world: Variant=service.biome.continental_world
+	if is_instance_valid(world) and world.contains(at.x,at.z) and world.queue_teleport(at):
+		game.hud.toast("Preparing explored underground floor.")
+		close_map()
+	underground_view.accept_event()
+
+func gm_teleport_at(point: Vector2) -> bool:
+	if not GM.enabled() or not gm_teleport or not is_open() or not service.in_overworld() or service.underground_active(): return false
+	var at:=ground_at(point)
+	if not at.is_finite(): return false
+	var message:=GM.execute(game,".tp %.4f %.4f" % [at.x,at.z])
+	game.hud.toast(message)
+	if message.begins_with("Preparing") or message.begins_with("Teleported"):
+		close_map()
+		return true
+	return false
+
 func _inspect(point: Vector2) -> void:
+	if GM.enabled() and gm_teleport:
+		gm_teleport_at(point)
+		return
 	var record: Dictionary = marker_layer.inspect(point)
 	if not record.is_empty():
-		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(game.hero.global_position.distance_to(record.position))]
+		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(service.hero_world_position().distance_to(record.position))]
 	else:
 		var at := ground_at(point)
 		footer.text = "Unexplored" if service.visibility_at(at) == 0 else "Explored terrain"
@@ -398,6 +486,24 @@ func _minimap_hit(point: Vector2) -> bool:
 	return point.distance_to(rect.get_center()) < minf(rect.size.x, rect.size.y) * 0.5 - 11.0
 
 func _minimap_destination(point: Vector2) -> Vector3:
+	if service.underground_active():
+		# Match the actual underground minimap's 14-unit radius and yaw.
+		var rect: Rect2=game.hud.minimap.get_global_rect()
+		var radius:=minf(rect.size.x,rect.size.y)*0.5-15.0
+		if radius<=0.0: return Vector3.INF
+		var delta: Vector2=(point-rect.get_center())*14.0/radius
+		var at: Vector3=service.hero_world_position()
+		var offset:=delta.rotated(-game.camera_angle)
+		var xz:=Vector2(at.x,at.z)+offset
+		var best:=Vector3.INF
+		var score:=2.25
+		for p: Vector3i in service.underground_map.display_cells():
+			if absi(p.y-floori(at.y+0.15))>1: continue
+			var distance:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
+			if distance<score:
+				score=distance
+				best=Vector3(p)+Vector3(0.5,0.0,0.5)
+		return best
 	# The same real orthographic viewport drives both the circular relief
 	# pixels and click-to-move coordinates: no flat-world approximation.
 	var mini: Control = game.hud.minimap
@@ -409,7 +515,7 @@ func _minimap_destination(point: Vector2) -> Vector3:
 	var direction: Vector3 = mini_camera.project_ray_normal(pixel)
 	if absf(direction.y) < 0.001:
 		return Vector3.INF
-	var land: Vector3 = origin + direction * ((game.hero.global_position.y - origin.y) / direction.y)
+	var land: Vector3 = origin + direction * ((service.hero_world_position().y - origin.y) / direction.y)
 	if not service.inside(land) or not service.biome.is_land_at(land.x, land.z):
 		return Vector3.INF
 	return land

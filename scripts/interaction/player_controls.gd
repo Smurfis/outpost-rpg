@@ -13,6 +13,7 @@ var navigating: bool = false
 var destination := Vector3.ZERO
 var route_age: float = 0.0
 var stalled: float = 0.0
+var stream_wait:float=0.0
 var last_position := Vector3.ZERO
 var repath_left: float = 0.0
 var hold_ground: bool = false
@@ -23,6 +24,7 @@ var inspected: Node3D
 var tooltip: PanelContainer
 var tooltip_label: Label
 var highlight: MeshInstance3D
+var focus_ring:MeshInstance3D
 var aim_position := Vector3.ZERO
 var aim_valid := false
 const ORBIT_DRAG_THRESHOLD := 8.0
@@ -42,11 +44,12 @@ func setup(ref: Node) -> void:
 	if trace_movement:
 		game.hero.interaction_move_stopping.connect(trace_route.bind("stop"))
 	var preferred: String = str(get_tree().root.get_meta("outpost_input_mode", OS.get_environment("OUTPOST_INPUT_MODE")))
-	desktop = preferred != "touch" if preferred != "" else OS.get_name() != "Android"
+	desktop = not OS.has_feature("mobile") and OS.get_name()!="Android" and preferred!="touch"
 	_build_inspection()
 	game.hud.set_desktop_mode(desktop)
 
 func set_desktop(value: bool) -> void:
+	if OS.has_feature("mobile") or OS.get_name()=="Android": value=false
 	if desktop == value:
 		return
 	desktop = value
@@ -58,6 +61,7 @@ func set_desktop(value: bool) -> void:
 	hide_inspection()
 
 func modal_open() -> bool:
+	if game.has_method("travel_pending") and game.travel_pending(): return true
 	if game.world_map != null and game.world_map.is_open():
 		return true
 	var hud = game.hud
@@ -249,6 +253,14 @@ func primary_at(screen: Vector2, allow_hold: bool = true) -> bool:
 		return false
 	var clicked: Node3D = hit.get("target")
 	if clicked != null:
+		# On touch, a resource/loot tap selects first. Interact or a
+		# second tap starts the original approach/harvest route.
+		if not desktop and bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and not clicked.is_in_group("enemies") and not clicked.is_in_group("stations"):
+			var kind:String=str(clicked.get_meta("world_kind",""))
+			if clicked.is_in_group("resources") or kind in ["loot","pickup","breakable"]:
+				if game.valid_interaction_focus() and game.interaction_focus==clicked: return approach(clicked)
+				cancel()
+				return game.set_interaction_focus(clicked)
 		return approach(clicked)
 	if (hit.normal as Vector3).y < 0.7:
 		cancel()
@@ -259,7 +271,10 @@ func primary_at(screen: Vector2, allow_hold: bool = true) -> bool:
 	return accepted
 
 func move_to(point: Vector3) -> bool:
+	if game.has_method("travel_pending") and game.travel_pending(): return false
 	cancel()
+	game.clear_interaction_focus()
+	game.focus_target=null
 	destination = point
 	if not _plan(0.0):
 		return false
@@ -269,9 +284,16 @@ func move_to(point: Vector3) -> bool:
 	return true
 
 func approach(clicked: Node3D) -> bool:
+	if game.has_method("travel_pending") and game.travel_pending(): return false
+	# Holding Interact while walking to a selected tree must not reset the
+	# same route every 220ms. Let the existing planner repath on movement.
+	if navigating and is_instance_valid(target) and target==clicked and game.target_available(clicked):
+		return true
 	cancel()
 	if not game.target_available(clicked):
 		return false
+	if clicked.is_in_group("enemies"): game.clear_interaction_focus()
+	elif bool(get_tree().root.get_meta("outpost_classic_restoration",false)): game.set_interaction_focus(clicked)
 	# Crafting stations already have a specialised proven A-star route that
 	# stops outside their solid collider and opens the correct recipe window.
 	# The generic world planner can reject dense camp geometry as unreachable.
@@ -307,6 +329,16 @@ func _plan(reach: float) -> bool:
 	game.hero.move_along_station_path(path)
 	return true
 
+func rebase_route(shift:Vector3)->void:
+	if is_instance_valid(target) and target.is_queued_for_deletion():
+		cancel()
+		return
+	if navigating or hold_ground:
+		destination-=shift
+		last_position-=shift
+	if aim_valid: aim_position-=shift
+	if _trace_waypoint.is_finite(): _trace_waypoint-=shift
+
 func cancel() -> void:
 	if trace_movement and navigating:
 		trace_route("cancel before reset")
@@ -315,6 +347,7 @@ func cancel() -> void:
 	hold_ground = false
 	route_age = 0.0
 	stalled = 0.0
+	stream_wait=0.0
 	if game != null and game.hero != null:
 		game.hero.stop_interaction_move()
 		game.cancel_station_walk()
@@ -370,7 +403,12 @@ func _physics_process(delta: float) -> void:
 		elif game.hero.global_position.distance_to(last_position) > 0.15:
 			last_position = game.hero.global_position
 			stalled = 0.0
+			stream_wait=0.0
 		else:
+			var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+			if is_instance_valid(mainland) and mainland.restoration_checkpoint and Engine.get_physics_frames()-mainland.movement_wait_frame<=1 and stream_wait<8.0:
+				stream_wait+=delta
+				return # Still subject to the overall route timeout.
 			stalled += delta
 			if stalled > 1.5:
 				_fail_route("no physical progress for 1.5 seconds")
@@ -396,6 +434,7 @@ func close_interface() -> void:
 		return
 	cancel()
 	game.focus_target = null
+	game.clear_interaction_focus()
 	hide_inspection()
 	var hud = game.hud
 	var dungeon = game.get_node_or_null("Dungeons")
@@ -443,6 +482,15 @@ func _build_inspection() -> void:
 	highlight.material_override = mat
 	game.add_child(highlight)
 	highlight.hide()
+	focus_ring=MeshInstance3D.new()
+	focus_ring.name="ExplicitInteractionFocus"
+	focus_ring.mesh=ring
+	var focus_material:StandardMaterial3D=mat.duplicate()
+	focus_material.albedo_color=Color("#ffe0a0")
+	focus_ring.material_override=focus_material
+	focus_ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	game.add_child(focus_ring)
+	focus_ring.hide()
 
 func inspect_at(screen: Vector2) -> void:
 	if point_over_ui(screen):
@@ -495,6 +543,9 @@ func hide_inspection() -> void:
 func _process(delta: float) -> void:
 	if game == null:
 		return
+	if is_instance_valid(focus_ring):
+		focus_ring.visible=not modal_open() and game.valid_interaction_focus() and not game.interaction_focus.is_in_group("resources")
+		if focus_ring.visible: focus_ring.global_position=game.interaction_focus.global_position+Vector3.UP*0.07
 	hover_elapsed += delta
 	if modal_open():
 		aim_valid = false

@@ -72,4 +72,7 @@ func _go_next() -> void:
 	fade.tween_property(self, "modulate:a", 0.0, 0.28)
 	await fade.finished
 	if is_inside_tree():
-		get_tree().change_scene_to_file(next_scene_path)
+		var destination:String=next_scene_path
+		if OS.has_feature("outpost_regional_preview"):
+			destination="res://scenes/ui/native_outpost_title.tscn"
+		get_tree().change_scene_to_file(destination)

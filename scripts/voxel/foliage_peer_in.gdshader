@@ -17,12 +17,19 @@ void fragment() {
 	vec3 right = normalize(cross(up,ray));
 	vec3 relative = world_point - hero_feet;
 	float ahead = dot(relative,ray);
-	float lateral = abs(dot(relative,right));
+	float lateral = dot(relative,right);
 	float vertical = dot(relative,up);
-	if (peer_enabled && ahead > 0.12 && ahead < camera_distance &&
-		lateral < 0.85 && vertical > -0.30 && vertical < 1.95) {
+	// Rounded aperture around the full projected avatar, rather than a
+	// narrow vertical slit. Keep the rest of the tree visible.
+	float body_height = clamp(vertical,0.0,1.75*up.y);
+	float avatar_depth = body_height*ray.y/max(up.y,0.001);
+	vec2 projected = vec2(lateral, vertical-body_height);
+	if (peer_enabled && ahead > avatar_depth+0.12 && ahead < camera_distance &&
+		dot(projected,projected) < 1.35 * 1.35) {
 		discard;
 	}
-	ALBEDO = texture(foliage_atlas,UV).rgb * COLOR.rgb;
+	vec4 leaf = texture(foliage_atlas,UV);
+	if (leaf.a < 0.5) discard;
+	ALBEDO = leaf.rgb * COLOR.rgb;
 	ROUGHNESS = 1.0;
 }

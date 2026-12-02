@@ -1,0 +1,67 @@
+name: Outpost native section collision validation
+on:
+  push:
+    branches: [fix/classic-surface-gameplay-parity]
+  pull_request:
+    branches: [feature/outpost-classic-world-ui-restoration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.head_ref == 'fix/classic-surface-gameplay-parity' || github.ref == 'refs/heads/fix/classic-surface-gameplay-parity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download pinned Godot
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Verify ordinary RPG fallback without extension
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          mkdir -p logs
+          "$engine" --headless --editor --path . --quit 2>&1 | tee logs/import.log
+          timeout 120 "$engine" --headless --path . --script res://tests/outpost_native_section_collision_test.gd 2>&1 | tee logs/fallback.log
+          grep -Fq 'NATIVE SECTION COLLISION PASS' logs/fallback.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|NATIVE SECTION COLLISION FAIL' logs/*.log; then exit 1; fi
+      - name: Install existing upstream Voxel Tools evaluation runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/voxel-release" "$RUNNER_TEMP/voxel-extracted"
+          gh release download v1.7x --repo Zylann/godot_voxel --pattern '*.zip' --dir "$RUNNER_TEMP/voxel-release"
+          sha256sum "$RUNNER_TEMP/voxel-release/"*.zip | tee logs/native-archive-sha256.txt
+          for archive in "$RUNNER_TEMP/voxel-release/"*.zip; do
+            unzip -qo "$archive" -d "$RUNNER_TEMP/voxel-extracted"
+          done
+          mapfile -t addons < <(find "$RUNNER_TEMP/voxel-extracted" -type d -path '*/addons/zylann.voxel')
+          test "${#addons[@]}" = 1
+          mkdir -p addons
+          cp -a "${addons[0]}" addons/
+      - name: Require real native collision, then validate original RPG startup
+        env:
+          OUTPOST_REQUIRE_NATIVE_COLLISION: '1'
+          OUTPOST_NATIVE_SECTION_COLLISION: '1'
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          "$engine" --headless --editor --path . --quit 2>&1 | tee logs/native-import.log
+          timeout 120 "$engine" --headless --path . --script res://tests/outpost_native_section_collision_test.gd 2>&1 | tee logs/native.log
+          grep -Fq 'NATIVE SECTION COLLISION PASS accepted=2' logs/native.log
+          export XDG_DATA_HOME="$RUNNER_TEMP/native-restoration-save"
+          timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/native-rpg.log
+          grep -Fq 'CLASSIC RESTORATION PASS' logs/native-rpg.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|NATIVE SECTION COLLISION FAIL|CLASSIC RESTORATION FAIL' logs/native*.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-section-collision-logs
+          path: logs/
+          retention-days: 5

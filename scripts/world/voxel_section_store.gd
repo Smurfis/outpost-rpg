@@ -200,3 +200,62 @@ func estimated_bytes() -> int:
 	for changes: Dictionary in edits.values():
 		result += changes.size() * 16
 	return result
+
+# Region-local persistence operations. Only the requested horizontal
+# 256-block page is replaced; other resident edits and generated occupancy
+# remain untouched. The caller must flush dirty pages before eviction and
+# retire any live meshes/colliders before unloading their edit page.
+static func _region_section(value:int)->int:
+	if value>=0: return value>>4
+	return -((-(value+1))>>4)-1
+
+static func _section_in_region(sx:int,sz:int,rx:int,rz:int)->bool:
+	return _region_section(sx)==rx and _region_section(sz)==rz
+
+func serialise_region_edits(rx:int,rz:int)->Array:
+	var records:Array=[]
+	for key:String in edits:
+		var parts:=key.split(":")
+		var sx:int=int(parts[0])
+		var sy:int=int(parts[1])
+		var sz:int=int(parts[2])
+		if not _section_in_region(sx,sz,rx,rz): continue
+		for index:int in (edits[key] as Dictionary):
+			records.append([sx,sy,sz,index,int(edits[key][index])])
+	records.sort_custom(func(a:Array,b:Array)->bool:
+		for axis in range(4):
+			if a[axis]!=b[axis]: return a[axis]<b[axis]
+		return false)
+	return records
+
+func replace_region_edits(rx:int,rz:int,records:Variant)->bool:
+	if not records is Array: return false
+	var candidate:Dictionary={}
+	for row in records:
+		if not row is Array or row.size()!=5: return false
+		for value in row:
+			if not value is int: return false
+		# Section coordinates must be addressable by a signed block integer.
+		for axis in range(3):
+			if row[axis]<-576460752303423488 or row[axis]>576460752303423487: return false
+		if not _section_in_region(row[0],row[2],rx,rz): return false
+		if row[3]<0 or row[3]>=VOLUME or row[4]<0 or row[4]>255: return false
+		var key:String=section_key(row[0],row[1],row[2])
+		var changes:Dictionary=candidate.get(key,{})
+		if changes.has(row[3]): return false
+		changes[row[3]]=row[4]
+		candidate[key]=changes
+	# Validate the full replacement before touching live edits.
+	for key:String in edits.keys():
+		var parts:=key.split(":")
+		var sx:int=int(parts[0])
+		var sy:int=int(parts[1])
+		var sz:int=int(parts[2])
+		if not _section_in_region(sx,sz,rx,rz): continue
+		edits.erase(key)
+		_mark_with_neighbours(sx,sy,sz)
+	for key:String in candidate:
+		edits[key]=candidate[key]
+		var parts:=key.split(":")
+		_mark_with_neighbours(int(parts[0]),int(parts[1]),int(parts[2]))
+	return true

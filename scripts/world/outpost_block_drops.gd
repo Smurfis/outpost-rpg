@@ -28,6 +28,12 @@ func setup(owner:Node, saved:Array)->void:
 		if at.is_finite() and absf(at.x)<=extent and absf(at.z)<=extent and absf(at.y)<=128 and amount>0 and amount==row[4]:
 			_new_stack(row[0],at,amount)
 
+# The checkpoint always owns logical coordinates. Distant stacks keep
+# their receipts but do not acquire an invalid physical transform.
+func _scene_at(at:Vector3)->Vector3:
+	var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	return mainland.scene_position(at) if is_instance_valid(mainland) else at
+
 func serialize()->Array:
 	var rows:Array=[]
 	for row in stacks:
@@ -39,7 +45,9 @@ func _new_stack(item:String,at:Vector3,amount:int)->void:
 	var cube:=VISUAL.cube(MATERIALS[item],0.28)
 	cube.name="CollectibleBlockStack"
 	add_child(cube)
-	cube.global_position=at
+	var scene_at:Vector3=_scene_at(at)
+	cube.visible=scene_at.is_finite()
+	if cube.visible: cube.global_position=scene_at
 	var label:=Label3D.new()
 	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size=28
@@ -56,7 +64,10 @@ func _update_label(row:Dictionary)->void:
 func _merge_target(item:String,at:Vector3)->Dictionary:
 	for row in stacks:
 		if row.item==item and at.distance_to(row.at)<=MERGE_RADIUS:
-			var ray:=PhysicsRayQueryParameters3D.create(at,row.at,1)
+			var a:Vector3=_scene_at(at)
+			var b:Vector3=_scene_at(row.at)
+			if not a.is_finite() or not b.is_finite(): continue
+			var ray:=PhysicsRayQueryParameters3D.create(a,b,1)
 			if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 				return row
 	return {}
@@ -91,10 +102,13 @@ func _physics_process(delta:float)->void:
 		var age:=clock-float(row.born)
 		var at:Vector3=row.at
 		cube.rotation.y=age*2.2
-		cube.global_position=at+Vector3.UP*sin(age*4.0)*0.06
-		if age<0.35 or game.hero.global_position.distance_to(at)>PICKUP_RADIUS:
+		var scene_at:Vector3=_scene_at(at)
+		cube.visible=scene_at.is_finite()
+		if not cube.visible: continue
+		cube.global_position=scene_at+Vector3.UP*sin(age*4.0)*0.06
+		if age<0.35 or game.hero.global_position.distance_to(scene_at)>PICKUP_RADIUS:
 			continue
-		var ray:=PhysicsRayQueryParameters3D.create(game.hero.global_position+Vector3.UP*0.6,at,1,[game.hero.get_rid()])
+		var ray:=PhysicsRayQueryParameters3D.create(game.hero.global_position+Vector3.UP*0.6,scene_at,1,[game.hero.get_rid()])
 		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 			continue
 		var count:int=game.grant_item(row.item,row.amount)
@@ -106,7 +120,7 @@ func _physics_process(delta:float)->void:
 			stacks.remove_at(i)
 		else:
 			_update_label(row)
-		game._show_gather_pickup(at,row.item,count)
+		game._show_gather_pickup(scene_at,row.item,count)
 		changed=true
 	if changed:
 		game._save()

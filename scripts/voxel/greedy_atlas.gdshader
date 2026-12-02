@@ -6,6 +6,7 @@ render_mode cull_disabled, diffuse_burley, specular_disabled, depth_draw_opaque;
 // or -9999 for horizontal tops; no new geometry, textures or draw calls.
 uniform sampler2D atlas_texture : source_color, filter_nearest, repeat_disable;
 uniform sampler2D coast_texture : source_color, filter_nearest, repeat_disable;
+uniform sampler2D gardening_texture : source_color, filter_nearest, repeat_disable;
 
 // Off by default: starter Fields, ordinary dungeons, maps and all existing
 // users of the shared atlas render exactly as before. The remote islands
@@ -79,6 +80,13 @@ void fragment() {
 		vec2 coastal_block = vec2(mod(coastal_id, 2.0), floor(coastal_id / 2.0));
 		vec2 coastal_uv = (coastal_block * 16.0 + vec2(0.5) + local_uv * 15.0) / 32.0;
 		pigment = texture(coast_texture, coastal_uv).rgb;
+	}
+	// Dedicated cultivated soil: dry/moist variants and perpendicular furrows.
+	if (id >= 20.0 && id <= 23.0) {
+		float garden_id = id - 20.0;
+		vec2 garden_block = vec2(mod(garden_id, 2.0), floor(garden_id / 2.0));
+		vec2 garden_uv = (garden_block * 16.0 + vec2(0.5) + local_uv * 15.0) / 32.0;
+		pigment = texture(gardening_texture, garden_uv).rgb;
 	}
 	// Rich, earth-coloured exposed soil. Small, stable pixel clusters are
 	// computed from world-space UV, avoiding noisy subpixel shimmer on mobile.

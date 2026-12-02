@@ -134,7 +134,7 @@ func build_mesh(result: Dictionary, indexed: bool = true) -> ArrayMesh:
 			vertex_color.a = float(LIGHTING.unpack(lighting,index))/3.0
 			surface.set_color(vertex_color)
 			surface.set_uv([Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN][index])
-			var profile: int = [8,9,11,10,12,13,9][group.z] if terrain_profiles else group.z
+			var profile: int = [8,9,11,10,12,13,15][group.z] if terrain_profiles else group.z
 			surface.set_uv2(Vector2(float(profile),0.0))
 			surface.add_vertex(points[index])
 		if indexed:
@@ -176,7 +176,7 @@ func packed_arrays(result: Dictionary) -> Array:
 		var order: Array=[0,1,2,0,2,3] if not flip else [0,1,3,1,2,3]
 		if (points[1]-points[0]).cross(points[2]-points[0]).dot(normal)>0:
 			order=[0,2,1,0,3,2] if not flip else [0,3,1,1,3,2]
-		var profile: int=[8,9,11,10,12,13,9][group.z] if terrain_profiles else group.z
+		var profile: int=[8,9,11,10,12,13,15][group.z] if terrain_profiles else group.z
 		for i in 4:
 			var color: Color=palette[group.z]
 			color.a=float(LIGHTING.unpack(lighting,i))/3.0
