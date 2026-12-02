@@ -821,7 +821,13 @@ func _update_water_horizon(point: Vector3) -> void:
 	# Camp begins around 90m inland; its distant invisible chunks stay dry.
 	# Private dungeons are outside the swimmable extent and remain isolated.
 	var in_ocean_world: bool = absf(point.x) < OCEAN_SWIM_HALF and absf(point.z) < OCEAN_SWIM_HALF
-	_distant_ocean.visible = in_ocean_world and _coast_margin(point.x, point.z) < OCEAN_HORIZON_MARGIN
+	if is_instance_valid(continental_world) and continental_world.restoration_checkpoint:
+		# The finite legacy sea is also visible when approaching from the
+		# mainland. Its mesh is clipped to the reserved square, not the land.
+		var near_reserved_sea:bool=absf(point.x)<OCEAN_SWIM_HALF+120.0 and absf(point.z)<OCEAN_SWIM_HALF+120.0
+		_distant_ocean.visible=continental_world.active_overworld() and near_reserved_sea and _coast_margin(point.x,point.z)<OCEAN_HORIZON_MARGIN
+	else:
+		_distant_ocean.visible = in_ocean_world and _coast_margin(point.x, point.z) < OCEAN_HORIZON_MARGIN
 
 func _make_cliff_rim() -> void:
 	var st := SurfaceTool.new()
