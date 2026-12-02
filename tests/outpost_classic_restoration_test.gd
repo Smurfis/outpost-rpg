@@ -500,7 +500,61 @@ func _check_logical_world_origin()->bool:
 	print("CLASSIC LOGICAL WORLD ORIGIN CONTRACT PASS")
 	return true
 
+func _check_procedural_camps()->bool:
+	var data_script=preload("res://scripts/world/expansion_terrain_data.gd")
+	var camp_script=preload("res://scripts/world/procedural_goblin_camp.gd")
+	var world_script=preload("res://scripts/world/expansion_voxel_world.gd")
+	var world=world_script.new(64012,data_script.UNDERGROUND_PROFILE)
+	var source:Variant=world.terrain
+	source.camps_enabled=true
+	var plans:Array=[]
+	for region:Array in [[6,5],[7,5],[9,10],[9,12]]:
+		var camp:Dictionary=source.camp_plan_at(region[0],region[1])
+		if not camp.is_empty(): plans.append(camp)
+	if plans.size()<2 or plans[0].id==plans[1].id:
+		_fail("Repeatable camps did not generate independent site identities")
+		return false
+	for rx in range(-4,4):
+		for rz in range(-4,4):
+			if not source.camp_plan_at(rx,rz).is_empty():
+				_fail("Procedural camps entered protected original Outpost region")
+				return false
+	var camp:Dictionary=plans[0]
+	var cell:Array=camp.cell
+	var x:int=cell[0]
+	var y:int=cell[1]
+	var z:int=cell[2]
+	if world.voxel_at_xyz(x+5,y,z+5)!=7 or world.voxel_at_xyz(x+5,y+1,z+5)!=7 or world.voxel_at_xyz(x+5,y,z)!=0 or world.voxel_at_xyz(x,y-1,z)==0:
+		_fail("Camp generated occupancy lost timber walls, entrance or ground")
+		return false
+	for marker:Dictionary in camp.markers:
+		var p:Array=marker.cell
+		if world.voxel_at_xyz(p[0],p[1],p[2])!=0 or world.voxel_at_xyz(p[0],p[1]-1,p[2])==0:
+			_fail("Camp actor post is not on clear physical ground")
+			return false
+	if not world.set_edit_xyz(x+5,y,z+5,0) or world.voxel_at_xyz(x+5,y,z+5)!=0:
+		_fail("Procedural camp wall is not editable")
+		return false
+	var regenerated=world_script.new(64012,data_script.UNDERGROUND_PROFILE)
+	regenerated.terrain.camps_enabled=true
+	if not regenerated.voxels.load_edits(world.voxels.serialise_edits()) or regenerated.terrain.camp_at(x,z)!=camp or regenerated.voxel_at_xyz(x+5,y,z+5)!=0:
+		_fail("Camp baseline or player wall edit failed to regenerate")
+		return false
+	var far:Dictionary={}
+	for region:Array in [[-7812499999,7812500001],[-7812499998,7812500006]]:
+		far=source.camp_plan_at(region[0],region[1])
+		if not far.is_empty(): break
+	if far.is_empty() or absi(far.cell[0])<100000000000 or absi(far.cell[2])<100000000000 or source.camp_at(far.cell[0],far.cell[2])!=far:
+		_fail("Far signed camp identity did not regenerate")
+		return false
+	if source._camp_plans.size()>64:
+		_fail("Camp planning cache exceeded its resident bound")
+		return false
+	print("CLASSIC REPEATABLE EDITABLE GOBLIN CAMPS PASS")
+	return true
+
 func _start()->void:
+	if not _check_procedural_camps(): return
 	if not _check_logical_world_origin(): return
 	if not _check_original_archipelago_geometry(): return
 	if not _check_archipelago_mainland_blend(): return
@@ -1194,6 +1248,39 @@ func _physics_process(delta:float)->bool:
 				_fail("Continue lost regional terrain or matching inventory")
 				return false
 			print("CLASSIC REGIONAL MAINLAND CONTINUE PASS")
+			if mainland.source.camps_enabled:
+				var camp:Dictionary={}
+				for region:Array in [[6,5],[7,5],[9,10],[9,12]]:
+					camp=mainland.source.camp_plan_at(region[0],region[1])
+					if not camp.is_empty(): break
+				if camp.is_empty() or not mainland.queue_teleport(Vector3(camp.cell[0]+0.5,camp.cell[1]+0.05,camp.cell[2]+0.5)):
+					_fail("Real RPG camp arrival unavailable")
+					return false
+				phase=8
+				return false
 			print("CLASSIC RESTORATION PASS")
 			quit(0)
+		8:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.pending_teleport.is_finite(): return false
+			var at:Vector3=world.hero.global_position
+			var camp:Dictionary=mainland.source.camp_at(floori(at.x),floori(at.z))
+			if camp.is_empty() or not mainland.stream.streamer.world.terrain.camps_enabled:
+				_fail("Real RPG camp and worker profile disagree")
+				return false
+			var wall:=Vector3i(camp.cell[0]+5,camp.cell[1],camp.cell[2]+5)
+			var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(wall)
+			if not mainland.stream.is_physics_ready(section): return false
+			if mainland.stream.streamer.world.voxels.voxel_at(wall)!=7:
+				_fail("Real RPG camp failed physical wall publication")
+				return false
+			var encounters:Variant=mainland.encounters
+			if not is_instance_valid(encounters.population) or encounters.active_site!=camp.id or encounters.population.actors.is_empty(): return false
+			for actor in encounters.population.actors.values():
+				if is_instance_valid(actor) and actor.admitted:
+					print("CLASSIC REAL RPG PROCEDURAL GOBLIN CAMP PASS")
+					print("CLASSIC RESTORATION PASS")
+					quit(0)
+					return false
 	return false
