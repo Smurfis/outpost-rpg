@@ -158,7 +158,9 @@ func _run()->void:
 		fail("Async worker published a section in the old coordinate frame")
 		return
 	print("NATIVE SECTION ASYNC ORIGIN FRAME PASS")
-	stream.free()
+	stream.queue_free()
+	await process_frame
+	await process_frame
 	# Use the real async worker, not a synthetic cube or a narrowed
 	# Vector3i address. Physics remains local at signed trillion blocks.
 	var far_stream=preload("res://scripts/world/voxel_physical_stream.gd").new()
@@ -269,8 +271,10 @@ func _run()->void:
 		fail("Automatic seam shift could not resume real physical motion")
 		return
 	print("NATIVE SECTION AUTOMATIC ORIGIN MOTION PASS")
-	far_actor.free()
-	far_camera.free()
-	far_stream.free()
+	far_actor.queue_free()
+	far_camera.queue_free()
+	far_stream.queue_free()
+	await process_frame
+	await process_frame
 	print("NATIVE SECTION FAR LOGICAL STREAM PASS")
 	quit()
