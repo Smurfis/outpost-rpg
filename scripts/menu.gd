@@ -310,6 +310,10 @@ func open_storage(label: String, contents: Dictionary, tombstone_id: String = ""
 	inventory_window.set_storage_view(label, contents, tombstone_id)
 	open("storage")
 
+func open_castle_storage()->void:
+	inventory_window.set_storage_view("Outpost storage",game.castle_storage,"",true)
+	open("storage")
+
 func close_page() -> void:
 	# A completed receipt is acknowledged when leaving the station. Opening
 	# it again must show recipes, never trap the player on Craft Another.
@@ -385,7 +389,7 @@ func _recipe_change(id: String) -> void:
 func refresh() -> void:
 	if not visible:
 		return
-	if current_page == "bag" or current_page == "equipment":
+	if current_page in ["bag","equipment","storage"]:
 		inventory_window.refresh()
 		return
 	progress_bar = null
