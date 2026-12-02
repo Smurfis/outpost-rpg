@@ -104,7 +104,7 @@ func _physics_process(delta:float)->bool:
 			var tile:Vector2i=fixture_lod._nodes.keys()[0]
 			var requested:Array[Vector2i]=[tile]
 			var previous:Node3D=fixture_lod._nodes[tile]
-			fixture_lod.tick(Vector3(400,0,400),requested,true,false,{},[],null,{tile:true})
+			fixture_lod.tick(Vector3(400,0,400),requested,true,false,{},empty_columns,null,{tile:true})
 			var retained:bool=fixture_lod._nodes.get(tile)==previous
 			fixture_lod.retire_column(tile)
 			var retired:bool=not fixture_lod._nodes.has(tile)
