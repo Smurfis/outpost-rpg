@@ -28,7 +28,7 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	lod.name="DistantTerrainLOD"
 	lod.half_extent=world.half_extent
 	if world.restoration_checkpoint: lod.radius_limit=LOD.EXTENDED_RADIUS
-	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1"):
+	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1",world.source.legacy_ocean_half):
 		lod.free()
 		lod=null
 		return false
