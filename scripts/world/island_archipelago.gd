@@ -896,6 +896,13 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 func height_at(x: int, z: int) -> float:
 	return float(terrain.height_at(x, z)) if terrain != null else -5.0
 
+func has_chunk_at(x:float,z:float)->bool:
+	return _loaded.has(_cell_at(Vector3(x,0,z)))
+
+func prepare_arrival(at:Vector3)->void:
+	_queue_near(at)
+	_build_pending()
+
 func loaded_chunk_count() -> int:
 	return _loaded.size()
 
