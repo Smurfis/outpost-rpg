@@ -40,6 +40,8 @@ jobs:
           if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|CLASSIC RESTORATION FAIL' logs/restoration-regional.log; then exit 1; fi
           grep -Fq 'CLASSIC REAL RPG PROCEDURAL GOBLIN CAMP PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC FIRST PLAY BEACH INTRO PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC FIND OUTPOST QUEST PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC SAFE TRAVEL RECOVERY PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC PENDING ARRIVAL SAVE PROTECTION PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' logs/restoration-regional.log

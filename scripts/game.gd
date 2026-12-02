@@ -398,6 +398,20 @@ func rebind_key(action: String, physical_key: int) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	pass # Shared controller routes InputMap actions after GUI consumption.
 
+# Actual quest gate, shared by the HUD refresh and gameplay regression.
+func _complete_washed_ashore()->bool:
+	if not washed_ashore_pending or not is_instance_valid(starter_castle) or not is_instance_valid(hero): return false
+	var travel_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	if is_instance_valid(travel_world) and travel_world.pending_teleport.is_finite(): return false
+	var at:Vector3=_hero_logical_position()
+	if not STARTER_CASTLE.protected_ground(at.x,at.z) or at.y<-1.0 or at.y>=4.0: return false
+	washed_ashore_pending=false
+	if not _save():
+		washed_ashore_pending=true
+		return false
+	hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
+	return true
+
 func _hero_logical_position()->Vector3:
 	return to_local(hero.global_position)
 
@@ -450,15 +464,8 @@ func _process(delta: float) -> void:
 			var event: Dictionary = dungeons.world_sites.sites[mine.site_id].get("world_event", {})
 			if not event.is_empty() and not event.get("completed", false):
 				goal = event.get("objective", goal)
-	if washed_ashore_pending:
-		var travel_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-		var arriving:bool=is_instance_valid(travel_world) and travel_world.pending_teleport.is_finite()
-		if not arriving and is_instance_valid(starter_castle) and STARTER_CASTLE.protected_ground(_hero_logical_position().x,_hero_logical_position().z) and hero.global_position.y>=-1.0 and hero.global_position.y<4.0:
-			washed_ashore_pending=false
-			hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
-			_save()
-		else:
-			goal="Washed ashore: Find the Outpost"
+	if washed_ashore_pending and not _complete_washed_ashore():
+		goal="Washed ashore: Find the Outpost"
 	var resource = _nearest_resource() if controls == null or not controls.desktop else null
 	if valid_interaction_focus():
 		resource=interaction_focus if interaction_focus.is_in_group("resources") else null

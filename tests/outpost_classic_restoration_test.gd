@@ -627,8 +627,14 @@ func _physics_process(delta:float)->bool:
 				print("CLASSIC FIRST PLAY BEACH INTRO PASS")
 				# Subsequent restoration fixtures begin at the established
 				# starter camp. Complete the intro using its actual quest gate.
+				if world._complete_washed_ashore():
+					_fail("Beach start completed the quest before discovering Outpost")
+					return false
 				world.hero.global_position=Vector3(0,0.35,0)
-				world.washed_ashore_pending=false
+				if not world._complete_washed_ashore() or world.washed_ashore_pending:
+					_fail("Castle arrival did not complete and save the actual quest")
+					return false
+				print("CLASSIC FIND OUTPOST QUEST PASS")
 			var portal_biome: Node = world.terrain_surface
 			var gate_count: int = 0
 			for x in range(-portal_biome.map_half, portal_biome.map_half, portal_biome.CHUNK_SIZE):
@@ -1362,6 +1368,21 @@ func _physics_process(delta:float)->bool:
 				return false
 			if not world.hero.is_on_floor(): return false
 			print("CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS")
+			if not mainland.queue_teleport(mainland_test_at):
+				_fail("Could not prepare recovery regression")
+				return false
+			mainland.resume_seconds=mainland.ARRIVAL_TIMEOUT+1.0
+			phase=11
+			return false
+		11:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.pending_teleport.is_finite(): return false
+			if mainland.hero_world_position().distance_to(Vector3(0,0.35,0))>2.0 or mainland.current_origin()!=[0,0,0]:
+				_fail("Timed-out travel did not recover to actual Outpost")
+				return false
+			if not world.hero.is_on_floor(): return false
+			print("CLASSIC SAFE TRAVEL RECOVERY PASS")
 			print("CLASSIC RESTORATION PASS")
 			quit(0)
 	return false
