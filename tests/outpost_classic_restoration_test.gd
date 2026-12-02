@@ -113,6 +113,14 @@ func _physics_process(delta:float)->bool:
 				_fail("LOD proxy was removed early or survived publication")
 				return false
 			print("CLASSIC EXPANDED WORLD BOUNDS PASS")
+			var islands:Node=world.terrain_surface.archipelago
+			if not is_instance_valid(islands) or islands.mine==null or islands.mine_load_failed or islands.terrain.islands.size()!=3 or mainland.contains(172,62) or mainland.contains(18,232) or mainland.contains(-200,-58) or not mainland.contains(640,708):
+				_fail("Legacy island/mine ownership not restored or city overwritten")
+				return false
+			if not is_instance_valid(world.terrain_surface._distant_ocean) or world.terrain_surface._island_ocean_mask.get_width()!=768:
+				_fail("Legacy ocean horizon or bounded island mask missing")
+				return false
+			print("CLASSIC ARCHIPELAGO AND OCEAN PASS")
 			var hud:Node=world.get("hud")
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
@@ -192,7 +200,7 @@ func _physics_process(delta:float)->bool:
 			if root.has_meta("outpost_classic_restoration") or not current_scene.call("_has_valid_save"):
 				_fail("Classic return/save boundary failed")
 				return false
-			var saved:=preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_underground_progress_v1.json")
+			var saved:=preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_restored_archipelago_progress_v1.json")
 			var amount:=0
 			for row in saved.get("block_drops",[]): amount+=int(row[4])
 			if int(saved.get("inventory",{}).get("wood",-1))!=expected_wood or amount!=expected_drop_count or not saved.has("player_voxel_edits"):
