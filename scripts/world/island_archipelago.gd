@@ -1014,6 +1014,7 @@ func _unload(key: Vector2i) -> void:
 		if manager != null and manager.has_method("unregister_world_site"):
 			manager.unregister_world_site(MINE_SITE_ID)
 	var members: Array = _loaded.get(key, [])
+	if terrain!=null and terrain.expanded and is_instance_valid(get_parent()): get_parent()._remember_field_members(members)
 	for node in members:
 		if node != null and is_instance_valid(node):
 			if node is MeshInstance3D:
@@ -1159,6 +1160,51 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 		members.append(body)
 	return members
 
+# Original Outpost ResourceNode art, tool interaction, health and regrowth.
+# Remote island surfaces use their own exact collision heights, not the
+# starter island's height function. No dungeon scenery in wilderness.
+func _populate_surface_resources(key:Vector2i,game:Node,members:Array)->void:
+	var parent:=Node3D.new()
+	parent.name="ChunkInteractables_remote_%d_%d"%[key.x,key.y]
+	add_child(parent)
+	var kinds:Array[String]=["wood","wood","stone","fiber","berries","iron","coal","clay","herbs","mushrooms","reeds"]
+	for x:int in range(key.x+3,key.x+CHUNK,6):
+		for z:int in range(key.y+3,key.y+CHUNK,6):
+			var h:int=terrain.height_at(x,z)
+			if h<=DATA.SEA_LEVEL+0.4 or terrain.margin_at(x+0.5,z+0.5)<5.0 or terrain.caves.has_cave(x,z): continue
+			if terrain.road_tile(x,h-1,z)>=0: continue
+			var rng:=RandomNumberGenerator.new()
+			rng.seed=absi(terrain.seed*43+x*2257+z*4861)
+			var point:=Vector3(x+0.5+rng.randf_range(-0.25,0.25),h+0.055,z+0.5+rng.randf_range(-0.25,0.25))
+			var kind:String=kinds[rng.randi_range(0,kinds.size()-1)]
+			var count:int=rng.randi_range(2,3) if rng.randf()<0.2 else 1
+			var clear:bool=true
+			for gate:Vector3 in terrain.portal_sites.values():
+				if gate.is_finite() and Vector2(point.x-gate.x,point.z-gate.z).length()<3.0+game.PLACEMENT.radius_for(kind,count): clear=false
+			if not clear: continue
+			var resource:Node3D=game.spawn_resource(parent,kind,point,count,false,true)
+			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
+	# Original shallow fishing pool contract, within one step of dry shore.
+	var pool:bool=false
+	for x:int in range(key.x+1,key.x+CHUNK-1):
+		if pool: break
+		for z:int in range(key.y+1,key.y+CHUNK-1):
+			var h:int=terrain.height_at(x,z)
+			if h!=floori(DATA.SEA_LEVEL) or terrain.caves.has_cave(x,z): continue
+			var reachable:bool=false
+			for d:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				var shore:int=terrain.height_at(x+d.x,z+d.y)
+				if shore>DATA.SEA_LEVEL and shore<=h+2: reachable=true
+			if not reachable: continue
+			var resource:Node3D=game.spawn_resource(parent,"shrimp",Vector3(x+0.5,-2.78,z+0.5),1,false,true)
+			if is_instance_valid(resource):
+				game.terrain_surface._restore_field_resource(resource)
+				pool=true
+				break
+	if parent.get_child_count()==0:
+		parent.queue_free()
+	else: members.append(parent)
+
 func _install_chunk(key: Vector2i, members: Array) -> void:
 	for member in members:
 		if member.name.begins_with("CaveCutaway_"):
@@ -1182,20 +1228,7 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 	_loaded[key] = members
 	_sync_remote_portal(key,true)
 	if terrain.expanded and is_instance_valid(game):
-		# A seeded, sparse wilderness prop, never a portal or cave floor.
-		var roll:int=posmod(key.x*37+key.y*53+terrain.seed,7)
-		if roll==0:
-			var x:int=key.x+6
-			var z:int=key.y+6
-			var h:int=terrain.height_at(x,z)
-			var site:=Vector3(x+0.5,h+0.055,z+0.5)
-			var clear:bool=h>DATA.SEA_LEVEL+0.5 and terrain.margin_at(site.x,site.z)>6.0 and not terrain.caves.has_cave(x,z)
-			for gate:Vector3 in terrain.portal_sites.values():
-				if gate.is_finite() and site.distance_to(gate)<6.0: clear=false
-			if clear:
-				var kind:String=["barrel","sealed_crate","urn"][posmod(key.x+floori(float(key.y)/CHUNK),3)]
-				var prop:Node3D=game.spawn_wilderness_breakable(self,"island_supply_%d_%d"%[key.x,key.y],site,kind,{"wood":2,"fiber":1} if kind!="urn" else {"clay":2,"stone":1})
-				if is_instance_valid(prop): members.append(prop)
+		_populate_surface_resources(key,game,members)
 	if natural_population != null:
 		natural_population.populate(self,game,key,members)
 	if mine != null:
