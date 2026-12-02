@@ -14,6 +14,8 @@ uniform vec3 cool_tint : source_color = vec3(0.83, 0.91, 1.0);
 uniform int debug_view : hint_range(0, 3) = 0;
 uniform bool classic_atlas_enabled = false;
 uniform sampler2D classic_atlas : source_color, filter_nearest, repeat_disable;
+uniform sampler2D classic_coast_atlas : source_color, filter_nearest, repeat_disable;
+uniform sampler2D classic_tree_atlas : source_color, filter_nearest, repeat_disable;
 
 // Only the physical section publisher enables this for integer local meshes.
 uniform bool section_grid_snap = false;
@@ -105,15 +107,25 @@ void fragment() {
 			tile = n.y > 0.5 ? (patch < 2.0 ? 2.0 : patch < 5.0 ? 1.0 : 0.0) : 3.0;
 		}
 		else if (material < 9.5) tile = 3.0;
-		else if (material < 10.5) tile = 5.0;
+		else if (material < 10.5) tile = 5.0; // Sand profile samples coastal atlas below.
 		else if (material < 11.5) tile = 4.0;
 		else if (material < 12.5) tile = 4.0;
 		else if (material < 13.5) tile = 2.0;
-		else if (material > 14.5) tile = 11.0;
+		else if (material > 14.5) tile = 8.0;
 		vec2 face = abs(n.y)>0.5 ? world_voxel_position.xz : abs(n.x)>0.5 ? vec2(world_voxel_position.z,-world_voxel_position.y) : vec2(world_voxel_position.x,-world_voxel_position.y);
 		vec2 pixel = floor(fract(face)*16.0)+vec2(0.5);
 		vec2 origin = vec2(mod(tile,4.0),floor(tile/4.0))*16.0;
 		vec3 art = texture(classic_atlas,(origin+pixel)/64.0).rgb;
+		// Native terrain uses profile 10 for sand, not the legacy path ID.
+		if (material > 9.5 && material < 10.5) {
+			art = texture(classic_coast_atlas,pixel/32.0).rgb;
+		}
+		// Native wood: opaque bark sides and growth rings on horizontal ends.
+		if (material > 14.5) {
+			vec2 tree_origin = abs(n.y)>0.5 ? vec2(62.0,42.0) : vec2(2.0,2.0);
+			art = texture(classic_tree_atlas,(tree_origin+pixel)/vec2(80.0,60.0)).rgb;
+		}
+		// Profile 13 also represents forest ground: never alpha-cut it here.
 		// Keep a subtle contribution from the current biome lighting,
 		// but do not tint away the identity of the authored atlas.
 		color = art * (0.75+0.25*clamp(ao,0.0,1.0));
