@@ -75,7 +75,7 @@ func _remember_field_resource(node: Node3D) -> void:
 	var id: String = str(node.get_meta("field_resource_id"))
 	field_harvest.erase(id)
 	if node.active and node.hits_left == node.max_hits: return
-	var until: int = int(Time.get_unix_time_from_system()*1000.0) + clampi(roundi(float(node.cooldown)*1000.0),0,28000)
+	var until: int = int(Time.get_unix_time_from_system()*1000.0) + clampi(roundi(float(node.cooldown)*1000.0),0,150000)
 	field_harvest[id] = {"hits":int(node.hits_left),"until":until}
 	while field_harvest.size()>FIELD_HARVEST_LIMIT: field_harvest.erase(field_harvest.keys()[0])
 
@@ -92,11 +92,8 @@ func _restore_field_resource(node: Node3D) -> void:
 	if remaining<=0.0:
 		field_harvest.erase(id)
 		return
-	node.active=false
-	node.visible=false
-	node.hits_left=0
 	node.cooldown=minf(remaining,node.recovery)
-	if is_instance_valid(node.resource_body): node.resource_body.set_deferred("collision_layer",0)
+	node.show_depleted()
 
 func _remember_field_members(members: Array) -> void:
 	if not _field_state_enabled(): return
@@ -109,6 +106,9 @@ func export_field_harvest() -> Dictionary:
 	for members in _loaded.values(): _remember_field_members(members)
 	if is_instance_valid(archipelago):
 		for members in archipelago._loaded.values(): _remember_field_members(members)
+	if _field_state_enabled():
+		for node in get_tree().get_nodes_in_group("resources"):
+			if node.has_meta("field_resource_id"): _remember_field_resource(node)
 	var now: int = int(Time.get_unix_time_from_system()*1000.0)
 	for id in field_harvest.keys():
 		if int(field_harvest[id].hits)==0 and int(field_harvest[id].until)<=now: field_harvest.erase(id)
@@ -131,8 +131,11 @@ func import_field_harvest(raw: Variant) -> bool:
 		if not (hits is int or hits is float) or not is_finite(float(hits)) or float(hits)!=floorf(float(hits)) or hits<0 or hits>9: return false
 		if not (until is int or until is float) or not is_finite(float(until)) or until<0: return false
 		if hits==0 and until<=now: continue
-		checked[id]={"hits":int(hits),"until":int(minf(float(until),float(now+28000)))}
+		checked[id]={"hits":int(hits),"until":int(minf(float(until),float(now+150000)))}
 	field_harvest=checked
+	if _field_state_enabled():
+		for node in get_tree().get_nodes_in_group("resources"):
+			if node.has_meta("field_resource_id"): _restore_field_resource(node)
 	return true
 
 
@@ -670,6 +673,16 @@ func _spawn_chunk_interactables(chunk_x: int, chunk_z: int) -> Node3D:
 			if portal_site.is_finite() and Vector2(site.x, site.z).distance_to(Vector2(portal_site.x, portal_site.z)) < 4.5 + game.PLACEMENT.radius_for(kind, count):
 				continue
 			var resource: Node3D = game.spawn_resource(container, kind, site, count)
+			if is_instance_valid(resource): _restore_field_resource(resource)
+	# Extra mineral sites use a separate coordinate seed so the original
+	# tree, reed and herb positions are not rerolled by the added density.
+	if _field_state_enabled() and posmod(chunk_x*31+chunk_z*17+world_seed,5)<3:
+		var x:int=chunk_x+6
+		var z:int=chunk_z+6
+		var at:=Vector3(x+0.5,0,z+0.5)
+		if maxf(absf(x),absf(z))>=27.0 and _coast_margin(x,z)>=SAND_GRASS_BAND and (not portal_site.is_finite() or Vector2(at.x-portal_site.x,at.z-portal_site.z).length()>6.5):
+			var ore:String=["stone","coal","iron"][posmod(chunk_x+chunk_z*7+world_seed,3)]
+			var resource:Node3D=game.spawn_resource(container,ore,at)
 			if is_instance_valid(resource): _restore_field_resource(resource)
 	# One shallow, shore-reachable pool per coastal chunk. Shrimp are the
 	# first fish; deep ocean never spawns an unreachable fishing target.
