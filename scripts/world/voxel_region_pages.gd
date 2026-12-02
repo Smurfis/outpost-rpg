@@ -8,23 +8,29 @@ const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const COORDS=preload("res://scripts/world/logical_world_coordinates.gd")
 const MAX_BYTES:int=32*1024*1024
 
+# GDScript constant folding rejects a negative left operand for >>.
+# Floor division of signed addresses must also round toward negative infinity.
+static func _floor_shift(value:int,bits:int)->int:
+	if value>=0: return value>>bits
+	return -((-(value+1))>>bits)-1
+
 static func _valid_region(rx:int,rz:int)->bool:
-	var minimum:int=(-COORDS.LIMIT)>>8
+	var minimum:int=_floor_shift(-COORDS.LIMIT,8)
 	var maximum:int=COORDS.LIMIT>>8
 	return rx>=minimum and rx<=maximum and rz>=minimum and rz<=maximum
 
 static func region_for_section(sx:int,sz:int)->Array:
-	return [sx>>4,sz>>4]
+	return [_floor_shift(sx,4),_floor_shift(sz,4)]
 
 static func _valid_record(row:Variant,rx:int,rz:int)->bool:
 	if not row is Array or row.size()!=5: return false
 	for value in row:
 		if not value is int: return false
-	var minimum:int=(-COORDS.LIMIT)>>4
+	var minimum:int=_floor_shift(-COORDS.LIMIT,4)
 	var maximum:int=COORDS.LIMIT>>4
 	for axis in range(3):
 		if row[axis]<minimum or row[axis]>maximum: return false
-	return (int(row[0])>>4)==rx and (int(row[2])>>4)==rz and row[3]>=0 and row[3]<STORE.VOLUME and row[4]>=0 and row[4]<=255
+	return _floor_shift(row[0],4)==rx and _floor_shift(row[2],4)==rz and row[3]>=0 and row[3]<STORE.VOLUME and row[4]>=0 and row[4]<=255
 
 static func _canonical_rows(records:Array,rx:int,rz:int)->Dictionary:
 	if not _valid_region(rx,rz): return {}
