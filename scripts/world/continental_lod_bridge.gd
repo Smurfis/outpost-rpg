@@ -22,7 +22,8 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	profile_name=OS.get_environment("OUTPOST_GRAPHICS_PROFILE")
 	if profile_name.is_empty(): profile_name="legacy"
 	camera_budget_enabled=OS.get_environment("OUTPOST_CAMERA_LOD")=="1"
-	vegetation=world.restoration_checkpoint or OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
+	# Until felling, occlusion and handoff are ready, only original live resource trees populate the restored adventure by default.
+	vegetation=OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
 	lod.name="DistantTerrainLOD"
