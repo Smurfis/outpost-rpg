@@ -679,6 +679,10 @@ func _process(delta: float) -> void:
 	# It only checks the mine once per second and uses the existing journal.
 	mine_auto.tick(self, game, delta)
 	var position: Vector3 = hero.global_position
+	var mainland:Variant=get_parent().get("continental_world")
+	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite() and terrain.near_island(mainland.pending_teleport):
+		prepare_arrival(mainland.pending_teleport)
+		return
 	if not terrain.near_island(position):
 		if section_active:
 			_restore_section()
