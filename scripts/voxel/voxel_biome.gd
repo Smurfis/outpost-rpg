@@ -56,6 +56,10 @@ var _initial_total: int = 0
 var _initial_built: int = 0
 var _initial_completed: bool = true
 
+func _boot_stage(message:String)->void:
+	if is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		preload("res://scripts/debug/native_startup_trace.gd").mark("classic "+message)
+
 func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: bool = false, defer_initial_chunks: bool = false, enable_archipelago: bool = false, enable_continental: bool = false) -> void:
 	name = "VoxelAtmosphere"
 	fields_enabled = enable_fields
@@ -83,21 +87,28 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			update_streaming_for(Vector3.ZERO)
 	else:
 		_make_ground()
+	_boot_stage("home chunk queue ready")
 	if stream_enabled:
 		if enable_continental:
 			continental_world = CONTINENTAL.new()
 			continental_world.name = "ContinentalWorld"
 			add_child(continental_world)
+			_boot_stage("continental configure begin")
 			if not continental_world.configure(self,world_seed):
 				push_error("Continental journal rejected; experimental movement disabled")
+			_boot_stage("continental configure complete")
 		else:
 			_make_water_horizon()
 		if enable_archipelago and (not enable_continental or restoration):
 			archipelago = ARCHIPELAGO.new()
 			add_child(archipelago)
+			_boot_stage("archipelago setup begin")
 			archipelago.setup(world_seed)
+			_boot_stage("archipelago setup complete")
 			if enable_continental: _make_water_horizon(OCEAN_SWIM_HALF)
+			_boot_stage("ocean mask begin")
 			_configure_island_ocean_mask()
+			_boot_stage("ocean mask complete")
 	else:
 		_make_cliff_rim()
 	if not stream_enabled:
