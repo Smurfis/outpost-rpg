@@ -31,6 +31,7 @@ var storage_contents: Dictionary = {}
 var storage_label: String = ""
 var storage_tombstone_id: String = ""
 var storage_mode: bool = false
+var castle_storage_mode:bool=false
 var discard_dialog: ConfirmationDialog
 var pending_discard_id: String = ""
 var pending_discard_count: int = 0
@@ -268,7 +269,8 @@ func open_page(page: String) -> void:
 		inventory_close_button.move_to_front()
 	refresh()
 
-func set_storage_view(label: String, contents: Dictionary, tombstone_id: String = "") -> void:
+func set_storage_view(label: String, contents: Dictionary, tombstone_id: String = "", castle:bool=false) -> void:
+	castle_storage_mode=castle
 	# Tombstones are live, persisted containers. Other storage previews
 	# are still read-only until their own transfer services exist.
 	storage_label = label.strip_edges().substr(0, 40)
@@ -282,6 +284,7 @@ func close_page() -> void:
 	pending_discard_id = ""
 	pending_discard_count = 0
 	storage_tombstone_id = ""
+	castle_storage_mode=false
 	visible = false
 
 func _layout_windows() -> void:
@@ -420,7 +423,7 @@ func refresh() -> void:
 	if storage_mode:
 		var header: Label = storage_panel.find_child("ChestContentsHeader", true, false) as Label
 		if header != null:
-			header.text = storage_label.to_upper() if not storage_label.is_empty() else "CONTAINER CONTENTS"
+			header.text = ("OUTPOST STORAGE  %d/30" % game.castle_storage.size()) if castle_storage_mode else (storage_label.to_upper() if not storage_label.is_empty() else "CONTAINER CONTENTS")
 		_render_storage()
 	for id in filter_buttons:
 		SKIN.apply_translucent_button(filter_buttons[id], "wood_selected" if id == filter_kind else "wood")
@@ -599,6 +602,7 @@ func _refresh_load() -> void:
 	overflow_button.text = "RECOVER STORED LOOT (%d)" % stored
 
 func _render_storage() -> void:
+	if castle_storage_mode: storage_contents=game.castle_storage.duplicate(true)
 	_clear(storage_grid)
 	var stored_keys: Array[String] = []
 	for key in storage_contents:
@@ -610,9 +614,9 @@ func _render_storage() -> void:
 		cell.name = "ChestItem_" + id
 		SKIN.apply_translucent_button(cell, "wood" if not storage_tombstone_id.is_empty() else "green")
 		cell.custom_minimum_size = Vector2(66, 69)
-		cell.disabled = storage_tombstone_id.is_empty()
+		cell.disabled = storage_tombstone_id.is_empty() and not castle_storage_mode
 		if not cell.disabled:
-			cell.pressed.connect(_recover_from_tombstone.bind(id))
+			cell.pressed.connect(_take_castle_stack.bind(id) if castle_storage_mode else _recover_from_tombstone.bind(id))
 		storage_grid.add_child(cell)
 		var art: TextureRect = _icon(id, 35)
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -627,6 +631,16 @@ func _render_storage() -> void:
 		cell.tooltip_text = ("%s • tap to recover" if not cell.disabled else "%s • preview only") % id.replace("_", " ").capitalize()
 	if stored_keys.is_empty():
 		storage_grid.add_child(_text("Storage empty", 14, SKIN.INK))
+
+func _take_castle_stack(id:String)->void:
+	var moved:int=game.castle_storage_transfer(id,int(game.castle_storage.get(id,0)),false)
+	if moved<=0: game.hud.toast("Cannot withdraw. Check bag space and chest range.")
+	refresh()
+
+func _deposit_castle_stack(id:String,amount:int)->void:
+	var moved:int=game.castle_storage_transfer(id,amount,true)
+	if moved<=0: game.hud.toast("Cannot store. Chest full, equipped item or out of range.")
+	refresh()
 
 func _recover_from_tombstone(item_id: String) -> void:
 	if storage_tombstone_id.is_empty():
@@ -777,6 +791,16 @@ func _render_details() -> void:
 			description = str(recipe.get("desc", description))
 			break
 	item_info.add_child(_text(description, 15, SKIN.CREAM))
+	if storage_mode and castle_storage_mode:
+		var count:int=int(game.inventory.get(selected_id,0))
+		var allowed:bool=game.can_discard_item(selected_id)
+		for amount:int in [1,count] if count>1 else [1]:
+			var deposit:=_button("STORE STACK" if amount==count else "STORE ONE","green")
+			deposit.custom_minimum_size=Vector2(0,48)
+			deposit.disabled=not allowed
+			deposit.pressed.connect(_deposit_castle_stack.bind(selected_id,amount))
+			item_info.add_child(deposit)
+		return
 	if _kind(selected_id) == "equipment" and selected_id != "training_blade":
 		var equipped: bool = game.is_equipped(selected_id)
 		var gear_action := _button("UNEQUIP" if equipped else "EQUIP", "green")
