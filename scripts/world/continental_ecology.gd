@@ -141,6 +141,16 @@ func tick(hero: CharacterBody3D) -> void:
 		add_child(root)
 		var candidates:=PLAN.plan(mainland.source,key.x,key.y)
 		if mainland.restoration_checkpoint:
+			# Reserve the deterministic dungeon site before either ecology
+			# or its portal is published; ordering cannot bury it in trees.
+			var region:=Vector2i(floori(float(key.x)/4.0),floori(float(key.y)/4.0))
+			var gate:Vector3=mainland.mainland_gate_site(region)
+			if gate.is_finite():
+				for index:int in range(candidates.size()-1,-1,-1):
+					var candidate:Dictionary=candidates[index]
+					var point:Vector3=candidate.position
+					if Vector2(point.x-gate.x,point.z-gate.z).length()<2.3+PLACEMENT.radius_for(str(candidate.kind)):
+						candidates.remove_at(index)
 			# Reverse traversal below takes the nearest candidate first.
 			candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return Vector3(a.position).distance_squared_to(at)>Vector3(b.position).distance_squared_to(at))
 		columns[key] = {"root":root,"pending":candidates}
