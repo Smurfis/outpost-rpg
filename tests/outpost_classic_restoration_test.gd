@@ -141,7 +141,14 @@ func _check_connected_room()->bool:
 	if peer.get_shader_parameter("peer_enabled")!=true or peer.get_shader_parameter("foliage_atlas")!=foliage.material().albedo_texture:
 		_fail("Foliage aperture lost original atlas or camera state")
 		return false
+	var ray:=Vector3(0,20,26).normalized()
+	if not foliage.peer_hides_point(ray*5.0) or foliage.peer_hides_point(-ray*5.0) or foliage.peer_hides_point(ray*5.0+Vector3.RIGHT*3.0):
+		_fail("Foliage pick aperture must reveal foreground avatar and preserve rear/side foliage")
+		return false
 	foliage.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
+	if foliage.peer_hides_point(ray*5.0):
+		_fail("Disabled foliage aperture clipped picking")
+		return false
 	print("CLASSIC CONNECTED ROOM AND FOLIAGE CONTRACT PASS")
 	return true
 
@@ -187,6 +194,39 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(world.get("hero")) or not is_instance_valid(world.get("terrain_surface")) or not is_instance_valid(world.get("menu")) or not is_instance_valid(world.get_node_or_null("Dungeons")):
 				_fail("Original RPG components missing")
 				return false
+			var biome: Node = world.terrain_surface
+			var gate_count: int = 0
+			for x in range(-biome.map_half, biome.map_half, biome.CHUNK_SIZE):
+				for z in range(-biome.map_half, biome.map_half, biome.CHUNK_SIZE):
+					var site: Vector3 = biome.streamed_portal_site(x,z)
+					if not site.is_finite():
+						continue
+					gate_count += 1
+					if site != biome.streamed_portal_site(x,z) or maxf(absf(site.x),absf(site.z)) < 32.0:
+						_fail("Streamed portal placement is not deterministic or outside camp")
+						return false
+					for dx in range(-3,3):
+						for dz in range(-2,2):
+							if absf(biome._tile_height(floori(site.x)+dx,floori(site.z)+dz)+0.055-site.y) > 0.08:
+								_fail("Streamed portal is not supported by a level foundation")
+								return false
+			if gate_count == 0:
+				_fail("No discoverable home island portal sites")
+				return false
+			for id in world.get_node("Dungeons").entrances:
+				if str(id).begins_with("preview_"):
+					_fail("Restored adventure spawned a fixed test-arena portal")
+					return false
+			var adventure: Button = world.hud.root.get_node_or_null("AdventureModeButton") as Button
+			if not is_instance_valid(adventure):
+				_fail("Missing direct return to adventure mode")
+				return false
+			world.building.set_enabled(true)
+			adventure.pressed.emit()
+			if world.building.enabled:
+				_fail("Adventure mode did not restore ordinary movement inputs")
+				return false
+			print("CLASSIC SURFACE PORTALS AND ADVENTURE MODE CONTRACT PASS")
 			var mainland:Variant=world.terrain_surface.get("continental_world")
 			if not world.continuous_world_enabled or not is_instance_valid(mainland) or not mainland.initialized or mainland.source.underground_site==null or not is_instance_valid(mainland.lod_bridge) or not world.experimental_building_enabled:
 				_fail("Original continental streamer, cities, distant terrain or construction missing")
