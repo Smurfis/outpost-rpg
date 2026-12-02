@@ -151,6 +151,10 @@ func _physics_process(delta:float)->bool:
 					if castle.blocks_navigation(Vector2(point.x,point.z)):
 						_fail("Station route crosses castle wall: "+id)
 						return false
+			var guide:Node3D=world.get_node_or_null("CampGuideNPC")
+			if not is_instance_valid(guide) or not is_instance_valid(world.restored_guide_art) or world.restored_guide_art.player!=world.hero or guide.position.x>=0.0 or world.station_positions.campfire.x<=0.0 or absf(guide.position.z-world.station_positions.campfire.z)>0.1:
+				_fail("Path-side campfire and modular guide missing")
+				return false
 			print("CLASSIC STARTER CASTLE PASS")
 			var building:Node3D=world.building
 			building.set_enabled(true)
