@@ -287,8 +287,36 @@ func _check_coastal_flood()->bool:
 	if flood.contains(Vector3(2.5,-4.5,0.5)) or not flood.contains(Vector3(0.5,-3.5,0.5)):
 		_fail("Sealed breach still floods disconnected excavation")
 		return false
+	# A straight shelf spreads four cells, then stops. A lower shelf
+	# receives a renewed falling flow, without climbing its far wall.
+	air.clear()
+	air[Vector3i(0,-3,0)]=true
+	for x:int in range(7): air[Vector3i(x,-4,0)]=true
+	air[Vector3i(4,-5,0)]=true
+	air[Vector3i(5,-5,0)]=true
+	air[Vector3i(6,-5,0)]=true
+	flood.clear()
+	flood.begin(Vector2i.ZERO,ready_air,source)
+	for i:int in range(32):
+		if flood.advance(): break
+	if flood.running or int(flood.levels.get(Vector3i(4,-4,0),-1))!=4 or flood.wet.has(Vector3i(5,-4,0)) or int(flood.levels.get(Vector3i(4,-5,0),-1))!=0 or not flood.wet.has(Vector3i(6,-5,0)):
+		_fail("Water range, gravity reset, or no-uphill propagation failed")
+		return false
+	var first:Vector3i=Vector3i(1,-4,0)
+	var second:Vector3i=Vector3i(2,-4,0)
+	var near:float=flood.surface_at(Vector3(1.1,-3.8,0.5))
+	var far:float=flood.surface_at(Vector3(1.9,-3.8,0.5))
+	var edge_a:PackedFloat32Array=flood.top_corners(first)
+	var edge_b:PackedFloat32Array=flood.top_corners(second)
+	if near<=far or not is_equal_approx(edge_a[2],edge_b[1]) or not is_equal_approx(edge_a[3],edge_b[0]):
+		_fail("Flow slope is flat or cracks across shared edges")
+		return false
+	if flood.contains(Vector3(4.8,-3.05,0.5)):
+		_fail("Water membership ignored partial height")
+		return false
 	# Unknown/unready cells are excluded by the authoritative air callback.
 	print("CLASSIC COASTAL FLOOD CONNECTIVITY PASS")
+	print("CLASSIC LIMITED WATER SLOPE PASS")
 	return true
 
 func _start()->void:
