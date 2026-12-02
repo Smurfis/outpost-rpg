@@ -79,6 +79,11 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 		publisher.native_collision=preload("res://scripts/world/native_section_collision.gd").new()
 	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1,DATA.UNDERGROUND_PROFILE]: publisher.architecture = "terrain"
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
+	if is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and publisher.architecture=="terrain":
+		var atlas:Texture2D=preload("res://scripts/voxel/voxel_palette.gd").get_material().albedo_texture
+		publisher.material.set_shader_parameter("classic_atlas",atlas)
+		publisher.material.set_shader_parameter("classic_atlas_enabled",true)
+
 	publisher.cutaway_culling=OS.get_environment("OUTPOST_CUTAWAY_CULLING")=="1"
 	publisher.screen_occlusion=OS.get_environment("OUTPOST_SCREEN_OCCLUSION")=="1"
 	publisher.compress_visuals=OS.get_environment("OUTPOST_VERTEX_COMPRESSION")=="1"
