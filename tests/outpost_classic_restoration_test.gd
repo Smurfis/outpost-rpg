@@ -278,20 +278,20 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(world.get("hero")) or not is_instance_valid(world.get("terrain_surface")) or not is_instance_valid(world.get("menu")) or not is_instance_valid(world.get_node_or_null("Dungeons")):
 				_fail("Original RPG components missing")
 				return false
-			var biome: Node = world.terrain_surface
+			var portal_biome: Node = world.terrain_surface
 			var gate_count: int = 0
-			for x in range(-biome.map_half, biome.map_half, biome.CHUNK_SIZE):
-				for z in range(-biome.map_half, biome.map_half, biome.CHUNK_SIZE):
-					var site: Vector3 = biome.streamed_portal_site(x,z)
+			for x in range(-portal_biome.map_half, portal_biome.map_half, portal_biome.CHUNK_SIZE):
+				for z in range(-portal_biome.map_half, portal_biome.map_half, portal_biome.CHUNK_SIZE):
+					var site: Vector3 = portal_biome.streamed_portal_site(x,z)
 					if not site.is_finite():
 						continue
 					gate_count += 1
-					if site != biome.streamed_portal_site(x,z) or maxf(absf(site.x),absf(site.z)) < 32.0:
+					if site != portal_biome.streamed_portal_site(x,z) or maxf(absf(site.x),absf(site.z)) < 32.0:
 						_fail("Streamed portal placement is not deterministic or outside camp")
 						return false
 					for dx in range(-3,3):
 						for dz in range(-2,2):
-							if absf(biome._tile_height(floori(site.x)+dx,floori(site.z)+dz)+0.055-site.y) > 0.08:
+							if absf(portal_biome._tile_height(floori(site.x)+dx,floori(site.z)+dz)+0.055-site.y) > 0.08:
 								_fail("Streamed portal is not supported by a level foundation")
 								return false
 			if gate_count == 0:
