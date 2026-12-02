@@ -41,20 +41,7 @@ func _refresh()->void:
 	last_revision=revision
 	last_foot=foot
 	focus=foot
-	visible_cells.clear()
-	for p:Vector3i in service.underground_map.cells:
-		if absi(p.x-foot.x)>RADIUS or absi(p.z-foot.z)>RADIUS: continue
-		visible_cells.append(p)
-	# Draw remote elevations first; prefer nearest and current passage if
-	# the budget is exhausted. No discovery is performed by this view.
-	visible_cells.sort_custom(func(a:Vector3i,b:Vector3i)->bool:
-		var da:int=absi(a.y-foot.y)
-		var db:int=absi(b.y-foot.y)
-		if da!=db: return da<db
-		return a.distance_squared_to(foot)<b.distance_squared_to(foot)
-	)
-	if visible_cells.size()>LIMIT: visible_cells.resize(LIMIT)
-	visible_cells.reverse()
+	visible_cells=service.underground_map.nearby_cells(foot,RADIUS,LIMIT)
 	queue_redraw()
 
 func _cell_size()->float:
@@ -62,7 +49,9 @@ func _cell_size()->float:
 
 func _project(p:Vector3i)->Vector2:
 	var s:float=_cell_size()
-	return size*0.5+Vector2(p.x-focus.x,p.z-focus.z)*s
+	var delta:=Vector3(p-focus)
+	# Tilted orthographic projection preserves actual staircase elevation.
+	return size*0.5+Vector2((delta.x-delta.z)*0.7071,(delta.x+delta.z)*0.40-delta.y*0.77)*s
 
 func destination_at(point:Vector2)->Vector3:
 	var best:=Vector3.INF
@@ -80,7 +69,12 @@ func _draw()->void:
 	var s:float=_cell_size()
 	for p:Vector3i in visible_cells:
 		var shade:float=clampf(1.0-float(absi(p.y-focus.y))*0.075,0.28,1.0)
-		draw_rect(Rect2(_project(p)-Vector2.ONE*s*0.5,Vector2.ONE*maxf(1.0,s-0.5)),Color("#b8ac87").darkened(1.0-shade))
+		var point:Vector2=_project(p)
+		var top:=PackedVector2Array([point+Vector2(0,-0.4)*s,point+Vector2(0.7071,0)*s,point+Vector2(0,0.4)*s,point+Vector2(-0.7071,0)*s])
+		var tint:Color=Color("#b8ac87").darkened(1.0-shade)
+		draw_colored_polygon(PackedVector2Array([top[3],top[2],top[2]+Vector2(0,s*0.22),top[3]+Vector2(0,s*0.22)]),tint.darkened(0.25))
+		draw_colored_polygon(PackedVector2Array([top[2],top[1],top[1]+Vector2(0,s*0.22),top[2]+Vector2(0,s*0.22)]),tint.darkened(0.4))
+		draw_colored_polygon(top,tint)
 	draw_circle(size*0.5,5.0,Color("#f7db80"))
 	draw_string(font,Vector2(16,28),"EXPLORED PASSAGES",HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("#f1d49a"))
 	draw_string(font,Vector2(16,48),"Current passage highlighted • other known depths dimmed",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#c2cbd0"))
