@@ -152,7 +152,35 @@ func _check_connected_room()->bool:
 	print("CLASSIC CONNECTED ROOM AND FOLIAGE CONTRACT PASS")
 	return true
 
+func _check_placement_clearance()->bool:
+	var clearance=preload("res://scripts/interaction/voxel_placement_clearance.gd")
+	# The native capsule stands centered on a pillar whose top is y=10.
+	# Test all four adjacent support-level cells and the cell above them.
+	var foot:=Vector3(0.5,10.0,0.5)
+	var native:=foot+Vector3.UP*0.75
+	var classic:=foot+Vector3.UP*0.88
+	for offset:Vector3i in [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+		var bridge:=Vector3i(0,9,0)+offset
+		if clearance.capsule_overlaps_cell(bridge,native,0.32,1.5) or clearance.capsule_overlaps_cell(bridge,classic,0.38,1.75):
+			_fail("Centered pillar must allow side bridging")
+			return false
+		if clearance.capsule_overlaps_cell(bridge+Vector3i.UP,native,0.32,1.5):
+			_fail("Centered player rejected adjacent clear cell")
+			return false
+	if not clearance.capsule_overlaps_cell(Vector3i(0,10,0),native,0.32,1.5) or not clearance.capsule_overlaps_cell(Vector3i(0,10,0),classic,0.38,1.75):
+		_fail("Placement inside player accepted")
+		return false
+	if not clearance.capsule_overlaps_cell(Vector3i(1,10,0),Vector3(0.85,10.75,0.5),0.32,1.5):
+		_fail("Actual side overlap must still reject placement")
+		return false
+	if clearance.capsule_overlaps_cell(Vector3i(1,9,0),Vector3(0.85,10.75,0.5),0.32,1.5):
+		_fail("Underfoot side extension incorrectly blocked")
+		return false
+	print("CLASSIC AND NATIVE PILLAR BRIDGE CLEARANCE CONTRACT PASS")
+	return true
+
 func _start()->void:
+	if not _check_placement_clearance(): return
 	if not _check_macro_geology(): return
 	if not _check_orbit_cutaway(): return
 	if not _check_connected_room(): return
