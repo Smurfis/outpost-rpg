@@ -69,7 +69,7 @@ func setup(owner_game: Node, source: Node) -> void:
 	map_camera = Camera3D.new()
 	map_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	map_camera.keep_aspect = Camera3D.KEEP_HEIGHT
-	map_camera.far = 4000
+	map_camera.far = 16000
 	world.add_child(map_camera)
 	map_camera.current = true
 	mini_viewport = SubViewport.new()
@@ -85,7 +85,10 @@ func setup(owner_game: Node, source: Node) -> void:
 	mini_viewport.add_child(mini_camera)
 	mini_camera.current = true
 	_build_ui()
-	service.changed.connect(func(): dirty = true; _search(search_box.text))
+	service.changed.connect(func():
+		dirty = true
+		if is_open() and search_box.has_focus() and not service.underground_active(): _search(search_box.text)
+	)
 	game.hero.combat_state_changed.connect(func(active: bool):
 		if active: close_map())
 	get_viewport().size_changed.connect(_resize)
@@ -132,8 +135,7 @@ func _build_ui() -> void:
 	_button(top, "Player", centre_player)
 	_button(top, "Islands" if has_remote_islands else "Island", overview)
 	if GM.enabled():
-		var toggle:=_button(top,"GM TP: ON",func(): gm_teleport=not gm_teleport; dirty=true)
-		gm_teleport=true
+		var toggle:=_button(top,"GM TP: OFF",func(): gm_teleport=not gm_teleport; dirty=true; overview())
 		toggle.pressed.connect(func(): toggle.text="GM TP: ON" if gm_teleport else "GM TP: OFF")
 	_button(top, "Close", close_map)
 	var left := VBoxContainer.new()
@@ -235,12 +237,12 @@ func overview() -> void:
 			right = maxf(right, float(centre.x) + radius)
 			north = minf(north, float(centre.y) - radius)
 			south = maxf(south, float(centre.y) + radius)
-	target_focus = Vector3((left + right) * 0.5, 0.0, (north + south) * 0.5)
 	if GM.enabled() and gm_teleport and is_instance_valid(service.biome.get("continental_world")):
 		left=-float(service.biome.map_world_half)
 		right=-left
 		north=left
 		south=right
+	target_focus = Vector3((left + right) * 0.5, 0.0, (north + south) * 0.5)
 	var extent: float = maxf(right - left, south - north)
 	target_span = extent * sqrt(2.0) * maxf(sin(PITCH), 1.0 / aspect) * 1.20
 	dirty = true
@@ -293,6 +295,7 @@ func close_map() -> void:
 	if screen == null or not screen.visible:
 		return
 	screen.hide()
+	underground_panel.hide()
 	fingers.clear()
 	dragging = false
 	rotating = false
@@ -490,7 +493,7 @@ func _minimap_destination(point: Vector2) -> Vector3:
 		var best:=Vector3.INF
 		var score:=2.25
 		for p: Vector3i in service.underground_map.display_cells():
-			if service.underground_map.band(p.y)!=service.underground_map.band(floori(at.y+0.15)): continue
+			if absi(p.y-floori(at.y+0.15))>1: continue
 			var distance:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
 			if distance<score:
 				score=distance
