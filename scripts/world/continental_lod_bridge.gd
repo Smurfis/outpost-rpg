@@ -122,6 +122,12 @@ func _non_natural() -> Dictionary:
 
 func exclusions() -> Array[Vector2i]:
 	var result:=_non_natural()
+	if world.restoration_checkpoint:
+		var focus:Vector2i=Vector2i(floori(world.game.hero.global_position.x)>>4,floori(world.game.hero.global_position.z)>>4)
+		for dz in range(-lod.visual_radius(),lod.visual_radius()+1):
+			for dx in range(-lod.visual_radius(),lod.visual_radius()+1):
+				var cell:=focus+Vector2i(dx,dz)
+				if not world.contains(cell.x*16+8,cell.y*16+8): result[cell]=true
 	for group: Dictionary in [world.wanted,world.motion_required,world.stream.visible_sections,world.stream.actor_sections,world.stream.pending_meshes]:
 		for key: String in group:
 			result[_column_key(key)]=true
