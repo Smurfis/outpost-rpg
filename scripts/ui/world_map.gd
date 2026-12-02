@@ -2,6 +2,13 @@ extends CanvasLayer
 const UNDERGROUND_VIEW = preload("res://scripts/ui/underground_map_view.gd")
 var underground_panel: Control
 var underground_view: Control
+var cave_full:MeshInstance3D
+var cave_mini:MeshInstance3D
+var cave_full_key:Variant=null
+var cave_mini_key:Variant=null
+var depth_manual:=false
+var map_touch_multi:=false
+const DEPTH_SWIPE:=64.0
 const GM = preload("res://scripts/debug/gm_commands.gd")
 var gm_teleport := false
 const RELIEF = preload("res://scripts/map/map_relief.gd")
@@ -63,6 +70,8 @@ func setup(owner_game: Node, source: Node) -> void:
 	relief = RELIEF.new()
 	world.add_child(relief)
 	relief.setup(service)
+	cave_full=_cave_instance(world,8)
+	cave_mini=_cave_instance(world,4)
 	uncharted = UNCHARTED.new()
 	world.add_child(uncharted)
 	uncharted.setup(service.biome)
@@ -90,6 +99,19 @@ func setup(owner_game: Node, source: Node) -> void:
 		if active: close_map())
 	get_viewport().size_changed.connect(_resize)
 	_resize()
+
+func _cave_instance(parent:Node3D,layer_mask:int)->MeshInstance3D:
+	var node:=MeshInstance3D.new()
+	node.layers=layer_mask
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material:=StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo=true
+	material.vertex_color_is_srgb=true
+	material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode=BaseMaterial3D.CULL_DISABLED
+	node.material_override=material
+	parent.add_child(node)
+	return node
 
 func _button(parent: Node, text: String, action: Callable) -> Button:
 	var button := Button.new()
@@ -135,6 +157,7 @@ func _build_ui() -> void:
 		var toggle:=_button(top,"GM TP: ON",func(): gm_teleport=not gm_teleport; dirty=true)
 		gm_teleport=true
 		toggle.pressed.connect(func(): toggle.text="GM TP: ON" if gm_teleport else "GM TP: OFF")
+	_button(top, "Below", func(): _show_cave_layers())
 	_button(top, "Close", close_map)
 	var left := VBoxContainer.new()
 	left.position = Vector2(12, 68)
@@ -196,9 +219,9 @@ func _build_ui() -> void:
 	underground_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	underground_view.offset_bottom=-64
 	underground_view.setup(service)
-	if GM.enabled():
-		underground_view.mouse_filter=Control.MOUSE_FILTER_STOP
-		underground_view.gui_input.connect(_underground_gm_input)
+	underground_view.map=self
+	underground_view.mouse_filter=Control.MOUSE_FILTER_STOP
+	underground_view.gui_input.connect(_underground_gm_input)
 	var floor_buttons:=HBoxContainer.new()
 	underground_panel.add_child(floor_buttons)
 	floor_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -209,6 +232,7 @@ func _build_ui() -> void:
 	_button(floor_buttons,"Lower",func(): underground_view.select_floor(-1))
 	_button(floor_buttons,"Higher",func(): underground_view.select_floor(1))
 	_button(floor_buttons,"Current",func(): underground_view.follow_player())
+	_button(floor_buttons,"Surface",_show_surface_layer)
 	_button(floor_buttons,"Close",close_map)
 	underground_panel.hide()
 	screen.hide()
@@ -277,10 +301,12 @@ func open_map() -> bool:
 	game.hud.move_vector = Vector2.ZERO
 	fingers.clear()
 	screen.show()
+	depth_manual=false
 	underground_panel.visible=service.underground_active()
 	if underground_panel.visible:
 		underground_view.follow_player()
 		return true
+	map_camera.cull_mask=3
 	_resize()
 	overview()
 	focus = target_focus
@@ -291,6 +317,59 @@ func open_map() -> bool:
 	relief.schedule(focus)
 	dirty = true
 	return true
+
+func _show_cave_layers()->void:
+	if not is_open(): return
+	depth_manual=true
+	underground_panel.show()
+	underground_view.follow_player()
+	if not service.underground_active():
+		var floors:Array[int]=service.underground_map.floors()
+		if not floors.is_empty():
+			underground_view.selected_band=floors.back()
+			underground_view.follows_player=false
+	cave_full_key=null
+	dirty=true
+
+func _show_surface_layer()->void:
+	depth_manual=true
+	underground_panel.hide()
+	map_camera.cull_mask=3
+	_resize()
+	centre_player()
+	focus=target_focus
+	view_span=target_span
+	relief.schedule(focus)
+	dirty=true
+
+func _tick_cave_relief(delta:float)->void:
+	var at:Vector3=game.hero.global_position
+	var data=service.underground_map
+	var revision:int=data.revision
+	var cell:=Vector2i(floori(at.x/4.0),floori(at.z/4.0))
+	if service.underground_active():
+		var band:int=data.band(floori(at.y+0.15))
+		var key:Array=[revision,cell,band]
+		if key!=cave_mini_key:
+			cave_mini.mesh=relief.cave_mesh(data.display_cells(),at,band,24.0,900,false)
+			cave_mini_key=key
+		mini_camera.cull_mask=4
+		mini_clock+=delta
+		if mini_clock>=0.12:
+			mini_clock=0.0
+			_update_camera(mini_camera,at,game.camera_angle,28.0)
+			mini_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	if is_open() and underground_panel.visible:
+		var selected:int=underground_view.selected_band
+		var key:Array=[revision,cell,selected]
+		if key!=cave_full_key:
+			cave_full.mesh=relief.cave_mesh(data.display_cells(),at,selected,64.0,2400,true)
+			cave_full_key=key
+		map_camera.cull_mask=8
+		var target:=Vector3(at.x,selected*8+3.0,at.z)
+		_update_camera(map_camera,target,map_yaw,52.0)
+		map_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+		underground_view.queue_redraw()
 
 func close_map() -> void:
 	if screen == null or not screen.visible:
@@ -331,14 +410,13 @@ func _process(delta: float) -> void:
 		return
 	game.hud.map_expand_button.visible = game.hud.minimap.visible
 	game.hud.map_expand_button.disabled = game.hero.in_combat
-	if service.underground_active():
-		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
-		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
-		if is_open() and not underground_panel.visible:
-			underground_panel.show()
-			underground_view.follow_player()
-		return
-	if underground_panel.visible: underground_panel.hide()
+	if not depth_manual and is_open() and underground_panel.visible!=service.underground_active():
+		underground_panel.visible=service.underground_active()
+		if underground_panel.visible: underground_view.follow_player()
+	_tick_cave_relief(delta)
+	if not service.underground_active(): mini_camera.cull_mask=1
+	if is_open() and underground_panel.visible: return
+	map_camera.cull_mask=3
 	var blend: float = 1.0 - exp(-12.0 * delta)
 	var moving: bool = focus.distance_to(target_focus) > 0.01 or absf(view_span - target_span) > 0.01
 	if is_open():
@@ -353,7 +431,7 @@ func _process(delta: float) -> void:
 		relief.schedule(at)
 	var built: bool = relief.tick()
 	mini_clock += delta
-	if mini_clock >= 0.12:
+	if mini_clock >= 0.12 and not service.underground_active():
 		mini_clock = 0
 		_update_camera(mini_camera, game.hero.global_position, game.camera_angle, 72.0)
 		mini_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -402,9 +480,17 @@ func _canvas_input(event: InputEvent) -> void:
 		if dragging: pan(event.relative)
 		if rotating: map_yaw -= event.relative.x * 0.008; dirty = true
 	elif event is InputEventScreenTouch:
-		if event.pressed: fingers[event.index] = event.position; press_at = event.position
+		if event.pressed:
+			if fingers.is_empty():
+				press_at=event.position
+				map_touch_multi=false
+			else: map_touch_multi=true
+			fingers[event.index]=event.position
 		else:
-			if fingers.size() == 1 and press_at.distance_to(event.position) < 6: _inspect(event.position)
+			var shift:Vector2=event.position-press_at
+			if not event.canceled and not map_touch_multi and fingers.size()==1:
+				if shift.y>DEPTH_SWIPE and shift.y>absf(shift.x)*1.5: _show_cave_layers()
+				elif shift.length()<6.0: _inspect(event.position)
 			fingers.erase(event.index)
 	elif event is InputEventScreenDrag and fingers.has(event.index):
 		var old: Vector2 = fingers[event.index]
@@ -415,23 +501,46 @@ func _canvas_input(event: InputEvent) -> void:
 					var after: float = event.position.distance_to(fingers[index])
 					if before > 2 and after > 2: zoom_by(before / after)
 					break
-		else: pan(event.position - old)
+		else:
+			var shift:Vector2=event.position-press_at
+			if not (shift.y>16.0 and shift.y>absf(shift.x)*1.5): pan(event.position-old)
 		fingers[event.index] = event.position
 	map_art.accept_event()
 
-func _underground_gm_input(event: InputEvent) -> void:
-	if not GM.enabled() or not gm_teleport or not is_open() or not service.underground_active(): return
+func _underground_gm_input(event:InputEvent)->void:
+	# Route the drag before GM tap handling; a layer swipe is never a teleport.
 	var point:=Vector2.INF
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and event.device!=-1: point=event.position
-	elif event is InputEventScreenTouch and not event.pressed: point=event.position
-	if not point.is_finite(): return
-	var at: Vector3=underground_view.destination_at(point)
-	if not at.is_finite(): return
-	var world: Variant=service.biome.continental_world
-	if world.queue_teleport(at):
+	if event is InputEventMouseButton and event.device!=-1:
+		if event.pressed and event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
+			underground_view.select_floor(-1)
+		elif event.pressed and event.button_index==MOUSE_BUTTON_WHEEL_UP:
+			underground_view.select_floor(1)
+		elif event.button_index==MOUSE_BUTTON_LEFT:
+			if event.pressed: press_at=event.position
+			elif event.position.distance_to(press_at)<6: point=event.position
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			if fingers.is_empty():
+				press_at=event.position
+				map_touch_multi=false
+			else: map_touch_multi=true
+			fingers[event.index]=event.position
+		else:
+			if not event.canceled and not map_touch_multi and fingers.size()==1:
+				var shift:Vector2=event.position-press_at
+				if shift.y>DEPTH_SWIPE: underground_view.select_floor(-1)
+				elif shift.y< -DEPTH_SWIPE:
+					var floors:Array[int]=service.underground_map.floors()
+					if floors.is_empty() or underground_view.selected_band>=floors.back(): _show_surface_layer()
+					else: underground_view.select_floor(1)
+				elif shift.length()<6.0: point=event.position
+			fingers.erase(event.index)
+	underground_view.accept_event()
+	if not point.is_finite() or not GM.enabled() or not gm_teleport or not is_open() or not service.underground_active(): return
+	var at:Vector3=underground_view.destination_at(point)
+	if at.is_finite() and service.biome.continental_world.queue_teleport(at):
 		game.hud.toast("Preparing explored underground floor.")
 		close_map()
-	underground_view.accept_event()
 
 func gm_teleport_at(point: Vector2) -> bool:
 	if not GM.enabled() or not gm_teleport or not is_open() or not service.in_overworld() or service.underground_active(): return false
