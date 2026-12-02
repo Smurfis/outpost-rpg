@@ -221,6 +221,22 @@ func _begin_world_generation() -> void:
 		_stage.text = "Preparing your first steps..."
 		await get_tree().process_frame
 
+	# Initial island meshes alone do not mean Continue is playable. The
+	# restored adventure can still be admitting its saved cave/mainland
+	# destination, or the first beach spawn. Keep the existing loading
+	# page visible and cancellable until that actual arrival completes.
+	if restoration and is_instance_valid(terrain):
+		var mainland:Variant=terrain.get("continental_world")
+		if is_instance_valid(mainland) and mainland.pending_teleport.is_finite():
+			RESTORE_BOOT.mark("classic destination admission begin")
+			_progress.value=98.0
+			while is_instance_valid(mainland) and mainland.pending_teleport.is_finite():
+				if _cancel_requested or not is_inside_tree(): return
+				_stage.text="Preparing your arrival..."
+				_detail.text=mainland.arrival_status()
+				await get_tree().process_frame
+			if _cancel_requested or not is_inside_tree(): return
+			RESTORE_BOOT.mark("classic destination admitted")
 	if _cancel_requested or not is_inside_tree():
 		return
 	_progress.value = 100.0
