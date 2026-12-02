@@ -498,18 +498,48 @@ func _build_ground_chunk(chunk_x: int, chunk_z: int) -> void:
 	_loaded[key] = members
 	_register_streamed_portal(chunk_x, chunk_z)
 
-func _register_streamed_portal(chunk_x: int, chunk_z: int) -> void:
-	# Real Play sessions stream discoverable dungeon gates outside the camp.
-	# Direct-scene legacy tests retain the five predictable preview portals.
+## One deterministic source for portal placement and prop exclusion.
+## The 5.9 x 2.1 monument needs a full dry, level foundation and a walkable
+## approach on either side. A single centre height is not sufficient.
+func streamed_portal_site(chunk_x: int, chunk_z: int) -> Vector3:
 	if not defer_streaming or not stream_enabled:
+		return Vector3.INF
+	if posmod((chunk_x + 101) * 37 + (chunk_z + 101) * 43 + world_seed, 13) != 0:
+		return Vector3.INF
+	# Prefer the original centre to preserve existing entrance IDs and sites.
+	for offset: Vector2i in [Vector2i.ZERO, Vector2i(2,0), Vector2i(-2,0), Vector2i(0,2), Vector2i(0,-2), Vector2i(2,2), Vector2i(-2,-2), Vector2i(2,-2), Vector2i(-2,2)]:
+		var x: int = chunk_x + CHUNK_SIZE / 2 + offset.x
+		var z: int = chunk_z + CHUNK_SIZE / 2 + offset.y
+		if maxi(absi(x), absi(z)) < 32:
+			continue
+		var y: float = _tile_height(x, z)
+		if y <= SEA_LEVEL + 0.4:
+			continue
+		var valid: bool = true
+		for dx in range(-3, 3):
+			for dz in range(-2, 2):
+				if _coast_margin(x + dx + 0.5, z + dz + 0.5) < DRY_SAND_BAND or absf(_tile_height(x + dx, z + dz) - y) > 0.08:
+					valid = false
+					break
+			if not valid:
+				break
+		if not valid:
+			continue
+		var approach: bool = false
+		for side: int in [-1, 1]:
+			var approach_z: int = z + side * 3
+			if _coast_margin(x + 0.5, approach_z + 0.5) >= DRY_SAND_BAND and absf(_tile_height(x, approach_z) - y) <= 1.0:
+				approach = true
+		if approach:
+			return Vector3(x, y + 0.055, z)
+	return Vector3.INF
+
+func _register_streamed_portal(chunk_x: int, chunk_z: int) -> void:
+	var entry: Vector3 = streamed_portal_site(chunk_x, chunk_z)
+	if not entry.is_finite():
 		return
-	var sample: int = posmod((chunk_x + 101) * 37 + (chunk_z + 101) * 43 + world_seed, 13)
-	if sample != 0:
-		return
-	var x: float = float(chunk_x) + float(CHUNK_SIZE) * 0.5
-	var z: float = float(chunk_z) + float(CHUNK_SIZE) * 0.5
-	if maxf(absf(x), absf(z)) < 32.0 or not is_land_at(x, z):
-		return
+	var x: float = entry.x
+	var z: float = entry.z
 	var game: Node = get_parent()
 	if game == null:
 		return
@@ -519,7 +549,6 @@ func _register_streamed_portal(chunk_x: int, chunk_z: int) -> void:
 	var key: String = "fields_%d_%d" % [chunk_x, chunk_z]
 	var distance: float = maxf(absf(x), absf(z))
 	var tier: int = 0 if distance < 48.0 else 1 if distance < 72.0 else 2
-	var entry: Vector3 = Vector3(x, surface_y_at(x, z) + 0.055, z)
 	dungeons.register_chunk(key, Rect2(Vector2(float(chunk_x), float(chunk_z)), Vector2(CHUNK_SIZE, CHUNK_SIZE)), tier, [entry], false)
 
 func _unregister_streamed_portal(cell: Vector2i) -> void:
@@ -537,6 +566,7 @@ func _spawn_chunk_interactables(chunk_x: int, chunk_z: int) -> Node3D:
 	var container := Node3D.new()
 	container.name = "ChunkInteractables_%d_%d" % [chunk_x, chunk_z]
 	add_child(container)
+	var portal_site: Vector3 = streamed_portal_site(chunk_x, chunk_z)
 	var kinds: Array[String] = ["wood", "wood", "stone", "fiber", "berries", "iron", "coal", "clay", "herbs", "mushrooms", "reeds"]
 	# Global six-metre cells have enough separation even across chunk borders.
 	# Coordinate-derived seeds mean stream/load order never changes candidates.
@@ -550,9 +580,7 @@ func _spawn_chunk_interactables(chunk_x: int, chunk_z: int) -> Node3D:
 			var kind: String = kinds[rng.randi_range(0, kinds.size() - 1)]
 			var count: int = rng.randi_range(2, 3) if rng.randf() < 0.20 else 1
 			# Reserve the possible portal footprint regardless of load order.
-			var center := Vector2(chunk_x + CHUNK_SIZE * 0.5, chunk_z + CHUNK_SIZE * 0.5)
-			var has_gate: bool = posmod((chunk_x + 101) * 37 + (chunk_z + 101) * 43 + world_seed, 13) == 0
-			if has_gate and Vector2(site.x, site.z).distance_to(center) < 3.5 + game.PLACEMENT.radius_for(kind, count):
+			if portal_site.is_finite() and Vector2(site.x, site.z).distance_to(Vector2(portal_site.x, portal_site.z)) < 4.5 + game.PLACEMENT.radius_for(kind, count):
 				continue
 			game.spawn_resource(container, kind, site, count)
 	# One shallow, shore-reachable pool per coastal chunk. Shrimp are the
