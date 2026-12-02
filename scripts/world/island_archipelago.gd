@@ -17,6 +17,7 @@ const REVEAL_RADIUS: int = 16
 const REVEAL_PATH_LIMIT: int = 18
 const REVEAL_SIZE: int = REVEAL_RADIUS * 2 + 1
 var terrain
+var native_island_collision:RefCounted
 var _loaded: Dictionary = {} # chunk origin -> meshes/collision/chest nodes
 var _pending: Array[Vector2i] = []
 var _center := Vector2i(99999, 99999)
@@ -1144,12 +1145,21 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 		body.name = "IslandCollision_%d_%d" % [key.x, key.y]
 		body.collision_layer = 1
 		body.collision_mask = 1
+		var native_shapes:Array[ConcavePolygonShape3D]=[]
+		if source.expanded and OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")=="1":
+			if native_island_collision==null:
+				native_island_collision=preload("res://scripts/world/native_section_collision.gd").new()
+			var reference:Array[PackedVector3Array]=[]
+			for mesh:MeshInstance3D in meshed: reference.append(mesh.mesh.get_faces())
+			native_shapes=native_island_collision.build_island_collision(columns,CHUNK,DATA.BEDROCK,key,reference)
+		var native_used:bool=native_shapes.size()==meshed.size()
+		body.set_meta("voxel_tools_collision",native_used)
 		var shape_index: int = 0
 		for mesh in meshed:
 			if mesh.name.begins_with("CaveCutaway_"):
 				body.set_meta("island_roof_shape_index", shape_index)
 			var collider := CollisionShape3D.new()
-			var collision_mesh: ConcavePolygonShape3D = mesh.mesh.create_trimesh_shape()
+			var collision_mesh: ConcavePolygonShape3D = native_shapes[shape_index] if native_used else mesh.mesh.create_trimesh_shape()
 			# Match the established Outpost terrain collision contract.
 			# Without double-sided triangles the avatar can collide with
 			# cliff edges but miss the adjoining top face and fall/stall.
