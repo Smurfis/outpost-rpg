@@ -315,7 +315,9 @@ func _update_camera(camera: Camera3D, at: Vector3, yaw: float, span: float) -> v
 		camera.look_at(at,Vector3(sin(yaw),0,-cos(yaw)))
 		camera.size=span
 		return
-	camera.position = at + Vector3(sin(yaw) * cos(PITCH), sin(PITCH), cos(yaw) * cos(PITCH)) * 600.0
+	var distance:float=maxf(600.0,span*0.7) if camera==map_camera else 600.0
+	camera.far=maxf(4000.0,distance+span*1.5) if camera==map_camera else 4000.0
+	camera.position = at + Vector3(sin(yaw) * cos(PITCH), sin(PITCH), cos(yaw) * cos(PITCH)) * distance
 	camera.look_at(at, Vector3.UP)
 	camera.size = span
 
