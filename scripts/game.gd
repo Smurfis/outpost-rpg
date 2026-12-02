@@ -2147,7 +2147,7 @@ func _load() -> void:
 				break
 			for index in 3:
 				var value: Variant = entry[index]
-				var limit := 128 if index == 1 else 1024
+				var limit := 128 if index == 1 else maxi(1024,int(terrain_surface.map_world_half)) if is_instance_valid(terrain_surface) else 1024
 				if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or absf(float(value)) > limit or int(value) != value:
 					player_save_valid_for_mine = false
 					break
