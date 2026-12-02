@@ -61,7 +61,10 @@ func _process(delta: float) -> void:
 		clock = 0.0
 		if in_overworld():
 			observe_player()
-			refresh_entities()
+			if underground_active():
+				creatures.clear()
+				resources.clear()
+			else: refresh_entities()
 		else:
 			creatures.clear()
 			resources.clear()
