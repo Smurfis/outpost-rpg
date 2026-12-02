@@ -47,6 +47,7 @@ var full_city_geometry := false
 signal edit_published(position: Vector3i, material_id: int)
 signal player_edit_finished(committed:bool)
 signal section_requested(section: Vector3i)
+signal section_published(section:Vector3i)
 signal temporary_finished(id: int,committed: bool)
 var temporary_guard: Callable
 
@@ -335,6 +336,7 @@ func _physics_process(_delta: float) -> void:
 			elif publisher.publish(result.data,int(result.revision)):
 				pending_meshes.erase(key)
 				published_frames[key] = Engine.get_physics_frames()
+				section_published.emit(visible_sections[key])
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	_try_commit_edit()
 	if busy: return
