@@ -682,6 +682,7 @@ func _process(delta: float) -> void:
 	var mainland:Variant=get_parent().get("continental_world")
 	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite() and terrain.near_island(mainland.pending_teleport):
 		prepare_arrival(mainland.pending_teleport)
+		_build_pending()
 		return
 	if not terrain.near_island(position):
 		if section_active:
@@ -904,8 +905,9 @@ func has_chunk_at(x:float,z:float)->bool:
 	return _loaded.has(_cell_at(Vector3(x,0,z)))
 
 func prepare_arrival(at:Vector3)->void:
+	# Called by the admission gate as well as the normal stream tick.
+	# Keep actual mesh/physics allocation in the regular process callback.
 	_queue_near(at)
-	_build_pending()
 
 func loaded_chunk_count() -> int:
 	return _loaded.size()
