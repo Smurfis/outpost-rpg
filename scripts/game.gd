@@ -276,20 +276,28 @@ func _ready() -> void:
 # Do not change seed, coastline, castle positions or existing saves.
 func washed_ashore_site()->Vector3:
 	if not is_instance_valid(terrain_surface): return Vector3.INF
-	for z:int in range(int(terrain_surface.map_half)-2,28,-1):
-		for x:int in [0,1,-1,2,-2,3,-3]:
-			var margin:float=terrain_surface._coast_margin(x+0.5,z+0.5)
-			if margin<3.5 or margin>5.8: continue
-			var h:float=terrain_surface._tile_height(x,z)
-			if h<terrain_surface.SEA_LEVEL+0.5: continue
-			var at:=Vector3(x+0.5,h+0.08,z+0.5)
-			if not prop_placement.available(at,1.0): continue
-			var walkable:bool=true
-			for step:int in range(z,11,-1):
-				if absf(terrain_surface._tile_height(x,step)-terrain_surface._tile_height(x,step-1))>1.0:
-					walkable=false
-					break
-			if walkable: return at
+	# Search from the southern castle approach, rather than demand an
+	# entirely straight route across the original irregular terraces.
+	var start:=Vector2i(0,13)
+	var queue:Array[Vector2i]=[start]
+	var seen:Dictionary={start:true}
+	var cursor:int=0
+	var half:int=int(terrain_surface.map_half)
+	while cursor<queue.size():
+		var p:Vector2i=queue[cursor]
+		cursor+=1
+		var h:float=terrain_surface._tile_height(p.x,p.y)
+		var margin:float=terrain_surface._coast_margin(p.x+0.5,p.y+0.5)
+		if p.y>=28 and margin>=3.5 and margin<=8.0 and h>=terrain_surface.SEA_LEVEL+0.5:
+			var at:=Vector3(p.x+0.5,h+0.08,p.y+0.5)
+			if prop_placement.available(at,1.0): return at
+		for d:Vector2i in [Vector2i(0,1),Vector2i(1,0),Vector2i(-1,0),Vector2i(0,-1)]:
+			var q:Vector2i=p+d
+			if seen.has(q) or absi(q.x)>32 or q.y<13 or q.y>=half-1: continue
+			var next_h:float=terrain_surface._tile_height(q.x,q.y)
+			if next_h<terrain_surface.SEA_LEVEL+0.25 or absf(next_h-h)>1.05: continue
+			seen[q]=true
+			queue.append(q)
 	return Vector3.INF
 
 func _begin_washed_ashore()->bool:
