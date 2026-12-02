@@ -45,7 +45,7 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE
 	var top := bottom + STORE.SIZE
-	var columns: Array = []
+	var columns: Array = source.section_columns(sx,sz)
 	var levels: Dictionary={}
 	var minimum := 9223372036854775807
 	var maximum := -9223372036854775807
