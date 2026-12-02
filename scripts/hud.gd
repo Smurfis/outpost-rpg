@@ -123,6 +123,7 @@ var smart_selected_index: int = -1
 var smart_hold_finger: int = -1
 var smart_hold_mouse: bool = false
 var smart_hold_seconds: float = 0.0
+var smart_hold_focus:WeakRef
 var smart_hold_origin: Vector2 = Vector2.ZERO
 var smart_tray_open: bool = false
 var smart_icon_id: String = ""
@@ -256,7 +257,7 @@ var mouse_binding_button: Button
 const INSPECTION = preload("res://scripts/interaction/inspection.gd")
 
 func set_desktop_mode(value: bool) -> void:
-	desktop_mode = value
+	desktop_mode = value and not OS.has_feature("mobile") and OS.get_name()!="Android"
 	_layout_touch_hud()
 	_position_stick()
 
@@ -3126,6 +3127,7 @@ func _cancel_smart_hold() -> void:
 	smart_hold_finger = -1
 	smart_hold_mouse = false
 	smart_hold_seconds = 0.0
+	smart_hold_focus=null
 	smart_tray_open = false
 	smart_selected_index = -1
 	if smart_tray != null:
@@ -3212,6 +3214,7 @@ func _handle_smart_input(event: InputEvent) -> bool:
 			smart_hold_finger = event.index
 			smart_hold_origin = event.position
 			smart_hold_seconds = 0.0
+			smart_hold_focus=weakref(game.interaction_focus) if game.valid_interaction_focus() else null
 			game.smart_interact()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3231,6 +3234,7 @@ func _handle_smart_input(event: InputEvent) -> bool:
 			smart_hold_mouse = true
 			smart_hold_origin = event.position
 			smart_hold_seconds = 0.0
+			smart_hold_focus=weakref(game.interaction_focus) if game.valid_interaction_focus() else null
 			game.smart_interact()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3295,7 +3299,7 @@ func _refresh_smart_button() -> void:
 		icon.texture = load(ACTION_FRAME_ROOT + requested + ".svg") as Texture2D
 	var title: Label = smart_button.get_node_or_null("ActionLabel") as Label
 	if title != null:
-		title.text = ""
+		title.text = str(context.get("label","")) if game.valid_interaction_focus() else ""
 	var kind: String = str(context.get("kind", "none"))
 	# When no action is in range, dim the Interact art but keep it receptive
 	# to a tap as context changes. Tool selection uses its own button.
@@ -3456,8 +3460,11 @@ func _process(delta: float) -> void:
 		smart_hold_seconds += delta
 		if smart_hold_seconds >= 0.38:
 			smart_hold_seconds = 0.16
-			if str(game.smart_context().get("kind", "")) in ["attack", "gather"]:
-				game.smart_interact()
+			# A held gather action must stop when its explicit target is
+			# depleted/unloaded, not silently attack a nearby creature.
+			if smart_hold_focus==null or (is_instance_valid(smart_hold_focus.get_ref()) and game.valid_interaction_focus() and game.interaction_focus==smart_hold_focus.get_ref()):
+				if str(game.smart_context().get("kind", "")) in ["attack", "gather"]:
+					game.smart_interact()
 	if camera_drag_finger >= 0 and not camera_hold_ready:
 		camera_hold_seconds += delta
 		if camera_hold_seconds >= 0.50 and not world_touch_dragged and not world_touch_inspected and game.controls != null:
