@@ -89,7 +89,7 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	_async_discarded=0
 	_worker_peak_usec=0
 	_publish_peak_usec=0
-	if _async_enabled and _thread.start(_worker.bind(seed_value,terrain_profile,_vegetation))!=OK: _async_enabled=false
+	# No distant terrain worker until a real proxy is needed.
 	return true
 
 static func _standard_material() -> StandardMaterial3D:
@@ -305,8 +305,11 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_cache_hits += 1
 	else:
 		if _async_enabled:
-			_dispatch(cell,step,key)
-			return
+			if not _thread.is_started() and _thread.start(_worker.bind(_source.geography.world_seed,_source.profile,_vegetation))!=OK:
+				_async_enabled=false
+			else:
+				_dispatch(cell,step,key)
+				return
 		var arrays := BUILDER.build(_source, cell, step)
 		if arrays.is_empty(): return
 		var ids: PackedStringArray = _hidden.get(cell,PackedStringArray())
