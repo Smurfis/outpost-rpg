@@ -25,6 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           export XDG_DATA_HOME="$RUNNER_TEMP/mine-builder-data"
+          export OUTPOST_GM_MODE=1
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/mine_builder_barricade.gd 2>&1 | tee builder.log
           grep -Fq 'MINE BUILDER BARRICADE TEST PASS' builder.log
           timeout 240 ./Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tests/mine_auto_live.gd 2>&1 | tee renewal.log
