@@ -31,6 +31,12 @@ jobs:
           timeout 60 "$engine" --headless --path . --script res://tests/voxel_region_pages_test.gd 2>&1 | tee logs/region-pages.log
           grep -Fq 'REGIONAL VOXEL PAGES PASS' logs/region-pages.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|REGIONAL VOXEL PAGES FAIL' logs/region-pages.log; then exit 1; fi
+          export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration-regional"
+          export OUTPOST_REGIONAL_SAVES=1
+          timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration-regional.log
+          grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration-regional.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|CLASSIC RESTORATION FAIL' logs/restoration-regional.log; then exit 1; fi
+          unset OUTPOST_REGIONAL_SAVES
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration"
           timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration.log
           grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration.log
