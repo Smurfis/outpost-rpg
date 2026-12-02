@@ -12,6 +12,7 @@ signal section_ready(sx: int, sy: int, sz: int)
 var world: WORLD
 var seed_value := 64012
 var terrain_profile := ""
+var legacy_ocean_half:int=DATA.HOME_HALF
 var epoch := 0
 var pending: Array[Dictionary] = []
 var prepared: Array[Dictionary] = []
@@ -28,11 +29,13 @@ var resident_limit := DEFAULT_RESIDENT_LIMIT
 var recent: Array[String] = []
 var retained: Dictionary = {}
 
-func configure(seed: int, profile: String = "") -> void:
+func configure(seed: int, profile: String = "", ocean_half:int=DATA.HOME_HALF) -> void:
 	stop()
 	seed_value = seed
 	terrain_profile = profile
+	legacy_ocean_half=ocean_half
 	world = WORLD.new(seed,profile)
+	world.terrain.legacy_ocean_half=legacy_ocean_half
 	epoch = 0
 	completed_count = 0
 	discarded_count = 0
@@ -141,6 +144,7 @@ func _evict() -> void:
 
 func _work() -> void:
 	var source := DATA.new(seed_value,terrain_profile) # Thread-private deterministic generator.
+	source.legacy_ocean_half=legacy_ocean_half
 	while true:
 		wake.wait()
 		mutex.lock()
