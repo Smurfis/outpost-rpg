@@ -11,6 +11,19 @@ static func vertices(id: int) -> Array[Vector3]:
 		v.append(Vector3(p.x, CATALOG.surface_height(id, p.x, p.z), p.z))
 	return v
 
+## Shared two-triangle top surface for ramps and non-solid fluid slopes.
+## Corners follow the original water winding: 00, 01, 11, 10.
+static func top_height(corners:PackedFloat32Array,x:float,z:float)->float:
+	if z>=x: return corners[0]+(corners[1]-corners[0])*z+(corners[2]-corners[1])*x
+	return corners[0]+(corners[3]-corners[0])*x+(corners[2]-corners[3])*z
+
+static func top_triangles(corners:PackedFloat32Array)->Array[Vector3]:
+	var a:=Vector3(0,corners[0],0)
+	var b:=Vector3(0,corners[1],1)
+	var c:=Vector3(1,corners[2],1)
+	var d:=Vector3(1,corners[3],0)
+	return [a,b,c,a,c,d]
+
 static func triangles(id: int) -> Array[Vector3]:
 	var v := vertices(id)
 	var result: Array[Vector3] = []
