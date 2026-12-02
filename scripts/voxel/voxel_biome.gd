@@ -58,6 +58,81 @@ var _pending_chunks: Array[Vector2i] = []
 var _initial_total: int = 0
 var _initial_built: int = 0
 var _initial_completed: bool = true
+# Sparse state for the original island's streamed harvestables, independent
+# of the mainland ecology ledger. The deterministic generator owns identity.
+var field_harvest: Dictionary = {}
+const FIELD_HARVEST_LIMIT := 2048
+
+func _field_state_enabled() -> bool:
+	return is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+
+func _field_resource_id(node: Node3D) -> String:
+	var at: Vector3 = node.global_position
+	return "%s:%d:%d" % [str(node.kind),roundi(at.x*100.0),roundi(at.z*100.0)]
+
+func _remember_field_resource(node: Node3D) -> void:
+	if not node.has_meta("field_resource_id"): return
+	var id: String = str(node.get_meta("field_resource_id"))
+	field_harvest.erase(id)
+	if node.active and node.hits_left == node.max_hits: return
+	var until: int = int(Time.get_unix_time_from_system()*1000.0) + clampi(roundi(float(node.cooldown)*1000.0),0,28000)
+	field_harvest[id] = {"hits":int(node.hits_left),"until":until}
+	while field_harvest.size()>FIELD_HARVEST_LIMIT: field_harvest.erase(field_harvest.keys()[0])
+
+func _restore_field_resource(node: Node3D) -> void:
+	if not _field_state_enabled() or not is_instance_valid(node): return
+	var id: String = _field_resource_id(node)
+	node.set_meta("field_resource_id",id)
+	if not field_harvest.has(id): return
+	var state: Dictionary = field_harvest[id]
+	if int(state.hits)>0:
+		node.hits_left=clampi(int(state.hits),1,node.max_hits)
+		return
+	var remaining: float = float(int(state.until)-int(Time.get_unix_time_from_system()*1000.0))/1000.0
+	if remaining<=0.0:
+		field_harvest.erase(id)
+		return
+	node.active=false
+	node.visible=false
+	node.hits_left=0
+	node.cooldown=minf(remaining,node.recovery)
+	if is_instance_valid(node.resource_body): node.resource_body.set_deferred("collision_layer",0)
+
+func _remember_field_members(members: Array) -> void:
+	if not _field_state_enabled(): return
+	for container in members:
+		if not is_instance_valid(container) or not str(container.name).begins_with("ChunkInteractables_"): continue
+		for node in container.get_children():
+			if node is Node3D: _remember_field_resource(node)
+
+func export_field_harvest() -> Dictionary:
+	for members in _loaded.values(): _remember_field_members(members)
+	var now: int = int(Time.get_unix_time_from_system()*1000.0)
+	for id in field_harvest.keys():
+		if int(field_harvest[id].hits)==0 and int(field_harvest[id].until)<=now: field_harvest.erase(id)
+	return field_harvest.duplicate(true)
+
+func import_field_harvest(raw: Variant) -> bool:
+	if not raw is Dictionary or raw.size()>FIELD_HARVEST_LIMIT: return false
+	var checked: Dictionary = {}
+	var now: int = int(Time.get_unix_time_from_system()*1000.0)
+	for id in raw:
+		if not id is String or id.length()>48: return false
+		var parts: PackedStringArray = id.split(":")
+		if parts.size()!=3 or parts[0] not in ["wood","stone","fiber","berries","iron","coal","clay","herbs","mushrooms","reeds","shrimp"]: return false
+		for i in [1,2]:
+			if not parts[i].is_valid_int() or absi(int(parts[i]))>map_half*100: return false
+		var state: Variant = raw[id]
+		if not state is Dictionary: return false
+		var hits: Variant = state.get("hits")
+		var until: Variant = state.get("until")
+		if not (hits is int or hits is float) or not is_finite(float(hits)) or float(hits)!=floorf(float(hits)) or hits<0 or hits>9: return false
+		if not (until is int or until is float) or not is_finite(float(until)) or until<0: return false
+		if hits==0 and until<=now: continue
+		checked[id]={"hits":int(hits),"until":int(minf(float(until),float(now+28000)))}
+	field_harvest=checked
+	return true
+
 
 func _boot_stage(message:String)->void:
 	if is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
@@ -209,6 +284,7 @@ func _queue_streaming_for(point: Vector3) -> void:
 		if wanted.has(cell):
 			continue
 		var members: Array = _loaded[cell]
+		_remember_field_members(members)
 		_unregister_streamed_portal(cell)
 		for object in members:
 			if object != null and is_instance_valid(object):
@@ -253,6 +329,7 @@ func update_streaming_for(point: Vector3) -> void:
 		if required.has(cell):
 			continue
 		var previous: Array = _loaded[cell]
+		_remember_field_members(previous)
 		_unregister_streamed_portal(cell)
 		for object in previous:
 			if object != null and is_instance_valid(object):
@@ -590,7 +667,8 @@ func _spawn_chunk_interactables(chunk_x: int, chunk_z: int) -> Node3D:
 			# Reserve the possible portal footprint regardless of load order.
 			if portal_site.is_finite() and Vector2(site.x, site.z).distance_to(Vector2(portal_site.x, portal_site.z)) < 4.5 + game.PLACEMENT.radius_for(kind, count):
 				continue
-			game.spawn_resource(container, kind, site, count)
+			var resource: Node3D = game.spawn_resource(container, kind, site, count)
+			if is_instance_valid(resource): _restore_field_resource(resource)
 	# One shallow, shore-reachable pool per coastal chunk. Shrimp are the
 	# first fish; deep ocean never spawns an unreachable fishing target.
 	var pool_placed: bool = false
@@ -602,6 +680,7 @@ func _spawn_chunk_interactables(chunk_x: int, chunk_z: int) -> Node3D:
 					continue
 				var node = game.spawn_resource(container, "shrimp", Vector3(x + 0.5, SEA_LEVEL, z + 0.5))
 				pool_placed = node != null
+				if pool_placed: _restore_field_resource(node)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(world_seed + chunk_x * 731 + chunk_z * 193)
 	var hero = game.get("hero")
