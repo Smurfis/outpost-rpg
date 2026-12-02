@@ -66,7 +66,8 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 	_initial_built = 0
 	_initial_completed = not defer_streaming
 	map_half = STREAM_MAP_HALF if stream_enabled else FIELDS_MAP_HALF if fields_enabled else MAP_HALF
-	map_world_half = CONTINENTAL.HALF if stream_enabled and enable_continental else 384 if stream_enabled and enable_archipelago else map_half
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	map_world_half = (CONTINENTAL.RESTORATION_HALF if restoration else CONTINENTAL.HALF) if stream_enabled and enable_continental else 384 if stream_enabled and enable_archipelago else map_half
 	world_seed = seed
 	_noise = FastNoiseLite.new()
 	_noise.seed = world_seed
