@@ -41,7 +41,7 @@ func configure(seed: int, profile: String = "") -> void:
 	recent.clear()
 	retained.clear()
 	stopping = false
-	worker.start(_work)
+	# Start the idle generator only when a section is actually requested.
 
 func request(sx: int, sy: int, sz: int, priority: int = 0) -> bool:
 	if world == null:
@@ -60,6 +60,10 @@ func request(sx: int, sy: int, sz: int, priority: int = 0) -> bool:
 		return true
 	if pending.size() >= MAX_PENDING:
 		mutex.unlock()
+		return false
+	if not worker.is_started() and worker.start(_work)!=OK:
+		mutex.unlock()
+		push_error("Voxel section worker could not start")
 		return false
 	pending.append({"sx": sx, "sy": sy, "sz": sz, "priority": priority, "epoch": epoch, "key": key})
 	pending.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["priority"]) > int(b["priority"]))
