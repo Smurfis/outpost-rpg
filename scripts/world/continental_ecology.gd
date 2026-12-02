@@ -46,7 +46,7 @@ func _prune_unloaded() -> void:
 		var parent: Node3D = entry.root
 		var pending: Array = entry.pending
 		for node in parent.get_children():
-			var at: Vector3 = node.global_position
+			var at: Vector3 = mainland.world_position(node.global_position)
 			var floor_cell := Vector3i(floori(at.x),floori(at.y)-1,floori(at.z))
 			var section := STORE.section_of(floor_cell)
 			# A staged remesh is not an unload. The publisher retains its
@@ -84,10 +84,10 @@ func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
 	node.set_meta("natural_id",id)
 	var parent: Node3D = entry.root
 	parent.add_child(node)
-	node.global_position = at + Vector3.UP*0.02
+	node.global_position = mainland.scene_position(at) + Vector3.UP*0.02
 	node.setup(kind,1)
 	_restore(node,id)
-	game.prop_placement.reserve(node.global_position,PLACEMENT.radius_for(kind),node)
+	game.prop_placement.reserve(at+Vector3.UP*0.02,PLACEMENT.radius_for(kind),node)
 	spawned_count += 1
 
 func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
@@ -100,8 +100,10 @@ func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	var voxels = stream.streamer.world.voxels
 	if voxels.voxel_at(feet+Vector3i.DOWN)==STORE.AIR or voxels.voxel_at(feet)!=STORE.AIR or voxels.voxel_at(feet+Vector3i.UP)!=STORE.AIR: return -1
 	# Never materialize a trunk or rock around the player's capsule.
-	if Vector2(hero.global_position.x-at.x,hero.global_position.z-at.z).length()<2.4: return 0
-	var query := PhysicsRayQueryParameters3D.create(at+Vector3.UP*1.5,at-Vector3.UP*0.8,1,[hero.get_rid()])
+	var scene_at:Vector3=mainland.scene_position(at)
+	if not scene_at.is_finite(): return 0
+	if Vector2(hero.global_position.x-scene_at.x,hero.global_position.z-scene_at.z).length()<2.4: return 0
+	var query := PhysicsRayQueryParameters3D.create(scene_at+Vector3.UP*1.5,scene_at-Vector3.UP*0.8,1,[hero.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return -1
 	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))):
@@ -110,7 +112,8 @@ func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 
 func tick(hero: CharacterBody3D) -> void:
 	var started := Time.get_ticks_usec()
-	var at := hero.global_position
+	var at:Vector3=mainland.world_position(hero.global_position)
+	if not at.is_finite(): return
 	var center := Vector2i(floori(at.x)>>4,floori(at.z)>>4)
 	var wanted: Dictionary = {}
 	var ordered: Array[Vector2i] = []
