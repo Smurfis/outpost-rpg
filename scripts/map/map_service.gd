@@ -39,16 +39,25 @@ func in_overworld() -> bool:
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	return dungeon == null or dungeon.active_instance == null
 
+# Map records remain logical coordinates even if the live physical
+# scene is rebased. Map UI callers can obtain a logical hero position here.
+func world_position(scene_at:Vector3)->Vector3:
+	var mainland:Variant=biome.get("continental_world") if is_instance_valid(biome) else null
+	return mainland.world_position(scene_at) if is_instance_valid(mainland) else scene_at
+
+func hero_world_position()->Vector3:
+	return world_position(game.hero.global_position)
+
 func cell_at(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / CELL), floori(point.z / CELL))
 
 func inside(point: Vector3) -> bool:
-	return biome != null and absf(point.x) < biome.map_world_half and absf(point.z) < biome.map_world_half
+	return point.is_finite() and biome != null and absf(point.x) < biome.map_world_half and absf(point.z) < biome.map_world_half
 
 func visibility_at(point: Vector3) -> int:
 	if not inside(point) or not discovered.has(cell_at(point)):
 		return 0
-	if in_overworld() and Vector2(point.x - game.hero.global_position.x, point.z - game.hero.global_position.z).length() <= REVEAL_RADIUS:
+	if in_overworld() and Vector2(point.x - hero_world_position().x, point.z - hero_world_position().z).length() <= REVEAL_RADIUS:
 		return 2
 	return 1
 
@@ -75,7 +84,7 @@ func _process(delta: float) -> void:
 func underground_active() -> bool:
 	var world: Variant = biome.get("continental_world") if is_instance_valid(biome) else null
 	if not is_instance_valid(game.hero): return false
-	var at:Vector3=game.hero.global_position
+	var at:Vector3=hero_world_position()
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 		if game.hero.swimming: return false
 		var islands:Variant=biome.get("archipelago") if is_instance_valid(biome) else null
@@ -84,7 +93,8 @@ func underground_active() -> bool:
 	return is_instance_valid(world) and world.is_underground(at)
 
 func observe_player() -> void:
-	var point: Vector3 = game.hero.global_position
+	var point: Vector3 = hero_world_position()
+	if not point.is_finite(): return
 	if underground_active():
 		var discovered_floor:bool=false
 		if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
@@ -158,12 +168,12 @@ func refresh_entities() -> void:
 			remember(marker.id,marker.label,"zones",marker.position)
 	for id in game.stations:
 		var station: Node3D = game.stations[id]
-		remember("station:" + id, str(id).capitalize(), "stations", station.global_position)
+		remember("station:" + id, str(id).capitalize(), "stations", world_position(station.global_position))
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null:
 		for id in dungeon.entrances:
 			var portal: Node3D = dungeon.entrances[id]
-			remember("portal:" + id, portal.dungeon_title, "portals", portal.global_position, {"quality": portal.quality})
+			remember("portal:" + id, portal.dungeon_title, "portals", world_position(portal.global_position), {"quality": portal.quality})
 	# Only currently loaded client entities are eligible. No seed-spawned mobs.
 	for entity in get_tree().get_nodes_in_group("map_creatures"):
 		if not entity.has_method("map_record"):
@@ -171,8 +181,9 @@ func refresh_entities() -> void:
 		var record: Dictionary = entity.map_record()
 		if record.get("dimension", "") != "overworld" or not record.get("alive", false) or not record.get("visible_on_radar", false):
 			continue
-		var at: Vector3 = record.position
-		if visibility_at(at) != 2 or at.distance_to(game.hero.global_position) > LIVE_RADIUS:
+		var at: Vector3 = world_position(record.position)
+		record["position"]=at
+		if visibility_at(at) != 2 or at.distance_to(hero_world_position()) > LIVE_RADIUS:
 			continue
 		record["entity"] = weakref(entity)
 		creatures.append(record)
@@ -180,7 +191,7 @@ func refresh_entities() -> void:
 			break
 	var scenery_changed := false
 	for resource in get_tree().get_nodes_in_group("resources"):
-		var at: Vector3 = resource.global_position
+		var at: Vector3 = world_position(resource.global_position)
 		if visibility_at(at) != 2:
 			continue
 		var id: String = "%s:%d:%d" % [resource.kind, roundi(at.x * 10), roundi(at.z * 10)]
