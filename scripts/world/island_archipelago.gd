@@ -907,14 +907,13 @@ func has_chunk_at(x:float,z:float)->bool:
 
 func _plan_nearby_trails(at:Vector3)->void:
 	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return
-	var protected:Dictionary={}
-	var game:Node=get_parent().get_parent()
-	if is_instance_valid(game.building):
-		for block:Vector3i in game.building.blocks: protected[Vector2i(block.x,block.z)]=true
 	for i in terrain.islands.size():
+		if terrain.road_regions.has(i): continue
 		var row:Dictionary=terrain.islands[i]
 		if Vector2(at.x,at.z).distance_to(Vector2(row.center))<float(row.radius)+70.0:
-			terrain.plan_trails(i,protected)
+			# Paint-only trails never mutate saved construction or reroute
+			# according to the player save. Seeded terrain remains canonical.
+			terrain.plan_trails(i)
 
 func prepare_arrival(at:Vector3)->void:
 	_plan_nearby_trails(at)
