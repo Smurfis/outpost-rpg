@@ -433,6 +433,48 @@ func _check_logical_world_origin()->bool:
 	if not ok:
 		_fail("Far logical section lost precise local physical publication")
 		return false
+	# Unlike the synthetic publisher fixture above, actually generate,
+	# edit and mesh the distant address using the live RPG generator.
+	var far_world=preload("res://scripts/world/expansion_voxel_world.gd").new(64012,"outpost_underground_v1")
+	var sx:int=62500000001
+	var sz:int=-62500000001
+	var x:int=sx*16+8
+	var z:int=sz*16+8
+	var height:int=int(far_world.terrain.column(x,z).height)
+	var sy:int=(height-1)>>4
+	var far_data:Dictionary=far_world.prepare_mesh_data_xyz(sx,sy,sz)
+	var alias_x:int=sx+4294967296
+	var original_columns:Array=far_world.terrain.section_columns(sx,sz)
+	var alias_columns:Array=far_world.terrain.section_columns(alias_x,sz)
+	if far_world.terrain._section_columns.size()>far_world.terrain.COLUMN_CACHE_LIMIT or not far_world.terrain._section_columns.has(far_world.terrain.chunk_key(sx,sz)) or not far_world.terrain._section_columns.has(far_world.terrain.chunk_key(alias_x,sz)) or alias_columns[0]!=far_world.terrain.column(alias_x*16,sz*16) or original_columns[0]!=far_world.terrain.column(sx*16,sz*16):
+		_fail("Exact far-world terrain cache aliased a different region")
+		return false
+	if far_data.section!=[sx,sy,sz] or far_world.voxel_at_xyz(x,height-1,z)==0:
+		_fail("Distant procedural voxel generation lost its surface or address")
+		return false
+	if not far_world.set_edit_xyz(x,height-1,z,0) or far_world.voxel_at_xyz(x,height-1,z)!=0:
+		_fail("Distant edit did not address the generated world")
+		return false
+	var records:Array=far_world.voxels.serialise_edits()
+	var revisit=preload("res://scripts/world/expansion_voxel_world.gd").new(64012,"outpost_underground_v1")
+	if not revisit.voxels.load_edits(records) or revisit.voxel_at_xyz(x,height-1,z)!=0:
+		_fail("Distant edit was lost when regenerating the original seed")
+		return false
+	var far_pub=preload("res://scripts/world/voxel_section_publication.gd").new()
+	far_pub.architecture="terrain"
+	far_pub.material=preload("res://scripts/world/voxel_block_material.gd").create()
+	root.add_child(far_pub)
+	var far_key:String="%d:%d:%d"%[sx,sy,sz]
+	far_pub.set_revision(far_key,1)
+	var far_ok:bool=far_pub.publish(far_data,1,logical.region_origin([x,0,z]))
+	if far_ok:
+		var expected:Vector3=logical.local_position([sx*16,sy*16,sz*16],logical.region_origin([x,0,z]))
+		far_ok=far_pub.residents[far_key].position.is_equal_approx(expected) and far_pub.residents[far_key].find_children("*","StaticBody3D",true,false).size()==1
+	far_pub.free()
+	if not far_ok:
+		_fail("Actual distant generated section did not publish a local collider")
+		return false
+	print("CLASSIC FAR PROCEDURAL TERRAIN AND EDIT ROUNDTRIP PASS")
 	print("CLASSIC LOGICAL WORLD ORIGIN CONTRACT PASS")
 	return true
 
