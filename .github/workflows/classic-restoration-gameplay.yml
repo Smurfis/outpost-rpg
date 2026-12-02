@@ -48,6 +48,8 @@ jobs:
           grep -Fq 'CLASSIC TRAVEL INPUT AND MAP GUARD PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC ACTIVE ROUTE REBASE PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC CONTINUOUS EAST REGION WALK PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC CONTINUOUS WEST REGION WALK PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' logs/restoration-regional.log
           unset OUTPOST_REGIONAL_SAVES OUTPOST_PROCEDURAL_CAMPS OUTPOST_FLOATING_ORIGIN
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration"
