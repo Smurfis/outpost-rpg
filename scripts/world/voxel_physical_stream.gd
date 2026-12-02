@@ -44,6 +44,7 @@ var journal_seed := 0
 var journal_generator_version := 1
 var journal_dirty := false
 var full_city_geometry := false
+var native_section_collision_enabled:bool=false
 signal edit_published(position: Vector3i, material_id: int)
 signal section_requested(section: Vector3i)
 signal temporary_finished(id: int,committed: bool)
@@ -70,6 +71,10 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 			push_warning("Physical voxel journal rejected: %s" % str(loaded.get("reason","invalid")))
 			return false
 	publisher = PUBLISHER.new()
+	# Explicit development option; leave the original collider as fallback.
+	native_section_collision_enabled=OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")=="1"
+	if native_section_collision_enabled:
+		publisher.native_collision=preload("res://scripts/world/native_section_collision.gd").new()
 	if terrain_profile in [DATA.OUTPOST_PROFILE,DATA.OUTPOST_PROFILE_V1,DATA.UNDERGROUND_PROFILE]: publisher.architecture = "terrain"
 	publisher.material = preload("res://scripts/world/voxel_block_material.gd").create()
 	publisher.cutaway_culling=OS.get_environment("OUTPOST_CUTAWAY_CULLING")=="1"
@@ -378,6 +383,8 @@ func _mesh_work() -> void:
 		var section: Vector3i=job.section
 		var direct: bool=job.get("packed",false)
 		var data := mesher.build_data_xyz(job.store,section.x,section.y,section.z,false,direct,str(job.architecture))
+		if native_section_collision_enabled and not data.quads.is_empty():
+			data["native_collision_snapshot"]=mesher._padded(job.store,section.x,section.y,section.z,false)
 		if not full_city_geometry and job.store.city_floors.has(STORE.section_key(section.x,section.y,section.z)):
 			data["city_view"]=mesher.build_data_xyz(job.store,section.x,section.y,section.z,true,direct,str(job.architecture))
 		var occupancy_usec: int=data.occupancy_usec
