@@ -1,5 +1,12 @@
 # World development TODO
 
+## 2 December — preserve Goblin Builder role
+
+- [ ] Restore the existing **Goblin Builder** role from branch feature/goblin-mine-builders, commit c8abc89eb7a3f53367a3ad8090882b475049016a (1 December). This branch diverged from the restoration branch and its unique commit is not yet integrated. Reconcile its changes to mine_access, mine_auto_renewal, physical_mineshaft and world_site_registry rather than replacing the newer RPG systems.
+- Preserve the existing implementation: deterministic floor-up timber barricade work order, one physical block per vacant scheduler check, saved builder_steps, reload recovery, player-construction conflict checks, interruption and safe release on player re-entry, paused renewal while occupied. Reuse the barricade regression and live mine renewal tests.
+- Complete the actual animated builder NPC later: hammer and material sack, navigate physical worksites, repair authored mine entrances, side breaches and settlement defenses using shared voxel edit transactions; obey occupancy and resource availability, persist work progress. Keep mine renewal, loot receipts and original world ownership authoritative. No autonomous repair of player structures, trapping occupants or salvage duplication.
+- Extend the same role to distant Goblin islands and settlements after native terrain edit integration. Existing commit implements staged construction, not live animated builders. This entry preserves the role and source checkpoint; no gameplay changes or APK export.
+
 ## 2 December — original archipelago and physical Goblin Mine integration
 
 - Owner clarification: finish original Outpost island and archipelago from Codex a1bd9ae, including the real renewing Goblin Mine in the newer voxel infrastructure, new oval portals and existing castle. Do not replace geography, dungeon IDs, resources, water, player/controller, save or mine renewal with native-lab alternatives.
