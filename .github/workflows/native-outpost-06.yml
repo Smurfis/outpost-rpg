@@ -14,7 +14,7 @@ jobs:
       matrix:
         include:
           - world: Unified
-            scene: ui/native_outpost_title
+            scene: ui/company_splash
             package: native06restore
     steps:
       - uses: actions/checkout@v4
@@ -189,7 +189,7 @@ jobs:
         run: |
           set -euo pipefail
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-restore-regional"
-          export OUTPOST_REGIONAL_SAVES=1 OUTPOST_FLOATING_ORIGIN=1 OUTPOST_PROCEDURAL_CAMPS=1
+          export OUTPOST_REGIONAL_SAVES=1 OUTPOST_FLOATING_ORIGIN=1 OUTPOST_PROCEDURAL_CAMPS=1 OUTPOST_NATIVE_SECTION_COLLISION=1 OUTPOST_REQUIRE_NATIVE_COLLISION=1
           timeout 240 "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee "$RUNNER_TEMP/classic-regional.log"
           for marker in 'CLASSIC RESTORATION PASS' 'CLASSIC FIRST PLAY BEACH INTRO PASS' 'CLASSIC FIND OUTPOST QUEST PASS' 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' 'CLASSIC CONTINUOUS EAST REGION WALK PASS' 'CLASSIC CONTINUOUS WEST REGION WALK PASS' 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' 'CLASSIC CUTOUT FOLIAGE AND WATER MATERIAL CONTRACT PASS'; do
             grep -Fq "$marker" "$RUNNER_TEMP/classic-regional.log"
@@ -215,7 +215,8 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               settings=z.read("assets/project.binary")
-              assert b"res://scenes/ui/native_outpost_title.tscn" in settings, "Incorrect embedded startup scene"
+              assert b"res://scenes/ui/company_splash.tscn" in settings, "Five Star intro missing from startup scene"
+              assert any("company_splash.gdc" in n for n in z.namelist()), "Missing Five Star cinematic script"
               assert b"Outpost Restoration" in settings, "Incorrect embedded app name"
               assert any("native_portal_art.gdc" in n for n in z.namelist()), "Missing new portal art"
               assert any("native_portal_entry.gdc" in n for n in z.namelist()), "Missing new entry UI"
