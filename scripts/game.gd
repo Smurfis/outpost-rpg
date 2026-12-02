@@ -24,6 +24,7 @@ const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
 var restored_guide_art:Node3D
 const QUARTERMASTER_ART=preload("res://scripts/world/voxel_camp_quartermaster.gd")
+const RESTORE_TRACE=preload("res://scripts/debug/native_startup_trace.gd")
 const WORLD_OBJECT = preload("res://scripts/interaction/world_object.gd")
 const MAP_SERVICE = preload("res://scripts/map/map_service.gd")
 const WORLD_MAP = preload("res://scripts/ui/world_map.gd")
@@ -153,7 +154,11 @@ func _enter_tree() -> void:
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
 			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
 
+func _restore_mark(stage:String)->void:
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)): RESTORE_TRACE.mark("classic "+stage)
+
 func _ready() -> void:
+	_restore_mark("game ready entered")
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	QUALITY_BUDGET.configure(get_viewport())
@@ -172,8 +177,11 @@ func _ready() -> void:
 		prop_placement.reserve(point, 3.2)
 	_load_recipes()
 	_lighting()
+	_restore_mark("lighting ready")
 	_world()
+	_restore_mark("terrain and camp ready")
 	_stations()
+	_restore_mark("stations ready")
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19.0
@@ -184,6 +192,7 @@ func _ready() -> void:
 	hud = HUD.new()
 	hud.setup(self)
 	add_child(hud)
+	_restore_mark("HUD ready")
 	hero = PLAYER.new()
 	add_child(hero)
 	hero.position = Vector3(0, 0.35, 0)
@@ -195,8 +204,10 @@ func _ready() -> void:
 		add_child(physical_city)
 		physical_city.setup(self,hero)
 		terrain_surface.experimental_city = physical_city
+	_restore_mark("hero ready")
 	_resources()
 	_enemies()
+	_restore_mark("population ready")
 	map_service = MAP_SERVICE.new()
 	add_child(map_service)
 	map_service.setup(self)
@@ -235,13 +246,16 @@ func _ready() -> void:
 	building = EXPERIMENTAL_BUILDING.new()
 	add_child(building)
 	building.setup(self, saved_blocks, saved_block_drops)
+	_restore_mark("inventory and building ready")
 	if terrain_surface != null and terrain_surface.get("archipelago") != null:
 		terrain_surface.archipelago.finish_mine_loading(self)
+		_restore_mark("original mine ready")
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1":
 		terrain_surface.archipelago.install_natural(self)
 	world_map = WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)
+	_restore_mark("map ready")
 	chat = PC_CHAT.new()
 	chat.setup(self)
 	add_child(chat)
