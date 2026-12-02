@@ -270,6 +270,8 @@ func show_depleted()->void:
 	active=false
 	hits_left=0
 	if is_instance_valid(resource_body): resource_body.set_deferred("collision_layer",0)
+	var pick:Node=get_node_or_null("WorldPickGeometry")
+	if is_instance_valid(pick): pick.set_deferred("collision_layer",0)
 	if not ecology_enabled:
 		visible=false
 		return
@@ -299,6 +301,8 @@ func _process(delta: float) -> void:
 		cooldown -= delta
 		if cooldown <= 0.0:
 			active = true
+			var pick:Node=get_node_or_null("WorldPickGeometry")
+			if is_instance_valid(pick): pick.set_deferred("collision_layer",PICKER.PICK_LAYER)
 			if is_instance_valid(recovery_art): recovery_art.hide()
 			for mesh in _mesh_scales:
 				if is_instance_valid(mesh): mesh.show()
