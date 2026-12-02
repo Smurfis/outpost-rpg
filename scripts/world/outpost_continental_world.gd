@@ -200,15 +200,16 @@ func city_floor_at(at: Vector3) -> float:
 
 func update_cutaway(at: Vector3) -> bool:
 	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
-	var enabled:=is_underground(at)
+	var material:ShaderMaterial=stream.publisher.material
+	var enabled:=is_underground(at) and not game.hero.swimming
+	if enabled:
+		enabled=aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
 	var floor_height:=city_floor_at(at) if enabled else INF
 	city_view_active=enabled and is_finite(floor_height) and at.y>=floor_height-1.5 and at.y<=floor_height+3.0
 	stream.publisher.set_city_view(city_view_active)
-	var material: ShaderMaterial=stream.publisher.material
 	material.set_shader_parameter("underground_cutaway",enabled)
 	if enabled:
 		material.set_shader_parameter("room_cutaway",true)
-		aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
 		material.set_shader_parameter("cutaway_focus",Vector2(at.x,at.z))
 	else:
 		aperture.close()
