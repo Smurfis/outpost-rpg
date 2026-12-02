@@ -180,7 +180,12 @@ func build_island_collision(columns:PackedInt64Array,width:int,bedrock:int,origi
 	var partitions:Array[PackedVector3Array]=[]
 	for part:int in range(reference.size()): partitions.append(PackedVector3Array())
 	for i:int in range(0,native_faces.size(),3):
-		var key:Vector4i=_triangle_key(native_faces[i],native_faces[i+1],native_faces[i+2])
+		# Native mesh triangles use Godot clockwise winding, whereas the
+		# legacy island reference has its own outward-face convention.
+		var key:Vector4i=_triangle_key(native_faces[i],native_faces[i+2],native_faces[i+1])
+		if not owners.has(key):
+			rejected+=1
+			return []
 		var part:int=owners[key]
 		var points:PackedVector3Array=partitions[part]
 		for j:int in range(3): points.append(native_faces[i+j]+offset)
