@@ -53,26 +53,40 @@ func _physics_process(delta:float)->bool:
 			if not world.continuous_world_enabled or not is_instance_valid(mainland) or not mainland.initialized or mainland.source.underground_site==null or not is_instance_valid(mainland.lod_bridge) or not world.experimental_building_enabled:
 				_fail("Original continental streamer, cities, distant terrain or construction missing")
 				return false
-			if mainland.half_extent!=2048 or world.terrain_surface.map_world_half!=2048 or mainland.lod_bridge.lod.half_extent!=2048:
+			if mainland.half_extent!=4096 or world.terrain_surface.map_world_half!=4096 or mainland.lod_bridge.lod.half_extent!=4096:
 				_fail("Expanded world, map and LOD disagree")
 				return false
-			if not mainland.contains(1536.0,-1536.0) or mainland.contains(2048.0,0.0) or mainland.contains(0.0,0.0):
+			if not mainland.contains(3072.0,-3072.0) or mainland.contains(4096.0,0.0) or mainland.contains(0.0,0.0):
 				_fail("Expanded bounds or protected home regression")
 				return false
-			if mainland.map_cell_at(1536,-1536).is_empty() or not world.map_service.inside(Vector3(1536,0,-1536)):
+			if mainland.map_cell_at(3072,-3072).is_empty() or not world.map_service.inside(Vector3(3072,0,-3072)):
 				_fail("Expanded map sampling failed")
 				return false
 			var lod_script=preload("res://scripts/world/distant_terrain_lod.gd")
-			var far_tiles:Dictionary=lod_script.plan(Vector2i(96,-96),{},5,2048)
-			if far_tiles.is_empty() or far_tiles.size()>lod_script.MAX_TILES or not lod_script.plan(Vector2i(96,-96),{},5).is_empty():
+			var far_tiles:Dictionary=lod_script.plan(Vector2i(192,-192),{},5,4096)
+			if far_tiles.is_empty() or far_tiles.size()>lod_script.MAX_TILES or not lod_script.plan(Vector2i(192,-192),{},5).is_empty():
 				_fail("Expanded LOD plan or bounded legacy plan regression")
 				return false
-			if mainland.stream.MAX_VISIBLE!=32 or not mainland.lod_bridge.reserve_site("expansion_test",Rect2i(1536,-1536,32,32)):
+			if mainland.stream.MAX_VISIBLE!=32 or not mainland.lod_bridge.reserve_site("expansion_test",Rect2i(3072,-3072,32,32)):
 				_fail("Stream budget or distant site reservation regression")
 				return false
 			mainland.lod_bridge.release_site("expansion_test")
-			if mainland.queue_teleport(Vector3(2048,10,0)):
+			if mainland.queue_teleport(Vector3(4096,10,0)):
 				_fail("Out-of-bounds teleport accepted")
+				return false
+			var high_tiles:Dictionary=lod_script.plan(Vector2i(192,-192),{},7,4096,7)
+			if high_tiles.size()!=216 or not mainland.lod_bridge.set_distance_preset("High",false) or mainland.lod_bridge.lod.visual_radius()!=7:
+				_fail("High distance planning or preset failed")
+				return false
+			if not mainland.lod_bridge.set_distance_preset("Low",false) or mainland.lod_bridge.lod.visual_radius()!=4 or not mainland.lod_bridge.set_distance_preset("Medium",false) or mainland.lod_bridge.lod.visual_radius()!=6:
+				_fail("Low/medium distance setting failed")
+				return false
+			var harvest=preload("res://scripts/world/continental_harvest_state.gd")
+			var fixture={"natural:3074:-3070":{"hits":1,"active":true,"until":0}}
+			var packed:Dictionary=harvest.pack(fixture,64012,mainland.source.profile,0,100,4096)
+			var loaded:Dictionary=harvest.unpack(packed,64012,mainland.source.profile,0,100,4096)
+			if not loaded.get("ok",false) or not loaded.history.has("natural:3074:-3070"):
+				_fail("Expanded harvest state lost")
 				return false
 			print("CLASSIC EXPANDED WORLD BOUNDS PASS")
 			var hud:Node=world.get("hud")
