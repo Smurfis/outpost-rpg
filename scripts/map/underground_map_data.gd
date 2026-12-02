@@ -7,6 +7,8 @@ const ROOM=preload("res://scripts/world/connected_room_cells.gd")
 const LIMIT:=24000
 const BAND:=8
 var cells: Dictionary={}
+var _nearby_index:Dictionary={}
+var _index_revision:int=-1
 var temporary_floors: Dictionary={} # Original foot -> current crater foot; never serialized.
 var revision:=0
 var last:=Vector3i(99999,99999,99999)
@@ -42,6 +44,30 @@ func observe(world,at: Vector3) -> bool:
 			added=true
 	if added: revision+=1
 	return added
+
+# Bounded spatial query for both restored cave map and minimap. Build the
+# index once per discovery revision, not for every redraw.
+func nearby_cells(foot:Vector3i,radius:int,limit:int)->Array[Vector3i]:
+	if _index_revision!=revision:
+		_nearby_index.clear()
+		for p:Vector3i in cells:
+			var key:=Vector2i(p.x>>4,p.z>>4)
+			if not _nearby_index.has(key): _nearby_index[key]=[]
+			_nearby_index[key].append(p)
+		_index_revision=revision
+	var result:Array[Vector3i]=[]
+	for z:int in range((foot.z-radius)>>4,((foot.z+radius)>>4)+1):
+		for x:int in range((foot.x-radius)>>4,((foot.x+radius)>>4)+1):
+			for p:Vector3i in _nearby_index.get(Vector2i(x,z),[]):
+				if absi(p.x-foot.x)<=radius and absi(p.z-foot.z)<=radius: result.append(p)
+	result.sort_custom(func(a:Vector3i,b:Vector3i)->bool:
+		var da:int=absi(a.y-foot.y)
+		var db:int=absi(b.y-foot.y)
+		if da!=db: return da<db
+		return a.distance_squared_to(foot)<b.distance_squared_to(foot))
+	if result.size()>limit: result.resize(limit)
+	result.reverse()
+	return result
 
 func display_cells() -> Dictionary:
 	if temporary_floors.is_empty(): return cells
