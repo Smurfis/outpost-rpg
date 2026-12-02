@@ -343,11 +343,16 @@ func active_overworld() -> bool:
 	return dungeon == null or dungeon.get("active_instance") == null
 
 func surface_y_at(x: float,z: float) -> float:
-	var cell:=Vector2i(floori(x),floori(z))
-	if not _surface_cache.has(cell):
+	return surface_cell_y_at(floori(x),floori(z))
+
+# The exact column path is shared by the legacy adapter and future far
+# exploration. A Vector2i key aliases signed addresses 2^32 apart.
+func surface_cell_y_at(x:int,z:int)->float:
+	var key:String="%d:%d"%[x,z]
+	if not _surface_cache.has(key):
 		if _surface_cache.size()>=4096: _surface_cache.clear()
-		_surface_cache[cell]=float(source.column(cell.x,cell.y).height)
-	return float(_surface_cache[cell])
+		_surface_cache[key]=float(source.column(x,z).height)
+	return float(_surface_cache[key])
 
 func map_cell_at(x: int,z: int) -> Dictionary:
 	if not contains(x,z): return {}
