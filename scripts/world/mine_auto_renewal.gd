@@ -31,6 +31,10 @@ func tick(island, game, delta: float) -> void:
 	if site.state == "cleared":
 		last_result = _seal_blocker(island, game, site)
 		if last_result != "":
+			if last_result=="player inside mine footprint" and int(site.get("builder_steps",0))>0:
+				_release_partial_barricade(island,site)
+			return
+		if not _advance_barricade(island,game,site):
 			return
 		if not mine.trigger_reoccupation_for_test():
 			last_result = "seal transition rejected"
@@ -44,6 +48,13 @@ func tick(island, game, delta: float) -> void:
 	if site.state == "sealed":
 		if not site.has("auto_renew_remaining_ms"):
 			last_result = "initializing sealed countdown" if _set_timer(manager, site, _duration_ms()) else "timer save failed"
+			return
+		# An alternate entrance must not allow a renewal countdown to run
+		# while the site has occupants. Unflushed time is discarded, not
+		# counted retroactively, when a player re-enters.
+		last_result=_physical_blocker(island,game)
+		if last_result!="":
+			pending_ms=0
 			return
 		var remaining: int = int(site.auto_renew_remaining_ms)
 		if remaining > 0:
@@ -150,7 +161,7 @@ func status(island, game) -> String:
 	if site.get("renewal_committed", false):
 		journal = "committed"
 	var blocker: String = _seal_blocker(island, game, site) if site.state == "cleared" else _physical_blocker(island, game)
-	if site.state == "sealed" and int(site.get("auto_renew_remaining_ms", _duration_ms())) > 0:
+	if site.state == "sealed" and blocker=="" and int(site.get("auto_renew_remaining_ms", _duration_ms())) > 0:
 		blocker = "sealed countdown"
 	if site.state == "ready_for_renewal" and blocker == "" and last_result not in ["ready for renewal", "waiting for encounter completion"]:
 		blocker = last_result
@@ -162,4 +173,51 @@ func status(island, game) -> String:
 			missing.append(guard)
 	if site.reward_claims.get(REGISTRY.treasure_receipt(site)) != true:
 		missing.append("strongbox")
-	return "cycle %d %s | timer %s | scheduler %d checks, last %s | blocked: %s | objectives: %s | transaction: %s" % [int(site.cycle), site.state, remaining, check_count, age, blocker, ", ".join(missing) if not missing.is_empty() else "complete", journal]
+	var progress:=" | barricade %d/%d"%[int(site.get("builder_steps",0)),island.mine.access.planned_steps()] if site.state=="cleared" else ""
+	return ("cycle %d %s | timer %s | scheduler %d checks, last %s | blocked: %s | objectives: %s | transaction: %s"+progress.replace("%","%%")) % [int(site.cycle), site.state, remaining, check_count, age, blocker, ", ".join(missing) if not missing.is_empty() else "complete", journal]
+
+## One real, collision-bearing barricade voxel per vacant scheduler check.
+## Commit the durable work prefix before publishing resident meshes. The
+## existing sealed transition still owns progression and rewards.
+func _advance_barricade(island,game,site:Dictionary)->bool:
+	var mine=island.mine
+	var access=mine.access
+	var total:int=access.planned_steps()
+	var old:int=int(site.get("builder_steps",0))
+	if total<=0 or old<0 or old>total:
+		last_result="invalid barricade work order"
+		return false
+	if old==total:
+		return true
+	var cell:Vector3i=access.work_order[old]
+	if game.building.blocks.has(cell):
+		last_result="player construction blocks barricade"
+		return false
+	# Check the entire footprint again before every durable placement.
+	# No writes to terrain or player inventory; these are mine-owned props.
+	if _physical_blocker(island,game)!="":
+		last_result="work interrupted by occupant"
+		return false
+	var had:bool=site.has("builder_steps")
+	site.builder_steps=old+1
+	if not mine.manager._save_clears():
+		if had:
+			site.builder_steps=old
+		else:
+			site.erase("builder_steps")
+		last_result="barricade save failed"
+		return false
+	access.restore_steps(old+1)
+	access.refresh_barricades(island)
+	last_result="Goblin rebuilding barricade %d/%d"%[old+1,total]
+	return old+1==total
+
+func _release_partial_barricade(island,site:Dictionary)->void:
+	var old:int=int(site.builder_steps)
+	site.erase("builder_steps")
+	if not island.mine.manager._save_clears():
+		site.builder_steps=old
+		return
+	island.mine.access.restore_steps(0)
+	island.mine.access.refresh_barricades(island)
+	last_result="barricade work reset: player returned inside"
