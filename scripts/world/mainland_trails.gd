@@ -16,7 +16,7 @@ var roads:Dictionary={}
 var job:Dictionary={}
 var visuals:Dictionary={}
 var visual_clock:float=0.0
-var last_region:=Vector2i.MAX
+var nav:=NAV.new()
 
 func setup(owner)->void:
 	world=owner
@@ -61,9 +61,9 @@ func _region_pairs(key:Vector2i)->Array:
 		if Vector2(gate.x-site.x,gate.z-site.z).length()<=76.0:
 			var nearest:=key
 			var distance:float=gate.distance_squared_to(site)
-			var camp_region:=Vector2i(floori(site.x/SPACING),floori(site.z/SPACING))
-			for dz:int in range(-1,2):
-				for dx:int in range(-1,2):
+			var camp_region:=Vector2i((floori(site.x/SPACING)>>1)*2,(floori(site.z/SPACING)>>1)*2)
+			for dz:int in range(2):
+				for dx:int in range(2):
 					var candidate:=camp_region+Vector2i(dx,dz)
 					var point:Vector3=world.mainland_gate_site(candidate)
 					if point.is_finite() and point.distance_squared_to(site)<distance:
@@ -166,12 +166,20 @@ func _valid_surface(p:Vector2i,h:int)->bool:
 	for cell:Vector3i in [foot+Vector3i.DOWN,foot,foot+Vector3i.UP]:
 		if not world.stream.is_physics_ready(STORE.section_of(cell)): return false
 		if store.has_temporary(cell): return false
-	if not NAV.new().walkable(store,foot): return false
+	if not nav.walkable(store,foot): return false
 	var below:=foot+Vector3i.DOWN
 	return store.voxel_at(below)==store.generated_at_xyz(below.x,below.y,below.z)
 
 func is_road(x:int,z:int)->bool:
-	return roads.has(Vector2i(x,z))
+	var key:=Vector2i(x,z)
+	if not roads.has(key): return false
+	# Never paint a known destroyed or newly obstructed floor on the map.
+	# Unloaded planned roads remain a map hint, not a collision promise.
+	var foot:=Vector3i(x,int(roads[key]),z)
+	var store:STORE=world.stream.streamer.world.voxels
+	if not nav.loaded(store,foot) or not nav.loaded(store,foot+Vector3i.DOWN) or not nav.loaded(store,foot+Vector3i.UP): return true
+	var below:=foot+Vector3i.DOWN
+	return nav.walkable(store,foot) and store.voxel_at(below)==store.generated_at_xyz(below.x,below.y,below.z)
 
 func conflicts(at:Vector3,radius:float)->bool:
 	var p:=Vector2i(floori(at.x),floori(at.z))
@@ -191,6 +199,8 @@ func _remove_visual(key:Vector2i)->void:
 
 func _edited(position:Vector3i,_material:int)->void:
 	_remove_visual(Vector2i(position.x>>4,position.z>>4))
+	var cell:=Vector2i(position.x,position.z)
+	if roads.has(cell): _invalidate_map({cell:true})
 
 func _sync_visuals(at:Vector3)->void:
 	var groups:Dictionary={}

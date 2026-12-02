@@ -2,6 +2,8 @@
 
 ## Owner-approved MVP and infinite engine completion (2 December)
 
+Mainland path integration: incremental, bounded portal-to-portal and portal-to-camp surface routes in the real adventure. Original atlas dirt/gravel paint over published natural floors only, no terrain IDs/collider changes. Map cache updates on route completion and edits; future natural resources avoid planned roads. Existing props are not deleted; planning respects live footprints and can vary with occupancy. Nearby route cache is bounded and recomputed on eviction, not a persistent global highway network. Routes may be absent where there is no dry one-block-step connection or the bounded search fails. Runtime/device verification and broader mainland route coverage remain open.
+
 Two deliverables, neither dropped:
 
 - [ ] **Playable MVP** — seamless physical voxel terrain around the preserved original Outpost map and archipelago; old pixel atlas/textures, grass and foliage, original animals and resource progression, freely rotational gameplay camera, original mobile HUD/joystick/currency and Diorama map, new portals, original castle and renewing Goblin mines. Existing shore-to-site trails must be walkable; add actual mainland POI routes. Use the actual adventure's inventory-backed build tools: material selection, placement/breaking, mobile tap-confirm/single tap and clear exit to adventure mode. Keep island construction compatible; full native island excavation remains open. Verify loading, walking/swimming, building, fighting, saving/Continue and physical Android rendering. Do not block MVP on truly endless travel, and do not declare MVP complete from headless-only checks.

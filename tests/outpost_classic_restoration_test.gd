@@ -566,7 +566,44 @@ func _check_procedural_camps()->bool:
 	print("CLASSIC REPEATABLE EDITABLE GOBLIN CAMPS PASS")
 	return true
 
+# Small synthetic geography exercises the exact live incremental planner
+# without depending on which randomly seeded portal pair happens to exist.
+class TrailFixtureGame extends RefCounted:
+	var prop_placement=preload("res://scripts/world/prop_placement.gd").new()
+	var map_service:Node=null
+
+class TrailFixtureWorld extends RefCounted:
+	var game:=TrailFixtureGame.new()
+	var source=preload("res://scripts/world/expansion_terrain_data.gd").new()
+	func contains(_x:float,_z:float)->bool: return true
+	func surface_y_at(x:float,z:float)->float:
+		if int(x)==-598 and int(z)!=-597: return -5.0
+		if int(x)==-595 and int(z)!=-597: return 4.0
+		return 0.0
+
+func _check_mainland_trails()->bool:
+	var trail=preload("res://scripts/world/mainland_trails.gd").new()
+	trail.world=TrailFixtureWorld.new()
+	var region:=Vector2i(-10,-10)
+	trail.regions[region]={"roads":{},"pairs":[]}
+	var a:=Vector2i(-602,-600)
+	var b:=Vector2i(-592,-600)
+	trail._start(region,[a,b])
+	for i:int in range(300):
+		if trail.job.is_empty(): break
+		trail._advance()
+	var valid:bool=trail.roads.has(a) and trail.roads.has(b) and trail.roads.has(Vector2i(-598,-597)) and trail.roads.has(Vector2i(-595,-597))
+	for p:Vector2i in trail.roads:
+		if int(trail.world.surface_y_at(p.x,p.y))!=0: valid=false
+	trail.free()
+	if not valid:
+		_fail("Mainland trail did not route through dry walkable openings")
+		return false
+	print("CLASSIC MAINLAND TRAIL ROUTING PASS")
+	return true
+
 func _start()->void:
+	if not _check_mainland_trails(): return
 	if not _check_procedural_camps(): return
 	if not _check_logical_world_origin(): return
 	if not _check_original_archipelago_geometry(): return
