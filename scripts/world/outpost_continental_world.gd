@@ -10,7 +10,9 @@ const LOD_BRIDGE = preload("res://scripts/world/continental_lod_bridge.gd")
 const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
-const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
+const HALF := 1024 # Legacy opt-in playtest envelope.
+const RESTORATION_HALF := 2048
+var half_extent:int=HALF
 const RADIUS := 1
 const SEA := -2.82
 const JOURNAL := "user://outpost_continental_voxel_edits_v2.json"
@@ -49,6 +51,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	game = terrain.get_parent()
 	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
 	restoration_checkpoint=restoration
+	half_extent=RESTORATION_HALF if restoration else HALF
 	var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
@@ -154,7 +157,7 @@ func import_player_edits(raw:Variant)->bool:
 	return not edit_checkpoint_rejected
 
 func contains(x: float,z: float) -> bool:
-	return (x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF) and x >= -HALF and x < HALF and z >= -HALF and z < HALF
+	return (x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF) and x >= -half_extent and x < half_extent and z >= -half_extent and z < half_extent
 
 func active_overworld() -> bool:
 	if not is_instance_valid(game): return false
@@ -220,7 +223,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
 
 func queue_teleport(at: Vector3) -> bool:
-	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
+	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=half_extent-2 or absf(at.z)>=half_extent-2: return false
 	queued_site_command=""
 	if encounters!=null: encounters.suspend()
 	pending_teleport = at
@@ -272,7 +275,7 @@ func _request_sections(required: Dictionary) -> bool:
 func admit_motion(at: Vector3,to: Vector3) -> bool:
 	if not active_overworld(): return true
 	if not initialized or pending_teleport.is_finite(): return false
-	if absf(to.x)>=HALF-1 or absf(to.z)>=HALF-1: return false
+	if absf(to.x)>=half_extent-1 or absf(to.z)>=half_extent-1: return false
 	if not _home_ready(at,to): return false
 	var required := _collect(at,to)
 	motion_required = required
