@@ -172,6 +172,20 @@ func _run()->void:
 		_fail("Unsafe fraction or distant absolute float position accepted")
 		return
 	print("REGIONAL EXACT POSITION CODEC PASS")
+	# Cross a signed trillion-block region seam with the same swept
+	# footprint before and after rebasing; never narrow section addresses.
+	var seam_origin:Array=[-1000000000000,0,1000000000000]
+	var seam_a:=Vector3(255.8,5.0,2.5)
+	var seam_b:=Vector3(256.2,5.0,2.5)
+	var sections:Array=logical.swept_sections(seam_a,seam_b,seam_origin)
+	var rebased_origin:Array=[seam_origin[0]+256,0,seam_origin[2]]
+	if sections.size()!=2 or not sections.has([(seam_origin[0]+240)>>4,0,seam_origin[2]>>4]) or not sections.has([(seam_origin[0]+256)>>4,0,seam_origin[2]>>4]) or logical.swept_sections(seam_a-Vector3(256,0,0),seam_b-Vector3(256,0,0),rebased_origin)!=sections:
+		_fail("Far signed swept collision sections changed across region seam")
+		return
+	if not logical.swept_sections(seam_a,seam_a+Vector3(100,0,0),seam_origin).is_empty():
+		_fail("Unbounded motion footprint accepted")
+		return
+	print("REGIONAL EXACT SEAM FOOTPRINT PASS")
 	print("REGIONAL BOUNDED RESIDENCY PASS")
 	print("REGIONAL VOXEL PAGES PASS")
 	quit(0)
