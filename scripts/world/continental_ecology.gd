@@ -133,7 +133,11 @@ func tick(hero: CharacterBody3D) -> void:
 		var root := Node3D.new()
 		root.name = "Natural_%d_%d" % [key.x,key.y]
 		add_child(root)
-		columns[key] = {"root":root,"pending":PLAN.plan(mainland.source,key.x,key.y)}
+		var candidates:=PLAN.plan(mainland.source,key.x,key.y)
+		if mainland.restoration_checkpoint:
+			# Reverse traversal below takes the nearest candidate first.
+			candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return Vector3(a.position).distance_squared_to(at)>Vector3(b.position).distance_squared_to(at))
+		columns[key] = {"root":root,"pending":candidates}
 		peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
 		return
 	for key: Vector2i in ordered:
@@ -166,7 +170,7 @@ func import_state(raw: Variant) -> bool:
 	# Only at startup, before any resource is allocated. Never partially
 	# replace a live population or restore an incompatible world profile.
 	if not columns.is_empty(): return false
-	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0))
+	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
 	if not bool(decoded.get("ok",false)): return false
 	history = decoded.history
 	return true
