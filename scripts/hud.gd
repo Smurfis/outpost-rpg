@@ -248,6 +248,7 @@ var world_touch_inspected: bool = false
 var shield_block_button: Button
 var shield_block_finger: int = -1
 var shadow_budget_button: Button
+var distance_preset_button:Button
 var key_rebind_buttons: Dictionary = {}
 var key_rebind_waiting: String = ""
 var mouse_binding_button: Button
@@ -1704,6 +1705,23 @@ func _build_control_settings() -> void:
 	stack.add_child(shadow_budget_button)
 	settings_touch_buttons.append(shadow_budget_button)
 	_refresh_shadow_budget_label()
+	if game!=null and is_instance_valid(game.terrain_surface):
+		var mainland:Variant=game.terrain_surface.get("continental_world")
+		if is_instance_valid(mainland) and mainland.restoration_checkpoint and mainland.lod_bridge!=null:
+			distance_preset_button=Button.new()
+			distance_preset_button.name="TerrainDistanceButton"
+			distance_preset_button.custom_minimum_size.y=44
+			SKIN.apply_translucent_button(distance_preset_button,"wood")
+			distance_preset_button.text="View distance: "+mainland.lod_bridge.distance_preset
+			distance_preset_button.pressed.connect(func()->void:
+				var presets:=["Low","Medium","High"]
+				var next:String=presets[(presets.find(mainland.lod_bridge.distance_preset)+1)%presets.size()]
+				var saved:bool=mainland.lod_bridge.set_distance_preset(next)
+				distance_preset_button.text="View distance: "+next
+				if not saved: toast("Distance applied; preference could not be saved.")
+			)
+			stack.add_child(distance_preset_button)
+			settings_touch_buttons.append(distance_preset_button)
 	mouse_binding_button = Button.new()
 	mouse_binding_button.name = "MouseBindingButton"
 	mouse_binding_button.custom_minimum_size.y = 40
