@@ -12,6 +12,7 @@ const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Legacy opt-in playtest envelope.
 const RESTORATION_HALF := 4096
+const RESTORED_OCEAN_HALF:=384
 var half_extent:int=HALF
 const RADIUS := 1
 const SEA := -2.82
@@ -60,7 +61,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		aperture=APERTURE.new()
 		add_child(aperture)
 	add_child(stream)
-	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
+	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
 		# Existing journal is read as a baseline; all subsequent restoration
 		# edits and inventory are checkpointed together by game._save().
@@ -157,7 +158,8 @@ func import_player_edits(raw:Variant)->bool:
 	return not edit_checkpoint_rejected
 
 func contains(x: float,z: float) -> bool:
-	return (x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF) and x >= -half_extent and x < half_extent and z >= -half_extent and z < half_extent
+	var protected_half:int=RESTORED_OCEAN_HALF if restoration_checkpoint else DATA.HOME_HALF
+	return (x < -protected_half or x >= protected_half or z < -protected_half or z >= protected_half) and x >= -half_extent and x < half_extent and z >= -half_extent and z < half_extent
 
 func active_overworld() -> bool:
 	if not is_instance_valid(game): return false
@@ -260,6 +262,9 @@ func _home_ready(at: Vector3,to: Vector3) -> bool:
 			var x := p.x+d.x
 			var z := p.z+d.y
 			if not contains(x,z) and absf(x)<DATA.HOME_HALF and absf(z)<DATA.HOME_HALF and not terrain.has_chunk_at(x,z): return false
+			if restoration_checkpoint and terrain.archipelago!=null and terrain.archipelago.is_land_at(x,z) and not terrain.archipelago.has_chunk_at(x,z):
+				terrain.archipelago.prepare_arrival(p)
+				return false
 	return true
 
 func _request_sections(required: Dictionary) -> bool:
@@ -392,8 +397,8 @@ func _sync_water() -> void:
 				var c := a+Vector3(1,0,1)
 				var d := a+Vector3.RIGHT
 				for v in [a,b,c,a,c,d]:
-					st.set_color(Color(0.0,0.0,0.0,1.0))
-					st.add_vertex(v)
+					var depth:float=SEA-surface_y_at(x+0.5,z+0.5)
+					terrain._append_pixel_water_vertex(st,v,1.0-smoothstep(0.0,3.0,maxf(0.0,depth)))
 				count += 1
 		water[cell] = null
 		if count > 0:
