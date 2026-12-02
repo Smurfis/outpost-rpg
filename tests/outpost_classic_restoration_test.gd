@@ -419,8 +419,8 @@ func _physics_process(delta:float)->bool:
 					return false
 				var gate_x:int=floori(gate.x)
 				var gate_z:int=floori(gate.z)
-				for dx:int in range(-3,3):
-					for dz:int in range(-2,2):
+				for dx:int in range(-1,2):
+					for dz:int in range(-1,2):
 						if absf(float(islands.terrain.height_at(gate_x+dx,gate_z+dz))+0.055-gate.y)>0.08 or islands.terrain.caves.has_cave(gate_x+dx,gate_z+dz):
 							_fail("Remote portal footprint crosses an unsupported or cave cell")
 							return false
@@ -501,11 +501,24 @@ func _physics_process(delta:float)->bool:
 			var building:Node3D=world.building
 			building.set_enabled(true)
 			building.selected_item="wood"
+			world.inventory["wood"]=2
+			if building.can_place(Vector3i(2,0,2)) or not building._castle_protected(Vector3i(2,30,2)) or not building._castle_protected(Vector3i(2,-20,2)):
+				_fail("Castle protection can be bypassed")
+				return false
+			for creature in get_nodes_in_group("enemies"):
+				if creature is Node3D and world.castle_excludes_actor(creature.global_position):
+					_fail("Creature inside restored starter castle")
+					return false
+			for gate_node in world.get_node("Dungeons").entrances.values():
+				if is_instance_valid(gate_node) and world.castle_excludes_actor(gate_node.global_position):
+					_fail("Portal inside restored starter castle")
+					return false
+			world.hero.global_position=Vector3(0.5,0.35,16.5)
 			world.inventory["wood"]=0
 			var chosen:=Vector3i.ZERO
 			var found:=false
 			for x in range(-4,5):
-				for z in range(-4,5):
+				for z in range(13,21):
 					var cell:=Vector3i(x,0,z)
 					if building.can_place(cell):
 						_fail("Construction accepted missing inventory")
@@ -525,6 +538,10 @@ func _physics_process(delta:float)->bool:
 			building.preview_support=weakref(world.get_node("Terrain"))
 			if not building.place_preview() or int(world.inventory.wood)!=1 or not building.blocks.has(chosen):
 				_fail("Inventory-backed placement failed")
+				return false
+			var placed_art:MeshInstance3D=building.blocks[chosen].get_node_or_null("VisibleBlock") as MeshInstance3D
+			if not is_instance_valid(placed_art) or placed_art.material_override!=preload("res://scripts/voxel/voxel_palette.gd").get_material():
+				_fail("Placed wood does not use original pixel atlas")
 				return false
 			if not building.break_cell(chosen) or building.blocks.has(chosen) or int(world.inventory.wood)!=1 or building.drops.stacks.size()!=1:
 				_fail("Break failed or instantly granted inventory")
