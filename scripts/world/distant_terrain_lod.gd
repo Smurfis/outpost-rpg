@@ -10,6 +10,9 @@ var half_extent:int=HALF
 const NEAR := 1
 const RADIUS := 5
 const FINE_RADIUS := 3
+const EXTENDED_RADIUS := 7
+const EXTENDED_MAX_TILES := 216 # 15*15 minus near 3*3
+var radius_limit:int=RADIUS
 const MAX_TILES := 112 # (2*5+1)^2 - (2*1+1)^2
 const TILE := BUILDER.TILE
 const HAZE = preload("res://scripts/world/distant_terrain_haze.gdshader")
@@ -121,9 +124,9 @@ static func _in_mainland(cell: Vector2i, extent:int=HALF) -> bool:
 	# HOME_HALF and HALF are exact multiples of TILE.
 	return x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF
 
-static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS, extent:int=HALF) -> Dictionary:
+static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS, extent:int=HALF, limit:int=RADIUS) -> Dictionary:
 	var result := {}
-	radius=clampi(radius,3,RADIUS)
+	radius=clampi(radius,3,clampi(limit,RADIUS,EXTENDED_RADIUS))
 	for dz in range(-radius, radius + 1):
 		for dx in range(-radius, radius + 1):
 			var distance := maxi(absi(dx), absi(dz))
@@ -182,7 +185,7 @@ func clear() -> void:
 	_planned_radius=-1
 
 func set_visual_radius(radius: int) -> void:
-	_radius=clampi(radius,3,RADIUS)
+	_radius=clampi(radius,3,radius_limit)
 
 func visual_radius() -> int:
 	return _radius
@@ -238,16 +241,21 @@ func _replan(center: Vector2i, excluded: Dictionary,desired: Dictionary) -> void
 ## A single tile may be built/replaced per call; no background jobs survive
 ## a teleport, reseed or inactive overworld. Set build_tile=false during
 ## expensive physical publication: exclusions still take effect immediately.
-func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = [],camera: Camera3D=null) -> void:
+func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = [],camera: Camera3D=null, handoff:Dictionary={}) -> void:
 	if not active or _source == null or not focus.is_finite() or focus.x < -half_extent or focus.x >= half_extent or focus.z < -half_extent or focus.z >= half_extent:
 		clear()
 		return
 	var center := Vector2i(floori(focus.x) >> 4, floori(focus.z) >> 4)
 	var excluded := {}
 	for cell in physical_columns:
-		if maxi(absi(cell.x - center.x), absi(cell.y - center.y)) <= RADIUS:
+		if maxi(absi(cell.x - center.x), absi(cell.y - center.y)) <= _radius:
 			excluded[cell] = true
-	var desired:=plan(center,excluded,_radius,half_extent)
+	var desired:=plan(center,excluded,_radius,half_extent,radius_limit)
+	# Only retain already-published natural proxies while their replacement is
+	# being prepared. Never generate a second surface for an occupied column.
+	for cell:Vector2i in handoff:
+		if _nodes.has(cell) and maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=_radius:
+			desired[cell]=_steps[cell]
 	var unfiltered_count:=desired.size()
 	if camera!=null: desired=CAMERA_LOD.filter(desired,camera,_wanted)
 	_camera_filtered=unfiltered_count-desired.size()
