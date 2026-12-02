@@ -466,6 +466,32 @@ func _physics_process(delta:float)->bool:
 					_fail("Remote portal survived chunk retirement")
 					return false
 			print("CLASSIC REMOTE ISLAND PORTAL CONTRACT PASS")
+			# Use the real harvest factory on the restored remote island.
+			# Do not build geometry in this unit-style contract; actual
+			# streamed collision, tap routing and visuals remain device gates.
+			var resource_groups:Array=[]
+			var island_center:Vector2i=islands.terrain.islands[0].center
+			var resource_count:int=0
+			for dx:int in [-12,0,12]:
+				for dz:int in [-12,0,12]:
+					var key:Vector2i=islands._cell_at(Vector3(island_center.x+dx,0,island_center.y+dz))
+					islands._populate_surface_resources(key,world,resource_groups)
+			for group:Node3D in resource_groups:
+				for node:Node3D in group.get_children():
+					if not node.is_in_group("resources") or node.get_script().resource_path!="res://scripts/resource_node.gd":
+						_fail("Remote island did not reuse original resource gameplay")
+						return false
+					var at:Vector3=node.global_position
+					if node.kind!="shrimp" and absf(at.y-islands.terrain.height_at(floori(at.x),floori(at.z))-0.055)>0.08:
+						_fail("Remote island resource not grounded at actual island height")
+						return false
+					resource_count+=1
+				group.free()
+			if resource_count==0:
+				_fail("No original gathering resources on remote island")
+				return false
+			print("CLASSIC REMOTE ISLAND RESOURCE CONTRACT PASS")
+
 			var path_planner=preload("res://scripts/world/intentional_island_paths.gd")
 			islands.terrain.plan_trails(0)
 			var mine_route:Array=islands.terrain.planned_routes.get("island_0_cave",[])
