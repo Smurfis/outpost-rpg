@@ -1,6 +1,7 @@
 extends RefCounted
 ## Adapter from continuous macro geography to compact 3D sections. A section
 ## is generated once from the immutable seed; player edits are separate.
+const CAMPS=preload("res://scripts/world/procedural_goblin_camp.gd")
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
@@ -40,7 +41,31 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 			var floors: PackedInt32Array=source.underground_site.presentation_floors(sx,sz)
 			if not floors.is_empty(): snapshot["city_floors"]=floors
 			return snapshot
+	if source.camps_enabled:
+		var camp:Dictionary=source.camp_at(sx*STORE.SIZE,sz*STORE.SIZE)
+		if not camp.is_empty():
+			snapshot=_apply_camp(snapshot,camp,sx,sy,sz)
 	return snapshot
+
+static func _apply_camp(snapshot:Dictionary,camp:Dictionary,sx:int,sy:int,sz:int)->Dictionary:
+	var cell:Array=camp.cell
+	var x0:int=sx*STORE.SIZE
+	var y0:int=sy*STORE.SIZE
+	var z0:int=sz*STORE.SIZE
+	if cell[0]+CAMPS.RADIUS<x0 or cell[0]-CAMPS.RADIUS>=x0+STORE.SIZE or cell[2]+CAMPS.RADIUS<z0 or cell[2]-CAMPS.RADIUS>=z0+STORE.SIZE or cell[1]+1<y0 or cell[1]>=y0+STORE.SIZE: return snapshot
+	var cells:PackedByteArray
+	if snapshot.has("uniform"):
+		cells.resize(STORE.VOLUME)
+		cells.fill(int(snapshot.uniform))
+	else: cells=snapshot.data
+	for z in range(maxi(z0,cell[2]-CAMPS.RADIUS),mini(z0+STORE.SIZE,cell[2]+CAMPS.RADIUS+1)):
+		for x in range(maxi(x0,cell[0]-CAMPS.RADIUS),mini(x0+STORE.SIZE,cell[0]+CAMPS.RADIUS+1)):
+			for y in range(maxi(y0,cell[1]),mini(y0+STORE.SIZE,cell[1]+2)):
+				var material:int=CAMPS.material_at(camp,x,y,z)
+				if material!=STORE.AIR:
+					var index:int=((y-y0)*STORE.SIZE+(z-z0))*STORE.SIZE+x-x0
+					if cells[index]==STORE.AIR: cells[index]=material
+	return {"data":cells,"surface_levels":snapshot.surface_levels}
 
 static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE
