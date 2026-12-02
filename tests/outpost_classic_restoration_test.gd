@@ -776,6 +776,14 @@ func _physics_process(delta:float)->bool:
 			if far_source.column(far_point.x,far_point.y)!=mainland.source.column(far_point.x,far_point.y):
 				_fail("Distant generation differs across source instances")
 				return false
+			# Same exact mainland height cache, without a 32-bit address alias.
+			var exact_x:int=1000000000000
+			var exact_z:int=-1000000000000
+			for sample_x:int in [exact_x,exact_x+4294967296]:
+				if mainland.surface_cell_y_at(sample_x,exact_z)!=float(mainland.source.column(sample_x,exact_z).height) or not mainland._surface_cache.has("%d:%d"%[sample_x,exact_z]):
+					_fail("Mainland exact height cache lost a far logical address")
+					return false
+			print("CLASSIC EXACT MAINLAND HEIGHT CACHE PASS")
 			var remote_tiles:Dictionary=lod_script.plan(Vector2i(1025,-1025),{},5,32768)
 			if remote_tiles.is_empty() or remote_tiles.size()>lod_script.MAX_TILES:
 				_fail("Distant LOD exceeds local streaming budget")
