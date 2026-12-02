@@ -237,7 +237,7 @@ func import_state(data: Variant) -> void:
 		revision += 1
 		changed.emit()
 		return
-	if world_id.begins_with("underground-v1:"): underground_map.import_cells(data.get("underground_cells",[]))
+	if world_id.begins_with("underground-v1:"): underground_map.import_cells(data.get("underground_cells",[]),int(biome.map_world_half))
 	if data.get("cells") is Array:
 		for entry in data.cells.slice(0, 65536):
 			if entry is Array and entry.size() == 2 and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float):
