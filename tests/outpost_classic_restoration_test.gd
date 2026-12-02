@@ -234,7 +234,35 @@ func _check_field_harvest_and_footprints()->bool:
 	print("CLASSIC FIELD HARVEST AND PROP FOOTPRINT CONTRACT PASS")
 	return true
 
+func _check_castle_storage_contract()->bool:
+	var contract=preload("res://scripts/inventory/castle_storage.gd")
+	var bag:Dictionary={"wood":1000000}
+	var chest:Dictionary={}
+	if contract.deposit(bag,chest,"wood",1000000)!=1000000 or int(bag.wood)!=0:
+		_fail("Storage stack transfer failed")
+		return false
+	for i:int in range(29):
+		var id:String="fixture_%d"%i
+		bag[id]=1
+		if contract.deposit(bag,chest,id,1)!=1:
+			_fail("Storage rejected a free slot")
+			return false
+	bag["extra"]=1
+	bag["wood"]=5
+	if contract.deposit(bag,chest,"extra",1)!=0 or contract.deposit(bag,chest,"wood",5)!=5 or chest.size()!=30:
+		_fail("Storage slot limit or existing stack merge failed")
+		return false
+	if contract.withdraw(bag,chest,"wood",1000005,7)!=7 or int(chest.wood)!=999998 or int(bag.wood)!=7:
+		_fail("Storage withdrawal ignored bag fitting")
+		return false
+	if not bool(contract.decode(JSON.parse_string(JSON.stringify(chest))).ok):
+		_fail("Storage JSON round trip failed")
+		return false
+	print("CLASSIC CASTLE STORAGE CONTRACT PASS")
+	return true
+
 func _start()->void:
+	if not _check_castle_storage_contract(): return
 	if not _check_field_harvest_and_footprints(): return
 	if not _check_placement_clearance(): return
 	if not _check_macro_geology(): return
@@ -376,7 +404,7 @@ func _physics_process(delta:float)->bool:
 				return false
 			print("CLASSIC EXPANDED WORLD BOUNDS PASS")
 			var islands:Node=world.terrain_surface.archipelago
-			if not is_instance_valid(islands) or islands.mine==null or islands.mine_load_failed or islands.terrain.islands.size()!=3 or mainland.contains(172,62) or mainland.contains(18,232) or mainland.contains(-200,-58) or not mainland.contains(640,708):
+			if not is_instance_valid(islands) or islands.mine==null or islands.mine_load_failed or islands.terrain.islands.size()!=6 or mainland.contains(172,62) or mainland.contains(18,232) or mainland.contains(-200,-58) or not mainland.contains(640,708):
 				_fail("Legacy island/mine ownership not restored or city overwritten")
 				return false
 			var biome:Node=world.terrain_surface
@@ -497,6 +525,23 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(guide) or not is_instance_valid(world.restored_guide_art) or world.restored_guide_art.player!=world.hero or guide.position.x>=0.0 or world.station_positions.campfire.x<=0.0 or absf(guide.position.z-world.station_positions.campfire.z)>0.1:
 				_fail("Path-side campfire and modular guide missing")
 				return false
+			var storage:Node3D=world.castle_storage_chest
+			if not is_instance_valid(storage) or not world.castle_excludes_actor(storage.global_position):
+				_fail("Protected storage chest missing")
+				return false
+			world.hero.global_position=storage.global_position+Vector3(0,0.3,1.5)
+			world.inventory["wood"]=4
+			world.interact_target(storage)
+			if not world.menu.visible or not world.menu.inventory_window.castle_storage_mode:
+				_fail("Chest interaction did not open real inventory storage")
+				return false
+			if world.castle_storage_transfer("wood",4,true)!=4 or int(world.inventory.wood)!=0:
+				_fail("Live chest deposit failed")
+				return false
+			if world.castle_storage_transfer("wood",2,false)!=2 or int(world.castle_storage.wood)!=2:
+				_fail("Live chest withdrawal failed")
+				return false
+			world.menu.close_page()
 			print("CLASSIC STARTER CASTLE PASS")
 			var building:Node3D=world.building
 			building.set_enabled(true)
@@ -566,7 +611,7 @@ func _physics_process(delta:float)->bool:
 			var saved:=preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_restored_archipelago_progress_v1.json")
 			var amount:=0
 			for row in saved.get("block_drops",[]): amount+=int(row[4])
-			if int(saved.get("inventory",{}).get("wood",-1))!=expected_wood or amount!=expected_drop_count or not saved.has("player_voxel_edits"):
+			if int(saved.get("inventory",{}).get("wood",-1))!=expected_wood or amount!=expected_drop_count or not saved.has("player_voxel_edits") or int(saved.get("castle_storage",{}).get("wood",-1))!=2:
 				_fail("Inventory, terrain and drop checkpoint mismatch")
 				return false
 			print("CLASSIC RESTORATION PASS")
