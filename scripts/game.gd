@@ -42,6 +42,7 @@ var chat: CanvasLayer
 var controls
 var prop_placement = PLACEMENT.new()
 var focus_target: Node3D
+var interaction_focus:Node3D
 # Last successfully attacked enemy stays in the central target HUD briefly.
 var recent_attack_target: Node3D
 var recent_target_seconds: float = 0.0
@@ -366,6 +367,8 @@ func _process(delta: float) -> void:
 			if not event.is_empty() and not event.get("completed", false):
 				goal = event.get("objective", goal)
 	var resource = _nearest_resource() if controls == null or not controls.desktop else null
+	if valid_interaction_focus():
+		resource=interaction_focus if interaction_focus.is_in_group("resources") else null
 	if resource != last_hit_node:
 		if is_instance_valid(last_hit_node):
 			last_hit_node.set_targeted(false)
@@ -1050,6 +1053,23 @@ func _nearest_enemy():
 func near_workshop() -> bool:
 	return near_station("workbench")
 
+# Explicit non-combat focus is separate from the weapon target. Combat
+# skills still target enemies; the large Interact button honors player intent.
+func valid_interaction_focus()->bool:
+	if not is_instance_valid(interaction_focus) or not target_available(interaction_focus) or not is_instance_valid(hero) or hero.global_position.distance_to(interaction_focus.global_position)>32.0:
+		interaction_focus=null
+		return false
+	return true
+
+func set_interaction_focus(node:Node3D)->bool:
+	if not target_available(node) or node.is_in_group("enemies") or hero.global_position.distance_to(node.global_position)>32.0: return false
+	interaction_focus=node
+	focus_target=null
+	return true
+
+func clear_interaction_focus()->void:
+	interaction_focus=null
+
 func valid_focus() -> bool:
 	if not is_instance_valid(focus_target) or not target_available(focus_target) or hero.global_position.distance_to(focus_target.global_position) > 32.0:
 		focus_target = null
@@ -1057,6 +1077,7 @@ func valid_focus() -> bool:
 	return true
 
 func focus_nearest_enemy() -> void:
+	clear_interaction_focus()
 	var nearest: Node3D
 	var distance: float = 24.0
 	for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -1113,6 +1134,7 @@ func interact_target(target: Node3D) -> void:
 	if not target_in_range(target) or (menu != null and menu.visible):
 		return
 	if target.is_in_group("enemies"):
+		clear_interaction_focus()
 		focus_target = target
 		attack(target)
 	elif target.is_in_group("resources"):
@@ -1311,6 +1333,12 @@ func select_quick_tool(item_id: String) -> bool:
 	return true
 
 func smart_context() -> Dictionary:
+	if valid_interaction_focus():
+		if interaction_focus.is_in_group("resources"):
+			var kind:String=str(interaction_focus.kind)
+			return {"kind":"gather","label":"CHOP" if kind=="wood" else "MINE" if kind in ["stone","iron","coal"] else "GATHER","icon":"axe" if kind=="wood" else "pickaxe" if kind in ["stone","iron","coal"] else "hand"}
+		var action:String=str(interaction_focus.get_meta("world_action","Interact"))
+		return {"kind":"focused","label":action.to_upper(),"icon":"hand"}
 	if valid_focus():
 		return {"kind": "attack", "label": "ATTACK", "icon": "sword"}
 	# One smart action, showing its REAL current intent; never a redundant
@@ -1337,6 +1365,13 @@ func smart_context() -> Dictionary:
 
 func smart_interact() -> void:
 	if menu != null and menu.visible:
+		return
+	if valid_interaction_focus():
+		var selected:Node3D=interaction_focus
+		if target_in_range(selected):
+			interact_target(selected)
+		elif controls!=null:
+			controls.approach(selected)
 		return
 	if valid_focus():
 		if target_in_range(focus_target):
