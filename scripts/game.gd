@@ -692,32 +692,6 @@ func _world() -> void:
 	_wall(Vector3(0, boundary_y, -half_extent), Vector3(span, boundary_height, 0.5))
 	_wall(Vector3(0, boundary_y, half_extent), Vector3(span, boundary_height, 0.5))
 
-# Reuse the real original multi-resource smashable props. Claim once,
-# with the same inventory and overflow checkpoint as normal loot.
-func spawn_wilderness_breakable(parent:Node3D,id:String,at:Vector3,kind:String,payout:Dictionary)->Node3D:
-	if opened_world_objects.has(id) or not prop_placement.available(at,1.0): return null
-	var prop=preload("res://scripts/dungeons/dungeon_breakable.gd").new()
-	parent.add_child(prop)
-	prop.global_position=at
-	prop.setup(kind,payout)
-	prop.shattered.connect(_claim_wilderness_breakable.bind(id))
-	prop_placement.reserve(at,1.0,prop)
-	return prop
-
-func _claim_wilderness_breakable(payout:Dictionary,id:String)->void:
-	if opened_world_objects.has(id): return
-	var old_bag:Dictionary=inventory.duplicate(true)
-	var old_overflow:Dictionary=overflow_loot.duplicate(true)
-	for item in payout: grant_item(str(item),int(payout[item]),true)
-	opened_world_objects[id]={}
-	if not _save():
-		inventory=old_bag
-		overflow_loot=old_overflow
-		opened_world_objects.erase(id)
-		hud.toast("Loot checkpoint failed; prop returns when revisited.")
-	else:
-		hud.toast("Supplies recovered.")
-
 func _mesh_asset(id: String, where: Vector3, size_factor: float = 1.0, angle: float = 0.0) -> void:
 	if id in ["oak_tree", "rock_deposit"]:
 		spawn_resource(self, "wood" if id == "oak_tree" else "stone", where, 1, true)
@@ -1162,7 +1136,7 @@ func interact_target(target: Node3D) -> void:
 static func healing_for(item: String) -> float:
 	return 65.0 if item == "tonic" else 75.0 if item == "stew" else 30.0 if item == "cooked_shrimp" else 40.0
 
-func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1, relocate: bool = false):
+func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1, relocate: bool = false, preserve_height:bool=false):
 	var radius: float = PLACEMENT.radius_for(kind, count)
 	var site: Vector3 = point
 	if not prop_placement.available(site, radius):
@@ -1178,7 +1152,7 @@ func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1
 				break
 		if not found:
 			return null
-	if terrain_surface != null:
+	if terrain_surface != null and not preserve_height:
 		site.y = -2.78 if kind == "shrimp" else terrain_surface._tile_height(floori(site.x), floori(site.z)) + 0.055
 	var resource = NODE.new()
 	parent.add_child(resource)
