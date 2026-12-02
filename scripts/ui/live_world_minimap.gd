@@ -325,12 +325,16 @@ func _draw_underground() -> void:
 	var at: Vector3=game.hero.global_position
 	var data: Variant=game.map_service.underground_map
 	var band: int=data.band(floori(at.y+0.15))
+	var restored:bool=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	var floor_y:int=floori(at.y+0.15)
 	var scale_by: float=(radius-8.0)/14.0
-	for p: Vector3i in data.display_cells():
-		if data.band(p.y)!=band: continue
+	var cells:Array=data.nearby_cells(Vector3i(at.floor()),14,600) if restored else data.display_cells().keys()
+	for p: Vector3i in cells:
+		if not restored and data.band(p.y)!=band: continue
 		var delta:=Vector2(p.x+0.5-at.x,p.z+0.5-at.z)
 		if delta.length()>13.0: continue
 		var pixel:=center+_world_to_map(delta)*scale_by
-		draw_rect(Rect2(pixel-Vector2.ONE*scale_by*0.5,Vector2.ONE*scale_by),Color("#b7a27b"))
+		var tint:Color=Color("#b7a27b").lerp(Color("#3f4c53"),clampf(float(absi(p.y-floor_y))*0.16,0.0,0.8)) if restored else Color("#b7a27b")
+		draw_rect(Rect2(pixel-Vector2.ONE*scale_by*0.5,Vector2.ONE*scale_by),tint)
 	draw_circle(center,4,Color("#fff1a5"))
 	draw_string(ThemeDB.fallback_font,center+Vector2(-25,radius-13),"Y %d" % floori(at.y+0.15),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#ffe6a3"))
