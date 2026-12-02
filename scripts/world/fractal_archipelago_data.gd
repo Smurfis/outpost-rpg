@@ -2,6 +2,10 @@ extends RefCounted
 ## Oasis-inspired deterministic archipelago. Deliberately separate from the
 ## starter island so Outpost's existing terrain, camp and coastline stay intact.
 const CAVES = preload("res://scripts/world/stepped_cave_tunnels.gd")
+const PATHS=preload("res://scripts/world/intentional_island_paths.gd")
+var planned_roads:Dictionary={}
+var planned_routes:Dictionary={}
+var road_regions:Dictionary={}
 const SEA_LEVEL: float = -2.82
 const BEDROCK: int = -7
 const OCEAN_PLAY_HALF: int = 384
@@ -129,12 +133,32 @@ func solid_column(x: int, z: int) -> int:
 		solid &= ~(((1 << clearance)-1) << (floor_y-BEDROCK))
 	return solid
 
+func plan_trails(index:int,protected:Dictionary={}) -> void:
+	if road_regions.has(index): return
+	var targets:Dictionary={}
+	if index<caves.entrances.size():
+		var at:Vector3=caves.entrances[index]
+		targets["island_%d_cave"%index]=Vector2i(floori(at.x),floori(at.z))
+	if index==1 and caves.natural!=null:
+		targets["natural_cave_mouth"]=caves.natural.approach
+		targets["natural_sinkhole_rim"]=caves.natural.rim
+	var proposal:Dictionary=PATHS.plan(self,index,targets,protected)
+	planned_roads.merge(proposal.roads)
+	planned_routes.merge(proposal.routes)
+	road_regions[index]=true
+
+func road_tile(x:int,y:int,z:int)->int:
+	if planned_roads.get(Vector2i(x,z),-99999)!=y+1: return -1
+	return 5 if posmod(x*137+z*113,17)<13 else 6
+
 func top_tile(x: int, z: int) -> int:
 	var margin: float = margin_at(float(x) + 0.5, float(z) + 0.5)
 	if margin < 2.0:
 		return 17 # Wet sand
 	if margin < 5.0:
 		return 16 # Dry sand
+	var road:int=road_tile(x,height_at(x,z)-1,z)
+	if road>=0: return road
 	if height_at(x, z) > 11:
 		return 4 # Bare mountain rock
 	return 0 # Grass
