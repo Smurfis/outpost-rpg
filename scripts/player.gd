@@ -613,7 +613,8 @@ func _physics_process(delta: float) -> void:
 		var flow:Vector3=water_world.flood_current_at(global_position+Vector3.UP*0.1)
 		velocity.x=velocity.x*0.58+flow.x
 		velocity.z=velocity.z*0.58+flow.z
-		var float_target:float=_remote_shore_float_target(direction)
+		var float_target:float=water_world.flood_float_target(global_position+Vector3.UP*0.1)
+		if water_world._ocean_column(floori(global_position.x),floori(global_position.z)): float_target=_remote_shore_float_target(direction)
 		velocity.y=clampf((float_target-global_position.y)*5.5,-2.4,4.5)+flow.y
 	elif swimming:
 		# In water, stay inside the swimmable band even if the character
