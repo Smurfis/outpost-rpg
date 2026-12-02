@@ -11,6 +11,7 @@ var clock:=0.0
 
 func setup(owner:Node, saved:Array)->void:
 	game=owner
+	var extent:int=maxi(1024,int(game.terrain_surface.map_world_half)) if is_instance_valid(game.terrain_surface) else 1024
 	for row in saved.slice(0,MAX_STACKS):
 		if not row is Array or row.size()!=5 or not row[0] is String or not MATERIALS.has(row[0]):
 			continue
@@ -24,7 +25,7 @@ func setup(owner:Node, saved:Array)->void:
 			continue
 		var at:=Vector3(row[1],row[2],row[3])
 		var amount:=int(row[4])
-		if at.is_finite() and absf(at.x)<=1024 and absf(at.z)<=1024 and absf(at.y)<=128 and amount>0 and amount==row[4]:
+		if at.is_finite() and absf(at.x)<=extent and absf(at.z)<=extent and absf(at.y)<=128 and amount>0 and amount==row[4]:
 			_new_stack(row[0],at,amount)
 
 func serialize()->Array:
