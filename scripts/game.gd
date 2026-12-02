@@ -547,13 +547,16 @@ func _world() -> void:
 	collider.shape = shape
 	floor_body.add_child(collider)
 	add_child(floor_body)
+	_restore_mark("starter floor ready")
 	if voxel_art_enabled:
 		var landscape = VOXEL_BIOME.new()
 		add_child(landscape)
 		terrain_surface = landscape
 		# Stream the first 7x7 region across frames. Loading UI can show honest progress.
 		var loading_entry: bool = bool(get_tree().root.get_meta("outpost_defer_world_generation", false))
+		_restore_mark("biome build begin")
 		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled and (not continuous_world_enabled or bool(get_tree().root.get_meta("outpost_classic_restoration",false))), continuous_world_enabled)
+		_restore_mark("biome build complete")
 	else:
 		block(Vector3(46, 0.98, 46), Vector3(0, -0.55, 0), Color("597a4d"))
 		_terrain_path(Vector3(-18, 0, -1), Vector3(20, 0, 2), 2.05, Color("9a8464"))
@@ -563,6 +566,7 @@ func _world() -> void:
 		starter_castle=STARTER_CASTLE.new()
 		add_child(starter_castle)
 		starter_castle.setup()
+		_restore_mark("castle geometry ready")
 	# Distinct 3D mesh assets for the skyline and outpost supplies.
 	for position_at in [Vector3(-18, 0, -6), Vector3(17, 0, -4), Vector3(-11, 0, 16), Vector3(15, 0, 18), Vector3(-19, 0, 13)]:
 		_mesh_asset("oak_tree", position_at, 0.82, position_at.x * 0.18)
@@ -570,6 +574,7 @@ func _world() -> void:
 		_mesh_asset("rock_deposit", position_at, 0.79, position_at.z * 0.22)
 	for position_at in [Vector3(1.7, 0, 1.8), Vector3(2.7, 0, 2.1), Vector3(7.2, 0, 5.2), Vector3(-9.5, 0, -0.9)]:
 		_mesh_asset("supply_crate", position_at, 0.9, position_at.x * 0.34)
+	_restore_mark("camp static props ready")
 	if voxel_art_enabled:
 		var shelter: MeshInstance3D = VOXEL_PROPS.tent()
 		shelter.position = Vector3(-6.1, 0.0, 2.8)
@@ -593,6 +598,7 @@ func _world() -> void:
 		var site := Vector3(rng.randf_range(-21.0, 21.0), 0, rng.randf_range(-21.0, 21.0))
 		if absf(site.x) > 6.0 or absf(site.z) > 6.0:
 			spawn_resource(self, "herbs" if i % 4 == 0 else "fiber", site)
+	_restore_mark("camp herbs and fibre ready")
 	# Deliberate counted timber/stone bundles replace untracked overlapping props.
 	spawn_resource(self, "wood", Vector3(-10, 0, 7), 3, true)
 	spawn_resource(self, "stone", Vector3(3, 0, 11), 2, true)
