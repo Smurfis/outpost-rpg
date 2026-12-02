@@ -397,18 +397,20 @@ func _detect_surface_swimming() -> bool:
 		return false
 	var live_terrain: Node = game.get_node_or_null("VoxelAtmosphere")
 	var mainland: Variant = live_terrain.get("continental_world") if live_terrain != null else null
+	var world_at:Vector3=mainland.world_position(global_position) if is_instance_valid(mainland) else global_position
+	if not world_at.is_finite(): return false
 	if is_instance_valid(mainland):
 		if not mainland.active_overworld(): return false
-		if mainland.contains(global_position.x,global_position.z):
-			if mainland.restoration_checkpoint: return mainland.flooded_at(global_position+Vector3.UP*0.1)
-			var h: float = mainland.surface_y_at(global_position.x,global_position.z)
-			return h <= WATER_SURFACE_Y+1.0 and global_position.y < WATER_SURFACE_Y+0.6
+		if mainland.contains(world_at.x,world_at.z):
+			if mainland.restoration_checkpoint: return mainland.flooded_scene_at(global_position+Vector3.UP*0.1)
+			var h: float = mainland.surface_y_at(world_at.x,world_at.z)
+			return h <= WATER_SURFACE_Y+1.0 and world_at.y < WATER_SURFACE_Y+0.6
 	# The ocean extends well beyond the procedural island. Its real floor
 	# and far perimeter are built in game.gd; water buoyancy never shuts off
 	# at the original x/z=96 terrain-streaming boundary.
-	if (global_position.x < -384.0 or global_position.x >= 384.0 or global_position.z < -384.0 or global_position.z >= 384.0) and is_instance_valid(mainland):
+	if (world_at.x < -384.0 or world_at.x >= 384.0 or world_at.z < -384.0 or world_at.z >= 384.0) and is_instance_valid(mainland):
 		return false
-	if not is_instance_valid(mainland) and (absf(global_position.x) >= 384.0 or absf(global_position.z) >= 384.0):
+	if not is_instance_valid(mainland) and (absf(world_at.x) >= 384.0 or absf(world_at.z) >= 384.0):
 		return false
 	var terrain: Node = game.get_node_or_null("VoxelAtmosphere")
 	if terrain == null or not bool(terrain.get("stream_enabled")):
@@ -416,20 +418,20 @@ func _detect_surface_swimming() -> bool:
 	# Never switch buoyancy off just because the player was pushed below the
 	# expected five-metre water band. That produced infinite falling if a
 	# streamed collision tile arrived late, or a knockback crossed the band.
-	var land: bool = bool(terrain.is_land_at(global_position.x, global_position.z))
+	var land: bool = bool(terrain.is_land_at(world_at.x, world_at.z))
 	if land:
 		var city: Variant = terrain.get("experimental_city")
-		if is_instance_valid(city) and city.is_land_at(global_position.x,global_position.z):
-			return city.surface_y_at(global_position.x,global_position.z) < WATER_SURFACE_Y and global_position.y < WATER_SURFACE_Y + 0.6
+		if is_instance_valid(city) and city.is_land_at(world_at.x,world_at.z):
+			return city.surface_y_at(world_at.x,world_at.z) < WATER_SURFACE_Y and world_at.y < WATER_SURFACE_Y + 0.6
 		# The first island beach voxel is submerged at Y=-3. Keep buoyancy
 		# through that shallow landing tile until the swimmer has climbed up
 		# to the dry one-block shoreline. Otherwise buoyancy cuts out while
 		# the avatar is still below the first step and the character sinks.
 		var remote: Variant = terrain.get("archipelago")
-		if remote != null and remote.is_land_at(global_position.x, global_position.z):
-			var beach_y: float = remote.height_at(floori(global_position.x), floori(global_position.z))
-			return beach_y < WATER_SURFACE_Y and global_position.y < WATER_SURFACE_Y + 0.6
-	return not land and global_position.y < WATER_SURFACE_Y + 0.6
+		if remote != null and remote.is_land_at(world_at.x, world_at.z):
+			var beach_y: float = remote.height_at(floori(world_at.x), floori(world_at.z))
+			return beach_y < WATER_SURFACE_Y and world_at.y < WATER_SURFACE_Y + 0.6
+	return not land and world_at.y < WATER_SURFACE_Y + 0.6
 
 
 func _remote_shore_float_target(direction: Vector3) -> float:
@@ -444,6 +446,8 @@ func _remote_shore_float_target(direction: Vector3) -> float:
 		return default_depth
 	var ahead: Vector3 = global_position + direction.normalized() * 1.25
 	var mainland: Variant = terrain.get("continental_world")
+	if is_instance_valid(mainland): ahead=mainland.world_position(ahead)
+	if not ahead.is_finite(): return default_depth
 	if is_instance_valid(mainland) and mainland.contains(ahead.x,ahead.z):
 		var shore_y: float = mainland.surface_y_at(ahead.x,ahead.z)
 		var shore_rise: float = shore_y-global_position.y
@@ -548,14 +552,16 @@ func _physics_process(delta: float) -> void:
 	swimming = _detect_surface_swimming()
 	var water_world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 	var restored_water:bool=is_instance_valid(water_world) and water_world.restoration_checkpoint
-	var flooded_mainland:bool=restored_water and water_world.contains(global_position.x,global_position.z) and swimming
+	var logical_at:Vector3=water_world.world_position(global_position) if is_instance_valid(water_world) else global_position
+	var flooded_mainland:bool=restored_water and water_world.contains(logical_at.x,logical_at.z) and swimming
 	if restored_water:
 		var head:Vector3=global_position+Vector3.UP*1.45
-		var submerged:bool=water_world.flooded_at(head) if flooded_mainland else swimming and head.y<WATER_SURFACE_Y
+		var submerged:bool=water_world.flooded_scene_at(head) if flooded_mainland else swimming and head.y<WATER_SURFACE_Y
 		_update_oxygen(delta,submerged)
 		# Environmental defeat uses the existing respawn/loot contract.
 		swimming=_detect_surface_swimming()
-		flooded_mainland=restored_water and water_world.contains(global_position.x,global_position.z) and swimming
+		logical_at=water_world.world_position(global_position) if is_instance_valid(water_world) else global_position
+		flooded_mainland=restored_water and water_world.contains(logical_at.x,logical_at.z) and swimming
 	swim_preview_seconds = maxf(0.0, swim_preview_seconds - delta)
 	var control: Vector2 = Input.get_vector("outpost_left", "outpost_right", "outpost_up", "outpost_down")
 	if modal_open:
@@ -610,11 +616,11 @@ func _physics_process(delta: float) -> void:
 	if flooded_mainland:
 		# Mild drag and directional flow; no free diving or teleport through
 		# a cave ceiling. Let the actual collider constrain upward motion.
-		var flow:Vector3=water_world.flood_current_at(global_position+Vector3.UP*0.1)
+		var flow:Vector3=water_world.scene_flood_current(global_position+Vector3.UP*0.1)
 		velocity.x=velocity.x*0.58+flow.x
 		velocity.z=velocity.z*0.58+flow.z
-		var float_target:float=water_world.flood_float_target(global_position+Vector3.UP*0.1)
-		if water_world._ocean_column(floori(global_position.x),floori(global_position.z)): float_target=_remote_shore_float_target(direction)
+		var float_target:float=water_world.scene_float_target(global_position+Vector3.UP*0.1)
+		if water_world._ocean_column(floori(logical_at.x),floori(logical_at.z)): float_target=_remote_shore_float_target(direction)
 		velocity.y=clampf((float_target-global_position.y)*5.5,-2.4,4.5)+flow.y
 	elif swimming:
 		# In water, stay inside the swimmable band even if the character
@@ -631,7 +637,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = -0.1 if grounded_before_motion else velocity.y - 18.0 * delta
 	var motion_from: Vector3 = global_position
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
-	if is_instance_valid(mainland) and not mainland.admit_motion(motion_from,motion_from+velocity*delta):
+	if is_instance_valid(mainland) and not mainland.admit_scene_motion(motion_from,motion_from+velocity*delta):
 		velocity = Vector3.ZERO
 		return
 	var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
@@ -771,7 +777,7 @@ func _try_auto_step(horizontal_motion: Vector3) -> bool:
 		return false # The elevated path is blocked by a full-height wall.
 	var candidate: Vector3 = original.origin + probe_motion
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
-	if is_instance_valid(mainland) and not mainland.admit_motion(original.origin,candidate+up): return false
+	if is_instance_valid(mainland) and not mainland.admit_scene_motion(original.origin,candidate+up): return false
 	var city: Variant = game.terrain_surface.get("experimental_city") if game.terrain_surface != null else null
 	if is_instance_valid(city) and not city.admits_motion(original.origin,candidate+up): return false
 	var start: Vector3 = candidate + Vector3.UP * (step_limit + 0.28)
