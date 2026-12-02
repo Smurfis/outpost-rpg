@@ -281,6 +281,10 @@ func move_to(point: Vector3) -> bool:
 	return true
 
 func approach(clicked: Node3D) -> bool:
+	# Holding Interact while walking to a selected tree must not reset the
+	# same route every 220ms. Let the existing planner repath on movement.
+	if navigating and is_instance_valid(target) and target==clicked and game.target_available(clicked):
+		return true
 	cancel()
 	if not game.target_available(clicked):
 		return false
