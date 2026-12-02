@@ -1285,6 +1285,10 @@ func _toggle_wallet() -> void:
 
 func _apply_wallet_layout() -> void:
 	wallet_open = false
+	# Keep the original mobile currency artwork and real amounts, but
+	# never restore the old dark rectangular backing on layout changes.
+	wallet_frame.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	wallet_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	wallet_frame.visible = true
 	wallet_popup_title.visible = false
 	wallet_collapse.visible = false
@@ -2349,7 +2353,7 @@ func _layout_touch_hud() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	if screen.x <= 0.0 or screen.y <= 0.0:
 		return
-	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.2)
+	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 	var edge: float = 18.0 * scale
 	# The live minimap stays a real square instead of becoming an oval on
 	# phones with wider aspect ratios. Footer and menu sit directly below it.
@@ -2543,7 +2547,7 @@ func _layout_player_chrome() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	if screen.x <= 0.0 or screen.y <= 0.0:
 		return
-	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.2)
+	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 	_layout_player_chrome_for_size(screen, scale)
 
 func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
@@ -2631,6 +2635,10 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 		_place_px(icon, screen, Rect2(Vector2(x + 2.0, 27.0) * unit,
 				Vector2(currency_icon_size, currency_icon_size) * unit))
 		var line: Label = wallet_currency_rows[key] as Label
+		# Scale the number with the available cell, not the terrain or
+		# the previous desktop layout. Keep outlined zero balances visible.
+		var number_width:float=maxf(10.0,currency_cell-currency_icon_size-6.0)*unit
+		line.add_theme_font_size_override("font_size",clampi(floori(minf(14.0*unit,number_width/3.0)),8,18))
 		_place_px(line, screen, Rect2(Vector2(x + currency_icon_size + 4.0, 17.0) * unit,
 				Vector2(maxf(10.0, currency_cell - currency_icon_size - 6.0), 43.0) * unit))
 
@@ -3421,7 +3429,7 @@ func _update_enemy_target_frame() -> void:
 	# Notifications can coexist with the fixed bar, without floating over it.
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	if screen.x > 0.0 and screen.y > 0.0 and toast_panel != null and toast_label != null:
-		var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.8, 1.2)
+		var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 		var width: float = minf(298.0 * scale, screen.x * 0.30)
 		var left: float = (screen.x - width) * 0.5
 		var context_y: float = maxf(129.0 * scale, screen.y * 0.175)
