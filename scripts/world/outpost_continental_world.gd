@@ -384,6 +384,76 @@ func _plan_window(at: Vector3) -> void:
 		var section: Vector3i = wanted[key]
 		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else int(priorities.get(key,100)))
 
+# Mainland dungeon gates belong to physical terrain, not distant LOD.
+var mainland_portal_sites:Dictionary={}
+var mainland_portals:Dictionary={}
+const MAINLAND_GATE_SPACING:=64
+
+func _mainland_gate_key(cell:Vector2i)->String:
+	return "mainland_gate_%d_%d"%[cell.x,cell.y]
+
+func mainland_gate_site(cell:Vector2i)->Vector3:
+	if mainland_portal_sites.has(cell): return mainland_portal_sites[cell]
+	var origin:=cell*MAINLAND_GATE_SPACING
+	var site:=Vector3.INF
+	var seed_offset:int=posmod(cell.x*37+cell.y*43+source.geography.world_seed,8)
+	for attempt:int in range(8):
+		var slot:int=posmod(seed_offset+attempt,8)
+		var p:=origin+Vector2i(8+(slot%4)*16,24+floori(float(slot)/4.0)*16)
+		if not contains(p.x,p.y) or DATA.UNDERGROUND.intersects(p.x>>4,0,p.y>>4): continue
+		var h:float=surface_y_at(p.x,p.y)
+		if h<=SEA+1.0: continue
+		var valid:bool=true
+		for dx:int in range(-1,2):
+			for dz:int in range(-1,2):
+				if surface_y_at(p.x+dx,p.y+dz)!=h: valid=false
+		if not valid: continue
+		if absf(surface_y_at(p.x,p.y+2)-h)>1.0 and absf(surface_y_at(p.x,p.y-2)-h)>1.0: continue
+		site=Vector3(p.x+0.5,h+0.055,p.y+0.5)
+		break
+	if mainland_portal_sites.size()>=256: mainland_portal_sites.clear()
+	mainland_portal_sites[cell]=site
+	return site
+
+func _gate_physical_ready(site:Vector3)->bool:
+	var foot:=Vector3i(floori(site.x),floori(site.y),floori(site.z))
+	var voxels:STORE=stream.streamer.world.voxels
+	for dx:int in range(-1,2):
+		for dz:int in range(-1,2):
+			for dy:int in range(-1,3):
+				var p:=foot+Vector3i(dx,dy,dz)
+				if not stream.is_physics_ready(STORE.section_of(p)): return false
+				if (voxels.voxel_at(p)!=STORE.AIR)!=(dy==-1): return false
+	return true
+
+func _sync_mainland_portals(at:Vector3)->void:
+	if not restoration_checkpoint: return
+	var manager:Node=game.get_node_or_null("Dungeons")
+	if not is_instance_valid(manager): return
+	for key:Vector2i in mainland_portals.keys():
+		var site:Vector3=mainland_portals[key]
+		if Vector2(at.x-site.x,at.z-site.z).length()>52.0 or not _gate_physical_ready(site):
+			manager.unregister_chunk(_mainland_gate_key(key))
+			mainland_portals.erase(key)
+	if not contains(at.x,at.z) or is_underground(at) or pending_teleport.is_finite(): return
+	var center:=Vector2i(floori(at.x/MAINLAND_GATE_SPACING),floori(at.z/MAINLAND_GATE_SPACING))
+	for dx:int in range(-1,2):
+		for dz:int in range(-1,2):
+			var key:=center+Vector2i(dx,dz)
+			if mainland_portals.has(key): continue
+			var site:Vector3=mainland_gate_site(key)
+			if not site.is_finite() or Vector2(at.x-site.x,at.z-site.z).length()>36.0: continue
+			if not _gate_physical_ready(site) or not game.prop_placement.available(site,2.0): continue
+			var id:String=_mainland_gate_key(key)
+			var tier:int=clampi(floori(Vector2(site.x,site.z).length()/400.0),1,3)
+			manager.register_chunk(id,Rect2(Vector2(key*MAINLAND_GATE_SPACING),Vector2.ONE*MAINLAND_GATE_SPACING),tier,[site],false)
+			var portal:Node3D=manager.entrances.get(id+":0") as Node3D
+			if is_instance_valid(portal):
+				portal.scale=Vector3.ONE*0.45
+				game.prop_placement.reserve(site,2.0,portal)
+			mainland_portals[key]=site
+			return
+
 func _sync_water() -> void:
 	# Water is deliberately visual-only. The same streamed occupancy decides
 	# which cells are flooded, so it cannot cover dry terrain.
@@ -434,6 +504,7 @@ func _physics_process(delta: float) -> void:
 	if center != _column_at(at) or clock >= 0.25:
 		clock = 0.0
 		_plan_window(at)
+		_sync_mainland_portals(at)
 	_sync_water()
 	if not pending_teleport.is_finite():
 		if is_underground(game.hero.global_position):
