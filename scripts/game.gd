@@ -2292,7 +2292,9 @@ func _save() -> bool:
 			data["field_harvest"]=terrain_surface.export_field_harvest()
 			if mainland.edit_checkpoint_rejected: return false
 			data["player_voxel_edits"]=mainland.export_player_edits()
-		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
+		# Regional disk layout is opt-in until end-to-end migration passes.
+		var regional:bool=mainland.restoration_checkpoint and OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1"
+		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
 			return true
