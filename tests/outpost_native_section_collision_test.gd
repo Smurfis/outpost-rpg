@@ -119,4 +119,44 @@ func _run()->void:
 	print("NATIVE SECTION ORIGIN SHIFT AND EDIT PASS")
 	print("NATIVE SECTION COLLISION PASS accepted=",adapter.accepted," rejected=",adapter.rejected," unavailable=",adapter.unavailable)
 	publisher.free()
+	# Run the same frame shift through the actual asynchronous stream
+	# owner, including a section requested after the shift.
+	var stream=preload("res://scripts/world/voxel_physical_stream.gd").new()
+	root.add_child(stream)
+	if not stream.configure(64012):
+		fail("Origin stream configuration failed")
+		return
+	var h:int=int(stream.streamer.world.terrain.column(4,4).height)
+	var section:=Vector3i(0,(h-1)>>4,0)
+	if not stream.show_section(section):
+		fail("Origin stream section request failed")
+		return
+	for tick in range(600):
+		await physics_frame
+		if stream.is_physics_ready(section): break
+	if not stream.is_physics_ready(section):
+		fail("Origin stream did not publish initial ground")
+		return
+	var no_anchors:Array[Node3D]=[]
+	if not stream.rebase_publication([0,0,0],[256,0,-256],no_anchors) or stream.is_physics_ready(section):
+		fail("Origin stream failed to reset physical admission after shift")
+		return
+	await physics_frame
+	await physics_frame
+	if not stream.is_physics_ready(section):
+		fail("Origin stream did not restore physical readiness")
+		return
+	var adjacent:=section+Vector3i.RIGHT
+	if not stream.show_section(adjacent):
+		fail("Origin stream could not request a new section after shift")
+		return
+	for tick in range(600):
+		await physics_frame
+		if stream.is_physics_ready(adjacent): break
+	var adjacent_key:String=STORE.section_key(adjacent.x,adjacent.y,adjacent.z)
+	if not stream.is_physics_ready(adjacent) or stream.publisher.residents[adjacent_key].position!=Vector3(-240,adjacent.y*16,256):
+		fail("Async worker published a section in the old coordinate frame")
+		return
+	print("NATIVE SECTION ASYNC ORIGIN FRAME PASS")
+	stream.free()
 	quit()
