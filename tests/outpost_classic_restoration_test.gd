@@ -103,9 +103,52 @@ func _check_orbit_cutaway()->bool:
 	print("CLASSIC ORBIT FOOT CLEARANCE PASS")
 	return true
 
+func _check_connected_room()->bool:
+	var store=preload("res://scripts/world/voxel_section_store.gd").new()
+	var flood=preload("res://scripts/world/connected_room_cells.gd")
+	var aperture_script=preload("res://scripts/world/underground_aperture.gd")
+	# A chamber extends beyond the previous 4-block focus and 9-block
+	# flood radius. A second chamber is entirely disconnected.
+	for sx in [0,1]:
+		store.set_generated_uniform(Vector3i(sx,0,0),3)
+	for x in range(3,21):
+		for z in range(3,9):
+			for y in range(4,7): store.set_edit(Vector3i(x,y,z),0)
+	for z in range(11,14):
+		for y in range(4,7): store.set_edit(Vector3i(8,y,z),0)
+	var foot:=Vector3i(5,4,5)
+	var corner:=Vector3i(17,4,8)
+	var isolated:=Vector3i(8,4,12)
+	var cells:Array[Vector3i]=flood.collect(store,foot,14,4,640)
+	if not cells.has(corner) or cells.has(isolated) or flood.collect(store,foot,14,4,12).size()!=12:
+		_fail("Connected room exceeds old camera focus or leaks through wall")
+		return false
+	var aperture:Node3D=aperture_script.new()
+	root.add_child(aperture)
+	var material=preload("res://scripts/world/voxel_block_material.gd").create()
+	var valid:bool=aperture.refresh(store,material,foot,0.0,1)
+	var floor_hit:=Vector3(corner)+Vector3(0.5,0,0.5)
+	valid=valid and aperture.room_cells.has(corner) and not aperture.hides(floor_hit,Vector3.UP)
+	valid=valid and aperture.hides(Vector3(isolated)+Vector3(0.5,0,0.5),Vector3.UP)
+	valid=valid and aperture.refresh(store,material,foot,PI,1) and aperture.room_cells==cells
+	aperture.free()
+	if not valid:
+		_fail("Room aperture lost distant floor or revealed unrelated chamber during orbit")
+		return false
+	var foliage=preload("res://scripts/voxel/foliage_renderer.gd")
+	var peer:ShaderMaterial=foliage.peer_material()
+	foliage.update_peer(Vector3.ZERO,Vector3(0,20,26),Vector3(0,20,26).normalized(),true)
+	if peer.get_shader_parameter("peer_enabled")!=true or peer.get_shader_parameter("foliage_atlas")!=foliage.material().albedo_texture:
+		_fail("Foliage aperture lost original atlas or camera state")
+		return false
+	foliage.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
+	print("CLASSIC CONNECTED ROOM AND FOLIAGE CONTRACT PASS")
+	return true
+
 func _start()->void:
 	if not _check_macro_geology(): return
 	if not _check_orbit_cutaway(): return
+	if not _check_connected_room(): return
 	if change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")!=OK:
 		_fail("Title unavailable")
 
