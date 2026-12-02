@@ -399,6 +399,11 @@ func can_place(cell: Vector3i) -> bool:
 	query.transform = Transform3D(Basis.IDENTITY, center)
 	query.collision_mask = 1 | 2 | 8
 	query.collide_with_areas = true
+	# Test the player's actual full-cell penetration separately. All
+	# other actors, props and terrain retain the original physics guard.
+	if preload("res://scripts/interaction/voxel_placement_clearance.gd").actor_overlaps_cell(cell, game.hero):
+		return false
+	query.exclude = [game.hero.get_rid()]
 	return game.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 func place_preview() -> bool:
@@ -450,7 +455,12 @@ func _terrain_guard(cell:Vector3i,material:int)->bool:
 	var surface:float=mainland.surface_y_at(center.x,center.z)
 	if cell.y<floori(surface)-6 or cell.y>floori(surface)+16:
 		return false
-	if not is_instance_valid(mainland.craters) or not mainland.craters._clearance(cell,material==0):
+	# Excavation keeps the conservative support/actor protection used by
+	# craters. Additions instead use can_place at request AND publication;
+	# the crater's extra horizontal and underfoot margins block bridges.
+	if not is_instance_valid(mainland.craters):
+		return false
+	if material==0 and not mainland.craters._clearance(cell,true):
 		return false
 	var current:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	if material==0:
