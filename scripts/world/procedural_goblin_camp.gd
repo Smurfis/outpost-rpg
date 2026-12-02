@@ -38,3 +38,21 @@ static func plan(source,rx:int,rz:int)->Dictionary:
 			markers.append({"id":id+":"+str(i),"role":ROLES[i],"cell":[x+d.x,y,z+d.y]})
 		return {"id":id,"cell":[x,y,z],"markers":markers}
 	return {}
+
+# A low timber palisade with four walk-through openings. Generated cells
+# are ordinary editable voxels, never a second mesh or collider owner.
+static func material_at(camp:Dictionary,x:int,y:int,z:int)->int:
+	if camp.is_empty(): return 0
+	var cell:Array=camp.cell
+	var dx:int=absi(x-cell[0])
+	var dz:int=absi(z-cell[2])
+	var dy:int=y-cell[1]
+	if dx>RADIUS or dz>RADIUS or dy<0 or dy>1: return 0
+	if (dx==RADIUS and dz>=2) or (dz==RADIUS and dx>=2):
+		return 7 if dy==0 or (dx==RADIUS and dz==RADIUS) else 0
+	return 0
+
+static func overlaps(camp:Dictionary,x:int,z:int,padding:int=0)->bool:
+	if camp.is_empty(): return false
+	var cell:Array=camp.cell
+	return absi(x-cell[0])<=RADIUS+padding and absi(z-cell[2])<=RADIUS+padding
