@@ -19,6 +19,10 @@ const HALF := 1024 # Legacy opt-in playtest envelope.
 const LEGACY_RESTORATION_HALF := 4096
 const RESTORATION_HALF := 32768
 const RESTORED_OCEAN_HALF:=384
+# Keep a stable frame across small boundary reversals, but rebase before
+# local physics ever approaches the precision limit.
+const ORIGIN_MARGIN:float=8.0
+const MAX_LOCAL_TRAVEL:float=768.0
 var half_extent:int=HALF
 const RADIUS := 1
 const SEA := -2.82
@@ -299,7 +303,7 @@ func _tick_scene_origin()->bool:
 	var next:Array=_target_origin(at)
 	if next==current_origin(): return true
 	var local:Vector3=game.hero.global_position
-	if next!=[0,0,0] and local.x>=-64.0 and local.x<320.0 and local.z>=-64.0 and local.z<320.0: return true
+	if next!=[0,0,0] and current_origin()!=[0,0,0] and local.x>=-ORIGIN_MARGIN and local.x<LOGICAL.REGION+ORIGIN_MARGIN and local.z>=-ORIGIN_MARGIN and local.z<LOGICAL.REGION+ORIGIN_MARGIN: return true
 	# Normal walking can defer an origin shift while a transaction or
 	# attack is active; the existing admission still owns the floor.
 	_shift_scene_origin(next,false)
@@ -315,6 +319,12 @@ func hero_logical_address()->Dictionary:
 	return LOGICAL.encode_position(game.hero.global_position,current_origin())
 
 func admit_scene_motion(at:Vector3,to:Vector3)->bool:
+	# If combat or an edit temporarily defers a rebase, never walk out
+	# of the precision-safe local physics window. Inward motion stays legal.
+	if floating_origin_preview and current_origin()!=[0,0,0]:
+		var old_distance:float=maxf(absf(at.x),absf(at.z))
+		var next_distance:float=maxf(absf(to.x),absf(to.z))
+		if next_distance>MAX_LOCAL_TRAVEL and next_distance>old_distance: return false
 	if Engine.get_physics_frames()==origin_shift_frame:
 		movement_wait_frame=Engine.get_physics_frames()
 		return false
