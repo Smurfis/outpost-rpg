@@ -379,6 +379,28 @@ func _check_resource_ecology()->bool:
 	print("CLASSIC RESOURCE ECOLOGY AND OVAL PORTAL PASS")
 	return true
 
+func _check_original_archipelago_geometry()->bool:
+	var data=preload("res://scripts/world/fractal_archipelago_data.gd")
+	var legacy=data.new(64012,false)
+	var extended=data.new(64012,true)
+	if legacy.islands.size()!=3 or extended.islands.size()!=6:
+		_fail("Original archipelago count changed")
+		return false
+	for i:int in range(3):
+		if legacy.islands[i]!=extended.islands[i] or legacy.caves.routes[i]!=extended.caves.routes[i] or legacy.caves.entrances[i]!=extended.caves.entrances[i] or legacy.caves.chests[i]!=extended.caves.chests[i]:
+			_fail("Expanded island generation changed an original island or cave address")
+			return false
+		var center:Vector2i=legacy.islands[i].center
+		var radius:int=int(legacy.islands[i].radius)
+		for dz:int in range(-radius-4,radius+5,4):
+			for dx:int in range(-radius-4,radius+5,4):
+				var at:Vector2i=center+Vector2i(dx,dz)
+				if legacy.height_at(at.x,at.y)!=extended.height_at(at.x,at.y) or legacy.solid_column(at.x,at.y)!=extended.solid_column(at.x,at.y):
+					_fail("Expanded archipelago changed original island surface or cave occupancy")
+					return false
+	print("CLASSIC ORIGINAL ARCHIPELAGO GEOMETRY PASS")
+	return true
+
 func _check_archipelago_mainland_blend()->bool:
 	var source_script=preload("res://scripts/world/expansion_terrain_data.gd")
 	var original=source_script.new(64012,source_script.UNDERGROUND_PROFILE)
@@ -480,6 +502,7 @@ func _check_logical_world_origin()->bool:
 
 func _start()->void:
 	if not _check_logical_world_origin(): return
+	if not _check_original_archipelago_geometry(): return
 	if not _check_archipelago_mainland_blend(): return
 	if not _check_resource_ecology(): return
 	if not _check_coastal_flood(): return
