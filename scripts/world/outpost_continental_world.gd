@@ -45,6 +45,8 @@ const ARRIVAL_TIMEOUT:float=30.0
 var arrival_recovering:bool=false
 var wanted: Dictionary = {}
 var motion_required: Dictionary = {}
+var motion_heading:=Vector2.ZERO
+var motion_lookahead:Dictionary={}
 var water: Dictionary = {}
 const FLOOD=preload("res://scripts/world/coastal_excavation_flood.gd")
 var flood:FLOOD=FLOOD.new()
@@ -394,7 +396,7 @@ func _permanent_walk_cell(foot:Vector3i)->bool:
 	return true
 
 func _refresh_safe_mainland_cell()->void:
-	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return
+	if not restoration_checkpoint or not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return
 	var at:Vector3=hero_world_position()
 	if not at.is_finite(): return
 	if not contains(at.x,at.z):
@@ -434,6 +436,8 @@ func queue_teleport(at: Vector3) -> bool:
 	pending_teleport = at
 	if lod_bridge!=null: lod_bridge.clear()
 	motion_required.clear()
+	motion_lookahead.clear()
+	motion_heading=Vector2.ZERO
 	center = Vector2i(99999,99999)
 	stream.cancel_pending_generation()
 	if game.controls != null: game.controls.cancel()
@@ -493,6 +497,19 @@ func _home_ready(at: Vector3,to: Vector3) -> bool:
 	return true
 
 func _request_sections(required: Dictionary) -> bool:
+	# Collision-critical movement has priority over speculative scenery.
+	# Never evict an occupied floor or a staged edit to make room.
+	var missing:int=0
+	for key:String in required:
+		if not stream.visible_sections.has(key): missing+=1
+	var excess:int=stream.visible_sections.size()+missing-stream.MAX_VISIBLE
+	if excess>0:
+		var candidates:Array=stream.visible_sections.keys()
+		candidates.sort_custom(func(a,b):return int(stream.priorities.get(a,0))<int(stream.priorities.get(b,0)))
+		for key:String in candidates:
+			if excess<=0: break
+			if required.has(key) or stream.actor_sections.has(key): continue
+			if stream.hide_section(stream.visible_sections[key]): excess-=1
 	var ready := true
 	for key: String in required:
 		var section: Vector3i = required[key]
@@ -509,6 +526,16 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 	if not _home_ready(at,to): return false
 	var required := _collect(at,to)
 	motion_required = required
+	# Predict the next few blocks from the requested movement, even if
+	# this tick is held for a collider. No extra collision reservations.
+	var horizontal:=Vector2(to.x-at.x,to.z-at.z)
+	if horizontal.length_squared()>0.0001:
+		motion_heading=horizontal.normalized()
+		var ahead:=at+Vector3(motion_heading.x,0,motion_heading.y)*4.0
+		motion_lookahead=_collect(at,ahead)
+	else:
+		motion_heading=Vector2.ZERO
+		motion_lookahead.clear()
 	if not _request_sections(required): return false
 	return _reserve_player(required)
 
@@ -551,12 +578,16 @@ func _plan_window(at: Vector3) -> void:
 	var next_center := _column_at(at)
 	var immediate := _collect(at,at)
 	var desired: Dictionary = immediate.duplicate()
-	if not pending_teleport.is_finite(): desired.merge(motion_required)
+	if not pending_teleport.is_finite():
+		desired.merge(motion_required)
+		for key:String in motion_lookahead:
+			if desired.size()>=12: break
+			desired[key]=motion_lookahead[key]
 	var candidates: Array[Dictionary] = []
 	var preload_radius:int=2 if restoration_checkpoint and not is_underground(at) else RADIUS
 	var heading:=Vector2.ZERO
 	if restoration_checkpoint and is_instance_valid(game.hero) and not pending_teleport.is_finite():
-		heading=Vector2(game.hero.velocity.x,game.hero.velocity.z).normalized()
+		heading=motion_heading if not motion_heading.is_zero_approx() else Vector2(game.hero.velocity.x,game.hero.velocity.z).normalized()
 	for dz in range(-preload_radius,preload_radius+1):
 		for dx in range(-preload_radius,preload_radius+1):
 			var cell := next_center+Vector2i(dx,dz)
@@ -597,7 +628,7 @@ func _plan_window(at: Vector3) -> void:
 	for entry:Dictionary in candidates: priorities[entry.key]=entry.priority
 	for key: String in wanted:
 		var section: Vector3i = wanted[key]
-		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else int(priorities.get(key,100)))
+		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else 500 if motion_lookahead.has(key) else int(priorities.get(key,100)))
 
 # Mainland dungeon gates belong to physical terrain, not distant LOD.
 var mainland_portal_sites:Dictionary={}
@@ -746,7 +777,7 @@ func _invalidate_water_column(cell:Vector2i)->void:
 
 func _water_section_published(section:Vector3i)->void:
 	if section.y>0 or section.y<-1 or not is_instance_valid(game.hero): return
-	var at:Vector3=hero_world_position()
+	var at:Vector3=focus_for_stream(hero_world_position())
 	if at.y>SEA+1.0: return
 	var cell:=Vector2i(floori(at.x)>>4,floori(at.z)>>4)
 	if absi(section.x-cell.x)<=1 and absi(section.z-cell.y)<=1: flood_dirty=true
@@ -850,7 +881,7 @@ func _physics_process(delta: float) -> void:
 		clock = 0.0
 		_plan_window(at)
 		_sync_mainland_portals(at)
-	_tick_flood(hero_world_position(),delta)
+	_tick_flood(at,delta)
 	_sync_water()
 	if not pending_teleport.is_finite():
 		if is_underground(hero_world_position()):
@@ -864,6 +895,9 @@ func _physics_process(delta: float) -> void:
 			# with headroom after synchronized publication, not a map pixel.
 			if is_underground(target) or not resume_cell.is_empty():
 				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+				# Wait for the local ocean-connectivity result before admitting
+				# a saved underground floor near/below sea level.
+				if not resume_cell.is_empty() and target.y<SEA and (flood.running or flood_dirty or flood.center!=Vector2i(floori(target.x),floori(target.z))): return
 				if not _permanent_walk_cell(foot) or (not resume_cell.is_empty() and flooded_at(target)):
 					_recover_arrival("Destination floor no longer available. Returning to Outpost.")
 					return
