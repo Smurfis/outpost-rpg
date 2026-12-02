@@ -10,6 +10,14 @@ var mainland_test_at:=Vector3.INF
 var origin_test_shift_count:int=0
 var native_test_cell:=Vector3i.ZERO
 var native_test_wood:=0
+var seam_start:=Vector3.INF
+var seam_east:=Vector3.INF
+var seam_west:=Vector3.INF
+var seam_previous:=Vector3.INF
+var seam_origin:Array=[]
+var seam_shifts:int=0
+var seam_clock:float=0.0
+var seam_inventory:Dictionary={}
 
 func _initialize()->void:
 	call_deferred("_start")
@@ -1457,6 +1465,74 @@ func _physics_process(delta:float)->bool:
 					_fail("Automatic rebase lost terrain or inventory")
 					return false
 				print("CLASSIC REAL RPG AUTOMATIC ORIGIN PASS")
+				# Find a naturally level, dry corridor around a real 256-block
+				# region seam. Teleport only to the initial fixture; both
+				# crossings below are ordinary CharacterBody3D movement.
+				for seam_x:int in [512,768,1024,1280,1536,1792,2048]:
+					if seam_start.is_finite(): break
+					for z:int in range(64,768,4):
+						var h:float=mainland.surface_y_at(seam_x,z)
+						if h<=0.0 or h>=24.0 or not mainland.source.camp_at(seam_x,z).is_empty(): continue
+						var flat:bool=true
+						for x:int in range(seam_x-12,seam_x+13):
+							if mainland.surface_y_at(x,z)!=h or mainland.surface_y_at(x,z+1)!=h:
+								flat=false
+								break
+						if not flat: continue
+						seam_start=Vector3(seam_x-2.5,h+0.05,z+0.5)
+						seam_east=Vector3(seam_x+10.5,h+0.05,z+0.5)
+						seam_west=Vector3(seam_x-10.5,h+0.05,z+0.5)
+						break
+				if not seam_start.is_finite() or not mainland.queue_teleport(seam_start):
+					_fail("No natural region seam corridor for continuous movement")
+					return false
+				phase=12
+				return false
+			phase=14
+		12:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.pending_teleport.is_finite() or not world.hero.is_on_floor(): return false
+			if mainland.hero_world_position().distance_to(seam_start)>1.0:
+				_fail("Seam fixture arrived at the wrong logical location")
+				return false
+			seam_origin=mainland.current_origin().duplicate()
+			seam_shifts=mainland.origin_shift_count
+			seam_inventory=world.inventory.duplicate(true)
+			seam_previous=mainland.hero_world_position()
+			seam_clock=0.0
+			world.hero.move_along_station_path(PackedVector3Array([mainland.scene_position(seam_east)]))
+			phase=13
+		13,15:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			var at:Vector3=mainland.hero_world_position()
+			seam_clock+=delta
+			if mainland.pending_teleport.is_finite() or not at.is_finite() or at.distance_to(seam_previous)>1.5 or world.inventory!=seam_inventory or mainland.stream.visible_sections.size()>mainland.stream.MAX_VISIBLE:
+				_fail("Walking seam produced a teleport, logical jump, inventory change or unbounded streaming")
+				return false
+			seam_previous=at
+			if seam_clock>35.0:
+				_fail("Continuous walking stalled at region seam phase "+str(phase))
+				return false
+			var target:Vector3=seam_east if phase==13 else seam_west
+			if Vector2(at.x-target.x,at.z-target.z).length()>0.45 or not world.hero.is_on_floor(): return false
+			if mainland.origin_shift_count<=seam_shifts or mainland.current_origin()==seam_origin or mainland.current_origin()!=mainland._target_origin(target):
+				_fail("Normal character movement did not trigger the expected origin shift")
+				return false
+			if phase==13:
+				print("CLASSIC CONTINUOUS EAST REGION WALK PASS")
+				seam_origin=mainland.current_origin().duplicate()
+				seam_shifts=mainland.origin_shift_count
+				seam_clock=0.0
+				world.hero.move_along_station_path(PackedVector3Array([mainland.scene_position(seam_west)]))
+				phase=15
+				return false
+			print("CLASSIC CONTINUOUS WEST REGION WALK PASS")
+			phase=14
+		14:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
 			if mainland.source.camps_enabled:
 				var camp:Dictionary={}
 				for region:Array in [[6,5],[7,5],[9,10],[9,12]]:
