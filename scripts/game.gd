@@ -2149,6 +2149,7 @@ func _save() -> void:
 		if not is_instance_valid(mainland) or not mainland.initialized: return
 		data["continental_harvest"] = mainland.ecology.export_state()
 		if mainland.restoration_checkpoint:
+			data["field_harvest"]=terrain_surface.export_field_harvest()
 			if mainland.edit_checkpoint_rejected: return
 			data["player_voxel_edits"]=mainland.export_player_edits()
 		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
@@ -2179,6 +2180,9 @@ func _load() -> void:
 			if not edit_world.import_player_edits(data.player_voxel_edits):
 				push_warning("Player terrain checkpoint rejected; construction disabled and save preserved.")
 				experimental_building_enabled=false
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and data.has("field_harvest") and is_instance_valid(terrain_surface):
+		if not terrain_surface.import_field_harvest(data["field_harvest"]):
+			push_warning("Original island harvest state rejected; resource state starts fresh.")
 	if continuous_world_enabled and data.has("continental_harvest"):
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(mainland) and mainland.initialized:
