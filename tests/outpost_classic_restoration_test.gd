@@ -655,12 +655,20 @@ func _physics_process(delta:float)->bool:
 			if current_scene.name!="NativeOutpostTitle":
 				_fail("Wrong initial title")
 				return false
-			current_scene.call("_open_adventure_panel",true)
-			if not is_instance_valid(current_scene._classic_entry) or not current_scene._classic_entry.is_visible_in_tree():
-				_fail("Classic entry unavailable")
+			var play_button:Button=current_scene._canvas.get_node_or_null("PlayButton")
+			if not is_instance_valid(play_button) or not play_button.is_visible_in_tree() or play_button.disabled:
+				_fail("Original Play button unavailable")
 				return false
+			current_scene.call("_open_adventure_panel",true)
+			for button:Button in current_scene._adventure_panel.find_children("*","Button",true,false):
+				if button.text.begins_with("NATIVE TERRAIN") and button.visible:
+					_fail("Standalone voxel demo exposed in player title")
+					return false
+			current_scene._adventure_panel.hide()
+			current_scene._adventure_dim.hide()
 			phase=1
-			current_scene._classic_entry.pressed.emit()
+			play_button.pressed.emit()
+			print("CLASSIC ORIGINAL PLAY BUTTON PASS")
 		1:
 			if current_scene.scene_file_path=="res://scenes/ui/world_loading.tscn":
 				saw_loading=true
@@ -1211,6 +1219,13 @@ func _physics_process(delta:float)->bool:
 				if creature is Node3D and world.castle_excludes_actor(creature.global_position):
 					_fail("Creature inside restored starter castle")
 					return false
+			var gate_registry:Node=world.get_node("Dungeons")
+			gate_registry.register_chunk("protected_hub_regression",Rect2(-10,-10,20,20),0,[Vector3.ZERO],true)
+			gate_registry.register_chunk("preview_regression",Rect2(-10,-10,20,20),0,[Vector3.ZERO],true)
+			if gate_registry.entrances.has("protected_hub_regression:0") or gate_registry.entrances.has("preview_regression:0"):
+				_fail("Portal registry accepted a forbidden hub or preview gate")
+				return false
+			print("CLASSIC PROTECTED PORTAL REGISTRY PASS")
 			for gate_node in world.get_node("Dungeons").entrances.values():
 				if is_instance_valid(gate_node) and world.castle_excludes_actor(gate_node.global_position):
 					_fail("Portal inside restored starter castle")
