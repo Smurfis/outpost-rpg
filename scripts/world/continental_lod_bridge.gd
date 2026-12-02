@@ -203,4 +203,5 @@ func tick(focus: Vector3,active: bool) -> void:
 	var camera: Camera3D=null
 	if camera_budget_enabled and is_instance_valid(world.game) and world.game.gameplay_camera_budget:
 		camera=world.game.camera
-	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty() and not recent_expensive,hidden,natural,camera,_pending_handoff())
+	var allow_lod:bool=not recent_expensive and (world.stream.pending_meshes.is_empty() or (world.restoration_checkpoint and lod._async_enabled and Engine.get_physics_frames()%4==0))
+	lod.tick(focus,exclusions(),true,allow_lod,hidden,natural,camera,_pending_handoff())
