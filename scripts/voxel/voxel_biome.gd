@@ -92,10 +92,11 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 				push_error("Continental journal rejected; experimental movement disabled")
 		else:
 			_make_water_horizon()
-		if enable_archipelago and not enable_continental:
+		if enable_archipelago and (not enable_continental or restoration):
 			archipelago = ARCHIPELAGO.new()
 			add_child(archipelago)
 			archipelago.setup(world_seed)
+			if enable_continental: _make_water_horizon(OCEAN_SWIM_HALF)
 			_configure_island_ocean_mask()
 	else:
 		_make_cliff_rim()
@@ -107,6 +108,8 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 func surface_y_at(x: float, z: float) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		return continental_world.surface_y_at(x,z)
+	if archipelago!=null and is_instance_valid(continental_world) and (absf(x)>=map_half or absf(z)>=map_half):
+		return archipelago.height_at(floori(x),floori(z))
 	# All landmarks, stations and starter portals remain on the original flat
 	# ground. Quantized Perlin elevation beyond the clearing gives the visual
 	# silhouette and traversable one-block steps of Minecraft Dungeons.
@@ -323,6 +326,8 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 func _tile_height(x: int, z: int) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		return continental_world.surface_y_at(x+0.5,z+0.5)
+	if archipelago!=null and is_instance_valid(continental_world) and (x< -map_half or x>=map_half or z< -map_half or z>=map_half):
+		return archipelago.height_at(x,z)
 	var px: float = float(x) + 0.5
 	var pz: float = float(z) + 0.5
 	var margin: float = _coast_margin(px, pz)
@@ -712,7 +717,7 @@ func _water_material() -> ShaderMaterial:
 func _configure_island_ocean_mask() -> void:
 	if archipelago == null or archipelago.terrain == null:
 		return
-	var half: int = map_world_half
+	var half: int = mini(map_world_half,int(OCEAN_SWIM_HALF))
 	var mask := Image.create(half * 2, half * 2, false, Image.FORMAT_R8)
 	mask.fill(Color.BLACK)
 	# Sample the existing terrain rather than approximating island shorelines.
@@ -786,7 +791,7 @@ func _add_deep_ocean_quad(st: SurfaceTool, x0: float, x1: float, z0: float, z1: 
 		st.add_vertex(vertex)
 
 
-func _make_water_horizon() -> void:
+func _make_water_horizon(extent:float=OCEAN_VISUAL_EXTENT) -> void:
 	# Endless-looking ocean must NEVER reuse the previous solid 352x352
 	# overlay across the camp. Four wide surrounding strips instead of a
 	# gigantic plane with land underneath = zero inland sea bleed.
@@ -795,7 +800,7 @@ func _make_water_horizon() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var edge: float = float(map_half)
-	var far: float = OCEAN_VISUAL_EXTENT
+	var far: float = extent
 	_add_deep_ocean_quad(st, -far, -edge, -far, far)  # west
 	_add_deep_ocean_quad(st, edge, far, -far, far)    # east
 	_add_deep_ocean_quad(st, -edge, edge, -far, -edge) # north
