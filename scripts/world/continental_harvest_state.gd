@@ -42,7 +42,7 @@ static func unpack(raw: Variant,seed_value: int,profile: String,now_ticks: int,n
 	var decoded: Dictionary = {}
 	for id in records:
 		var state: Variant = records[id]
-		if not valid_id(id,extent) or not state is Dictionary or not integer(state.get("hits"),0,2) or not integer(state.get("remaining_ms"),0,MAX_COOLDOWN_MS): return {"ok":false}
+		if not valid_id(id,extent) or not state is Dictionary or not integer(state.get("hits"),0,2) or not integer(state.get("remaining_ms"),0,150000 if extended else MAX_COOLDOWN_MS): return {"ok":false}
 		var hits := int(state.hits)
 		var remaining := int(state.remaining_ms)
 		if (hits==0 and remaining==0) or (hits>0 and remaining!=0): return {"ok":false}
