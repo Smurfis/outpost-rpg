@@ -188,6 +188,39 @@ func import_player_edits(raw:Variant)->bool:
 	edit_checkpoint_rejected=not stream.streamer.world.voxels.load_edits(decoded)
 	return not edit_checkpoint_rejected
 
+# Terrain sampling and persistence use logical world coordinates, whereas
+# CharacterBody3D, raycasts and the camera use the current scene frame.
+func current_origin()->Array:
+	if initialized and is_instance_valid(stream) and is_instance_valid(stream.publisher) and not stream.publisher.managed_origin.is_empty():
+		return stream.publisher.managed_origin
+	return [0,0,0]
+
+func world_position(scene_position:Vector3)->Vector3:
+	return LOGICAL.legacy_world_position(scene_position,current_origin())
+
+func scene_position(world_at:Vector3)->Vector3:
+	return LOGICAL.legacy_local_position(world_at,current_origin())
+
+func hero_world_position()->Vector3:
+	return world_position(game.hero.global_position)
+
+func admit_scene_motion(at:Vector3,to:Vector3)->bool:
+	var from_world:Vector3=world_position(at)
+	var to_world:Vector3=world_position(to)
+	return from_world.is_finite() and to_world.is_finite() and admit_motion(from_world,to_world)
+
+func flooded_scene_at(at:Vector3)->bool:
+	var p:Vector3=world_position(at)
+	return p.is_finite() and flooded_at(p)
+
+func scene_float_target(at:Vector3)->float:
+	var p:Vector3=world_position(at)
+	return flood_float_target(p) if p.is_finite() else at.y
+
+func scene_flood_current(at:Vector3)->Vector3:
+	var p:Vector3=world_position(at)
+	return flood_current_at(p) if p.is_finite() else Vector3.ZERO
+
 func contains(x: float,z: float) -> bool:
 	var protected_half:int=RESTORED_OCEAN_HALF if restoration_checkpoint else DATA.HOME_HALF
 	return (x < -protected_half or x >= protected_half or z < -protected_half or z >= protected_half) and x >= -half_extent and x < half_extent and z >= -half_extent and z < half_extent
@@ -250,7 +283,7 @@ func update_cutaway(at: Vector3) -> bool:
 
 ## Match shader visibility; keep physical collision independent.
 func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
-	if not is_underground(game.hero.global_position): return false
+	if not is_underground(hero_world_position()): return false
 	return aperture!=null and aperture.hides(point,normal)
 
 func focus_for_stream(at: Vector3) -> Vector3:
@@ -263,7 +296,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 func checkpoint_surface_cell()->Array:
 	if not resume_cell.is_empty(): return LOGICAL.encode_cell(resume_cell)
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return []
-	var at:Vector3=game.hero.global_position
+	var at:Vector3=hero_world_position()
 	if not at.is_finite() or not contains(at.x,at.z) or game.hero.swimming or not game.hero.is_on_floor(): return []
 	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
 	var height:float=surface_y_at(foot.x,foot.z)
@@ -364,7 +397,8 @@ func _reserve_player(required: Dictionary) -> bool:
 
 func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
 	if not initialized or not active_overworld() or pending_teleport.is_finite() or not is_instance_valid(body): return false
-	var at:=body.global_position
+	var at:=world_position(body.global_position)
+	if not at.is_finite(): return false
 	var required:=_collect(at,at+motion,maxf(0.40,float(body.get("body_radius"))),maxf(2.9,float(body.get("body_height"))+1.0))
 	if required.is_empty(): return false
 	# NPCs may not expand the physical window or claim unready terrain.
@@ -580,7 +614,7 @@ func _invalidate_water_column(cell:Vector2i)->void:
 
 func _water_section_published(section:Vector3i)->void:
 	if section.y>0 or section.y<-1 or not is_instance_valid(game.hero): return
-	var at:Vector3=game.hero.global_position
+	var at:Vector3=hero_world_position()
 	if at.y>SEA+1.0: return
 	var cell:=Vector2i(floori(at.x)>>4,floori(at.z)>>4)
 	if absi(section.x-cell.x)<=1 and absi(section.z-cell.y)<=1: flood_dirty=true
@@ -670,7 +704,7 @@ func _physics_process(delta: float) -> void:
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
 		return
-	var at: Vector3 = focus_for_stream(game.hero.global_position)
+	var at: Vector3 = focus_for_stream(hero_world_position())
 	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
 		_start_site_plan()
 	clock += delta
@@ -678,10 +712,10 @@ func _physics_process(delta: float) -> void:
 		clock = 0.0
 		_plan_window(at)
 		_sync_mainland_portals(at)
-	_tick_flood(game.hero.global_position,delta)
+	_tick_flood(hero_world_position(),delta)
 	_sync_water()
 	if not pending_teleport.is_finite():
-		if is_underground(game.hero.global_position):
+		if is_underground(hero_world_position()):
 			if not ecology.columns.is_empty(): ecology.clear()
 		else: ecology.tick(game.hero)
 	if pending_teleport.is_finite():
@@ -706,7 +740,7 @@ func _physics_process(delta: float) -> void:
 					return
 			if _reserve_player(required):
 				ecology.clear()
-				game.hero.global_position = target
+				game.hero.global_position = scene_position(target)
 				game.hero.velocity = Vector3.ZERO
 				game.hero.knockback_velocity = Vector3.ZERO
 				game.camera_focus_smooth = Vector3.ZERO
@@ -714,7 +748,7 @@ func _physics_process(delta: float) -> void:
 				resume_cell.clear()
 				game.hero.reset_physics_interpolation()
 				if game.hud != null: game.hud.toast("Destination terrain ready.")
-	if lod_bridge!=null: lod_bridge.tick(game.hero.global_position,not pending_teleport.is_finite() and not is_underground(game.hero.global_position))
+	if lod_bridge!=null: lod_bridge.tick(hero_world_position(),not pending_teleport.is_finite() and not is_underground(hero_world_position()))
 	if encounters!=null: encounters.tick()
 	save_clock += delta
 	if save_clock >= 10.0:
