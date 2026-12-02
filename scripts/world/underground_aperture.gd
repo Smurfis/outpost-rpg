@@ -43,6 +43,7 @@ func close() -> void:
 	shape.shape = null
 	last_cell = Vector3i.MAX
 	mask.clear()
+	air_band.clear()
 
 func hides(point: Vector3, normal: Vector3) -> bool:
 	if mask.is_empty(): return false
@@ -57,11 +58,22 @@ func hides(point: Vector3, normal: Vector3) -> bool:
 	return limit!=NONE and cell.y>=limit
 
 func _walkable(store: Store, p: Vector3i) -> bool:
-	return store.generated.has(Store.section_key_at(p.x,p.y+1,p.z)) and store.voxel_at(p+Vector3i.DOWN)!=0 and store.voxel_at(p)==0 and store.voxel_at(p+Vector3i.UP)==0
+	for dy in [-1,0,1]:
+		if not store.generated.has(Store.section_key_at(p.x,p.y+dy,p.z)): return false
+	return store.voxel_at(p+Vector3i.DOWN)!=0 and store.voxel_at(p)==0 and store.voxel_at(p+Vector3i.UP)==0
 
-func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float, revision: int) -> void:
+func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float, revision: int) -> bool:
 	var heading := posmod(roundi(yaw*32.0/TAU),32)
-	if foot==last_cell and heading==last_heading and revision==last_revision: return
+	if foot==last_cell and heading==last_heading and revision==last_revision: return not mask.is_empty()
+	var seed:=foot
+	if not _walkable(store,seed):
+		for dy in [-1,1,-2]:
+			if _walkable(store,foot+Vector3i.UP*int(dy)):
+				seed=foot+Vector3i.UP*int(dy)
+				break
+	if not _walkable(store,seed):
+		close()
+		return false
 	var started := Time.get_ticks_usec()
 	last_cell=foot
 	last_heading=heading
@@ -72,12 +84,6 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	air_band.resize(2*SIZE*SIZE)
 	air_band.fill(0)
 	var direction := Vector2(sin(heading*TAU/32.0),cos(heading*TAU/32.0))
-	var seed := foot
-	if not _walkable(store,seed):
-		for dy in [-1,1,-2]:
-			if _walkable(store,foot+Vector3i.UP*int(dy)):
-				seed=foot+Vector3i.UP*int(dy)
-				break
 	var queue: Array[Vector3i]=[seed]
 	var seen: Dictionary={seed:true}
 	var offsets: Array[Vector3i]=[]
@@ -118,7 +124,7 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 		var local:=p-origin
 		var i:=local.z*SIZE+local.x
 		var ceiling:=local.y
-		while ceiling<local.y+24 and store.voxel_at(Vector3i(p.x,origin.y+ceiling,p.z))==0:
+		while ceiling<local.y+24 and store.generated.has(Store.section_key_at(p.x,origin.y+ceiling,p.z)) and store.voxel_at(Vector3i(p.x,origin.y+ceiling,p.z))==0:
 			ceiling+=1
 		air_band[2*i]=local.y
 		air_band[2*i+1]=ceiling
@@ -152,6 +158,7 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	_rebuild_edges(store,solid_tops,shell)
 	rebuilds+=1
 	peak_usec=maxi(peak_usec,Time.get_ticks_usec()-started)
+	return true
 
 func _quad(surface: SurfaceTool,p: Vector3,n: Vector3,a: Vector3,b: Vector3) -> void:
 	var grain := float(posmod(hash(Vector3i(p.floor())),9))/180.0
