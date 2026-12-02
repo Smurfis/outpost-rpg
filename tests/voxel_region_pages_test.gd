@@ -117,5 +117,43 @@ func _run()->void:
 		_fail("Backup recovery mixed inventory with a different terrain revision")
 		return
 	print("REGIONAL INVENTORY CHECKPOINT RECOVERY PASS")
+	# Load only a requested region; save a changed page on eviction and
+	# preserve another region without keeping its edit data resident.
+	var cache_script=preload("res://scripts/world/voxel_region_cache.gd")
+	var cache=cache_script.new()
+	var cache_store=STORE.new()
+	cache_store.set_generated_uniform_xyz(sx,0,sz,3)
+	cache_store.set_generated_uniform_xyz(sx+16,0,sz,3)
+	if not cache_store.load_edits(original) or not cache.configure(directory.path_join("cache-slot.json"),cache_store):
+		_fail("Could not configure region residency from legacy edit list")
+		return
+	if not cache_store.edits.is_empty() or not cache.ensure_sections([[sx,0,sz]]) or cache_store.voxel_at_xyz(x,5,z)!=0:
+		_fail("Region cache did not lazily restore original edits")
+		return
+	cache_store.set_edit_xyz(x,5,z,6)
+	cache.mark_cell(x,z)
+	if not cache.ensure_sections([[sx+16,0,sz]]) or not cache.retain_sections([[sx+16,0,sz]]) or cache.resident.size()!=1 or not cache_store.edits.is_empty():
+		_fail("Departing region did not flush and retire")
+		return
+	if not cache.ensure_sections([[sx,0,sz]]) or cache_store.voxel_at_xyz(x,5,z)!=6:
+		_fail("Retired page did not restore its newest edit")
+		return
+	var cache_manifest:Dictionary=cache.checkpoint_manifest()
+	var cached_checkpoint:Dictionary={"version":5,"inventory":{"wood":5},"player_voxel_region_manifest":cache_manifest}
+	var cache_slot:String=directory.path_join("cache-slot.json")
+	if cache_manifest.is_empty() or not progress.save_progress(cache_slot,cached_checkpoint,true):
+		_fail("Could not commit cache manifest with inventory")
+		return
+	var lazy:Dictionary=progress.load_progress(cache_slot,false)
+	var next_store=STORE.new()
+	next_store.set_generated_uniform_xyz(sx,0,sz,3)
+	var next_cache=cache_script.new()
+	if lazy.is_empty() or lazy.has("player_voxel_edits") or not next_cache.configure(cache_slot,next_store,lazy.player_voxel_region_manifest) or not next_store.edits.is_empty():
+		_fail("Continue eagerly loaded regional edit data")
+		return
+	if not next_cache.ensure_sections([[sx,0,sz]]) or next_store.voxel_at_xyz(x,5,z)!=6:
+		_fail("Continue did not restore the newest resident region")
+		return
+	print("REGIONAL BOUNDED RESIDENCY PASS")
 	print("REGIONAL VOXEL PAGES PASS")
 	quit(0)
