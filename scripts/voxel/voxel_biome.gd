@@ -107,6 +107,8 @@ func _remember_field_members(members: Array) -> void:
 
 func export_field_harvest() -> Dictionary:
 	for members in _loaded.values(): _remember_field_members(members)
+	if is_instance_valid(archipelago):
+		for members in archipelago._loaded.values(): _remember_field_members(members)
 	var now: int = int(Time.get_unix_time_from_system()*1000.0)
 	for id in field_harvest.keys():
 		if int(field_harvest[id].hits)==0 and int(field_harvest[id].until)<=now: field_harvest.erase(id)
@@ -121,7 +123,7 @@ func import_field_harvest(raw: Variant) -> bool:
 		var parts: PackedStringArray = id.split(":")
 		if parts.size()!=3 or parts[0] not in ["wood","stone","fiber","berries","iron","coal","clay","herbs","mushrooms","reeds","shrimp"]: return false
 		for i in [1,2]:
-			if not parts[i].is_valid_int() or absi(int(parts[i]))>map_half*100: return false
+			if not parts[i].is_valid_int() or absi(int(parts[i]))>(OCEAN_SWIM_HALF if is_instance_valid(archipelago) else map_half)*100: return false
 		var state: Variant = raw[id]
 		if not state is Dictionary: return false
 		var hits: Variant = state.get("hits")
