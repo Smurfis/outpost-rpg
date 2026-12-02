@@ -49,7 +49,13 @@ func _prune_unloaded() -> void:
 			var at: Vector3 = node.global_position
 			var floor_cell := Vector3i(floori(at.x),floori(at.y)-1,floori(at.z))
 			var section := STORE.section_of(floor_cell)
-			if mainland.stream.is_physics_ready(section) and mainland.stream.streamer.world.voxels.voxel_at(floor_cell)!=STORE.AIR: continue
+			# A staged remesh is not an unload. The publisher retains its
+			# existing collider until the replacement is committed. Keep
+			# the live resource and its hit state during that interval.
+			var section_key: String = STORE.section_key(section.x,section.y,section.z)
+			if mainland.stream.publisher.residents.has(section_key):
+				if not mainland.stream.is_physics_ready(section): continue
+				if mainland.stream.streamer.world.voxels.voxel_at(floor_cell)!=STORE.AIR: continue
 			_remember(node)
 			var id := str(node.get_meta("natural_id"))
 			pending.append({"id":id,"position":at-Vector3.UP*0.02,"kind":node.kind,"species":node.environment_tree_species,"size":node.environment_size})
