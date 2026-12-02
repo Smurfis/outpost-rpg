@@ -25,6 +25,7 @@ var starter_castle:Node3D
 var washed_ashore_pending:bool=false
 var saved_mainland_cell:Array=[]
 var restoration_camps_enabled:bool=false
+var restoration_coast_blend:bool=false
 var restoration_boot_progress:Dictionary={}
 var restoration_boot_checked:bool=false
 const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
@@ -170,9 +171,12 @@ func _enter_tree() -> void:
 			if existing:
 				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1")
 				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
+				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
 			else:
 				var legacy_journal:String="user://outpost_restored_archipelago_voxels_v1.json"
-				restoration_camps_enabled=OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")=="1" and not FileAccess.file_exists(legacy_journal) and not FileAccess.file_exists(legacy_journal+".bak")
+				var clean_geography:bool=not FileAccess.file_exists(legacy_journal) and not FileAccess.file_exists(legacy_journal+".bak")
+				restoration_camps_enabled=OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")!="0" and clean_geography
+				restoration_coast_blend=OS.get_environment("OUTPOST_ARCHIPELAGO_BLEND")!="0" and clean_geography
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
 			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
@@ -2366,6 +2370,7 @@ func _save(include_resume:bool=true) -> bool:
 			if castle_storage_invalid: return false
 			data["castle_storage"]=castle_storage
 			data["procedural_camps_version"]=1 if mainland.source.camps_enabled else 0
+			data["archipelago_coast_version"]=1 if restoration_coast_blend else 0
 			data["field_harvest"]=terrain_surface.export_field_harvest()
 			if include_resume:
 				var resume:Array=mainland.checkpoint_surface_cell()

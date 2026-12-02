@@ -417,12 +417,14 @@ func can_place(cell: Vector3i) -> bool:
 			return false
 
 	if absi(cell.x)>_world_half() or absi(cell.z)>_world_half() or absi(cell.y)>128: return false
-	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get(selected_item, 0)) < 1:
+	if blocks.has(cell) or int(game.inventory.get(selected_item, 0)) < 1:
 		return false
+	var physical:Variant=_mainland()
+	if not (is_instance_valid(physical) and physical.contains(cell.x,cell.z)) and blocks.size()>=MAX_BLOCKS: return false
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null and dungeon.get("active_instance") != null:
 		return false
-	if game.terrain_surface != null and game.terrain_surface.archipelago != null:
+	if game.terrain_surface != null and game.terrain_surface.archipelago != null and not (is_instance_valid(physical) and physical.contains(cell.x,cell.z)):
 		var caves: Variant = game.terrain_surface.archipelago.terrain.caves
 		if caves.has_cave(cell.x, cell.z):
 			return false
@@ -511,6 +513,16 @@ func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
 	if not pending_terrain.is_empty(): return false
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized: return false
+	# At chunk seams an edit needs the neighbouring face colliders too.
+	# Ask the same gameplay streamer for them before consuming materials.
+	var store=preload("res://scripts/world/voxel_section_store.gd")
+	var needed:Dictionary={}
+	for offset:Vector3i in [Vector3i.ZERO,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]:
+		var section:Vector3i=store.section_of(cell+offset)
+		needed[store.section_key(section.x,section.y,section.z)]=section
+	if not mainland._request_sections(needed):
+		game.hud.toast("Terrain is preparing. Try this block again.")
+		return false
 	pending_terrain={"cell":cell,"material":material,"item":item}
 	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
 		mainland.stream.player_edit_finished.connect(_terrain_finished)

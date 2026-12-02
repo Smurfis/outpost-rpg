@@ -1,5 +1,13 @@
 # World development TODO
 
+## Owner-approved MVP and infinite engine completion (2 December)
+
+Two deliverables, neither dropped:
+
+- [ ] **Playable MVP** — seamless physical voxel terrain around the preserved original Outpost map and archipelago; old pixel atlas/textures, grass and foliage, original animals and resource progression, freely rotational gameplay camera, original mobile HUD/joystick/currency and Diorama map, new portals, original castle and renewing Goblin mines. Existing shore-to-site trails must be walkable; add actual mainland POI routes. Use the actual adventure's inventory-backed build tools: material selection, placement/breaking, mobile tap-confirm/single tap and clear exit to adventure mode. Keep island construction compatible; full native island excavation remains open. Verify loading, walking/swimming, building, fighting, saving/Continue and physical Android rendering. Do not block MVP on truly endless travel, and do not declare MVP complete from headless-only checks.
+- [ ] **Infinite engine rewrite and completion** — continue the exact 64-bit region/section foundation in this same project, retaining the original home and save compatibility. Convert live player address, terrain queries/edits, water, map/Diorama, navigation, ecology, settlements/encounters, portals, drops and persistence from bounded legacy absolute vectors to exact regional keys plus local physics coordinates. Stream/evict region data and actor receipts safely, rebase during continuous walking/swimming, preserve edited terrain/inventory and return home across signed distant addresses. Only retire the provisional ±32768 boundary after all gameplay callers support exact coordinates and the actual adventure passes distant travel, edit, save/Continue, home-return and device tests. No replacement game or unrelated engine/lab. This is an explicit implementation milestone after/in parallel with stabilizing MVP, not a cancelled feature.
+
+
 ## Washed ashore opening and infinite world foundation
 
 - Owner direction: new player washes ashore on the original island, first quest "Find the Outpost", then discovers the preserved castle and original RPG. Keep original geography, old HUD and resource progression; introduce quartermaster, stations and storage naturally. The archipelago is the familiar starting region of endless exploration, not a separate map or replacement game.
