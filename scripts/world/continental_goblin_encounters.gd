@@ -23,11 +23,25 @@ func tick() -> void:
 		suspend()
 		return
 	var at: Vector3=game.hero.global_position
-	if not world.is_underground(at):
+	# The settlement has entrance/outdoor patrol markers too. In the
+	# restored adventure, activate by actual marker proximity, not the
+	# underground camera classification (which can change on stairs).
+	if not world.restoration_checkpoint and not world.is_underground(at):
 		suspend()
 		return
 	if rows.is_empty() and not world.source.underground_site.plan.is_empty(): rows=world.source.underground_site.plan.encounters
-	if rows.is_empty() or is_instance_valid(population): return
+	if rows.is_empty(): return
+	if world.restoration_checkpoint:
+		var nearby: bool = false
+		for marker: Dictionary in rows:
+			var feet := Vector3(marker.position)+Vector3(0.5,0,0.5)
+			if at.distance_squared_to(feet)<=POP.RETIRE_DISTANCE*POP.RETIRE_DISTANCE:
+				nearby=true
+				break
+		if not nearby:
+			suspend()
+			return
+	if is_instance_valid(population): return
 	if world.craters!=null: world.craters.set_posts(rows)
 	population=POP.new()
 	add_child(population)
