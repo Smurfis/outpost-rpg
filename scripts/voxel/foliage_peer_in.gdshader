@@ -28,6 +28,8 @@ void fragment() {
 		dot(projected,projected) < 1.35 * 1.35) {
 		discard;
 	}
-	ALBEDO = texture(foliage_atlas,UV).rgb * COLOR.rgb;
+	vec4 leaf = texture(foliage_atlas,UV);
+	if (leaf.a < 0.5) discard;
+	ALBEDO = leaf.rgb * COLOR.rgb;
 	ROUGHNESS = 1.0;
 }
