@@ -29,6 +29,8 @@ var max_array_usec := 0
 var native_jobs := 0
 var native_packed_jobs := 0
 var gdscript_jobs := 0
+var macro_jobs:=0
+var macro_boundary_jobs:=0
 var max_publication_usec := 0
 var mesh_mutex := Mutex.new()
 var mesh_wake := Semaphore.new()
@@ -324,6 +326,8 @@ func _physics_process(_delta: float) -> void:
 		max_occupancy_usec=maxi(max_occupancy_usec,int(result.get("occupancy_usec",0)))
 		max_greedy_usec=maxi(max_greedy_usec,int(result.get("greedy_usec",0)))
 		max_array_usec=maxi(max_array_usec,int(result.get("array_usec",0)))
+		if result.data.get("macro_mesh",false): macro_jobs+=1
+		if result.data.get("macro_boundary",false): macro_boundary_jobs+=1
 		if result.get("native_packed",false): native_packed_jobs+=1
 		if result.get("native",false): native_jobs+=1
 		else: gdscript_jobs+=1
