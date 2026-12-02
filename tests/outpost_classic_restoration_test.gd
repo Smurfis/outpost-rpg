@@ -261,7 +261,38 @@ func _check_castle_storage_contract()->bool:
 	print("CLASSIC CASTLE STORAGE CONTRACT PASS")
 	return true
 
+func _check_coastal_flood()->bool:
+	var flood=preload("res://scripts/world/coastal_excavation_flood.gd").new()
+	# A submerged entrance and a shaft leading to one excavated chamber;
+	# a second chamber is below sea level but has no water connection.
+	var air:Dictionary={}
+	for p:Vector3i in [Vector3i(0,-3,0),Vector3i(0,-4,0),Vector3i(1,-4,0),Vector3i(2,-4,0),Vector3i(2,-5,0),Vector3i(4,-5,0),Vector3i(5,-5,0)]:
+		air[p]=true
+	var source=func(x:int,z:int)->bool: return x==0 and z==0
+	var ready_air=func(p:Vector3i)->bool: return air.has(p)
+	flood.begin(Vector2i.ZERO,ready_air,source)
+	for i:int in range(32):
+		if flood.advance(): break
+	if flood.running or not flood.contains(Vector3(2.5,-4.5,0.5)) or flood.contains(Vector3(4.5,-4.5,0.5)) or flood.contains(Vector3(0.5,-2.7,0.5)):
+		_fail("Flood filled disconnected cave or missed breached tunnel")
+		return false
+	if flood.current_at(Vector3(2.5,-4.5,0.5)).y>=0.0:
+		_fail("Water does not flow down excavated shaft")
+		return false
+	air.erase(Vector3i(1,-4,0))
+	flood.clear()
+	flood.begin(Vector2i.ZERO,ready_air,source)
+	for i:int in range(32):
+		if flood.advance(): break
+	if flood.contains(Vector3(2.5,-4.5,0.5)) or not flood.contains(Vector3(0.5,-3.5,0.5)):
+		_fail("Sealed breach still floods disconnected excavation")
+		return false
+	# Unknown/unready cells are excluded by the authoritative air callback.
+	print("CLASSIC COASTAL FLOOD CONNECTIVITY PASS")
+	return true
+
 func _start()->void:
+	if not _check_coastal_flood(): return
 	if not _check_castle_storage_contract(): return
 	if not _check_field_harvest_and_footprints(): return
 	if not _check_placement_clearance(): return
@@ -521,6 +552,15 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
 				return false
+			world.hero._update_oxygen(3.0,true)
+			if not is_equal_approx(world.hero.oxygen,17.0) or not is_instance_valid(hud.oxygen_label) or not hud.oxygen_label.visible:
+				_fail("Submerged oxygen indicator or consumption failed")
+				return false
+			world.hero._update_oxygen(4.0,false)
+			if not is_equal_approx(world.hero.oxygen,20.0) or hud.oxygen_label.visible:
+				_fail("Surface oxygen recovery failed")
+				return false
+			print("CLASSIC OXYGEN HUD CONTRACT PASS")
 			var castle:Node3D=world.get("starter_castle")
 			if not is_instance_valid(castle) or castle.walls.size()<40 or not is_instance_valid(castle.get_node_or_null("CastleBattlements")) or not is_instance_valid(castle.get_node_or_null("CastleCollision")):
 				_fail("Demo castle not restored")
@@ -585,6 +625,12 @@ func _physics_process(delta:float)->bool:
 					_fail("Portal inside restored starter castle")
 					return false
 			world.hero.global_position=Vector3(0.5,0.35,16.5)
+			world.hero.swimming=true
+			if building.can_place(Vector3i(0,1,18)):
+				_fail("Construction accepted while swimming")
+				return false
+			world.hero.swimming=false
+
 			world.inventory["wood"]=0
 			var chosen:=Vector3i.ZERO
 			var found:=false
