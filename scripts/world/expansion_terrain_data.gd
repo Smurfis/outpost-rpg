@@ -1,5 +1,6 @@
 extends RefCounted
 ## Global terrain columns, deterministic trees and exact chunk address helpers.
+const CAMPS=preload("res://scripts/world/procedural_goblin_camp.gd")
 const Geography = preload("res://scripts/world/world_geography.gd")
 const UNDERGROUND = preload("res://scripts/world/continental_mountain_site.gd")
 const SIZE := 16
@@ -22,11 +23,34 @@ var underground_site: UNDERGROUND
 const COLUMN_CACHE_LIMIT:=16
 var _section_columns:Dictionary={}
 var _section_order:Array[String]=[]
+var camps_enabled:bool=false
+var _camp_plans:Dictionary={}
+var _camp_order:Array[String]=[]
 
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	geography = Geography.new(seed_value)
 	profile = terrain_profile
+	camps_enabled=profile==UNDERGROUND_PROFILE and OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")=="1"
 	if profile == UNDERGROUND_PROFILE: underground_site = UNDERGROUND.new()
+
+func camp_plan_at(rx:int,rz:int)->Dictionary:
+	if not camps_enabled: return {}
+	var key:String="%d:%d" % [rx,rz]
+	if _camp_plans.has(key):
+		_camp_order.erase(key)
+		_camp_order.append(key)
+		return _camp_plans[key]
+	if _camp_order.size()>=64: _camp_plans.erase(_camp_order.pop_front())
+	_camp_order.append(key)
+	var plan:Dictionary=CAMPS.plan(self,rx,rz)
+	_camp_plans[key]=plan
+	return plan
+
+func camp_at(x:int,z:int)->Dictionary:
+	return camp_plan_at(geography.cell_at(x,CAMPS.SPACING),geography.cell_at(z,CAMPS.SPACING))
+
+func camp_overlaps(x:int,z:int,padding:int=0)->bool:
+	return CAMPS.overlaps(camp_at(x,z),x,z,padding)
 
 func chunk_at(x: int,z: int) -> Array[int]:
 	return [geography.cell_at(x,SIZE),geography.cell_at(z,SIZE)]
