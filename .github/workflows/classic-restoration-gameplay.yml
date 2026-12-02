@@ -27,6 +27,10 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-import"
           "$engine" --headless --editor --path . --quit 2>&1 | tee logs/import.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access' logs/import.log; then exit 1; fi
+          export XDG_DATA_HOME="$RUNNER_TEMP/region-page-test"
+          timeout 60 "$engine" --headless --path . --script res://tests/voxel_region_pages_test.gd 2>&1 | tee logs/region-pages.log
+          grep -Fq 'REGIONAL VOXEL PAGES PASS' logs/region-pages.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|REGIONAL VOXEL PAGES FAIL' logs/region-pages.log; then exit 1; fi
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration"
           timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration.log
           grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration.log
