@@ -3490,8 +3490,7 @@ func _process(delta: float) -> void:
 					world_touch_break_consumed=true
 					game.building.break_at(camera_hold_origin,world_touch_break_target)
 			else:
-				if game.building==null or not game.building.enabled:
-					game.controls.inspect_at(camera_hold_origin)
+				game.controls.inspect_at(camera_hold_origin)
 		if camera_hold_seconds >= 0.82:
 			camera_hold_ready = true
 	if (quick_hold_finger >= 0 or quick_hold_mouse) and not quick_tray_open:
@@ -3855,6 +3854,7 @@ func _input(event: InputEvent) -> void:
 			return
 		if world_touch_building and event.position.distance_to(camera_hold_origin)>=BREAK_HOLD_DRIFT:
 			world_touch_break_target.clear()
+			world_touch_dragged=true # A cancelled mining gesture is not a placement tap.
 		# A deliberate free-world swipe orbits immediately, while small finger
 		# jitter is ignored. The previous implementation cancelled the gesture
 		# once it passed 26 px before a 0.82s hold, making orbit feel broken.
