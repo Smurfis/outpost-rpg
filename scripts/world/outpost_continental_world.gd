@@ -253,7 +253,8 @@ func _shift_scene_origin(next:Array,relocation:bool=false)->bool:
 	if relocation:
 		player_sections.clear()
 		npc_sections.clear()
-		if not stream.set_actor_sections([]): return false
+		var empty_sections:Array[Vector3i]=[]
+		if not stream.set_actor_sections(empty_sections): return false
 		for section in stream.visible_sections.values():
 			if not stream.hide_section(section): return false
 		stream.cancel_pending_generation()
