@@ -402,6 +402,7 @@ func _place_pillar()->void:
 		return
 	game.inventory[pillar_item]=int(game.inventory.get(pillar_item,0))-1
 	_spawn(pillar_cell,pillar_item)
+	if is_instance_valid(game.terrain_surface): game.terrain_surface.restore_path_below(pillar_cell)
 	hero.velocity.y=0.0
 	# Reuse the existing smooth one-voxel auto-step presentation.
 	hero.visual_step_offset-=lift
@@ -462,6 +463,7 @@ func place_preview() -> bool:
 		return _request_terrain(preview_cell,int(DROPS.MATERIALS[selected_item]),selected_item)
 	game.inventory[selected_item] = int(game.inventory.get(selected_item, 0)) - 1
 	_spawn(preview_cell,selected_item)
+	if is_instance_valid(game.terrain_surface): game.terrain_surface.restore_path_below(preview_cell)
 	game._save()
 	clear_selection()
 	range_dirty=true

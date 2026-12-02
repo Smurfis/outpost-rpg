@@ -61,6 +61,9 @@ var _initial_completed: bool = true
 # Sparse state for the original island's streamed harvestables, independent
 # of the mainland ecology ledger. The deterministic generator owns identity.
 var field_harvest: Dictionary = {}
+const PATH_DEPTH:float=0.10
+var restored_paths:Dictionary={}
+var recessed_paths:bool=false
 var starter_trail:Dictionary={}
 var starter_beach:Vector3=Vector3.INF
 const FIELD_HARVEST_LIMIT := 2048
@@ -194,7 +197,11 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			_boot_stage("ocean mask begin")
 			_configure_island_ocean_mask()
 			_boot_stage("ocean mask complete")
-		if restoration: _plan_starter_trail()
+		if restoration:
+			_plan_starter_trail()
+			var checkpoint:Variant=get_parent().get("restoration_boot_progress")
+			if checkpoint is Dictionary: _import_restored_paths(checkpoint)
+			recessed_paths=true
 	else:
 		_make_cliff_rim()
 	if not stream_enabled:
@@ -256,7 +263,12 @@ func starter_trail_conflicts(at:Vector3,radius:float)->bool:
 			if Vector2(q.x+0.5-at.x,q.y+0.5-at.z).length()<radius+0.85: return true
 	return false
 
-func surface_y_at(x: float, z: float) -> float:
+func surface_y_at(x:float,z:float)->float:
+	if recessed_paths and x>=-map_half and x<map_half and z>=-map_half and z<map_half:
+		return _tile_height(floori(x),floori(z))
+	return _base_surface_y_at(x,z)
+
+func _base_surface_y_at(x: float, z: float) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		return continental_world.surface_y_at(x,z)
 	if archipelago!=null and is_instance_valid(continental_world) and (absf(x)>=map_half or absf(z)>=map_half):
@@ -481,7 +493,22 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 		"zone": zone,
 	}
 
-func _tile_height(x: int, z: int) -> float:
+# Minecraft-style shallow surface; occupancy/build coordinates stay on
+# the existing full block grid. Leave steep lips and shore transitions
+# alone if recessing would make them unwalkable or change grid snapping.
+func _path_depth(x:int,z:int,base:float)->float:
+	if not recessed_paths or x< -map_half or x>=map_half or z< -map_half or z>=map_half: return 0.0
+	if _ground_tile(x,z) not in [5,6] or base<=SEA_LEVEL+0.25: return 0.0
+	if ceili(base-0.01)!=ceili(base-PATH_DEPTH-0.01): return 0.0
+	for d:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		if _base_tile_height(x+d.x,z+d.y)>base+0.95: return 0.0
+	return PATH_DEPTH
+
+func _tile_height(x:int,z:int)->float:
+	var base:float=_base_tile_height(x,z)
+	return base-_path_depth(x,z,base)
+
+func _base_tile_height(x: int, z: int) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		return continental_world.surface_y_at(x+0.5,z+0.5)
 	if archipelago!=null and is_instance_valid(continental_world) and (x< -map_half or x>=map_half or z< -map_half or z>=map_half):
@@ -492,7 +519,7 @@ func _tile_height(x: int, z: int) -> float:
 	if stream_enabled and margin <= 0.0:
 		# Sloping seabed remains below the solid opaque ocean mesh.
 		return SEA_LEVEL - 0.38 - minf(-margin, 9.0) * 0.155
-	var baseline: float = surface_y_at(px, pz)
+	var baseline: float = _base_surface_y_at(px, pz)
 	if not stream_enabled:
 		return baseline
 	# Clamp the sparse lowest inland steps to keep all playable terrain
@@ -509,10 +536,7 @@ func _cliff_tile(x: int, z: int) -> int:
 	return TILE_DRY_SAND if stream_enabled and _coast_margin(float(x) + 0.5, float(z) + 0.5) < SAND_GRASS_BAND else 3
 
 
-func _build_ground_chunk(chunk_x: int, chunk_z: int) -> void:
-	var key: Vector2i = Vector2i(chunk_x, chunk_z)
-	if _loaded.has(key):
-		return
+func _ground_chunk_mesh(chunk_x:int,chunk_z:int)->ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var x_end: int = mini(chunk_x + CHUNK_SIZE, map_half)
@@ -598,7 +622,14 @@ func _build_ground_chunk(chunk_x: int, chunk_z: int) -> void:
 					else:
 						GREEDY.tiled_quad(st, Vector3(stop, adjacent, plane_z), Vector3(x, adjacent, plane_z), Vector3(x, high, plane_z), Vector3(stop, high, plane_z), _cliff_tile(x, z), "z")
 					x = stop
-	var mesh: MeshInstance3D = PIXELS.as_instance(st, "GroundChunk_%d_%d" % [chunk_x, chunk_z])
+	return PIXELS.create_mesh(st)
+
+func _build_ground_chunk(chunk_x:int,chunk_z:int)->void:
+	var key:=Vector2i(chunk_x,chunk_z)
+	if _loaded.has(key): return
+	var mesh:=MeshInstance3D.new()
+	mesh.name="GroundChunk_%d_%d"%[chunk_x,chunk_z]
+	mesh.mesh=_ground_chunk_mesh(chunk_x,chunk_z)
 	mesh.material_override = GREEDY.material()
 	add_child(mesh)
 	chunk_meshes.append(mesh)
@@ -641,6 +672,54 @@ func _build_ground_chunk(chunk_x: int, chunk_z: int) -> void:
 			members.append(interactables)
 	_loaded[key] = members
 	_register_streamed_portal(chunk_x, chunk_z)
+
+# Persist conversion even after the placed block is removed.
+func _import_restored_paths(data:Dictionary)->void:
+	restored_paths.clear()
+	var rows:Variant=data.get("restored_path_cells",[])
+	if not rows is Array: return
+	for row in rows.slice(0,4*map_half*map_half):
+		if not row is Array or row.size()!=2: continue
+		if not (row[0] is int or row[0] is float) or not (row[1] is int or row[1] is float): continue
+		if not is_finite(float(row[0])) or not is_finite(float(row[1])): continue
+		if absf(float(row[0]))>=map_half or absf(float(row[1]))>=map_half: continue
+		var cell:=Vector2i(int(row[0]),int(row[1]))
+		if _ground_tile(cell.x,cell.y) in [5,6]: restored_paths[cell]=true
+
+func export_restored_paths()->Array:
+	var rows:Array=[]
+	for cell:Vector2i in restored_paths: rows.append([cell.x,cell.y])
+	return rows
+
+func restore_path_below(cell:Vector3i)->void:
+	if not recessed_paths or cell.x< -map_half or cell.x>=map_half or cell.z< -map_half or cell.z>=map_half: return
+	if _ground_tile(cell.x,cell.z) not in [5,6]: return
+	if cell.y!=ceili(_base_tile_height(cell.x,cell.z)-0.01): return
+	restored_paths[Vector2i(cell.x,cell.z)]=true
+	# Rebuild just the affected ground and boundary faces. Preserve all
+	# resource/portal nodes and their state; never create a second floor.
+	var chunks:Dictionary={}
+	for d:Vector2i in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		var key:Vector2i=_cell_at(Vector3(cell.x+d.x,0,cell.z+d.y))
+		if _loaded.has(key): chunks[key]=true
+	_refresh_path_chunks.call_deferred(chunks)
+	var service:Variant=get_parent().get("map_service")
+	if is_instance_valid(service): service.invalidate_terrain_region(Rect2i(Vector2i(cell.x,cell.z),Vector2i.ONE))
+
+func _refresh_path_chunks(chunks:Dictionary)->void:
+	for key:Vector2i in chunks:
+		if not _loaded.has(key): continue
+		var members:Array=_loaded[key]
+		var mesh:MeshInstance3D=members[0]
+		var fresh:ArrayMesh=_ground_chunk_mesh(key.x,key.y)
+		var shape:ConcavePolygonShape3D=fresh.create_trimesh_shape()
+		shape.backface_collision=true
+		mesh.mesh=fresh
+		for member in members:
+			if member is StaticBody3D and str(member.name).begins_with("GroundCollision_"):
+				var collider:CollisionShape3D=member.get_child(0)
+				collider.shape=shape
+				break
 
 ## One deterministic source for portal placement and prop exclusion.
 ## The 5.9 x 2.1 monument needs a full dry, level foundation and a walkable
@@ -888,6 +967,7 @@ func _shore_foam(chunk_x: int, chunk_z: int) -> MeshInstance3D:
 
 
 func _ground_tile(x: int, z: int) -> int:
+	if restored_paths.has(Vector2i(x,z)): return 0
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		var cell: Dictionary = continental_world.map_cell_at(x,z)
 		match str(cell.get("biome","")):

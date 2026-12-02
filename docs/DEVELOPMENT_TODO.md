@@ -1,5 +1,12 @@
 # World development TODO
 
+## Shallow surfaces and gardening
+
+- [x] Initial original-island path geometry: 0.10-block recess, matching existing ground mesh/collider; preserve shoreline and one-block step clearance. Placing construction on the path restores its supporting grass cell, saved independently of the construction. Runtime verification pending.
+- [ ] Extend shallow surface metadata and collision publication to mainland physical voxel sections and remote islands. Preserve exact integer edit addresses, native collision fallback, adjacent face geometry, and edit/save atomicity. Path-to-grass conversion must occur in the same placement transaction; no overlay-only visual recess.
+- [ ] Gardening: share shallow surface profiles for hoed soil, not a new fractional voxel grid. Drag start/end to select a bounded rectangular span within tool reach; show a preview, reject occupied/unsafe/protected cells, and commit valid soil cells with consistent neighbour-based edge/corner autotiling across chunk seams. Use matching collision and save per-cell soil state. Plant procedural crops and saplings on hoed soil, persist seed/growth stages, restore full grass/soil when built over. Separate growth and harvest logic from terrain rendering. User requested area selection at a distance; exact range, maximum plot size and seed inventory rules remain to be decided.
+
+
 ## Owner-approved MVP and infinite engine completion (2 December)
 
 Mainland path integration: incremental, bounded portal-to-portal and portal-to-camp surface routes in the real adventure. Original atlas dirt/gravel paint over published natural floors only, no terrain IDs/collider changes. Map cache updates on route completion and edits; future natural resources avoid planned roads. Existing props are not deleted; planning respects live footprints and can vary with occupancy. Nearby route cache is bounded and recomputed on eviction, not a persistent global highway network. Routes may be absent where there is no dry one-block-step connection or the bounded search fails. Runtime/device verification and broader mainland route coverage remain open.

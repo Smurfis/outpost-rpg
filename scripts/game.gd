@@ -669,7 +669,7 @@ func _update_shadow_budget() -> void:
 func _world() -> void:
 	var floor_body := StaticBody3D.new()
 	floor_body.name = "Terrain"
-	floor_body.position.y = -0.55
+	floor_body.position.y = -0.66 if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else -0.55
 	var collider := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(46, 1, 46)
@@ -2373,6 +2373,7 @@ func _save(include_resume:bool=true) -> bool:
 			data["procedural_camps_version"]=1 if mainland.source.camps_enabled else 0
 			data["archipelago_coast_version"]=1 if restoration_coast_blend else 0
 			data["field_harvest"]=terrain_surface.export_field_harvest()
+			data["restored_path_cells"]=terrain_surface.export_restored_paths()
 			if include_resume:
 				var resume:Array=mainland.checkpoint_surface_cell()
 				if not resume.is_empty(): data["mainland_surface_cell"]=resume
