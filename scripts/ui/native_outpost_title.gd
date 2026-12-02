@@ -16,7 +16,7 @@ func _has_valid_save()->bool:
 	return _has_expanded_save() or _has_native_save()
 
 func _has_expanded_save()->bool:
-	return not preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_underground_progress_v1.json").is_empty()
+	return not preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_restored_archipelago_progress_v1.json").is_empty()
 
 func _has_native_save()->bool:
 	return BAKED_DATABASE.has_database_header("user://voxel_tools_lab/outpost_city_baked_probe_seed64012_v1.sqlite") and DirAccess.dir_exists_absolute("user://voxel_tools_lab/inventory_city_baked_probe_v1")
