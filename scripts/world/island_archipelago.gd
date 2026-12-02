@@ -1146,7 +1146,7 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 		body.collision_layer = 1
 		body.collision_mask = 1
 		var native_shapes:Array[ConcavePolygonShape3D]=[]
-		if source.expanded and OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")=="1":
+		if source.expanded and (OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")=="1" or (OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")!="0" and OS.has_feature("outpost_regional_preview"))):
 			if native_island_collision==null:
 				native_island_collision=preload("res://scripts/world/native_section_collision.gd").new()
 			var reference:Array[PackedVector3Array]=[]
