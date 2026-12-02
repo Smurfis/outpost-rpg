@@ -913,7 +913,7 @@ func _plan_nearby_trails(at:Vector3)->void:
 		if Vector2(at.x,at.z).distance_to(Vector2(row.center))<float(row.radius)+70.0:
 			# Paint-only trails never mutate saved construction or reroute
 			# according to the player save. Seeded terrain remains canonical.
-			terrain.plan_trails(i)
+			terrain.plan_trails(i,{},true)
 
 func prepare_arrival(at:Vector3)->void:
 	_plan_nearby_trails(at)
@@ -985,7 +985,25 @@ func _clear_stream() -> void:
 		_unload(key)
 	_center = Vector2i(99999, 99999)
 
+func _remote_portal_key(index:int) -> String:
+	return "archipelago_gate_%d" % index
+
+func _sync_remote_portal(key:Vector2i,register:bool) -> void:
+	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)) or terrain==null: return
+	var game: Node = get_parent().get_parent()
+	var manager: Node = game.get_node_or_null("Dungeons") if is_instance_valid(game) else null
+	if not is_instance_valid(manager): return
+	for index:int in terrain.portal_sites:
+		var site:Vector3 = terrain.portal_sites[index]
+		if not site.is_finite() or _cell_at(site)!=key: continue
+		var id: String = _remote_portal_key(index)
+		if register:
+			manager.register_chunk(id,Rect2(Vector2(key),Vector2(CHUNK,CHUNK)),mini(index+1,3),[site],false)
+		else:
+			manager.unregister_chunk(id)
+
 func _unload(key: Vector2i) -> void:
+	_sync_remote_portal(key,false)
 	if _shown.has(key):
 		_restore_section()
 	if terrain != null and not terrain.caves.entrances.is_empty() and _cell_at(terrain.caves.entrances[0]) == key:
@@ -1160,6 +1178,7 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 			"Cavern cache", "chest", PROPS.crate(), {"stone": 3, "iron": 1})
 		members.append(chest)
 	_loaded[key] = members
+	_sync_remote_portal(key,true)
 	if natural_population != null:
 		natural_population.populate(self,game,key,members)
 	if mine != null:
