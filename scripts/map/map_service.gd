@@ -9,6 +9,7 @@ const RARITY = preload("res://scripts/dungeons/dungeon_rarity.gd")
 const CELL: int = 4
 const REVEAL_RADIUS: float = 18.0
 const LIVE_RADIUS: float = 24.0
+const DISCOVERY_PAGE:int=64 # 256 world blocks per side, 512 bytes per explored region
 var game: Node
 var biome: Node
 var cache: RefCounted
@@ -129,6 +130,13 @@ func observe_player() -> void:
 				added = true
 	var zone: String = ZONES.resolve(point, biome)
 	remember("zone:" + zone, zone, "zones", point)
+	var mainland:Variant=biome.get("continental_world")
+	if is_instance_valid(mainland) and mainland.source.camps_enabled:
+		var camp:Dictionary=mainland.source.camp_at(floori(point.x),floori(point.z))
+		if not camp.is_empty():
+			var address:Array=camp.cell
+			var camp_at:=Vector3(address[0]+0.5,address[1],address[2]+0.5)
+			remember(camp.id,"Goblin Encampment","zones",camp_at)
 	if added:
 		revision += 1
 		dirty = true
@@ -231,8 +239,10 @@ func markers(close_zoom: bool = true) -> Array[Dictionary]:
 			var entity: Node = record.entity.get_ref()
 			if entity == null or not entity.is_inside_tree() or entity.is_queued_for_deletion(): continue
 			var live: Dictionary = entity.map_record()
-			if live.alive and live.visible_on_radar and live.dimension == "overworld" and visibility_at(live.position) == 2:
-				result.append(live)
+			if live.alive and live.visible_on_radar and live.dimension == "overworld":
+				live.position=world_position(live.position)
+				if visibility_at(live.position)==2 and Vector3(live.position).distance_to(hero_world_position())<=LIVE_RADIUS:
+					result.append(live)
 	if close_zoom and preferences.resources:
 		for entry in resources:
 			if preferences.resource_type == "all" or entry.kind == preferences.resource_type:
@@ -247,10 +257,61 @@ func search(query: String) -> Array[Dictionary]:
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.label) < str(b.label))
 	return result
 
+# Preserve all explored terrain beyond the old 65,536-cell import
+# limit. Negative cells use signed region origins and positive bit indices.
+# Keep the legacy list for small maps and migrate large maps without
+# changing the original fog/discovery runtime contract.
+func _pack_discovery_pages()->Array:
+	var pages:Dictionary={}
+	for cell:Vector2i in discovered:
+		var region:=Vector2i(cell.x>>6,cell.y>>6)
+		if not pages.has(region):
+			var empty:=PackedByteArray()
+			empty.resize(512)
+			pages[region]=empty
+		var bits:PackedByteArray=pages[region]
+		var index:int=(cell.y&63)*DISCOVERY_PAGE+(cell.x&63)
+		bits[index>>3]=bits[index>>3]|(1<<(index&7))
+		pages[region]=bits
+	var result:Array=[]
+	for region:Vector2i in pages:
+		result.append([region.x,region.y,Marshalls.raw_to_base64(pages[region])])
+	return result
+
+func _restore_discovery_pages(raw:Variant)->void:
+	if not raw is Array: return
+	var extent:int=ceili(float(biome.map_world_half)/float(CELL*DISCOVERY_PAGE))
+	var seen:Dictionary={}
+	for row in raw:
+		if not row is Array or row.size()!=3 or not row[2] is String or row[2].length()!=684: continue
+		var valid:bool=true
+		for axis:int in [0,1]:
+			var value:Variant=row[axis]
+			if not (value is int or value is float) or not is_finite(float(value)) or float(value)!=floorf(float(value)) or absi(int(value))>extent:
+				valid=false
+		if not valid: continue
+		var region:=Vector2i(int(row[0]),int(row[1]))
+		if seen.has(region): continue
+		var bits:=Marshalls.base64_to_raw(row[2])
+		if bits.size()!=512: continue
+		seen[region]=true
+		for byte_index:int in range(bits.size()):
+			if bits[byte_index]==0: continue
+			for bit:int in range(8):
+				if (bits[byte_index]&(1<<bit))==0: continue
+				var index:int=byte_index*8+bit
+				var cell:=region*DISCOVERY_PAGE+Vector2i(index&63,index>>6)
+				var at:=Vector3((cell.x+0.5)*CELL,0,(cell.y+0.5)*CELL)
+				if inside(at): discovered[cell]=true
+
 func export_state() -> Dictionary:
 	var cells: Array = []
-	for cell in discovered:
-		cells.append([cell.x, cell.y])
+	var pages:Array=[]
+	if discovered.size()>32768 and world_id.begins_with("restored-archipelago-v1:"):
+		pages=_pack_discovery_pages()
+	else:
+		for cell in discovered:
+			cells.append([cell.x, cell.y])
 	var pins: Array = []
 	for entry in known.values():
 		var saved: Dictionary = entry.duplicate()
@@ -261,7 +322,7 @@ func export_state() -> Dictionary:
 	for id in scenery:
 		var entry: Dictionary = scenery[id]
 		objects.append({"id": id, "kind": entry.kind, "position": [entry.position.x, entry.position.y, entry.position.z], "size": [entry.size.x, entry.size.y, entry.size.z]})
-	return {"schema": 1, "world_id": world_id, "cells": cells, "known": pins, "scenery": objects, "preferences": preferences.duplicate(), "underground_cells": underground_map.export_cells()}
+	return {"schema": 1, "world_id": world_id, "cells": cells, "discovery_pages":pages, "known": pins, "scenery": objects, "preferences": preferences.duplicate(), "underground_cells": underground_map.export_cells()}
 
 func import_state(data: Variant) -> void:
 	underground_map.import_cells([])
@@ -284,6 +345,8 @@ func import_state(data: Variant) -> void:
 				# a chunk outside the finite biome cannot ever finish sampling.
 				if inside(at):
 					discovered[cell] = true
+	if world_id.begins_with("restored-archipelago-v1:"):
+		_restore_discovery_pages(data.get("discovery_pages",[]))
 	for list_id in ["known", "scenery"]:
 		if not data.get(list_id) is Array:
 			continue
