@@ -13,7 +13,7 @@ func _title_updates_allowed()->bool:
 	return false
 
 func _has_valid_save()->bool:
-	return _has_expanded_save() or _has_native_save()
+	return _has_expanded_save()
 
 func _has_expanded_save()->bool:
 	return not preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_restored_archipelago_progress_v1.json").is_empty()
@@ -29,7 +29,7 @@ func _ready()->void:
 	if is_instance_valid(_download_button):
 		_download_button.disabled=true
 	if is_instance_valid(_update_status):
-		_update_status.text="Outpost • classic adventure / native terrain test"
+		_update_status.text="Outpost • restoration playtest"
 	var version:Label=_canvas.get_node_or_null("Version") as Label
 	if version!=null:
 		version.text="OUTPOST\nRESTORATION"
@@ -59,7 +59,8 @@ func _build_adventure_panel()->void:
 	for node in _adventure_panel.find_children("*","Button",true,false):
 		var button:Button=node
 		if button.text.begins_with("SOLO"):
-			button.text="NATIVE TERRAIN TEST"
+			button.text="NATIVE TERRAIN DIAGNOSTIC"
+			button.visible=OS.has_feature("voxel_emulator_probe") or OS.get_environment("OUTPOST_NATIVE_LAB")=="1"
 		if button.text.begins_with("HOST LAN") or button.text.begins_with("JOIN FRIEND"):
 			button.disabled=true
 			button.tooltip_text="Multiplayer is not available in this restoration playtest"
@@ -73,12 +74,13 @@ func _build_adventure_panel()->void:
 
 func _open_adventure_panel(new_game:bool)->void:
 	super._open_adventure_panel(new_game)
-	_adventure_heading.text="Choose your Outpost adventure"
+	_adventure_heading.text="Your Outpost adventure"
 	_classic_entry.text="CONTINUE CLASSIC OUTPOST" if _has_expanded_save() else "ENTER CLASSIC OUTPOST"
-	_adventure_feedback.text="Outpost: original RPG, continental world and cities. Native: terrain test. Separate saves."
+	_adventure_feedback.text="Explore the original Outpost and its surrounding islands."
 	
 func _begin_continue()->void:
-	_open_adventure_panel(false)
+	if _has_expanded_save(): _launch_classic()
+	else: _open_adventure_panel(false)
 
 func _launch_classic()->void:
 	if _launch_in_progress or not is_inside_tree():
