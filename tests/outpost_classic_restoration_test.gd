@@ -1087,7 +1087,7 @@ func _physics_process(delta:float)->bool:
 				_fail("Real Continue lost castle storage, inventory or explored passages")
 				return false
 			print("CLASSIC CONTINUE SAME RPG PASS")
-			if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION")!="1":
+			if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION")!="1" and OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1":
 				print("CLASSIC RESTORATION PASS")
 				quit(0)
 				return false
@@ -1120,7 +1120,7 @@ func _physics_process(delta:float)->bool:
 			var native_count:int=0
 			for body:Node in resident.find_children("*","StaticBody3D",true,false):
 				if body.get_meta("voxel_tools_collision",false): native_count+=1
-			if native_count!=1:
+			if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION")=="1" and native_count!=1:
 				_fail("Real RPG mainland ground did not use a single native collider")
 				return false
 			if not world.hero.is_on_floor(): return false
@@ -1156,13 +1156,44 @@ func _physics_process(delta:float)->bool:
 			var native_count:int=0
 			for body:Node in resident.find_children("*","StaticBody3D",true,false):
 				if body.get_meta("voxel_tools_collision",false): native_count+=1
-			if native_count!=1:
+			if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION")=="1" and native_count!=1:
 				_fail("Native edited terrain lost its single collider")
 				return false
 			if not world._save():
 				_fail("Native mainland edit did not save in original RPG checkpoint")
 				return false
 			print("CLASSIC REAL RPG NATIVE MAINLAND EDIT PASS")
+			if OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1":
+				if mainland.stream.region_cache==null or mainland.checkpoint_surface_cell().is_empty():
+					_fail("Mainland surface or region cache unavailable for Continue")
+					return false
+				phase=6
+				world.call("save_and_return_to_title")
+				return false
+			print("CLASSIC RESTORATION PASS")
+			quit(0)
+		6:
+			if current_scene.name!="NativeOutpostTitle": return false
+			var disk:Variant=JSON.parse_string(FileAccess.get_file_as_string("user://outpost_restored_archipelago_progress_v1.json"))
+			if not disk is Dictionary or int(disk.get("version",0))!=6 or not disk.has("mainland_surface_cell") or disk.has("player_voxel_edits"):
+				_fail("Mainland checkpoint not saved as regional pages and logical position")
+				return false
+			phase=7
+			current_scene.call("_begin_continue")
+		7:
+			if current_scene.scene_file_path!="res://scenes/main.tscn": return false
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.pending_teleport.is_finite(): return false
+			if world.hero.global_position.distance_to(mainland_test_at)>2.0:
+				_fail("Continue did not return the original hero to saved mainland")
+				return false
+			var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(native_test_cell)
+			if not mainland.stream.is_physics_ready(section): return false
+			if mainland.stream.streamer.world.voxels.voxel_at(native_test_cell)!=int(world.building.DROPS.MATERIALS["wood"]) or int(world.inventory.wood)!=native_test_wood-1:
+				_fail("Continue lost regional terrain or matching inventory")
+				return false
+			print("CLASSIC REGIONAL MAINLAND CONTINUE PASS")
 			print("CLASSIC RESTORATION PASS")
 			quit(0)
 	return false
