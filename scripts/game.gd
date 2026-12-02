@@ -22,6 +22,11 @@ const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
+const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
+var castle_storage:Dictionary={}
+var castle_storage_chest:Node3D
+var castle_storage_invalid:=false
+
 var restored_guide_art:Node3D
 const QUARTERMASTER_ART=preload("res://scripts/world/voxel_camp_quartermaster.gd")
 const RESTORE_TRACE=preload("res://scripts/debug/native_startup_trace.gd")
@@ -651,6 +656,14 @@ func _world() -> void:
 	guide.setup(self, "camp_guide", "Quartermaster" if is_instance_valid(starter_castle) else "Outpost guide", "npc", guide_art)
 	guide.message = "Gather fibre, craft a Shrimp net at the Workbench, then fish coastal pools. Cook shrimp at the Campfire."
 	prop_placement.reserve(guide.position, 0.6, guide)
+	if is_instance_valid(starter_castle):
+		castle_storage_chest=WORLD_OBJECT.new()
+		castle_storage_chest.name="CastleStorageChest"
+		add_child(castle_storage_chest)
+		castle_storage_chest.position=Vector3(-6.0,0.05,-1.0)
+		castle_storage_chest.setup(self,"castle_storage","Outpost storage","storage",VOXEL_PROPS.crate())
+		prop_placement.reserve(castle_storage_chest.position,1.1,castle_storage_chest)
+
 	# Make the Fields truly walkable. Keep the original small camp collision
 	# underneath its centre; outside it the chunk trimeshes own collision.
 	var half_extent: float = float(terrain_surface.map_world_half) if continuous_world_enabled else 384.0 if voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled else 48.0 if voxel_art_enabled and fields_biome_enabled else 23.0
@@ -1388,6 +1401,32 @@ func claim_overflow() -> int:
 		_refresh_menu()
 	if hud != null:
 		hud.toast("Recovered %d stored loot items." % moved if moved > 0 else "Make more room in your bag first.")
+	return moved
+
+func can_access_castle_storage()->bool:
+	return not castle_storage_invalid and is_instance_valid(castle_storage_chest) and target_in_range(castle_storage_chest) and not hero.in_combat
+
+func open_castle_storage()->void:
+	if not can_access_castle_storage(): return
+	menu.open_castle_storage()
+
+func castle_storage_transfer(id:String,amount:int,deposit:bool)->int:
+	if not can_access_castle_storage() or amount<=0 or not crafting.is_empty(): return 0
+	if deposit and (not can_discard_item(id) or not CASTLE_STORAGE.valid_item(id)): return 0
+	var old_bag:Dictionary=inventory.duplicate(true)
+	var old_chest:Dictionary=castle_storage.duplicate(true)
+	var moved:int=0
+	if deposit:
+		moved=CASTLE_STORAGE.deposit(inventory,castle_storage,id,amount)
+	else:
+		var fitting:int=CARRY.max_fit(inventory,id,mini(amount,int(castle_storage.get(id,0))),equipped_bag_id(),equipped_bag_stars())
+		moved=CASTLE_STORAGE.withdraw(inventory,castle_storage,id,amount,fitting)
+	if moved<=0: return 0
+	if not _save():
+		inventory=old_bag
+		castle_storage=old_chest
+		hud.toast("Storage checkpoint failed. No items moved.")
+		return 0
 	return moved
 
 func can_discard_item(item_id: String) -> bool:
@@ -2139,7 +2178,7 @@ func save_and_return_to_title() -> void:
 	else:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
-func _save() -> void:
+func _save() -> bool:
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
@@ -2152,18 +2191,21 @@ func _save() -> void:
 		data["map_state"] = map_service.export_state()
 	if continuous_world_enabled:
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
-		if not is_instance_valid(mainland) or not mainland.initialized: return
+		if not is_instance_valid(mainland) or not mainland.initialized: return false
 		data["continental_harvest"] = mainland.ecology.export_state()
 		if mainland.restoration_checkpoint:
+			if castle_storage_invalid: return false
+			data["castle_storage"]=castle_storage
 			data["field_harvest"]=terrain_surface.export_field_harvest()
-			if mainland.edit_checkpoint_rejected: return
+			if mainland.edit_checkpoint_rejected: return false
 			data["player_voxel_edits"]=mainland.export_player_edits()
 		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
+			return true
 		else:
 			push_warning("Continental progress checkpoint failed; existing save preserved.")
-		return
+		return false
 	var f: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(data))
@@ -2180,6 +2222,11 @@ func _load() -> void:
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	if is_instance_valid(starter_castle):
+		var decoded:Dictionary=CASTLE_STORAGE.decode(data.get("castle_storage",{}))
+		castle_storage_invalid=not bool(decoded.ok)
+		if not castle_storage_invalid: castle_storage=decoded.items
+		else: push_warning("Castle storage checkpoint invalid; save preserved.")
 	if continuous_world_enabled and data.has("player_voxel_edits"):
 		var edit_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(edit_world) and edit_world.restoration_checkpoint:
@@ -2263,7 +2310,7 @@ func _load() -> void:
 	if data.get("best_craft_rolls", {}) is Dictionary:
 		for raw_id in data.get("best_craft_rolls", {}):
 			var item_id: String = str(raw_id)
-			if QUALITY.is_gear(item_id) and int(inventory.get(item_id, 0)) > 0:
+			if QUALITY.is_gear(item_id) and (int(inventory.get(item_id, 0)) > 0 or int(castle_storage.get(item_id,0))>0):
 				var clean_roll: Dictionary = QUALITY.sanitise_roll(data["best_craft_rolls"][raw_id])
 				if not clean_roll.is_empty():
 					best_craft_rolls[item_id] = clean_roll
