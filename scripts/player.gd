@@ -61,6 +61,9 @@ var whirlwind_grip_pose: Vector3 = Vector3.ZERO
 const WHIRLWIND_SPIN_DURATION: float = 0.90
 var walking_phase: float = 0.0
 var swimming: bool = false
+const MAX_OXYGEN:float=20.0
+var oxygen:float=MAX_OXYGEN
+var drowning_clock:float=0.0
 var swim_stroke_phase: float = 0.0
 var swim_splash_elapsed: float = 0.0
 var swim_preview_seconds: float = 0.0
@@ -397,6 +400,7 @@ func _detect_surface_swimming() -> bool:
 	if is_instance_valid(mainland):
 		if not mainland.active_overworld(): return false
 		if mainland.contains(global_position.x,global_position.z):
+			if mainland.restoration_checkpoint: return mainland.flooded_at(global_position+Vector3.UP*0.1)
 			var h: float = mainland.surface_y_at(global_position.x,global_position.z)
 			return h <= WATER_SURFACE_Y+1.0 and global_position.y < WATER_SURFACE_Y+0.6
 	# The ocean extends well beyond the procedural island. Its real floor
@@ -517,6 +521,20 @@ func _rescue_remote_ledge_snag(direction: Vector3, requested_motion: Vector3, pr
 	visual_step_offset = visual_step_offset.limit_length(1.0)
 
 
+func _update_oxygen(delta:float,submerged:bool)->void:
+	if submerged:
+		oxygen=maxf(0.0,oxygen-delta)
+		if oxygen<=0.0:
+			drowning_clock+=delta
+			if drowning_clock>=1.0:
+				drowning_clock=0.0
+				take_hit(10.0,Vector3.ZERO,true)
+	else:
+		oxygen=minf(MAX_OXYGEN,oxygen+delta*5.0)
+		drowning_clock=0.0
+	if is_instance_valid(hud) and hud.has_method("show_oxygen"):
+		hud.show_oxygen(oxygen,MAX_OXYGEN,submerged)
+
 func _physics_process(delta: float) -> void:
 	update_combat(delta)
 	combat_facing_time = maxf(0.0, combat_facing_time - delta)
@@ -528,6 +546,16 @@ func _physics_process(delta: float) -> void:
 	if modal_open or str(game.equipment.get("offhand", "")) != "shield":
 		blocking = false
 	swimming = _detect_surface_swimming()
+	var water_world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	var restored_water:bool=is_instance_valid(water_world) and water_world.restoration_checkpoint
+	var flooded_mainland:bool=restored_water and water_world.contains(global_position.x,global_position.z) and swimming
+	if restored_water:
+		var head:Vector3=global_position+Vector3.UP*1.45
+		var submerged:bool=water_world.flooded_at(head) if flooded_mainland else swimming and head.y<WATER_SURFACE_Y
+		_update_oxygen(delta,submerged)
+		# Environmental defeat uses the existing respawn/loot contract.
+		swimming=_detect_surface_swimming()
+		flooded_mainland=restored_water and water_world.contains(global_position.x,global_position.z) and swimming
 	swim_preview_seconds = maxf(0.0, swim_preview_seconds - delta)
 	var control: Vector2 = Input.get_vector("outpost_left", "outpost_right", "outpost_up", "outpost_down")
 	if modal_open:
@@ -579,7 +607,15 @@ func _physics_process(delta: float) -> void:
 	velocity.z = direction.z * speed + knockback_velocity.z
 	knockback_velocity = knockback_velocity.move_toward(Vector3.ZERO, delta * 13.0)
 	var grounded_before_motion: bool = is_on_floor()
-	if swimming:
+	if flooded_mainland:
+		# Mild drag and directional flow; no free diving or teleport through
+		# a cave ceiling. Let the actual collider constrain upward motion.
+		var flow:Vector3=water_world.flood_current_at(global_position+Vector3.UP*0.1)
+		velocity.x=velocity.x*0.58+flow.x
+		velocity.z=velocity.z*0.58+flow.z
+		var float_target:float=_remote_shore_float_target(direction)
+		velocity.y=clampf((float_target-global_position.y)*5.5,-2.4,4.5)+flow.y
+	elif swimming:
 		# In water, stay inside the swimmable band even if the character
 		# entered fast, or an asynchronous coastal chunk had no collision yet.
 		var float_target: float = _remote_shore_float_target(direction)
@@ -789,7 +825,7 @@ func apply_knockback(source: Vector3, force: float = 6.0) -> void:
 	knockback_velocity = (push.normalized() * clampf(force, 0.0, 9.5))
 	stop_interaction_move()
 
-func take_hit(amount: float, source: Vector3 = Vector3.ZERO) -> void:
+func take_hit(amount: float, source: Vector3 = Vector3.ZERO, environmental:bool=false) -> void:
 	# Native local admin inspection cannot participate in combat.
 	if is_instance_valid(game) and game.has_method("admin_travelling") and game.admin_travelling():
 		return
@@ -805,7 +841,7 @@ func take_hit(amount: float, source: Vector3 = Vector3.ZERO) -> void:
 		protection = shield_block_multiplier
 		block_impact = 0.20
 		PIXEL_FEEDBACK.emit_feedback(game, global_position + Vector3.UP, 0.0, Color("ffe8a0"), false, false)
-	if int(game.inventory.get("cloak", 0)) > 0:
+	if not environmental and int(game.inventory.get("cloak", 0)) > 0:
 		protection *= 0.9
 	var actual: float = amount * protection
 	if actual > 0.0:
@@ -830,6 +866,8 @@ func take_hit(amount: float, source: Vector3 = Vector3.ZERO) -> void:
 		knockback_velocity = Vector3.ZERO
 		game.on_player_defeated(global_position)
 		health = 100.0
+		oxygen=MAX_OXYGEN
+		drowning_clock=0.0
 		global_position = Vector3(0, 0.35, 0)
 		visual.visible = true
 
