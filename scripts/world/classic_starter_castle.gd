@@ -8,9 +8,10 @@ const STATIONS={
 	"workbench":Vector3(-8,0,-5.5),
 	"forge":Vector3(9,0,-5.5),
 	"loom":Vector3(-9,0,5.5),
-	"campfire":Vector3(4,0,5.5),
+	"campfire":Vector3(3.2,0,4.4),
 	"enchanting":Vector3(9,0,5.5)
 }
+const GUIDE_POSITION:=Vector3(-3.2,0,4.4)
 var walls:Dictionary={}
 
 static func layout()->Dictionary:
@@ -27,6 +28,7 @@ static func layout()->Dictionary:
 	return result
 
 static func reserve_layout(placement)->void:
+	placement.reserve(GUIDE_POSITION,0.9)
 	for cell:Vector2i in layout():
 		placement.reserve(Vector3(cell.x+0.5,0,cell.y+0.5),0.76)
 	# Keep the four existing approach paths through the gates clear.
