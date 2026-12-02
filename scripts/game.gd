@@ -23,6 +23,7 @@ const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
 var washed_ashore_pending:bool=false
+var saved_mainland_cell:Array=[]
 const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
 var castle_storage:Dictionary={}
 var castle_storage_chest:Node3D
@@ -277,6 +278,12 @@ func _ready() -> void:
 	add_child(chat)
 	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")=="1")):
 		if _begin_washed_ashore(): return
+	if not saved_mainland_cell.is_empty() and continuous_world_enabled:
+		var resume_world:Variant=terrain_surface.get("continental_world")
+		if is_instance_valid(resume_world) and resume_world.restoration_checkpoint and not resume_world.edit_checkpoint_rejected:
+			if resume_world.queue_saved_surface_cell(saved_mainland_cell):
+				hud.toast("Preparing your saved exploration location.")
+				return
 	hud.toast("Welcome to OUTPOST! Find resources and visit a crafting station.")
 
 # Intro preview uses the original island's real dry beach and terrain.
@@ -2297,6 +2304,9 @@ func _save() -> bool:
 			if castle_storage_invalid: return false
 			data["castle_storage"]=castle_storage
 			data["field_harvest"]=terrain_surface.export_field_harvest()
+			if mainland.stream.region_cache!=null:
+				var resume:Array=mainland.checkpoint_surface_cell()
+				if not resume.is_empty(): data["mainland_surface_cell"]=resume
 			if mainland.edit_checkpoint_rejected: return false
 			if mainland.stream.region_cache!=null:
 				if not mainland.stream.staged_edit.is_empty(): return false
@@ -2331,6 +2341,7 @@ func _load() -> void:
 	if version not in [2, 3, 4, 5]:
 		return
 	if is_instance_valid(starter_castle):
+		if data.get("mainland_surface_cell") is Array: saved_mainland_cell=data.mainland_surface_cell.duplicate()
 		washed_ashore_pending=data.get("washed_ashore_pending",false)==true
 		var decoded:Dictionary=CASTLE_STORAGE.decode(data.get("castle_storage",{}))
 		castle_storage_invalid=not bool(decoded.ok)
