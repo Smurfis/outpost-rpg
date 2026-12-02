@@ -506,6 +506,14 @@ func streamed_portal_site(chunk_x: int, chunk_z: int) -> Vector3:
 		return Vector3.INF
 	if posmod((chunk_x + 101) * 37 + (chunk_z + 101) * 43 + world_seed, 13) != 0:
 		return Vector3.INF
+	# Preserve legacy worlds and their exact portal distribution. The
+	# stricter foundation search is specific to the restored adventure.
+	if not is_inside_tree() or not bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		var x: float = float(chunk_x) + float(CHUNK_SIZE) * 0.5
+		var z: float = float(chunk_z) + float(CHUNK_SIZE) * 0.5
+		if maxf(absf(x),absf(z)) < 32.0 or not is_land_at(x,z):
+			return Vector3.INF
+		return Vector3(x,surface_y_at(x,z)+0.055,z)
 	# Prefer the original centre to preserve existing entrance IDs and sites.
 	for offset: Vector2i in [Vector2i.ZERO, Vector2i(2,0), Vector2i(-2,0), Vector2i(0,2), Vector2i(0,-2), Vector2i(2,2), Vector2i(-2,-2), Vector2i(2,-2), Vector2i(-2,2)]:
 		var x: int = chunk_x + CHUNK_SIZE / 2 + offset.x
