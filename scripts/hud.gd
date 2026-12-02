@@ -876,6 +876,20 @@ func _ready() -> void:
 			if is_instance_valid(game.building): game.building.cycle_mode()
 		)
 		top_menu_actions.append(build_entry)
+		# Building never replaces normal ARPG touch controls permanently.
+		# Leave build mode in one action, without cycling every material.
+		var adventure_entry := Button.new()
+		adventure_entry.name = "AdventureModeButton"
+		adventure_entry.text = "ADVENTURE / MOVE"
+		SKIN.apply_translucent_button(adventure_entry, "wood")
+		root.add_child(adventure_entry)
+		adventure_entry.pressed.connect(func() -> void:
+			_set_top_menu(false)
+			if is_instance_valid(game.building): game.building.set_enabled(false)
+			if is_instance_valid(game.controls): game.controls.cancel()
+			toast("Adventure mode - tap to move or interact.")
+		)
+		top_menu_actions.append(adventure_entry)
 	# Integrate approved matching art into each real menu action, without
 	# creating fake extra tabs or sacrificing their existing pressed signals.
 	for option in top_menu_actions:
