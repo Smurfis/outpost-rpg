@@ -602,8 +602,14 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	move_and_slide()
-	if auto_step_enabled and not modal_open and ((grounded_before_motion and velocity.y <= 0.0) or swimming) and is_on_wall() and direction.length_squared() > 0.02:
-		_try_auto_step(direction * speed * delta)
+	# Rounded capsule contact on a voxel edge can report a floor normal
+	# instead of a wall. A stalled grounded move is also eligible for the
+	# existing collision-checked one-block/ore hop solver.
+	var intended_step: Vector3 = direction * speed * delta
+	var forward_progress: float = (global_position - motion_from).dot(direction)
+	var stalled_step: bool = is_on_floor() and intended_step.length() >= 0.015 and forward_progress < intended_step.length() * 0.20
+	if auto_step_enabled and not modal_open and ((grounded_before_motion and velocity.y <= 0.0) or swimming) and (is_on_wall() or (not swimming and stalled_step)) and direction.length_squared() > 0.02:
+		_try_auto_step(intended_step)
 	# The usual wall step misses rounded capsule/floor contacts on adjacent
 	# voxels. Detect actual forward displacement to avoid false wall climbing.
 	if auto_step_enabled and not modal_open and not swimming:
