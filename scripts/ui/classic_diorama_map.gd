@@ -1,4 +1,9 @@
 extends CanvasLayer
+const UNDERGROUND_VIEW = preload("res://scripts/ui/underground_map_view.gd")
+var underground_panel: Control
+var underground_view: Control
+const GM = preload("res://scripts/debug/gm_commands.gd")
+var gm_teleport := false
 const RELIEF = preload("res://scripts/map/map_relief.gd")
 const MARKERS = preload("res://scripts/ui/map_marker_layer.gd")
 const UNCHARTED = preload("res://scripts/map/uncharted_island_silhouettes.gd")
@@ -126,6 +131,10 @@ func _build_ui() -> void:
 	top.add_child(title)
 	_button(top, "Player", centre_player)
 	_button(top, "Islands" if has_remote_islands else "Island", overview)
+	if GM.enabled():
+		var toggle:=_button(top,"GM TP: ON",func(): gm_teleport=not gm_teleport; dirty=true)
+		gm_teleport=true
+		toggle.pressed.connect(func(): toggle.text="GM TP: ON" if gm_teleport else "GM TP: OFF")
 	_button(top, "Close", close_map)
 	var left := VBoxContainer.new()
 	left.position = Vector2(12, 68)
@@ -177,7 +186,31 @@ func _build_ui() -> void:
 	footer.offset_right = -250
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_color_override("font_color", Color("e4ce9f"))
-	footer.text = "Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom"
+	footer.text = "GM: click to teleport | Drag to pan | Wheel to zoom" if GM.enabled() else ("Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom")
+	underground_panel=Control.new()
+	screen.add_child(underground_panel)
+	underground_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	underground_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	underground_view=UNDERGROUND_VIEW.new()
+	underground_panel.add_child(underground_view)
+	underground_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	underground_view.offset_bottom=-64
+	underground_view.setup(service)
+	if GM.enabled():
+		underground_view.mouse_filter=Control.MOUSE_FILTER_STOP
+		underground_view.gui_input.connect(_underground_gm_input)
+	var floor_buttons:=HBoxContainer.new()
+	underground_panel.add_child(floor_buttons)
+	floor_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	floor_buttons.offset_left=12
+	floor_buttons.offset_right=-12
+	floor_buttons.offset_top=-56
+	floor_buttons.offset_bottom=-8
+	_button(floor_buttons,"Lower",func(): underground_view.select_floor(-1))
+	_button(floor_buttons,"Higher",func(): underground_view.select_floor(1))
+	_button(floor_buttons,"Current",func(): underground_view.follow_player())
+	_button(floor_buttons,"Close",close_map)
+	underground_panel.hide()
 	screen.hide()
 
 func _resize() -> void:
@@ -206,6 +239,11 @@ func overview() -> void:
 			north = minf(north, float(centre.y) - radius)
 			south = maxf(south, float(centre.y) + radius)
 	target_focus = Vector3((left + right) * 0.5, 0.0, (north + south) * 0.5)
+	if GM.enabled() and gm_teleport and is_instance_valid(service.biome.get("continental_world")):
+		left=-float(service.biome.map_world_half)
+		right=-left
+		north=left
+		south=right
 	var extent: float = maxf(right - left, south - north)
 	target_span = extent * sqrt(2.0) * maxf(sin(PITCH), 1.0 / aspect) * 1.20
 	dirty = true
@@ -239,6 +277,10 @@ func open_map() -> bool:
 	game.hud.move_vector = Vector2.ZERO
 	fingers.clear()
 	screen.show()
+	underground_panel.visible=service.underground_active()
+	if underground_panel.visible:
+		underground_view.follow_player()
+		return true
 	_resize()
 	overview()
 	focus = target_focus
@@ -268,6 +310,11 @@ func is_open() -> bool:
 	return screen != null and screen.visible
 
 func _update_camera(camera: Camera3D, at: Vector3, yaw: float, span: float) -> void:
+	if camera==map_camera and GM.enabled() and gm_teleport:
+		camera.position=at+Vector3.UP*600.0
+		camera.look_at(at,Vector3(sin(yaw),0,-cos(yaw)))
+		camera.size=span
+		return
 	camera.position = at + Vector3(sin(yaw) * cos(PITCH), sin(PITCH), cos(yaw) * cos(PITCH)) * 600.0
 	camera.look_at(at, Vector3.UP)
 	camera.size = span
@@ -282,6 +329,14 @@ func _process(delta: float) -> void:
 		return
 	game.hud.map_expand_button.visible = game.hud.minimap.visible
 	game.hud.map_expand_button.disabled = game.hero.in_combat
+	if service.underground_active():
+		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		if is_open() and not underground_panel.visible:
+			underground_panel.show()
+			underground_view.follow_player()
+		return
+	if underground_panel.visible: underground_panel.hide()
 	var blend: float = 1.0 - exp(-12.0 * delta)
 	var moving: bool = focus.distance_to(target_focus) > 0.01 or absf(view_span - target_span) > 0.01
 	if is_open():
@@ -362,7 +417,35 @@ func _canvas_input(event: InputEvent) -> void:
 		fingers[event.index] = event.position
 	map_art.accept_event()
 
+func _underground_gm_input(event: InputEvent) -> void:
+	if not GM.enabled() or not gm_teleport or not is_open() or not service.underground_active(): return
+	var point:=Vector2.INF
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and event.device!=-1: point=event.position
+	elif event is InputEventScreenTouch and not event.pressed: point=event.position
+	if not point.is_finite(): return
+	var at: Vector3=underground_view.destination_at(point)
+	if not at.is_finite(): return
+	var world: Variant=service.biome.continental_world
+	if world.queue_teleport(at):
+		game.hud.toast("Preparing explored underground floor.")
+		close_map()
+	underground_view.accept_event()
+
+func gm_teleport_at(point: Vector2) -> bool:
+	if not GM.enabled() or not gm_teleport or not is_open() or not service.in_overworld() or service.underground_active(): return false
+	var at:=ground_at(point)
+	if not at.is_finite(): return false
+	var message:=GM.execute(game,".tp %.4f %.4f" % [at.x,at.z])
+	game.hud.toast(message)
+	if message.begins_with("Preparing") or message.begins_with("Teleported"):
+		close_map()
+		return true
+	return false
+
 func _inspect(point: Vector2) -> void:
+	if GM.enabled() and gm_teleport:
+		gm_teleport_at(point)
+		return
 	var record: Dictionary = marker_layer.inspect(point)
 	if not record.is_empty():
 		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(game.hero.global_position.distance_to(record.position))]
@@ -398,6 +481,24 @@ func _minimap_hit(point: Vector2) -> bool:
 	return point.distance_to(rect.get_center()) < minf(rect.size.x, rect.size.y) * 0.5 - 11.0
 
 func _minimap_destination(point: Vector2) -> Vector3:
+	if service.underground_active():
+		# Match the actual underground minimap's 14-unit radius and yaw.
+		var rect: Rect2=game.hud.minimap.get_global_rect()
+		var radius:=minf(rect.size.x,rect.size.y)*0.5-15.0
+		if radius<=0.0: return Vector3.INF
+		var delta: Vector2=(point-rect.get_center())*14.0/radius
+		var at: Vector3=game.hero.global_position
+		var offset:=delta.rotated(-game.camera_angle)
+		var xz:=Vector2(at.x,at.z)+offset
+		var best:=Vector3.INF
+		var score:=2.25
+		for p: Vector3i in service.underground_map.display_cells():
+			if service.underground_map.band(p.y)!=service.underground_map.band(floori(at.y+0.15)): continue
+			var distance:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
+			if distance<score:
+				score=distance
+				best=Vector3(p)+Vector3(0.5,0.0,0.5)
+		return best
 	# The same real orthographic viewport drives both the circular relief
 	# pixels and click-to-move coordinates: no flat-world approximation.
 	var mini: Control = game.hud.minimap
