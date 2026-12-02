@@ -63,7 +63,7 @@ var _pending: Array[Vector2i] = []
 var _excluded: Dictionary = {}
 var _center := Vector2i(99999, 99999)
 
-func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false, async_build: bool = false) -> bool:
+func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false, async_build: bool = false, ocean_half:int=DATA.HOME_HALF) -> bool:
 	_stop_worker()
 	clear()
 	_source = null
@@ -82,6 +82,7 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	if terrain_profile not in [DATA.OUTPOST_PROFILE, DATA.OUTPOST_PROFILE_V1, DATA.UNDERGROUND_PROFILE]:
 		return false
 	_source = DATA.new(seed_value, terrain_profile)
+	_source.legacy_ocean_half=ocean_half
 	_vegetation = vegetation and _source.has_v2_relief()
 	_material = _standard_material()
 	_async_enabled=async_build
@@ -305,7 +306,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_cache_hits += 1
 	else:
 		if _async_enabled:
-			if not _thread.is_started() and _thread.start(_worker.bind(_source.geography.world_seed,_source.profile,_vegetation))!=OK:
+			if not _thread.is_started() and _thread.start(_worker.bind(_source.geography.world_seed,_source.profile,_vegetation,_source.legacy_ocean_half))!=OK:
 				_async_enabled=false
 			else:
 				_dispatch(cell,step,key)
@@ -328,8 +329,9 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 
 # Worker owns its own deterministic source, never a shared world, mesh,
 # material or node. Single in-flight result bounds memory and upload work.
-func _worker(seed_value: int,profile: String,vegetation: bool) -> void:
+func _worker(seed_value: int,profile: String,vegetation: bool,ocean_half:int) -> void:
 	var source:=DATA.new(seed_value,profile)
+	source.legacy_ocean_half=ocean_half
 	while true:
 		_wake.wait()
 		_mutex.lock()
