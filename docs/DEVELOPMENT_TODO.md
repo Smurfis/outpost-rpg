@@ -1,5 +1,12 @@
 # World development TODO
 
+## 2 December — single RPG consolidated playtest and map restoration
+
+- Surface Diorama is the default even with GM enabled; explicit GM teleport toggle switches to overhead and refits the map. Restore island silhouettes and original fog/marker controls. Actual castle masonry is included in explored relief. Avoid repeated search rebuilding when closed and skip surface entity discovery underground.
+- Underground map and minimap query indexed nearby surveyed cells rather than incremental depth bands. Full passage view uses a tilted canvas projection at each cell's actual Y, with dimmer remote elevations; no second 3D viewport, terrain generation, or mob markers. Minimap movement targets nearby surveyed floor levels. Graphical fidelity to the original Diorama remains a device acceptance gate.
+- Extend the actual RPG restoration test: title -> loading -> original gameplay -> chest/build/map -> save and Continue -> verify inventory/storage/explored Y -> (native workflow only) actual mainland arrival with one native collider -> inventory-backed placement through existing terrain transaction -> save. Do not treat isolated native fixture success as full game integration. The new extended test is pending CI at 05eccd9.
+- Previous exact af5fce0 passed all applicable headless suites, including limited water slopes and real native collision fixture. Native backend remains opt-in, not full native terrain rendering/streaming; coastline blend still opt-in until migration validation; live Goblin island repairs, actual fluid traversal, Android GL startup and graphical map fidelity remain outstanding. No APK export or release until integrated acceptance.
+
 ## 2 December — limited sloping coastal flow (owner direction)
 
 - Refine the bounded flood calculation into four-cell lateral spread per elevation (provisional tuning); gravity can renew the range when water falls, but flow cannot propagate uphill or create independent water sources. Ocean source remains at the original sea level. Player can move along wet tunnels and automatically rise in connected vertical water; use local water height rather than sea level for shallow flow buoyancy. Underwater building remains disabled.
