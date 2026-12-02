@@ -39,6 +39,8 @@ const FLOOD=preload("res://scripts/world/coastal_excavation_flood.gd")
 var flood:FLOOD=FLOOD.new()
 var flood_clock:float=0.0
 var flood_dirty:bool=true
+var flood_visual:MeshInstance3D
+const WATER_SHAPE=preload("res://scripts/world/voxel_shape_mesh.gd")
 
 var center := Vector2i(99999,99999)
 var clock := 0.0
@@ -481,6 +483,47 @@ func flooded_at(point:Vector3)->bool:
 func flood_current_at(point:Vector3)->Vector3:
 	return flood.current_at(point) if flooded_at(point) else Vector3.ZERO
 
+func _clear_flood_visual()->void:
+	if is_instance_valid(flood_visual):
+		flood_visual.hide()
+		flood_visual.queue_free()
+	flood_visual=null
+
+func _rebuild_flood_visual()->void:
+	_clear_flood_visual()
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count:int=0
+	for p:Vector3i in flood.wet:
+		# The original flat ocean owns its own surface and deep column.
+		if _ocean_column(p.x,p.z): continue
+		var corners:PackedFloat32Array=flood.top_corners(p)
+		if not flood.wet.has(p+Vector3i.UP):
+			for v:Vector3 in WATER_SHAPE.top_triangles(corners):
+				terrain._append_pixel_water_vertex(st,Vector3(p)+v,0.75)
+			count+=6
+		# Exposed falling edges are water sheets, never solid collision.
+		for edge:int in range(4):
+			var d:Vector3i=[Vector3i.LEFT,Vector3i.BACK,Vector3i.RIGHT,Vector3i.FORWARD][edge]
+			var neighbor:Vector3i=p+d
+			if flood.wet.has(neighbor) or not _flood_air(neighbor) or _ocean_column(neighbor.x,neighbor.z): continue
+			var coords:Array[Vector2]=[Vector2.ZERO,Vector2.DOWN,Vector2.ONE,Vector2.RIGHT]
+			var next:int=(edge+1)%4
+			var a:=Vector3(p)+Vector3(coords[edge].x,0,coords[edge].y)
+			var b:=Vector3(p)+Vector3(coords[next].x,0,coords[next].y)
+			var top_a:=a+Vector3.UP*corners[edge]
+			var top_b:=b+Vector3.UP*corners[next]
+			for v:Vector3 in [a,b,top_b,a,top_b,top_a]:
+				terrain._append_pixel_water_vertex(st,v,0.75)
+			count+=6
+	if count==0: return
+	flood_visual=MeshInstance3D.new()
+	flood_visual.name="CoastalFlowSlopes"
+	flood_visual.mesh=st.commit()
+	flood_visual.material_override=terrain._water_material()
+	flood_visual.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(flood_visual)
+
 func _invalidate_water_column(cell:Vector2i)->void:
 	if not water.has(cell): return
 	var old:Variant=water[cell]
@@ -502,6 +545,7 @@ func _water_edit_published(position:Vector3i,_material:int)->void:
 	# A sealed breach must never retain stale flood connectivity.
 	var old_wet:Dictionary=flood.wet
 	flood.clear()
+	_clear_flood_visual()
 	for p:Vector3i in old_wet:
 		if p.y==-3 and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
 	_invalidate_water_column(Vector2i(position.x>>4,position.z>>4))
@@ -513,6 +557,7 @@ func _tick_flood(at:Vector3,delta:float)->void:
 			for p:Vector3i in flood.wet:
 				if p.y==-3 and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
 		flood.clear()
+		_clear_flood_visual()
 		flood_dirty=true
 		return
 	flood_clock+=delta
@@ -524,7 +569,9 @@ func _tick_flood(at:Vector3,delta:float)->void:
 	if flood.running:
 		# Preserve the previous complete result while the new wave advances.
 		var before:Dictionary=flood.wet
+		var before_levels:Dictionary=flood.levels
 		if flood.advance():
+			if before_levels!=flood.levels: _rebuild_flood_visual()
 			for p:Vector3i in before:
 				if p.y==-3 and not flood.wet.has(p) and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
 			for p:Vector3i in flood.wet:
@@ -549,7 +596,7 @@ func _sync_water() -> void:
 		for z in range(cell.y*16,cell.y*16+16):
 			for x in range(cell.x*16,cell.x*16+16):
 				if stream.streamer.world.voxels.voxel_at_xyz(x,-3,z) != STORE.AIR: continue
-				if restoration_checkpoint and surface_y_at(x,z)>SEA and not flood.wet.has(Vector3i(x,-3,z)): continue
+				if restoration_checkpoint and not _ocean_column(x,z): continue
 				var a := Vector3(x,SEA,z)
 				var b := a+Vector3.BACK
 				var c := a+Vector3(1,0,1)
@@ -571,6 +618,9 @@ func _sync_water() -> void:
 func _physics_process(delta: float) -> void:
 	_poll_site()
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
+		_clear_flood_visual()
+		flood.clear()
+		flood_dirty=true
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
 		return
