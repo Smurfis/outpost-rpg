@@ -37,6 +37,7 @@ var restoration_checkpoint:=false
 var floating_origin_preview:bool=false
 var origin_shift_count:int=0
 var origin_shift_frame:int=-1
+var movement_wait_frame:int=-100
 var edit_checkpoint_rejected:=false
 var pending_teleport := Vector3.INF
 var resume_cell:Array=[]
@@ -295,7 +296,9 @@ func hero_world_position()->Vector3:
 	return world_position(game.hero.global_position)
 
 func admit_scene_motion(at:Vector3,to:Vector3)->bool:
-	if Engine.get_physics_frames()==origin_shift_frame: return false
+	if Engine.get_physics_frames()==origin_shift_frame:
+		movement_wait_frame=Engine.get_physics_frames()
+		return false
 	var from_world:Vector3=world_position(at)
 	var to_world:Vector3=world_position(to)
 	return from_world.is_finite() and to_world.is_finite() and admit_motion(from_world,to_world)
@@ -523,7 +526,9 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 	if not active_overworld(): return true
 	if not initialized or pending_teleport.is_finite(): return false
 	if absf(to.x)>=half_extent-1 or absf(to.z)>=half_extent-1: return false
-	if not _home_ready(at,to): return false
+	if not _home_ready(at,to):
+		movement_wait_frame=Engine.get_physics_frames()
+		return false
 	var required := _collect(at,to)
 	motion_required = required
 	# Predict the next few blocks from the requested movement, even if
@@ -536,7 +541,9 @@ func admit_motion(at: Vector3,to: Vector3) -> bool:
 	else:
 		motion_heading=Vector2.ZERO
 		motion_lookahead.clear()
-	if not _request_sections(required): return false
+	if not _request_sections(required):
+		movement_wait_frame=Engine.get_physics_frames()
+		return false
 	return _reserve_player(required)
 
 # Only this owner calls set_actor_sections for the entire live population.

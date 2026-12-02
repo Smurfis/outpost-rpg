@@ -13,6 +13,7 @@ var navigating: bool = false
 var destination := Vector3.ZERO
 var route_age: float = 0.0
 var stalled: float = 0.0
+var stream_wait:float=0.0
 var last_position := Vector3.ZERO
 var repath_left: float = 0.0
 var hold_ground: bool = false
@@ -346,6 +347,7 @@ func cancel() -> void:
 	hold_ground = false
 	route_age = 0.0
 	stalled = 0.0
+	stream_wait=0.0
 	if game != null and game.hero != null:
 		game.hero.stop_interaction_move()
 		game.cancel_station_walk()
@@ -401,7 +403,12 @@ func _physics_process(delta: float) -> void:
 		elif game.hero.global_position.distance_to(last_position) > 0.15:
 			last_position = game.hero.global_position
 			stalled = 0.0
+			stream_wait=0.0
 		else:
+			var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+			if is_instance_valid(mainland) and mainland.restoration_checkpoint and Engine.get_physics_frames()-mainland.movement_wait_frame<=1 and stream_wait<8.0:
+				stream_wait+=delta
+				return # Still subject to the overall route timeout.
 			stalled += delta
 			if stalled > 1.5:
 				_fail_route("no physical progress for 1.5 seconds")

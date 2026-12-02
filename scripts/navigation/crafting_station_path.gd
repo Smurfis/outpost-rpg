@@ -131,7 +131,7 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 			if archipelago != null and archipelago.terrain != null:
 				var logical_cell:Vector3=game.to_local(Vector3(x,0,z))
 				var floor_y: int = archipelago.terrain.caves.floor_at(floori(logical_cell.x),floori(logical_cell.z))
-				if floor_y != -99999 and (closed_access == null or not closed_access.roofed.has(cell)):
+				if floor_y != -99999 and (closed_access == null or not closed_access.roofed.has(Vector2i(floori(logical_cell.x),floori(logical_cell.z)))):
 					ray_top = float(floor_y) + 1.60
 					ray_bottom = float(floor_y) - 2.0
 			var query := PhysicsRayQueryParameters3D.create(Vector3(x, ray_top, z), Vector3(x, ray_bottom, z), 1, excluded)
