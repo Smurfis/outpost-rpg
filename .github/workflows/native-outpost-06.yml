@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   android-voxel:
-    if: github.head_ref == 'feature/outpost-classic-world-ui-restoration' || github.ref == 'refs/heads/feature/outpost-classic-world-ui-restoration'
+    if: github.head_ref == 'feature/outpost-classic-world-ui-restoration' || github.ref == 'refs/heads/feature/outpost-classic-world-ui-restoration' || github.head_ref == 'fix/classic-surface-gameplay-parity' || github.ref == 'refs/heads/fix/classic-surface-gameplay-parity'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
