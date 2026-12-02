@@ -537,7 +537,7 @@ func setup(world_seed: int, physical_mineshaft := true) -> void:
 	natural_population = null
 	mine_pending = false
 	mine_load_failed = false
-	terrain = DATA.new(world_seed,bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
+	terrain = DATA.new(world_seed,is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
 	mine = null
 	side_chamber = null
 	if OS.get_environment("OUTPOST_TEST_SIDE_CHAMBER") == "1":
@@ -989,7 +989,7 @@ func _remote_portal_key(index:int) -> String:
 	return "archipelago_gate_%d" % index
 
 func _sync_remote_portal(key:Vector2i,register:bool) -> void:
-	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)) or terrain==null: return
+	if not is_inside_tree() or not bool(get_tree().root.get_meta("outpost_classic_restoration",false)) or terrain==null: return
 	var game: Node = get_parent().get_parent()
 	var manager: Node = game.get_node_or_null("Dungeons") if is_instance_valid(game) else null
 	if not is_instance_valid(manager): return
