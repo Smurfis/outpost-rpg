@@ -133,7 +133,57 @@ func solid_column(x: int, z: int) -> int:
 		solid &= ~(((1 << clearance)-1) << (floor_y-BEDROCK))
 	return solid
 
-func plan_trails(index:int,protected:Dictionary={}) -> void:
+# A single stable wilderness portal per remote island, not a preview
+# near the starter castle. Search the actual terrain before publishing.
+var portal_sites: Dictionary = {}
+
+func portal_site(index: int) -> Vector3:
+	if index<0 or index>=islands.size(): return Vector3.INF
+	if portal_sites.has(index): return portal_sites[index]
+	var island: Dictionary = islands[index]
+	var center: Vector2i = island.center
+	var candidates: Array[Vector2i] = []
+	var radius: int = floori(float(island.radius))-6
+	for dz in range(-radius,radius+1):
+		for dx in range(-radius,radius+1):
+			var distance: int = dx*dx+dz*dz
+			if distance<100 or distance>radius*radius: continue
+			var p := center+Vector2i(dx,dz)
+			# Entire plinth and both approaches must belong to its chunk.
+			if posmod(p.x,12)<3 or posmod(p.x,12)>9 or posmod(p.y,12)<3 or posmod(p.y,12)>8: continue
+			candidates.append(p)
+	candidates.sort_custom(func(a:Vector2i,b:Vector2i)->bool:
+		var da: int = absi(a.distance_squared_to(center)-324)
+		var db: int = absi(b.distance_squared_to(center)-324)
+		if da!=db: return da<db
+		if a.x!=b.x: return a.x<b.x
+		return a.y<b.y
+	)
+	for p:Vector2i in candidates:
+		var h: int = height_at(p.x,p.y)
+		if h<=SEA_LEVEL+0.4 or margin_at(p.x+0.5,p.y+0.5)<6.0: continue
+		var valid: bool = true
+		for dx in range(-3,3):
+			for dz in range(-2,2):
+				var x: int = p.x+dx
+				var z: int = p.y+dz
+				if height_at(x,z)!=h or margin_at(x+0.5,z+0.5)<5.0 or caves.has_cave(x,z):
+					valid=false
+					break
+			if not valid: break
+		if not valid: continue
+		var approach: bool = false
+		for side:int in [-1,1]:
+			var z: int = p.y+side*3
+			if margin_at(p.x+0.5,z+0.5)>=5.0 and not caves.has_cave(p.x,z) and absi(height_at(p.x,z)-h)<=1:
+				approach=true
+		if not approach: continue
+		portal_sites[index]=Vector3(p.x,h+0.055,p.y)
+		return portal_sites[index]
+	portal_sites[index]=Vector3.INF
+	return Vector3.INF
+
+func plan_trails(index:int,protected:Dictionary={},include_portal:bool=false) -> void:
 	if road_regions.has(index): return
 	var targets:Dictionary={}
 	if index<caves.entrances.size():
@@ -142,6 +192,9 @@ func plan_trails(index:int,protected:Dictionary={}) -> void:
 	if index==1 and caves.natural!=null:
 		targets["natural_cave_mouth"]=caves.natural.approach
 		targets["natural_sinkhole_rim"]=caves.natural.rim
+	if include_portal:
+		var site: Vector3 = portal_site(index)
+		if site.is_finite(): targets["island_%d_portal"%index]=Vector2i(floori(site.x),floori(site.z))
 	var proposal:Dictionary=PATHS.plan(self,index,targets,protected)
 	planned_roads.merge(proposal.roads)
 	planned_routes.merge(proposal.routes)
