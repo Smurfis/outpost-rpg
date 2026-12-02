@@ -63,7 +63,7 @@ func export_cells() -> Array:
 	for p: Vector3i in cells: result.append([p.x,p.y,p.z])
 	return result
 
-func import_cells(raw: Variant) -> void:
+func import_cells(raw: Variant, extent:int=1024) -> void:
 	cells.clear()
 	temporary_floors.clear()
 	if raw is Array:
@@ -71,7 +71,7 @@ func import_cells(raw: Variant) -> void:
 			if not row is Array or row.size()!=3: continue
 			if not (row[0] is int or row[0] is float) or not (row[1] is int or row[1] is float) or not (row[2] is int or row[2] is float): continue
 			if not is_finite(float(row[0])) or not is_finite(float(row[1])) or not is_finite(float(row[2])): continue
-			if absf(float(row[0]))>1024 or absf(float(row[2]))>1024 or absf(float(row[1]))>80: continue
+			if absf(float(row[0]))>extent or absf(float(row[2]))>extent or absf(float(row[1]))>80: continue
 			var p:=Vector3i(int(row[0]),int(row[1]),int(row[2]))
 			cells[p]=true
 	revision+=1
