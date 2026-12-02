@@ -10,7 +10,69 @@ var expected_drop_count:=0
 func _initialize()->void:
 	call_deferred("_start")
 
+func _check_macro_geology()->bool:
+	var store_script=preload("res://scripts/world/voxel_section_store.gd")
+	var mesher_script=preload("res://scripts/world/voxel_section_mesher.gd")
+	var generator=preload("res://scripts/world/expansion_terrain_data.gd")
+	var world_script=preload("res://scripts/world/expansion_voxel_world.gd")
+	var store=store_script.new()
+	var mesher=mesher_script.new()
+	store.set_generated_uniform(Vector3i.ZERO,3)
+	for d:Vector3i in mesher_script.NORMALS:
+		store.set_generated_uniform(d,0)
+	var macro:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	var reference:Dictionary=mesher._greedy(mesher._padded(store,0,0,0))
+	if not macro.get("macro_mesh",false) or macro.quads!=reference.quads or macro.exposed!=1536:
+		_fail("Macro rock exterior differs from exact greedy geometry")
+		return false
+	for d:Vector3i in mesher_script.NORMALS:
+		store.set_generated_uniform(d,3)
+	macro=mesher.build_data(store,Vector3i.ZERO)
+	if not macro.get("macro_mesh",false) or not macro.quads.is_empty():
+		_fail("Buried homogeneous rock emitted geometry")
+		return false
+	var block:=Vector3i(8,8,8)
+	store.set_edit(block,0)
+	var carved:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	reference=mesher._greedy(mesher._padded(store,0,0,0))
+	if carved.get("macro_mesh",false) or carved.quads!=reference.quads or carved.exposed!=6 or store.voxel_at(block)!=0:
+		_fail("Destruction did not refine the solid macro section exactly")
+		return false
+	store.set_edit(block,3)
+	if not mesher.build_data(store,Vector3i.ZERO).get("macro_mesh",false):
+		_fail("Restored macro block failed to consolidate")
+		return false
+	store.set_temporary(Vector3i(16,8,8),true)
+	var edge:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	if edge.get("macro_mesh",false) or edge.exposed!=1:
+		_fail("Neighbour destruction did not refine the shared boundary")
+		return false
+	var source=generator.new(64012,generator.UNDERGROUND_PROFILE)
+	var deep:Dictionary=world_script.prepare_snapshot(source,192,-12,-192)
+	var high:Dictionary=world_script.prepare_snapshot(source,192,12,-192)
+	if deep.get("uniform",-1)!=3 or high.get("uniform",-1)!=0 or source._section_columns.size()!=1 or deep.surface_levels!=high.surface_levels:
+		_fail("Vertical generation did not reuse the same horizontal geology")
+		return false
+	for i in range(20): source.section_columns(192+i,-192)
+	if source._section_columns.size()>generator.COLUMN_CACHE_LIMIT:
+		_fail("Vertical generation cache exceeded its bound")
+		return false
+	var aperture_script=preload("res://scripts/world/underground_aperture.gd")
+	var aperture:Node3D=aperture_script.new()
+	root.add_child(aperture)
+	var material=preload("res://scripts/world/voxel_block_material.gd").create()
+	var unknown=store_script.new()
+	unknown.set_generated_uniform(Vector3i(0,-1,0),3)
+	var opened:bool=aperture.refresh(unknown,material,Vector3i(8,0,8),0.0,0)
+	aperture.free()
+	if opened:
+		_fail("Cutaway accepted ungenerated air")
+		return false
+	print("CLASSIC MACRO GEOLOGY PASS")
+	return true
+
 func _start()->void:
+	if not _check_macro_geology(): return
 	if change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")!=OK:
 		_fail("Title unavailable")
 
