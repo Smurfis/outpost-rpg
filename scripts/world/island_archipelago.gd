@@ -694,6 +694,7 @@ func _process(delta: float) -> void:
 			_clear_stream()
 		return
 	var started := Time.get_ticks_usec() if profile_stream else 0
+	_plan_nearby_trails(position)
 	_queue_near(position)
 	_build_pending()
 	if profile_stream:
@@ -904,7 +905,19 @@ func height_at(x: int, z: int) -> float:
 func has_chunk_at(x:float,z:float)->bool:
 	return _loaded.has(_cell_at(Vector3(x,0,z)))
 
+func _plan_nearby_trails(at:Vector3)->void:
+	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return
+	var protected:Dictionary={}
+	var game:Node=get_parent().get_parent()
+	if is_instance_valid(game.building):
+		for block:Vector3i in game.building.blocks: protected[Vector2i(block.x,block.z)]=true
+	for i in terrain.islands.size():
+		var row:Dictionary=terrain.islands[i]
+		if Vector2(at.x,at.z).distance_to(Vector2(row.center))<float(row.radius)+70.0:
+			terrain.plan_trails(i,protected)
+
 func prepare_arrival(at:Vector3)->void:
+	_plan_nearby_trails(at)
 	# Called by the admission gate as well as the normal stream tick.
 	# Keep actual mesh/physics allocation in the regular process callback.
 	_queue_near(at)
@@ -1037,6 +1050,8 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 				var zf: float = float(z)
 				var tile: int = source.top_tile(x, z) if y == top - 1 else 4
 				if up & bit:
+					var trail_tile:int=source.road_tile(x,y,z)
+					if trail_tile>=0: tile=trail_tile
 					var cutaway: bool = cave_here and y + 1 == top and source.caves.floor_at(x, z) < top - 1
 					var st: SurfaceTool = roof if cutaway else surface
 					_emit_face(st, Vector3(xf, yf + 1, zf), Vector3(xf, yf + 1, zf + 1),
