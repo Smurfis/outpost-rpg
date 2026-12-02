@@ -99,7 +99,7 @@ func _physics_process(delta: float) -> void:
 	var distance: float = to_hero.length()
 	var direction: Vector3 = Vector3.ZERO
 	var speed: float = 0.0
-	if species == "wolf" and distance < 9.0:
+	if species == "wolf" and distance < 9.0 and not (is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(hero.global_position)):
 		if distance > 1.55:
 			direction = to_hero.normalized()
 			speed = 3.3
@@ -134,7 +134,14 @@ func _physics_process(delta: float) -> void:
 	knockback_velocity = knockback_velocity.move_toward(Vector3.ZERO, delta * 9.0)
 	var grounded: bool = is_on_floor()
 	velocity.y = -0.1 if grounded else velocity.y - 18.0 * delta
+	var previous_at:Vector3=global_position
 	move_and_slide()
+	if is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(global_position):
+		global_position=spawn_pos if game.castle_excludes_actor(previous_at) else previous_at
+		velocity.x=0.0
+		velocity.z=0.0
+		knockback_velocity=Vector3.ZERO
+		return
 	if grounded and is_on_wall() and speed > 0.0:
 		VOXEL_STEP.try_step(self, direction * speed * delta, max_climb_height)
 	# A wolf stops advancing at bite range, but must still turn to face its prey.
