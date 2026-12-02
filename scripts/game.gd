@@ -20,6 +20,8 @@ const CARRY = preload("res://scripts/inventory/carry_capacity.gd")
 const LEVELS = preload("res://scripts/progression/character_levels.gd")
 const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
+const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
+var starter_castle:Node3D
 const WORLD_OBJECT = preload("res://scripts/interaction/world_object.gd")
 const MAP_SERVICE = preload("res://scripts/map/map_service.gd")
 const WORLD_MAP = preload("res://scripts/ui/world_map.gd")
@@ -157,6 +159,9 @@ func _ready() -> void:
 	inventory.merge({"shrimp": 0, "cooked_shrimp": 0, "shrimp_net": 0})
 	equipment["tool_fishing"] = ""
 	gathering_skill_xp["fishing"] = 0
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		station_positions=STARTER_CASTLE.STATIONS.duplicate(true)
+		STARTER_CASTLE.reserve_layout(prop_placement)
 	for point in station_positions.values():
 		prop_placement.reserve(point, 1.7)
 	prop_placement.reserve(Vector3(-6.1, 0, 2.8), 2.2)
@@ -533,6 +538,10 @@ func _world() -> void:
 		_terrain_path(Vector3(-18, 0, -1), Vector3(20, 0, 2), 2.05, Color("9a8464"))
 		_terrain_path(Vector3(0, 0, -21), Vector3(-1, 0, 21), 1.45, Color("ac956f"))
 		_terrain_path(Vector3(-1, 0, -4), Vector3(6, 0, 4), 2.95, Color("b09b75"))
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		starter_castle=STARTER_CASTLE.new()
+		add_child(starter_castle)
+		starter_castle.setup()
 	# Distinct 3D mesh assets for the skyline and outpost supplies.
 	for position_at in [Vector3(-18, 0, -6), Vector3(17, 0, -4), Vector3(-11, 0, 16), Vector3(15, 0, 18), Vector3(-19, 0, 13)]:
 		_mesh_asset("oak_tree", position_at, 0.82, position_at.x * 0.18)
@@ -824,12 +833,12 @@ func _enemies() -> void:
 	for pos in [Vector3(10, 0.2, 11), Vector3(-14, 0.2, -10), Vector3(16, 0.2, -13)]:
 		var boar = ENEMY.new()
 		add_child(boar)
-		boar.setup(self, hero, pos)
+		boar.setup(self, hero, _castle_spawn(pos))
 	# Use the existing animated pig in the former raccoon locations.
 	for pos in [Vector3(-11, 0.2, 15), Vector3(13, 0.2, -5)]:
 		var pig = WILDLIFE.new()
 		add_child(pig)
-		pig.setup(self, hero, pos, "pig")
+		pig.setup(self, hero, _castle_spawn(pos), "pig")
 	for pos in [Vector3(6, 0.2, -9), Vector3(-7, 0.2, 13)]:
 		var pig = WILDLIFE.new()
 		add_child(pig)
@@ -837,7 +846,13 @@ func _enemies() -> void:
 	for pos in [Vector3(15, 0.2, 7), Vector3(-17, 0.2, -5)]:
 		var wolf = WILDLIFE.new()
 		add_child(wolf)
-		wolf.setup(self, hero, pos, "wolf")
+		wolf.setup(self, hero, _castle_spawn(pos), "wolf")
+
+func _castle_spawn(at:Vector3)->Vector3:
+	if not is_instance_valid(starter_castle): return at
+	if absf(at.x)<14.5 and absf(at.z)<12.5:
+		at.z=signf(at.z)*15.0 if not is_zero_approx(at.z) else 15.0
+	return at
 
 func _nearest_resource():
 	var best = null
