@@ -149,6 +149,7 @@ func plan_trails(index:int,protected:Dictionary={}) -> void:
 
 func road_tile(x:int,y:int,z:int)->int:
 	if planned_roads.get(Vector2i(x,z),-99999)!=y+1: return -1
+	if margin_at(x+0.5,z+0.5)<5.0: return -1
 	return 5 if posmod(x*137+z*113,17)<13 else 6
 
 func top_tile(x: int, z: int) -> int:
