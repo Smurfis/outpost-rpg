@@ -1,5 +1,12 @@
 # World development TODO
 
+## 2 December — corrected integration scope
+
+- Removed the newly added wilderness breakable crates/barrels/urns; preserve the original dungeon system. Remote islands now use the real ResourceNode factory at the island's actual terrain height with deterministic placement and shallow fishing pools; persist harvested state through existing field ledger. Main RPG camera orbit, smart Interact and starter resource code match a1bd9ae (with later foliage handling). Need real Android visual and input confirmation.
+- Default Godot project entry is Outpost title/adventure, not City Lab. Explicit diagnostic scenes remain for engineers. Keep castle, bench placements, storage and building mode layered on top of the original RPG.
+- Added optional archipelago-to-mainland coastline blend shared by physical generation, map source, city plan and distant LOD workers. OUTPOST_ARCHIPELAGO_BLEND=1 is development-only pending saved-world migration and seam validation; do not ship as default until validated. It does not implement native fluid integration.
+- Full native Voxel Tools backend is still NOT mounted behind the actual RPG's terrain API. Do not claim native collision/edit/water parity from GDScript section-streamer regressions. Next bridge must preserve original generation, coordinate/material mapping, single terrain authority, save/edit transactions, player controls, camera and original ecology; test a small physical region in main.tscn before enabling broader coverage. Fix native Android startup before APK. No release changes.
+
 ## 2 December — unified RPG ownership, archipelago and castle storage
 
 - **Integration invariant:** a1bd9ae787c8c8c01c2a2d1b3b58a6bae5d38b79 (pre-Voxel Tools Codex) is the RPG gameplay reference. The native voxel lab is a validation scene only, not the product. Mount the native backend behind the real main-scene terrain/occupancy API, keep one authoritative player, inventory, UI, map, save, physical terrain, and collision owner. Existing restoration uses the GDScript section streamer, not yet the actual native Voxel Tools backend. Do not describe prototype mechanics or a source merge as a completed native integration. Retain construction, water edits, persistence and the castle.
