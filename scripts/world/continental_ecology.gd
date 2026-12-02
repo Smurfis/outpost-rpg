@@ -71,11 +71,8 @@ func _restore(node: Node,id: String) -> void:
 		return
 	var remaining := float(int(state.until)-Time.get_ticks_msec())/1000.0
 	if remaining <= 0.0: return
-	node.active = false
-	node.visible = false
-	node.hits_left = 0
-	node.cooldown = remaining
-	if node.resource_body != null: node.resource_body.collision_layer = 0
+	node.cooldown = minf(remaining,node.recovery)
+	node.show_depleted()
 
 func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
 	var at: Vector3 = candidate.position
@@ -180,13 +177,13 @@ func export_state() -> Dictionary:
 			snapshot.erase(id)
 			if node.active and node.hits_left == node.max_hits: continue
 			snapshot[id] = {"hits":int(node.hits_left),"active":bool(node.active),"until":now+int(maxf(0.0,float(node.cooldown))*1000.0)}
-	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
+	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent,mainland.restoration_checkpoint)
 
 func import_state(raw: Variant) -> bool:
 	# Only at startup, before any resource is allocated. Never partially
 	# replace a live population or restore an incompatible world profile.
 	if not columns.is_empty(): return false
-	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
+	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent,mainland.restoration_checkpoint)
 	if not bool(decoded.get("ok",false)): return false
 	history = decoded.history
 	return true
