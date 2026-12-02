@@ -30,7 +30,6 @@ var _camp_order:Array[String]=[]
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	geography = Geography.new(seed_value)
 	profile = terrain_profile
-	camps_enabled=profile==UNDERGROUND_PROFILE and OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")=="1"
 	if profile == UNDERGROUND_PROFILE: underground_site = UNDERGROUND.new()
 
 func camp_plan_at(rx:int,rz:int)->Dictionary:
