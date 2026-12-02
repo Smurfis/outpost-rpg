@@ -45,6 +45,7 @@ const APERTURE=preload("res://scripts/world/underground_aperture.gd")
 var aperture: APERTURE
 var site_thread:=Thread.new()
 var site_preparation_failed:=false
+var site_requested:=false
 var queued_site_command:=""
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
@@ -66,7 +67,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		# Existing journal is read as a baseline; all subsequent restoration
 		# edits and inventory are checkpointed together by game._save().
 		if restoration_checkpoint: stream.journal_path=""
-		if underground and site_thread.start(_prepare_site.bind(seed_value))!=OK: site_preparation_failed=true
+		if underground and not restoration: _start_site_plan()
 		ecology = ECOLOGY.new()
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
@@ -84,6 +85,13 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 			add_child(encounters)
 			encounters.setup(self,game)
 	return initialized
+
+# Do not begin the distant city generation during classic island startup.
+# Start only when approaching the mountain or explicitly requesting it.
+func _start_site_plan()->void:
+	if site_requested or source.underground_site==null: return
+	site_requested=true
+	if site_thread.start(_prepare_site.bind(source.geography.world_seed))!=OK: site_preparation_failed=true
 
 # One main-world plan prepared off-thread and shared by GM and encounters.
 # Generation worker still owns a separate deterministic voxel snapshot source.
@@ -109,6 +117,8 @@ func request_site_destination(cmd: String) -> String:
 	if not initialized or not active_overworld() or source.underground_site==null: return "Underground city unavailable."
 	var site: Variant=source.underground_site
 	if site.plan.is_empty():
+		if site_preparation_failed: return "City plan unavailable."
+		_start_site_plan()
 		if site_preparation_failed: return "City plan unavailable."
 		queued_site_command=cmd
 		return "Preparing city layout; destination will load automatically."
@@ -418,6 +428,8 @@ func _physics_process(delta: float) -> void:
 		if encounters!=null: encounters.suspend()
 		return
 	var at: Vector3 = focus_for_stream(game.hero.global_position)
+	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
+		_start_site_plan()
 	clock += delta
 	if center != _column_at(at) or clock >= 0.25:
 		clock = 0.0
