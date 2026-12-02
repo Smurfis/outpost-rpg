@@ -38,6 +38,16 @@ var _room_cell := Vector3i(99999, 99999, 99999)
 var _room_block_count := -1
 var _room_cells: Dictionary = {}
 
+# The grid and inventory transactions use logical cells. Only queries
+# and presentation use the physics frame.
+func _world_at(scene_at:Vector3)->Vector3:
+	var mainland:Variant=_mainland()
+	return mainland.world_position(scene_at) if is_instance_valid(mainland) else scene_at
+
+func _scene_at(world_at:Vector3)->Vector3:
+	var mainland:Variant=_mainland()
+	return mainland.scene_position(world_at) if is_instance_valid(mainland) else world_at
+
 func _world_half()->int:
 	return maxi(1024,int(game.terrain_surface.map_world_half)) if is_instance_valid(game.terrain_surface) else 1024
 
@@ -131,13 +141,15 @@ func _process(delta: float) -> void:
 	_update_interior_cutaway()
 
 func _update_interior_cutaway() -> void:
-	var position: Vector3 = game.hero.global_position
+	var position: Vector3 = _world_at(game.hero.global_position)
+	if not position.is_finite(): return
 	var head := Vector3i(floori(position.x), floori(position.y + 1.0), floori(position.z))
 	if head != _room_cell or blocks.size() != _room_block_count:
 		_room_cell = head
 		_room_block_count = blocks.size()
 		_room_cells = _enclosed_room(head)
-	var view := Vector2(game.camera.global_position.x - position.x, game.camera.global_position.z - position.z).normalized()
+	var camera_at:Vector3=_world_at(game.camera.global_position)
+	var view := Vector2(camera_at.x - position.x, camera_at.z - position.z).normalized()
 	for cell in blocks:
 		var body: StaticBody3D = blocks[cell]
 		if not is_instance_valid(body):
@@ -231,7 +243,10 @@ func update_preview(screen: Vector2) -> void:
 		preview.hide()
 		return
 	preview_support = weakref(support)
-	var point: Vector3 = hit.position
+	var point: Vector3 = _world_at(hit.position)
+	if not point.is_finite():
+		preview.hide()
+		return
 	var normal: Vector3 = hit.normal
 	if normal.length_squared() < 0.5:
 		preview.hide()
@@ -244,7 +259,7 @@ func update_preview(screen: Vector2) -> void:
 		preview_cell.y = ceili(point.y - 0.01)
 	var center := Vector3(preview_cell) + Vector3.ONE * 0.5
 	preview_valid = can_place(preview_cell)
-	preview.global_position = center
+	preview.global_position = _scene_at(center)
 	preview.material_override = valid_material if preview_valid else invalid_material
 	preview.visible=preview_valid or not get_tree().root.has_meta("outpost_classic_restoration")
 
@@ -268,7 +283,9 @@ func _physics_process(delta:float)->void:
 		pillar_request=false
 		_place_pillar()
 	range_clock+=delta
-	var foot:=Vector3i(game.hero.global_position.floor())
+	var world_at:Vector3=_world_at(game.hero.global_position)
+	if not world_at.is_finite(): return
+	var foot:=Vector3i(world_at.floor())
 	var count:=int(game.inventory.get(selected_item,0))
 	var mainland:Variant=_mainland()
 	var publication:int=int(mainland.stream.publisher.published_sections) if is_instance_valid(mainland) and mainland.initialized else -1
@@ -285,7 +302,10 @@ func _physics_process(delta:float)->void:
 		elif not pillar_selected and not can_place(preview_cell): clear_selection()
 
 func _rebuild_range()->void:
-	var hero:Vector3=game.hero.global_position
+	var hero:Vector3=_world_at(game.hero.global_position)
+	if not hero.is_finite():
+		range_visual.hide()
+		return
 	var foot:=Vector3i(hero.floor())
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -296,7 +316,9 @@ func _rebuild_range()->void:
 		for x in range(foot.x-5,foot.x+6):
 			var center:=Vector3(x+0.5,hero.y,z+0.5)
 			if Vector2(center.x-hero.x,center.z-hero.z).length()>MAX_REACH: continue
-			var query:=PhysicsRayQueryParameters3D.create(center+Vector3.UP*2.2,center-Vector3.UP*3.0,1,[game.hero.get_rid()])
+			var scene_center:Vector3=_scene_at(center)
+			if not scene_center.is_finite(): continue
+			var query:=PhysicsRayQueryParameters3D.create(scene_center+Vector3.UP*2.2,scene_center-Vector3.UP*3.0,1,[game.hero.get_rid()])
 			var hit:=space.intersect_ray(query)
 			if hit.is_empty() or Vector3(hit.normal).y<0.7: continue
 			var cell:=Vector3i(x,ceili(float(hit.position.y)-0.01),z)
@@ -305,13 +327,14 @@ func _rebuild_range()->void:
 				if mainland.underground_region(Vector3(cell)) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): continue
 			var p:=Vector3(x+0.06,float(hit.position.y)+0.025,z+0.06)
 			for v:Vector3 in [p,p+Vector3(0,0,0.88),p+Vector3(0.88,0,0.88),p,p+Vector3(0.88,0,0.88),p+Vector3(0.88,0,0)]:
-				st.add_vertex(v)
+				st.add_vertex(range_visual.to_local(_scene_at(v)))
 			faces+=1
 	range_visual.mesh=st.commit() if faces>0 else null
 	range_visual.visible=faces>0
 
 func _standing_cell()->Vector3i:
-	var hero:Vector3=game.hero.global_position
+	var hero:Vector3=_world_at(game.hero.global_position)
+	if not hero.is_finite(): return Vector3i.MAX
 	return Vector3i(floori(hero.x),roundi(hero.y),floori(hero.z))
 
 func _pillar_allowed(cell:Vector3i)->bool:
@@ -324,7 +347,8 @@ func _pillar_allowed(cell:Vector3i)->bool:
 	var mainland:Variant=_mainland()
 	if is_instance_valid(mainland) and mainland.contains(cell.x,cell.z): return false
 	if game.terrain_surface.archipelago!=null and game.terrain_surface.archipelago.terrain.caves.has_cave(cell.x,cell.z): return false
-	var at:Vector3=game.hero.global_position
+	var at:Vector3=_world_at(game.hero.global_position)
+	if not at.is_finite(): return false
 	if absf(at.x-(cell.x+0.5))>0.40 or absf(at.z-(cell.z+0.5))>0.40: return false
 	var lift:=Vector3.UP*maxf(0.0,cell.y+1.06-at.y)
 	return lift.y<=1.2 and not game.hero.test_move(game.hero.global_transform,lift)
@@ -341,7 +365,7 @@ func tap_at(screen:Vector2)->bool:
 	var underfoot:bool=preview_support!=null and preview_cell==foot and _pillar_allowed(foot)
 	if underfoot:
 		preview_valid=true
-		preview.global_position=Vector3(foot)+Vector3.ONE*0.5
+		preview.global_position=_scene_at(Vector3(foot)+Vector3.ONE*0.5)
 		preview.material_override=valid_material
 		preview.show()
 	if not preview_valid:
@@ -402,7 +426,8 @@ func can_place(cell: Vector3i) -> bool:
 		var caves: Variant = game.terrain_surface.archipelago.terrain.caves
 		if caves.has_cave(cell.x, cell.z):
 			return false
-	var center := Vector3(cell) + Vector3.ONE * 0.5
+	var center := _scene_at(Vector3(cell) + Vector3.ONE * 0.5)
+	if not center.is_finite(): return false
 	if center.distance_to(game.hero.global_position + Vector3.UP * 0.8) > MAX_REACH:
 		return false
 	var shape := BoxShape3D.new()
@@ -414,7 +439,7 @@ func can_place(cell: Vector3i) -> bool:
 	query.collide_with_areas = true
 	# Test the player's actual full-cell penetration separately. All
 	# other actors, props and terrain retain the original physics guard.
-	if preload("res://scripts/interaction/voxel_placement_clearance.gd").actor_overlaps_cell(cell, game.hero):
+	if preload("res://scripts/interaction/voxel_placement_clearance.gd").actor_overlaps_cell(Vector3i(center.floor()), game.hero):
 		return false
 	query.exclude = [game.hero.get_rid()]
 	return game.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
@@ -442,7 +467,9 @@ func break_at(screen:Vector2)->bool:
 	if not is_instance_valid(body): return false
 	if body.has_meta("placed_cell"): return break_cell(body.get_meta("placed_cell"))
 	if not body.get_meta("physical_voxel_section",false): return false
-	var cell:=Vector3i((Vector3(hit.position)-Vector3(hit.normal)*0.05).floor())
+	var world_hit:Vector3=_world_at(Vector3(hit.position)-Vector3(hit.normal)*0.05)
+	if not world_hit.is_finite(): return false
+	var cell:=Vector3i(world_hit.floor())
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return false
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
@@ -461,7 +488,7 @@ func _terrain_guard(cell:Vector3i,material:int)->bool:
 	if not mainland.contains(cell.x,cell.z) or mainland.underground_region(Vector3(cell)) or blocks.has(cell):
 		return false
 	var center:=Vector3(cell)+Vector3.ONE*0.5
-	if center.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH:
+	if _scene_at(center).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH:
 		return false
 	# First excavation pass is deliberately shallow; authored cities and
 	# the original starter island are not destructive terrain.
@@ -526,7 +553,7 @@ func break_cell(cell:Vector3i)->bool:
 	var ray:=PhysicsRayQueryParameters3D.create(center+Vector3.UP*0.45,center-Vector3.UP*8.0,1,[body.get_rid(),game.hero.get_rid()])
 	var floor_hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 	var at:Vector3=Vector3(floor_hit.position)+Vector3.UP*0.32 if not floor_hit.is_empty() else center
-	if not drops.add_drop(item,at): return false
+	if not drops.add_drop(item,_world_at(at)): return false
 	blocks.erase(cell)
 	body.collision_layer=0
 	body.hide()
