@@ -2212,6 +2212,8 @@ func _save() -> bool:
 		f.close()
 		if map_service != null:
 			map_service.dirty = false
+		return true
+	return false
 
 func _load() -> void:
 	if not FileAccess.file_exists(save_path) and not (continuous_world_enabled and FileAccess.file_exists(save_path+".bak")):
