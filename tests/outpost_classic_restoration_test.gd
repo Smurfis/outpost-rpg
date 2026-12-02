@@ -1093,6 +1093,26 @@ func _physics_process(delta:float)->bool:
 				if soil_uvs.size()!=6 or int(soil_uvs[0].x)!=tile:
 					_fail("Terrain art tile ID not preserved: "+str(tile))
 					return false
+			var trees=preload("res://scripts/voxel/foliage_renderer.gd")
+			var tree_art:StandardMaterial3D=trees.material()
+			var tree_image:Image=tree_art.albedo_texture.get_image()
+			if tree_image==null or tree_image.get_size()!=Vector2i(80,60) or tree_art.transparency!=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+				_fail("Cutout tree atlas or alpha scissor missing")
+				return false
+			var holes:int=0
+			var solid:int=0
+			for y:int in range(22,38):
+				for x:int in range(2,18):
+					if tree_image.get_pixel(x,y).a<0.5: holes+=1
+					else: solid+=1
+			if holes==0 or solid==0 or tree_image.get_pixel(2,2).a<0.99 or tree_image.get_pixel(69,49).a<0.99:
+				_fail("Leaf holes or opaque log art missing")
+				return false
+			var water_art:ShaderMaterial=world.terrain_surface._water_material()
+			if float(water_art.get_shader_parameter("shallow_opacity"))>=float(water_art.get_shader_parameter("deep_opacity")):
+				_fail("Water opacity does not reveal shallow terrain")
+				return false
+			print("CLASSIC CUTOUT FOLIAGE AND WATER MATERIAL CONTRACT PASS")
 			print("CLASSIC GARDENING STATION AND BAG REGISTRATION PASS")
 			var station_path=preload("res://scripts/navigation/crafting_station_path.gd")
 			for id:String in world.station_positions:
