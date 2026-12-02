@@ -23,6 +23,7 @@ var inspected: Node3D
 var tooltip: PanelContainer
 var tooltip_label: Label
 var highlight: MeshInstance3D
+var focus_ring:MeshInstance3D
 var aim_position := Vector3.ZERO
 var aim_valid := false
 const ORBIT_DRAG_THRESHOLD := 8.0
@@ -42,11 +43,12 @@ func setup(ref: Node) -> void:
 	if trace_movement:
 		game.hero.interaction_move_stopping.connect(trace_route.bind("stop"))
 	var preferred: String = str(get_tree().root.get_meta("outpost_input_mode", OS.get_environment("OUTPOST_INPUT_MODE")))
-	desktop = preferred != "touch" if preferred != "" else OS.get_name() != "Android"
+	desktop = not OS.has_feature("mobile") and OS.get_name()!="Android" and preferred!="touch"
 	_build_inspection()
 	game.hud.set_desktop_mode(desktop)
 
 func set_desktop(value: bool) -> void:
+	if OS.has_feature("mobile") or OS.get_name()=="Android": value=false
 	if desktop == value:
 		return
 	desktop = value
@@ -249,6 +251,14 @@ func primary_at(screen: Vector2, allow_hold: bool = true) -> bool:
 		return false
 	var clicked: Node3D = hit.get("target")
 	if clicked != null:
+		# On touch, a resource/loot tap selects first. Interact or a
+		# second tap starts the original approach/harvest route.
+		if not desktop and bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and not clicked.is_in_group("enemies") and not clicked.is_in_group("stations"):
+			var kind:String=str(clicked.get_meta("world_kind",""))
+			if clicked.is_in_group("resources") or kind in ["loot","pickup","breakable"]:
+				if game.valid_interaction_focus() and game.interaction_focus==clicked: return approach(clicked)
+				cancel()
+				return game.set_interaction_focus(clicked)
 		return approach(clicked)
 	if (hit.normal as Vector3).y < 0.7:
 		cancel()
@@ -260,6 +270,8 @@ func primary_at(screen: Vector2, allow_hold: bool = true) -> bool:
 
 func move_to(point: Vector3) -> bool:
 	cancel()
+	game.clear_interaction_focus()
+	game.focus_target=null
 	destination = point
 	if not _plan(0.0):
 		return false
@@ -272,6 +284,8 @@ func approach(clicked: Node3D) -> bool:
 	cancel()
 	if not game.target_available(clicked):
 		return false
+	if clicked.is_in_group("enemies"): game.clear_interaction_focus()
+	elif bool(get_tree().root.get_meta("outpost_classic_restoration",false)): game.set_interaction_focus(clicked)
 	# Crafting stations already have a specialised proven A-star route that
 	# stops outside their solid collider and opens the correct recipe window.
 	# The generic world planner can reject dense camp geometry as unreachable.
@@ -396,6 +410,7 @@ func close_interface() -> void:
 		return
 	cancel()
 	game.focus_target = null
+	game.clear_interaction_focus()
 	hide_inspection()
 	var hud = game.hud
 	var dungeon = game.get_node_or_null("Dungeons")
@@ -443,6 +458,15 @@ func _build_inspection() -> void:
 	highlight.material_override = mat
 	game.add_child(highlight)
 	highlight.hide()
+	focus_ring=MeshInstance3D.new()
+	focus_ring.name="ExplicitInteractionFocus"
+	focus_ring.mesh=ring
+	var focus_material:StandardMaterial3D=mat.duplicate()
+	focus_material.albedo_color=Color("#ffe0a0")
+	focus_ring.material_override=focus_material
+	focus_ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	game.add_child(focus_ring)
+	focus_ring.hide()
 
 func inspect_at(screen: Vector2) -> void:
 	if point_over_ui(screen):
@@ -495,6 +519,9 @@ func hide_inspection() -> void:
 func _process(delta: float) -> void:
 	if game == null:
 		return
+	if is_instance_valid(focus_ring):
+		focus_ring.visible=not modal_open() and game.valid_interaction_focus() and not game.interaction_focus.is_in_group("resources")
+		if focus_ring.visible: focus_ring.global_position=game.interaction_focus.global_position+Vector3.UP*0.07
 	hover_elapsed += delta
 	if modal_open():
 		aim_valid = false
