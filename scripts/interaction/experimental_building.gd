@@ -24,6 +24,9 @@ var _room_cell := Vector3i(99999, 99999, 99999)
 var _room_block_count := -1
 var _room_cells: Dictionary = {}
 
+func _world_half()->int:
+	return maxi(1024,int(game.terrain_surface.map_world_half)) if is_instance_valid(game.terrain_surface) else 1024
+
 func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	game = owner_game
 	name = "ExperimentalBuilding"
@@ -39,7 +42,7 @@ func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	for entry in saved.slice(0, MAX_BLOCKS):
 		if entry is Array and entry.size() in [3,4] and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
 			var cell := Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
-			if absi(cell.x) <= 1024 and absi(cell.z) <= 1024 and absi(cell.y) <= 128 and not blocks.has(cell):
+			if absi(cell.x) <= _world_half() and absi(cell.z) <= _world_half() and absi(cell.y) <= 128 and not blocks.has(cell):
 				var item:String=str(entry[3]) if entry.size()==4 else "wood"
 				if DROPS.MATERIALS.has(item): _spawn(cell,item)
 	drops=DROPS.new()
@@ -204,7 +207,7 @@ func update_preview(screen: Vector2) -> void:
 	preview.show()
 
 func can_place(cell: Vector3i) -> bool:
-	if absi(cell.x)>1024 or absi(cell.z)>1024 or absi(cell.y)>128: return false
+	if absi(cell.x)>_world_half() or absi(cell.z)>_world_half() or absi(cell.y)>128: return false
 	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get(selected_item, 0)) < 1:
 		return false
 	var dungeon: Node = game.get_node_or_null("Dungeons")
