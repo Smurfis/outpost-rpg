@@ -24,6 +24,9 @@ var auto_pillar:=true
 var range_visual:MeshInstance3D
 var range_clock:=0.0
 var range_dirty:=true
+var range_last_foot:=Vector3i.MAX
+var range_last_inventory:=-1
+var range_last_publication:=-1
 var tap_selected:=false
 var pillar_selected:=false
 var pillar_request:=false
@@ -265,11 +268,21 @@ func _physics_process(delta:float)->void:
 		pillar_request=false
 		_place_pillar()
 	range_clock+=delta
-	if range_dirty or range_clock>=0.40:
+	var foot:=Vector3i(game.hero.global_position.floor())
+	var count:=int(game.inventory.get(selected_item,0))
+	var mainland:Variant=_mainland()
+	var publication:int=int(mainland.stream.publisher.published_sections) if is_instance_valid(mainland) and mainland.initialized else -1
+	if foot!=range_last_foot or count!=range_last_inventory or publication!=range_last_publication: range_dirty=true
+	if range_dirty and range_clock>=0.15 or range_clock>=1.5:
+		range_last_foot=foot
+		range_last_inventory=count
+		range_last_publication=publication
 		range_clock=0.0
 		range_dirty=false
 		_rebuild_range()
-	if tap_selected and not pillar_selected and not can_place(preview_cell): clear_selection()
+	if tap_selected:
+		if pillar_selected and not _pillar_allowed(preview_cell): clear_selection()
+		elif not pillar_selected and not can_place(preview_cell): clear_selection()
 
 func _rebuild_range()->void:
 	var hero:Vector3=game.hero.global_position
