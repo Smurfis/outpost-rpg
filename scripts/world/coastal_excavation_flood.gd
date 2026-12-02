@@ -16,8 +16,8 @@ var air:Callable
 var ocean:Callable
 
 func clear()->void:
-	wet.clear()
-	next_wet.clear()
+	wet={}
+	next_wet={}
 	queue.clear()
 	cursor=0
 	center=Vector2i.MAX
