@@ -413,6 +413,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 # admitted permanent walkable floor, including mined caves and built stairs.
 # Save the last safe floor during a jump/swim, not an arbitrary midair pose.
 var last_safe_mainland_cell:Array=[]
+var last_safe_mainland_position:Dictionary={}
 var checkpoint_clock:float=0.0
 
 func _permanent_walk_cell(foot:Vector3i)->bool:
@@ -428,6 +429,7 @@ func _refresh_safe_mainland_cell()->void:
 	if not at.is_finite(): return
 	if not contains(at.x,at.z):
 		last_safe_mainland_cell.clear()
+		last_safe_mainland_position.clear()
 		return
 	if game.hero.swimming or not game.hero.is_on_floor(): return
 	var cell:Array=LOGICAL.logical_cell(game.hero.global_position+Vector3(0,0.15,0),current_origin())
@@ -440,11 +442,31 @@ func _refresh_safe_mainland_cell()->void:
 	# Do not record submerged floors as dry resume points.
 	if flooded_at(Vector3(foot)+Vector3(0.5,0.1,0.5)): return
 	last_safe_mainland_cell=cell
+	# Only preserve an offset whose body fits within the admitted column.
+	# Near an edge, use the established safe cell-centre landing instead.
+	var fraction:Vector3=game.hero.global_position-game.hero.global_position.floor()
+	last_safe_mainland_position={"cell":LOGICAL.encode_cell(cell),"fraction":[clampf(fraction.x,0.4,0.6),0.05,clampf(fraction.z,0.4,0.6)]}
 
 func checkpoint_surface_cell()->Array:
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return []
 	_refresh_safe_mainland_cell()
 	return LOGICAL.encode_cell(last_safe_mainland_cell)
+
+func checkpoint_logical_position()->Dictionary:
+	if checkpoint_surface_cell().is_empty(): return {}
+	return last_safe_mainland_position.duplicate(true)
+
+func queue_saved_logical_position(raw:Variant)->bool:
+	var decoded:Dictionary=LOGICAL.decode_position(raw)
+	if decoded.is_empty(): return false
+	var cell:Array=decoded.cell
+	var fraction:Vector3=decoded.fraction
+	if fraction.x<0.399 or fraction.x>0.601 or fraction.z<0.399 or fraction.z>0.601 or absf(fraction.y-0.05)>0.001: return false
+	if not queue_saved_surface_cell(LOGICAL.encode_cell(cell)): return false
+	# This bounded compatibility adapter is removed only when travel uses
+	# exact logical section admission throughout. Keep the old cell gate.
+	pending_teleport=Vector3(cell[0],cell[1],cell[2])+fraction
+	return true
 
 func queue_saved_surface_cell(raw:Variant)->bool:
 	var cell:Array=LOGICAL.decode_cell(raw)
@@ -945,7 +967,10 @@ func _physics_process(delta: float) -> void:
 				game.hero.knockback_velocity = Vector3.ZERO
 				game.camera_focus_smooth = Vector3.ZERO
 				last_safe_mainland_cell.clear()
-				if not resume_cell.is_empty(): last_safe_mainland_cell=resume_cell.duplicate()
+				last_safe_mainland_position.clear()
+				if not resume_cell.is_empty():
+					last_safe_mainland_cell=resume_cell.duplicate()
+					last_safe_mainland_position=LOGICAL.encode_position(game.hero.global_position,current_origin())
 				pending_teleport = Vector3.INF
 				resume_cell.clear()
 				arrival_recovering=false
