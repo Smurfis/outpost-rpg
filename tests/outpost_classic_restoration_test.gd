@@ -6,6 +6,9 @@ var saw_loading:=false
 var returning:=false
 var expected_wood:=0
 var expected_drop_count:=0
+var mainland_test_at:=Vector3.INF
+var native_test_cell:=Vector3i.ZERO
+var native_test_wood:=0
 
 func _initialize()->void:
 	call_deferred("_start")
@@ -637,6 +640,34 @@ func _physics_process(delta:float)->bool:
 				return false
 			world.menu.close_page()
 			print("CLASSIC STARTER CASTLE PASS")
+			var diorama:Node=world.world_map
+			if not world.diorama_map_enabled or diorama.get_script().resource_path!="res://scripts/ui/classic_diorama_map.gd" or diorama.gm_teleport or not diorama.open_map():
+				_fail("Original tilted Diorama unavailable")
+				return false
+			if absf(diorama.map_camera.position.x-diorama.focus.x)<1.0 or diorama.underground_panel.visible or diorama.uncharted.island_count!=6:
+				_fail("Surface map is flat, has stale underground overlay, or lost island silhouettes")
+				return false
+			world.map_service.observe_player()
+			var discovered_before:int=world.map_service.discovered.size()
+			diorama.pan(Vector2(100,100))
+			diorama.zoom_by(0.8)
+			if world.map_service.discovered.size()!=discovered_before:
+				_fail("Map camera revealed unexplored terrain")
+				return false
+			diorama.close_map()
+			if diorama.is_open() or diorama.underground_panel.visible:
+				_fail("Map did not return to original controls")
+				return false
+			var survey=world.map_service.underground_map
+			survey.record_visited(Vector3i(600,-9,700))
+			survey.record_visited(Vector3i(601,-8,700))
+			survey.record_visited(Vector3i(-700,-8,-700))
+			var local:Array=survey.nearby_cells(Vector3i(600,-9,700),14,600)
+			if local.size()!=2 or local.back()!=Vector3i(600,-9,700):
+				_fail("Explored passage index lost stair depth or included remote passages")
+				return false
+			print("CLASSIC REAL DIORAMA AND EXPLORED PASSAGES PASS")
+
 			var building:Node3D=world.building
 			building.set_enabled(true)
 			building.selected_item="wood"
@@ -714,6 +745,92 @@ func _physics_process(delta:float)->bool:
 			if int(saved.get("inventory",{}).get("wood",-1))!=expected_wood or amount!=expected_drop_count or not saved.has("player_voxel_edits") or int(saved.get("castle_storage",{}).get("wood",-1))!=2:
 				_fail("Inventory, terrain and drop checkpoint mismatch")
 				return false
+			# Continue the same saved RPG, not a second voxel-lab game.
+			phase=3
+			current_scene.call("_begin_continue")
+		3:
+			if current_scene.scene_file_path!="res://scenes/main.tscn": return false
+			var world:=current_scene
+			if int(world.castle_storage.get("wood",-1))!=2 or int(world.inventory.get("wood",-1))!=expected_wood or not world.map_service.underground_map.cells.has(Vector3i(600,-9,700)):
+				_fail("Real Continue lost castle storage, inventory or explored passages")
+				return false
+			print("CLASSIC CONTINUE SAME RPG PASS")
+			if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION")!="1":
+				print("CLASSIC RESTORATION PASS")
+				quit(0)
+				return false
+			var mainland:Variant=world.terrain_surface.continental_world
+			# Deterministically find a dry level clearing beyond the archipelago.
+			for x:int in range(456,584,8):
+				if mainland_test_at.is_finite(): break
+				for z:int in range(72,200,8):
+					var h:float=mainland.surface_y_at(x,z)
+					if h<=0.0 or h>=24.0 or posmod(int(h),16)>12: continue
+					if mainland.surface_y_at(x+2,z)!=h or mainland.surface_y_at(x,z+2)!=h: continue
+					mainland_test_at=Vector3(x+0.5,h+0.05,z+0.5)
+					break
+			if not mainland_test_at.is_finite() or not mainland.queue_teleport(mainland_test_at):
+				_fail("Could not prepare dry mainland playtest")
+				return false
+			phase=4
+		4:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.pending_teleport.is_finite(): return false
+			if world.hero.global_position.distance_to(mainland_test_at)>2.0:
+				_fail("Original RPG actor failed mainland arrival")
+				return false
+			var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(Vector3i((mainland_test_at-Vector3.UP*0.2).floor()))
+			if not mainland.stream.is_physics_ready(section): return false
+			var key:String=mainland._key(section)
+			var resident:Node3D=mainland.stream.publisher.residents.get(key)
+			if not is_instance_valid(resident): return false
+			var native_count:int=0
+			for body:Node in resident.find_children("*","StaticBody3D",true,false):
+				if body.get_meta("voxel_tools_collision",false): native_count+=1
+			if native_count!=1:
+				_fail("Real RPG mainland ground did not use a single native collider")
+				return false
+			if not world.hero.is_on_floor(): return false
+			var building:Node3D=world.building
+			building.set_enabled(true)
+			building.selected_item="wood"
+			world.inventory["wood"]=2
+			native_test_wood=2
+			var foot:=Vector3i(mainland_test_at.floor())
+			var found:bool=false
+			for d:Vector3i in [Vector3i(2,0,0),Vector3i(0,0,2),Vector3i(-2,0,0),Vector3i(0,0,-2)]:
+				var cell:Vector3i=foot+d
+				var store:Variant=mainland.stream.streamer.world.voxels
+				if not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)) or store.voxel_at(cell)!=0 or store.voxel_at(cell+Vector3i.DOWN)==0: continue
+				if building.can_place(cell) and building._request_terrain(cell,int(building.DROPS.MATERIALS["wood"]),"wood"):
+					native_test_cell=cell
+					found=true
+					break
+			if not found:
+				_fail("No legal original inventory-backed native terrain placement")
+				return false
+			phase=5
+		5:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if not world.building.pending_terrain.is_empty(): return false
+			if int(world.inventory.wood)!=native_test_wood-1 or mainland.stream.streamer.world.voxels.voxel_at(native_test_cell)!=int(world.building.DROPS.MATERIALS["wood"]):
+				_fail("Native mainland construction did not commit inventory and occupancy together")
+				return false
+			var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(native_test_cell)
+			if not mainland.stream.is_physics_ready(section): return false
+			var resident:Node3D=mainland.stream.publisher.residents.get(mainland._key(section))
+			var native_count:int=0
+			for body:Node in resident.find_children("*","StaticBody3D",true,false):
+				if body.get_meta("voxel_tools_collision",false): native_count+=1
+			if native_count!=1:
+				_fail("Native edited terrain lost its single collider")
+				return false
+			if not world._save():
+				_fail("Native mainland edit did not save in original RPG checkpoint")
+				return false
+			print("CLASSIC REAL RPG NATIVE MAINLAND EDIT PASS")
 			print("CLASSIC RESTORATION PASS")
 			quit(0)
 	return false
