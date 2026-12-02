@@ -7,6 +7,9 @@ const RADIUS := 9
 const FOCUS_RADIUS := 4
 const GEOLOGY_RADIUS := 16
 const REACH := 30
+const FOOT_CLEARANCE_LENGTH:=6.0
+const FOOT_CLEARANCE_WIDTH:=2.5
+const ORBIT_SLOPE:=20.0/26.25
 const NONE := 255
 const DIRECTIONS := [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.DOWN,Vector2i.UP]
 var mask := PackedByteArray()
@@ -62,6 +65,15 @@ func _walkable(store: Store, p: Vector3i) -> bool:
 		if not store.generated.has(Store.section_key_at(p.x,p.y+dy,p.z)): return false
 	return store.voxel_at(p+Vector3i.DOWN)!=0 and store.voxel_at(p)==0 and store.voxel_at(p+Vector3i.UP)==0
 
+# Keep the existing mountain aperture, but lower the near foreground to
+# foot level. The ramp follows camera yaw rather than a fixed world axis.
+# Rear and distant rock keep the previous four-block contextual rim.
+static func foreground_rim(offset:Vector2,direction:Vector2)->int:
+	var ahead:=offset.dot(direction)
+	var lateral:=absf(offset.cross(direction))
+	if ahead<0.0 or ahead>FOOT_CLEARANCE_LENGTH or lateral>FOOT_CLEARANCE_WIDTH: return 4
+	return clampi(floori(maxf(0.0,ahead-1.0)*ORBIT_SLOPE),0,4)
+
 func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float, revision: int) -> bool:
 	var heading := posmod(roundi(yaw*32.0/TAU),32)
 	if foot==last_cell and heading==last_heading and revision==last_revision: return not mask.is_empty()
@@ -90,7 +102,7 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	for step in REACH*2:
 		var distance := step*0.5
 		var horizontal := Vector2i((direction*distance).round())
-		var offset := Vector3i(horizontal.x,1+floori(distance*20.0/26.25),horizontal.y)
+		var offset := Vector3i(horizontal.x,floori(distance*ORBIT_SLOPE),horizontal.y)
 		if offsets.is_empty() or offsets.back()!=offset: offsets.append(offset)
 	for p: Vector3i in queue:
 		if Vector2(p.x-foot.x,p.z-foot.z).length_squared()<=FOCUS_RADIUS*FOCUS_RADIUS:
@@ -112,7 +124,7 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	for p: Vector3i in queue:
 		var local := p-origin
 		var index := local.z*SIZE+local.x
-		mask[index]=maxi(mask[index],local.y+1)
+		if mask[index]!=NONE: mask[index]=maxi(mask[index],local.y)
 	# Each surface must border the open interval reached from this floor.
 	# Stop at the first solid ceiling even if the next spiral turn shares X/Z.
 	var shell: Dictionary={}
@@ -145,7 +157,14 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 			top+=1
 		if top==level: continue
 		solid_tops[j]=top
-		mask[j]=mini(mask[j],level+4)
+		var offset:=Vector2(j%SIZE-SIZE/2,j/SIZE-SIZE/2)
+		mask[j]=mini(mask[j],level+foreground_rim(offset,direction))
+	# Shell sampling can overlap a rising step: protect every connected
+	# floor after applying the lower foreground rim as well as the rays.
+	for p:Vector3i in queue:
+		var local:=p-origin
+		var index:=local.z*SIZE+local.x
+		if mask[index]!=NONE: mask[index]=maxi(mask[index],local.y)
 	var bands:=Image.create_from_data(SIZE,SIZE,false,Image.FORMAT_RG8,air_band)
 	if air_texture==null: air_texture=ImageTexture.create_from_image(bands)
 	else: air_texture.update(bands)
