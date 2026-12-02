@@ -302,6 +302,12 @@ func _tick_scene_origin()->bool:
 func hero_world_position()->Vector3:
 	return world_position(game.hero.global_position)
 
+# Authoritative exact address for persistence; legacy Vector3 world_position
+# remains a compatibility adapter for bounded gameplay consumers.
+func hero_logical_address()->Dictionary:
+	if not is_instance_valid(game.hero): return {}
+	return LOGICAL.encode_position(game.hero.global_position,current_origin())
+
 func admit_scene_motion(at:Vector3,to:Vector3)->bool:
 	if Engine.get_physics_frames()==origin_shift_frame:
 		movement_wait_frame=Engine.get_physics_frames()
@@ -414,12 +420,16 @@ func _refresh_safe_mainland_cell()->void:
 		last_safe_mainland_cell.clear()
 		return
 	if game.hero.swimming or not game.hero.is_on_floor(): return
-	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+	var cell:Array=LOGICAL.logical_cell(game.hero.global_position+Vector3(0,0.15,0),current_origin())
+	if cell.is_empty() or absi(cell[0])>=half_extent-2 or absi(cell[2])>=half_extent-2 or absi(cell[1])>128: return
+	# Collision still accepts bounded legacy cells; the save address does not
+	# depend on rounding the absolute scene root position.
+	var foot:=Vector3i(cell[0],cell[1],cell[2])
 	if absi(foot.y)>128 or absi(foot.x)>=half_extent-2 or absi(foot.z)>=half_extent-2: return
 	if absf(at.y-float(foot.y))>0.18 or not _permanent_walk_cell(foot): return
 	# Do not record submerged floors as dry resume points.
 	if flooded_at(Vector3(foot)+Vector3(0.5,0.1,0.5)): return
-	last_safe_mainland_cell=[foot.x,foot.y,foot.z]
+	last_safe_mainland_cell=cell
 
 func checkpoint_surface_cell()->Array:
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return []
