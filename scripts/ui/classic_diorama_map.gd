@@ -1,5 +1,5 @@
 extends CanvasLayer
-const UNDERGROUND_VIEW = preload("res://scripts/ui/underground_map_view.gd")
+const UNDERGROUND_VIEW = preload("res://scripts/ui/classic_explored_cave_view.gd")
 var underground_panel: Control
 var underground_view: Control
 const GM = preload("res://scripts/debug/gm_commands.gd")
@@ -206,9 +206,6 @@ func _build_ui() -> void:
 	floor_buttons.offset_right=-12
 	floor_buttons.offset_top=-56
 	floor_buttons.offset_bottom=-8
-	_button(floor_buttons,"Lower",func(): underground_view.select_floor(-1))
-	_button(floor_buttons,"Higher",func(): underground_view.select_floor(1))
-	_button(floor_buttons,"Current",func(): underground_view.follow_player())
 	_button(floor_buttons,"Close",close_map)
 	underground_panel.hide()
 	screen.hide()
@@ -426,7 +423,7 @@ func _underground_gm_input(event: InputEvent) -> void:
 	var at: Vector3=underground_view.destination_at(point)
 	if not at.is_finite(): return
 	var world: Variant=service.biome.continental_world
-	if world.queue_teleport(at):
+	if is_instance_valid(world) and world.contains(at.x,at.z) and world.queue_teleport(at):
 		game.hud.toast("Preparing explored underground floor.")
 		close_map()
 	underground_view.accept_event()
