@@ -1196,6 +1196,21 @@ func _physics_process(delta:float)->bool:
 				_fail("Pending travel modified the last safe checkpoint")
 				return false
 			print("CLASSIC PENDING ARRIVAL SAVE PROTECTION PASS")
+			var health_before:float=world.hero.health
+			var discovered_before:int=world.map_service.discovered.size()
+			var inventory_before:Dictionary=world.inventory.duplicate(true)
+			if not world.travel_pending() or not world.controls.modal_open() or mainland.arrival_status().is_empty():
+				_fail("Travel did not expose actual readiness and block world input")
+				return false
+			if world.controls.move_to(world.hero.global_position+Vector3.RIGHT) or world.use_weapon_skill(0) or world.use_quick_consumable("potion"):
+				_fail("World input accepted a movement or combat action during travel")
+				return false
+			world.hero.take_hit(5.0,Vector3.ZERO,true)
+			world.map_service.observe_player()
+			if world.hero.health!=health_before or world.map_service.discovered.size()!=discovered_before or world.inventory!=inventory_before:
+				_fail("Travel modified health, inventory or fog before admission")
+				return false
+			print("CLASSIC TRAVEL INPUT AND MAP GUARD PASS")
 			phase=4
 		4:
 			var world:=current_scene
@@ -1297,9 +1312,20 @@ func _physics_process(delta:float)->bool:
 			if mainland.floating_origin_preview:
 				var previous:Array=mainland.current_origin()
 				var displaced:Array=[previous[0]+512,0,previous[2]]
+				var route_world:Vector3=mainland.hero_world_position()+Vector3.RIGHT*2.0
+				var route_scene:Vector3=mainland.scene_position(route_world)
+				world.hero.move_along_station_path(PackedVector3Array([route_scene]))
+				world.controls.navigating=true
+				world.controls.destination=route_scene
+				world.controls.last_position=world.hero.global_position
 				if not mainland._shift_scene_origin(displaced):
 					_fail("Could not prepare displaced live RPG frame")
 					return false
+				if not world.hero.interaction_moving or not world.controls.navigating or world.hero.station_waypoints.size()!=1 or not mainland.world_position(world.hero.interaction_target).is_equal_approx(route_world) or not mainland.world_position(world.controls.destination).is_equal_approx(route_world) or not mainland.world_position(world.hero.station_waypoints[0]).is_equal_approx(route_world):
+					_fail("Origin shift cancelled or displaced active click-to-move route")
+					return false
+				print("CLASSIC ACTIVE ROUTE REBASE PASS")
+				world.controls.cancel()
 				origin_test_shift_count=mainland.origin_shift_count
 				phase=9
 				return false

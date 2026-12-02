@@ -1,5 +1,7 @@
 name: Outpost restoration gameplay validation
 on:
+  push:
+    branches: [fix/classic-surface-gameplay-parity]
   pull_request:
     branches: [feature/outpost-classic-world-ui-restoration]
   workflow_dispatch:
@@ -43,6 +45,8 @@ jobs:
           grep -Fq 'CLASSIC FIND OUTPOST QUEST PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC SAFE TRAVEL RECOVERY PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC PENDING ARRIVAL SAVE PROTECTION PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC TRAVEL INPUT AND MAP GUARD PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC ACTIVE ROUTE REBASE PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' logs/restoration-regional.log
           grep -Fq 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' logs/restoration-regional.log
           unset OUTPOST_REGIONAL_SAVES OUTPOST_PROCEDURAL_CAMPS OUTPOST_FLOATING_ORIGIN

@@ -1,5 +1,7 @@
 name: Outpost native section collision validation
 on:
+  push:
+    branches: [fix/classic-surface-gameplay-parity]
   pull_request:
     branches: [feature/outpost-classic-world-ui-restoration]
   workflow_dispatch:
@@ -25,7 +27,7 @@ jobs:
           engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
           mkdir -p logs
           "$engine" --headless --editor --path . --quit 2>&1 | tee logs/import.log
-          "$engine" --headless --path . --script res://tests/outpost_native_section_collision_test.gd 2>&1 | tee logs/fallback.log
+          timeout 120 "$engine" --headless --path . --script res://tests/outpost_native_section_collision_test.gd 2>&1 | tee logs/fallback.log
           grep -Fq 'NATIVE SECTION COLLISION PASS' logs/fallback.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|NATIVE SECTION COLLISION FAIL' logs/*.log; then exit 1; fi
       - name: Install existing upstream Voxel Tools evaluation runtime
@@ -51,7 +53,7 @@ jobs:
           set -euo pipefail
           engine="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
           "$engine" --headless --editor --path . --quit 2>&1 | tee logs/native-import.log
-          "$engine" --headless --path . --script res://tests/outpost_native_section_collision_test.gd 2>&1 | tee logs/native.log
+          timeout 120 "$engine" --headless --path . --script res://tests/outpost_native_section_collision_test.gd 2>&1 | tee logs/native.log
           grep -Fq 'NATIVE SECTION COLLISION PASS accepted=2' logs/native.log
           export XDG_DATA_HOME="$RUNNER_TEMP/native-restoration-save"
           timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/native-rpg.log
