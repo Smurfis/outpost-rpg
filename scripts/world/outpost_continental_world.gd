@@ -480,6 +480,17 @@ func flooded_at(point:Vector3)->bool:
 	# interior flood fill has finished. Deep or roofed air uses connectivity.
 	return (point.y>=SEA-1.2 and _ocean_column(floori(point.x),floori(point.z))) or flood.contains(point)
 
+func flood_float_target(point:Vector3)->float:
+	if _ocean_column(floori(point.x),floori(point.z)): return SEA-0.78
+	var surface:float=flood.surface_at(point)
+	if not is_finite(surface): return point.y
+	var cell:=Vector3i(point.floor())
+	for i:int in range(FLOOD.DEPTH):
+		cell+=Vector3i.UP
+		if not flood.wet.has(cell): break
+		surface=flood.surface_at(Vector3(point.x,cell.y+0.01,point.z))
+	return minf(SEA,surface)-0.78
+
 func flood_current_at(point:Vector3)->Vector3:
 	return flood.current_at(point) if flooded_at(point) else Vector3.ZERO
 
@@ -556,7 +567,7 @@ func _tick_flood(at:Vector3,delta:float)->void:
 		if not flood.wet.is_empty():
 			for p:Vector3i in flood.wet:
 				if p.y==-3 and not _ocean_column(p.x,p.z): _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
-		flood.clear()
+		if flood.running or not flood.wet.is_empty(): flood.clear()
 		_clear_flood_visual()
 		flood_dirty=true
 		return
@@ -619,7 +630,7 @@ func _physics_process(delta: float) -> void:
 	_poll_site()
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		_clear_flood_visual()
-		flood.clear()
+		if flood.running or not flood.wet.is_empty(): flood.clear()
 		flood_dirty=true
 		if lod_bridge!=null: lod_bridge.clear()
 		if encounters!=null: encounters.suspend()
