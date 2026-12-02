@@ -84,28 +84,29 @@ func exact_faces(faces:PackedVector3Array,quads:Variant)->bool:
 		if expected[key].size()!=1: return false
 	return true
 
-func build_collision(padded:PackedByteArray,quads:Variant)->ConcavePolygonShape3D:
-	attempts+=1
-	if unavailable or padded.size()!=PAD*PAD*PAD: return null
+# Rectangular padded buffers also serve the original 12-block island
+# chunks. Keep the exact same native library and public coordinate API.
+func _native_mesh(padded:PackedByteArray,size:Vector3i)->Mesh:
+	if unavailable or padded.size()!=size.x*size.y*size.z: return null
 	if native_mesher==null and not configure(): return null
 	var buffer=ClassDB.instantiate("VoxelBuffer")
-	buffer.create(PAD,PAD,PAD)
-	# Use the public coordinate API: native raw storage order differs from
-	# Outpost's x-fastest snapshots. Copy contiguous Y runs per column.
+	buffer.create(size.x,size.y,size.z)
 	buffer.fill(0,0)
-	for z:int in range(PAD):
-		for x:int in range(PAD):
+	for z:int in range(size.z):
+		for x:int in range(size.x):
 			var y:int=0
-			while y<PAD:
-				var value:int=padded[(y*PAD+z)*PAD+x]
-				if value>7:
-					rejected+=1
-					return null
+			while y<size.y:
+				var value:int=padded[(y*size.z+z)*size.x+x]
+				if value>7: return null
 				var end:int=y+1
-				while end<PAD and int(padded[(end*PAD+z)*PAD+x])==value: end+=1
+				while end<size.y and int(padded[(end*size.z+z)*size.x+x])==value: end+=1
 				if value!=0: buffer.fill_area(value,Vector3i(x,y,z),Vector3i(x+1,end,z+1),0)
 				y=end
-	var mesh:Mesh=native_mesher.call("build_mesh",buffer,materials) as Mesh
+	return native_mesher.call("build_mesh",buffer,materials) as Mesh
+
+func build_collision(padded:PackedByteArray,quads:Variant)->ConcavePolygonShape3D:
+	attempts+=1
+	var mesh:Mesh=_native_mesh(padded,Vector3i.ONE*PAD)
 	if mesh==null or not exact_faces(mesh.get_faces(),quads):
 		rejected+=1
 		return null
@@ -113,3 +114,85 @@ func build_collision(padded:PackedByteArray,quads:Variant)->ConcavePolygonShape3
 	if shape!=null: accepted+=1
 	else: rejected+=1
 	return shape
+
+# The original island mesher splits roof and ground into distinct pick
+# shapes. Keep that exact partition and world coordinates, even though
+# Voxel Tools meshes their shared occupancy in a single native buffer.
+func _triangle_key(a:Vector3,b:Vector3,c:Vector3)->Vector4i:
+	var cross:Vector3=(b-a).cross(c-a)
+	var face:int=MESHER.NORMALS.find(Vector3i(cross.round()))
+	var cell:=Vector3i(((a+b+c)/3.0-cross*0.01).floor())
+	return _face_key(face,cell)
+
+func build_island_collision(columns:PackedInt64Array,width:int,bedrock:int,origin:Vector2i,reference:Array[PackedVector3Array])->Array[ConcavePolygonShape3D]:
+	attempts+=1
+	var stride:int=width+2
+	if unavailable or columns.size()!=stride*stride: return []
+	if native_mesher==null and not configure(): return []
+	var height:int=0
+	for column:int in columns:
+		var bits:int=column
+		var count:int=0
+		while bits>0:
+			count+=1
+			bits>>=1
+		height=maxi(height,count)
+	if height<=0 or height>62: return []
+	var size:=Vector3i(stride,height+2,stride)
+	var padded:=PackedByteArray()
+	padded.resize(size.x*size.y*size.z)
+	for x:int in range(stride):
+		for z:int in range(stride):
+			var bits:int=columns[x*stride+z]
+			var y:int=1
+			while bits>0:
+				if bits&1: padded[(y*stride+z)*stride+x]=1
+				bits>>=1
+				y+=1
+	var offset:=Vector3(origin.x,bedrock,origin.y)
+	var owners:Dictionary={}
+	var quads:Array=[]
+	# Reference faces are integer unit quads, with exactly two triangles.
+	for part:int in range(reference.size()):
+		var faces:PackedVector3Array=reference[part]
+		if faces.size()%6!=0:
+			rejected+=1
+			return []
+		for i:int in range(0,faces.size(),6):
+			var key:Vector4i=_triangle_key(faces[i]-offset,faces[i+1]-offset,faces[i+2]-offset)
+			if key.x<0 or owners.has(key) or _triangle_key(faces[i+3]-offset,faces[i+4]-offset,faces[i+5]-offset)!=key:
+				rejected+=1
+				return []
+			owners[key]=part
+			var cell:=Vector3i(key.y,key.z,key.w)
+			var plane:int=cell.x if key.x<2 else cell.y if key.x<4 else cell.z
+			var u:int=cell.z if key.x<2 else cell.x
+			var v:int=cell.z if key.x>=2 and key.x<4 else cell.y
+			quads.append([Vector3i(key.x,plane,0),u,v,1,1])
+	var mesh:Mesh=_native_mesh(padded,size)
+	if mesh==null:
+		rejected+=1
+		return []
+	var native_faces:PackedVector3Array=mesh.get_faces()
+	if not exact_faces(native_faces,quads):
+		rejected+=1
+		return []
+	var partitions:Array[PackedVector3Array]=[]
+	for part:int in range(reference.size()): partitions.append(PackedVector3Array())
+	for i:int in range(0,native_faces.size(),3):
+		var key:Vector4i=_triangle_key(native_faces[i],native_faces[i+1],native_faces[i+2])
+		var part:int=owners[key]
+		var points:PackedVector3Array=partitions[part]
+		for j:int in range(3): points.append(native_faces[i+j]+offset)
+		partitions[part]=points
+	var result:Array[ConcavePolygonShape3D]=[]
+	for points:PackedVector3Array in partitions:
+		if points.is_empty():
+			rejected+=1
+			return []
+		var shape:=ConcavePolygonShape3D.new()
+		shape.backface_collision=true
+		shape.set_faces(points)
+		result.append(shape)
+	accepted+=1
+	return result
