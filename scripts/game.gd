@@ -875,11 +875,17 @@ func _enemies() -> void:
 	for pos in [Vector3(6, 0.2, -9), Vector3(-7, 0.2, 13)]:
 		var pig = WILDLIFE.new()
 		add_child(pig)
-		pig.setup(self, hero, pos, "pig")
+		pig.setup(self, hero, _castle_spawn(pos), "pig")
 	for pos in [Vector3(15, 0.2, 7), Vector3(-17, 0.2, -5)]:
 		var wolf = WILDLIFE.new()
 		add_child(wolf)
 		wolf.setup(self, hero, _castle_spawn(pos), "wolf")
+
+func castle_excludes_actor(at:Vector3)->bool:
+	if not is_instance_valid(starter_castle): return false
+	var dungeon:Node=get_node_or_null("Dungeons")
+	if dungeon!=null and dungeon.get("active_instance")!=null: return false
+	return starter_castle.excludes_actor(at)
 
 func _castle_spawn(at:Vector3)->Vector3:
 	if not is_instance_valid(starter_castle): return at
