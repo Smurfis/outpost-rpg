@@ -448,7 +448,7 @@ func mainland_gate_site(cell:Vector2i)->Vector3:
 	for attempt:int in range(8):
 		var slot:int=posmod(seed_offset+attempt,8)
 		var p:=origin+Vector2i(8+(slot%4)*16,24+floori(float(slot)/4.0)*16)
-		if not contains(p.x,p.y) or DATA.UNDERGROUND.intersects(p.x>>4,0,p.y>>4): continue
+		if not contains(p.x,p.y) or DATA.UNDERGROUND.intersects(p.x>>4,0,p.y>>4) or source.camp_overlaps(p.x,p.y,4): continue
 		var h:float=surface_y_at(p.x,p.y)
 		if h<=SEA+1.0: continue
 		var valid:bool=true
