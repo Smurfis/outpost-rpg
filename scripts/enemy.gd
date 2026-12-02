@@ -122,7 +122,7 @@ func _physics_process(delta: float) -> void:
 	direction.y = 0
 	var dist := direction.length()
 	var pursuit := Vector3.ZERO
-	if dist < aggro_radius and dist > stop_distance:
+	if dist < aggro_radius and dist > stop_distance and not (is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(hero.global_position)):
 		pursuit = direction.normalized()
 	# A physical short recoil breaks up pursuit without teleportation.
 	velocity.x = pursuit.x * move_speed + knockback_velocity.x
@@ -137,7 +137,14 @@ func _physics_process(delta: float) -> void:
 		if hit_lift > 0.0:
 			velocity.y = hit_lift
 			hit_lift = 0.0
+	var previous_at:Vector3=global_position
 	move_and_slide()
+	if is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(global_position):
+		global_position=spawn_pos if game.castle_excludes_actor(previous_at) else previous_at
+		velocity.x=0.0
+		velocity.z=0.0
+		knockback_velocity=Vector3.ZERO
+		return
 	if not can_fly and grounded and is_on_wall() and pursuit.length_squared() > 0.01:
 		var before: Vector3 = global_position
 		var step_rise: float = VOXEL_STEP.try_step(self, pursuit * move_speed * delta, max_climb_height)
@@ -155,7 +162,7 @@ func _physics_process(delta: float) -> void:
 	if avatar != null:
 		avatar.play_motion(move_speed if pursuit.length_squared() > 0.02 else 0.0)
 	cooldown -= delta
-	if dist < attack_reach and cooldown <= 0.0:
+	if dist < attack_reach and cooldown <= 0.0 and not (is_instance_valid(game) and game.has_method("castle_excludes_actor") and game.castle_excludes_actor(hero.global_position)):
 		cooldown = 1.7
 		if avatar != null:
 			avatar.play_event(attack_event)
