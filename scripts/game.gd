@@ -22,6 +22,7 @@ const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
+var washed_ashore_pending:bool=false
 const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
 var castle_storage:Dictionary={}
 var castle_storage_chest:Node3D
@@ -267,7 +268,44 @@ func _ready() -> void:
 	chat = PC_CHAT.new()
 	chat.setup(self)
 	add_child(chat)
+	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")=="1")):
+		if _begin_washed_ashore(): return
 	hud.toast("Welcome to OUTPOST! Find resources and visit a crafting station.")
+
+# Intro preview uses the original island's real dry beach and terrain.
+# Do not change seed, coastline, castle positions or existing saves.
+func washed_ashore_site()->Vector3:
+	if not is_instance_valid(terrain_surface): return Vector3.INF
+	for z:int in range(int(terrain_surface.map_half)-2,28,-1):
+		for x:int in [0,1,-1,2,-2,3,-3]:
+			var margin:float=terrain_surface._coast_margin(x+0.5,z+0.5)
+			if margin<3.5 or margin>5.8: continue
+			var h:float=terrain_surface._tile_height(x,z)
+			if h<terrain_surface.SEA_LEVEL+0.5: continue
+			var at:=Vector3(x+0.5,h+0.08,z+0.5)
+			if not prop_placement.available(at,1.0): continue
+			var walkable:bool=true
+			for step:int in range(z,11,-1):
+				if absf(terrain_surface._tile_height(x,step)-terrain_surface._tile_height(x,step-1))>1.0:
+					walkable=false
+					break
+			if walkable: return at
+	return Vector3.INF
+
+func _begin_washed_ashore()->bool:
+	var at:Vector3=washed_ashore_site()
+	if not at.is_finite():
+		washed_ashore_pending=false
+		return false
+	# Materialize the original streamed ground before placing the actor.
+	terrain_surface.update_streaming_for(at)
+	hero.global_position=at
+	hero.velocity=Vector3.ZERO
+	hero.knockback_velocity=Vector3.ZERO
+	washed_ashore_pending=true
+	_camera(1.0)
+	hud.toast("Washed ashore. Find the Outpost.")
+	return true
 
 func toggle_world_map() -> void:
 	if world_map == null:
@@ -366,6 +404,13 @@ func _process(delta: float) -> void:
 			var event: Dictionary = dungeons.world_sites.sites[mine.site_id].get("world_event", {})
 			if not event.is_empty() and not event.get("completed", false):
 				goal = event.get("objective", goal)
+	if washed_ashore_pending:
+		if is_instance_valid(starter_castle) and STARTER_CASTLE.protected_ground(hero.global_position.x,hero.global_position.z) and hero.global_position.y>=-1.0 and hero.global_position.y<4.0:
+			washed_ashore_pending=false
+			hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
+			_save()
+		else:
+			goal="Washed ashore: Find the Outpost"
 	var resource = _nearest_resource() if controls == null or not controls.desktop else null
 	if valid_interaction_focus():
 		resource=interaction_focus if interaction_focus.is_in_group("resources") else null
@@ -2222,6 +2267,7 @@ func _save() -> bool:
 		var mainland: Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
 	var data: Dictionary = {"version": 5, "equipment": equipment, "inventory": inventory, "experience": experience, "kills": kills, "spear": spear_crafted, "day_phase": day_night.phase if day_night != null else 0.38, "night_quote_seen": night_quote_seen, "coop_reward_receipts": coop_reward_receipts, "active_quick_tool": active_quick_tool, "bag_quality": bag_quality, "best_craft_rolls": best_craft_rolls, "overflow_loot": overflow_loot, "weapon_mastery_xp": weapon_mastery_xp, "gathering_skill_xp": gathering_skill_xp, "mana": mana, "last_trained_skill": last_trained_skill, "weapon_enchants": weapon_enchants, "quick_slots": quick_slots, "opened_world_objects": opened_world_objects, "death_tombstones": death_tombstones, "next_tombstone_id": next_tombstone_id}
+	if is_instance_valid(starter_castle): data["washed_ashore_pending"]=washed_ashore_pending
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
@@ -2264,6 +2310,7 @@ func _load() -> void:
 	if version not in [2, 3, 4, 5]:
 		return
 	if is_instance_valid(starter_castle):
+		washed_ashore_pending=data.get("washed_ashore_pending",false)==true
 		var decoded:Dictionary=CASTLE_STORAGE.decode(data.get("castle_storage",{}))
 		castle_storage_invalid=not bool(decoded.ok)
 		if not castle_storage_invalid: castle_storage=decoded.items
