@@ -1184,6 +1184,19 @@ func _populate_surface_resources(key:Vector2i,game:Node,members:Array)->void:
 			if not clear: continue
 			var resource:Node3D=game.spawn_resource(parent,kind,point,count,false,true)
 			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
+	# Supplemental deposits preserve all original seeded gathering sites.
+	if posmod(key.x*31+key.y*17+terrain.seed,5)<3:
+		var x:int=key.x+6
+		var z:int=key.y+6
+		var h:int=terrain.height_at(x,z)
+		var at:=Vector3(x+0.5,h+0.055,z+0.5)
+		var clear:bool=h>DATA.SEA_LEVEL+0.4 and terrain.margin_at(at.x,at.z)>=5.0 and not terrain.caves.has_cave(x,z) and terrain.road_tile(x,h-1,z)<0
+		for gate:Vector3 in terrain.portal_sites.values():
+			if gate.is_finite() and Vector2(at.x-gate.x,at.z-gate.z).length()<4.5: clear=false
+		if clear:
+			var ore:String=["stone","coal","iron"][posmod(key.x+key.y*7+terrain.seed,3)]
+			var resource:Node3D=game.spawn_resource(parent,ore,at,1,false,true)
+			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
 	# Original shallow fishing pool contract, within one step of dry shore.
 	var pool:bool=false
 	for x:int in range(key.x+1,key.x+CHUNK-1):
