@@ -379,7 +379,28 @@ func _check_resource_ecology()->bool:
 	print("CLASSIC RESOURCE ECOLOGY AND OVAL PORTAL PASS")
 	return true
 
+func _check_archipelago_mainland_blend()->bool:
+	var source_script=preload("res://scripts/world/expansion_terrain_data.gd")
+	var original=source_script.new(64012,source_script.UNDERGROUND_PROFILE)
+	var blended=source_script.new(64012,source_script.UNDERGROUND_PROFILE)
+	blended.legacy_ocean_half=384
+	# Every outer edge has a submerged entry to the new world. The
+	# original island ownership and original far-inland city are unchanged.
+	for n:int in range(-384,384,12):
+		for p:Vector2i in [Vector2i(-385,n),Vector2i(384,n),Vector2i(n,-385),Vector2i(n,384)]:
+			var column:Dictionary=blended.column(p.x,p.y)
+			if int(column.height)>-3 or column.biome!="ocean":
+				_fail("Archipelago mainland seam starts on dry terrain")
+				return false
+	for p:Vector2i in [Vector2i(640,708),Vector2i(-900,1100),Vector2i(1200,-780)]:
+		if original.column(p.x,p.y)!=blended.column(p.x,p.y):
+			_fail("Coastline blend changes distant established terrain")
+			return false
+	print("CLASSIC ARCHIPELAGO MAINLAND BLEND CONTRACT PASS")
+	return true
+
 func _start()->void:
+	if not _check_archipelago_mainland_blend(): return
 	if not _check_resource_ecology(): return
 	if not _check_coastal_flood(): return
 	if not _check_castle_storage_contract(): return
