@@ -617,6 +617,36 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
 				return false
+			# Keep the original mobile radial HUD and exercise explicit focus
+			# through the actual RPG, not a separate prototype controller.
+			var was_desktop:bool=world.controls.desktop
+			world.controls.set_desktop(false)
+			if hud.desktop_mode or hud.smart_button.get_global_rect().get_center().x<world.get_viewport().get_visible_rect().size.x*0.75:
+				_fail("Mobile Interact did not retain its original right-side radial location")
+				return false
+			var chosen_resource:Node3D
+			for resource:Node3D in get_nodes_in_group("resources"):
+				if resource.kind=="wood" and world.target_available(resource) and resource.global_position.distance_to(world.hero.global_position)<32.0:
+					chosen_resource=resource
+					break
+			if not is_instance_valid(chosen_resource) or not world.set_interaction_focus(chosen_resource):
+				_fail("Original harvestable tree cannot be explicitly focused")
+				return false
+			if world.smart_context().kind!="gather" or world.smart_context().icon!="axe" or world.focus_target!=null:
+				_fail("Explicit resource focus did not override automatic combat context")
+				return false
+			var original_at:Vector3=world.hero.global_position
+			world.hero.global_position=chosen_resource.global_position+Vector3(0,0,1.8)
+			var old_hits:int=chosen_resource.hits_left
+			world.gather_delay=0.0
+			world.smart_interact()
+			if chosen_resource.hits_left!=old_hits-1:
+				_fail("Multi-interact ignored the selected original tree")
+				return false
+			world.clear_interaction_focus()
+			world.hero.global_position=original_at
+			world.controls.set_desktop(was_desktop)
+			print("CLASSIC MOBILE HUD AND EXPLICIT RESOURCE FOCUS PASS")
 			world.hero._update_oxygen(3.0,true)
 			if not is_equal_approx(world.hero.oxygen,17.0) or not is_instance_valid(hud.oxygen_label) or not hud.oxygen_label.visible:
 				_fail("Submerged oxygen indicator or consumption failed")
