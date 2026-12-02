@@ -71,12 +71,25 @@ func _process(delta: float) -> void:
 
 func underground_active() -> bool:
 	var world: Variant = biome.get("continental_world") if is_instance_valid(biome) else null
-	return is_instance_valid(world) and is_instance_valid(game.hero) and world.is_underground(game.hero.global_position)
+	if not is_instance_valid(game.hero): return false
+	var at:Vector3=game.hero.global_position
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		if game.hero.swimming: return false
+		var islands:Variant=biome.get("archipelago") if is_instance_valid(biome) else null
+		if is_instance_valid(islands) and islands.has_chunk_at(at.x,at.z) and islands.terrain.caves.has_cave(floori(at.x),floori(at.z)):
+			if at.y<islands.height_at(floori(at.x),floori(at.z))-0.8: return true
+	return is_instance_valid(world) and world.is_underground(at)
 
 func observe_player() -> void:
 	var point: Vector3 = game.hero.global_position
 	if underground_active():
-		if underground_map.observe(biome.continental_world,point):
+		var discovered_floor:bool=false
+		if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+			if game.hero.is_on_floor():
+				discovered_floor=underground_map.record_visited(Vector3i(floori(point.x),floori(point.y+0.15),floori(point.z)))
+		else:
+			discovered_floor=underground_map.observe(biome.continental_world,point)
+		if discovered_floor:
 			dirty=true
 			changed.emit()
 		return
