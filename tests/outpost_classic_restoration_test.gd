@@ -322,7 +322,41 @@ func _check_coastal_flood()->bool:
 	print("CLASSIC LIMITED WATER SLOPE PASS")
 	return true
 
+func _check_resource_ecology()->bool:
+	var fixture:=Node3D.new()
+	root.add_child(fixture)
+	root.set_meta("outpost_classic_restoration",true)
+	var script=preload("res://scripts/resource_node.gd")
+	var tree=script.new()
+	fixture.add_child(tree)
+	tree.position=Vector3(42.5,0,36.5)
+	tree.setup("wood",1)
+	var ore=script.new()
+	fixture.add_child(ore)
+	ore.position=Vector3(48.5,0,36.5)
+	ore.setup("iron",1)
+	var ok:bool=tree.ecology_enabled and ore.ecology_enabled and tree.recovery>=60.0 and ore.recovery>=90.0 and tree.resource_rarity==script.rarity_for("wood",tree.global_position)
+	for node in [tree,ore]:
+		node.cooldown=node.recovery
+		node.show_depleted()
+		ok=ok and not node.active and node.visible and node.hits_left==0 and is_instance_valid(node.recovery_art) and node.recovery_art.visible
+		ok=ok and node.harvest()==""
+		node._process(node.recovery+1.0)
+		ok=ok and node.active and not node.recovery_art.visible and node.hits_left==node.max_hits
+	var portal=preload("res://scripts/dungeons/dungeon_portal.gd").new()
+	fixture.add_child(portal)
+	portal.configure("fixture:0","fixture",2)
+	ok=ok and portal.entrance_id=="fixture:0" and portal.quality==2 and portal.get_meta("oval_portal",false) and portal.get_node_or_null("RarityOvalPortal")!=null and portal.get_node_or_null("RarityGate")==null
+	fixture.free()
+	root.remove_meta("outpost_classic_restoration")
+	if not ok:
+		_fail("Original resource recovery stages or oval portal identity failed")
+		return false
+	print("CLASSIC RESOURCE ECOLOGY AND OVAL PORTAL PASS")
+	return true
+
 func _start()->void:
+	if not _check_resource_ecology(): return
 	if not _check_coastal_flood(): return
 	if not _check_castle_storage_contract(): return
 	if not _check_field_harvest_and_footprints(): return
@@ -520,7 +554,7 @@ func _physics_process(delta:float)->bool:
 				# Exercise the stream registration contract without teleporting
 				# the player or forcing a distant chunk into the physics window.
 				islands._sync_remote_portal(gate_key,true)
-				if not dungeon_manager.entrances.has(gate_id+":0"):
+				if not dungeon_manager.entrances.has(gate_id+":0") or not dungeon_manager.entrances[gate_id+":0"].get_meta("oval_portal",false):
 					_fail("Remote portal not registered by its owning chunk")
 					return false
 				islands._sync_remote_portal(gate_key,false)
