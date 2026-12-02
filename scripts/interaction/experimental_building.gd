@@ -84,7 +84,7 @@ func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 			var cell := Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
 			if absi(cell.x) <= _world_half() and absi(cell.z) <= _world_half() and absi(cell.y) <= 128 and not blocks.has(cell):
 				var item:String=str(entry[3]) if entry.size()==4 else "wood"
-				if DROPS.MATERIALS.has(item): _spawn(cell,item)
+				if DROPS.MATERIALS.has(item) and not _castle_protected(cell): _spawn(cell,item)
 	drops=DROPS.new()
 	add_child(drops)
 	drops.setup(game,saved_drops)
@@ -315,6 +315,7 @@ func _standing_cell()->Vector3i:
 	return Vector3i(floori(hero.x),roundi(hero.y),floori(hero.z))
 
 func _pillar_allowed(cell:Vector3i)->bool:
+	if _castle_protected(cell): return false
 	if not auto_pillar or not enabled or game.hero.swimming or not game.hero.is_on_floor() or game.hero.in_combat: return false
 	if cell!=_standing_cell() or blocks.has(cell) or blocks.size()>=MAX_BLOCKS or int(game.inventory.get(selected_item,0))<1: return false
 	if not pending_terrain.is_empty() or game.controls.modal_open(): return false
@@ -378,7 +379,11 @@ func _place_pillar()->void:
 	game._refresh_menu()
 	range_dirty=true
 
+func _castle_protected(cell:Vector3i)->bool:
+	return is_instance_valid(game.get("starter_castle")) and preload("res://scripts/world/classic_starter_castle.gd").protected_ground(cell.x+0.5,cell.z+0.5)
+
 func can_place(cell: Vector3i) -> bool:
+	if _castle_protected(cell): return false
 	if absi(cell.x)>_world_half() or absi(cell.z)>_world_half() or absi(cell.y)>128: return false
 	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get(selected_item, 0)) < 1:
 		return false
@@ -504,6 +509,7 @@ func _terrain_finished(committed:bool)->void:
 	game._refresh_menu()
 
 func break_cell(cell:Vector3i)->bool:
+	if _castle_protected(cell): return false
 	if not enabled or not pending_terrain.is_empty() or not blocks.has(cell): return false
 	var body:StaticBody3D=blocks[cell]
 	if body.global_position.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return false
@@ -535,19 +541,21 @@ func _spawn(cell: Vector3i,item:String="wood") -> void:
 	cube.size = Vector3.ONE
 	shape.shape = cube
 	body.add_child(shape)
-	var mesh := MeshInstance3D.new()
-	mesh.name = "VisibleBlock"
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	mesh.mesh = box
-	var material := StandardMaterial3D.new()
-	material.albedo_color = VISUAL.block_color(DROPS.MATERIALS[item])
-	mesh.material_override = material
+	# Original 16px atlas; keep geometry and inventory material IDs separate.
+	var palette=preload("res://scripts/voxel/voxel_palette.gd")
+	var top:int={"wood":11,"stone":4,"dirt":3,"grass":0,"sand":5,"snow":4,"leaves":9}.get(item,11)
+	var side:int=3 if item=="grass" else top
+	var tint:=Color(1.45,1.48,1.52) if item=="snow" else Color.WHITE
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	palette.box(st,Vector3.ZERO,Vector3.ONE,top,side,side,tint)
+	var mesh:MeshInstance3D=palette.as_instance(st,"VisibleBlock")
 	body.add_child(mesh)
+	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var shadow := MeshInstance3D.new()
 	shadow.name = "BlockShadow"
-	shadow.mesh = box
-	shadow.material_override = material
+	shadow.mesh = mesh.mesh
+	shadow.material_override = mesh.material_override
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	body.add_child(shadow)
 	blocks[cell] = body
