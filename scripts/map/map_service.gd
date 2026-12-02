@@ -64,6 +64,10 @@ func visibility_at(point: Vector3) -> int:
 func _process(delta: float) -> void:
 	if biome == null or game.hero == null:
 		return
+	if game.has_method("travel_pending") and game.travel_pending():
+		creatures.clear()
+		resources.clear()
+		return
 	clock += delta
 	save_clock += delta
 	if clock >= 0.5:

@@ -443,11 +443,14 @@ func _process(delta: float) -> void:
 	if hero == null or hud == null:
 		return
 	if travel_pending():
-		# Reuse the existing lightweight quest/status text. No blocking
-		# panel is added over the old mobile joystick or currency strip.
-		var mainland:Variant=terrain_surface.get("continental_world")
-		hud.render_status(hero.health,inventory,experience,kills,str(equipment.get("weapon","training_blade")),"Travelling",mainland.arrival_status())
-		hud.update_context(false,false,false)
+		# Reuse the original status cadence and quest text rather than
+		# rebuilding a new panel over the joystick or currency strip.
+		status_refresh_clock+=delta
+		if status_refresh_clock>=0.083:
+			status_refresh_clock=0.0
+			var mainland:Variant=terrain_surface.get("continental_world")
+			hud.render_status(hero.health,inventory,experience,kills,str(equipment.get("weapon","training_blade")),"Travelling",mainland.arrival_status())
+			hud.update_context(false,false,false)
 		return
 	# Swimming now handles the shore and surface. Only recover if the hero
 	# somehow falls below the seabed; don't teleport normal swimmers home.
