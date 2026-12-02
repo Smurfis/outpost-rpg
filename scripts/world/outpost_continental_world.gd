@@ -818,9 +818,6 @@ func _physics_process(delta: float) -> void:
 			if not ecology.columns.is_empty(): ecology.clear()
 		else: ecology.tick(game.hero)
 	if pending_teleport.is_finite():
-		# The original loading screen waits on the starter chunk queue.
-		# Moving the hero to the mainland before that queue completes stops
-		# the home streamer, leaving the loading screen permanently stuck.
 		var target := pending_teleport
 		var required := _collect(target,target)
 		if _home_ready(target,target) and _request_sections(required):

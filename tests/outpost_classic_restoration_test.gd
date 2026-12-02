@@ -617,6 +617,18 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(world.get("hero")) or not is_instance_valid(world.get("terrain_surface")) or not is_instance_valid(world.get("menu")) or not is_instance_valid(world.get_node_or_null("Dungeons")):
 				_fail("Original RPG components missing")
 				return false
+			var intro_world:Variant=world.terrain_surface.continental_world
+			if intro_world.pending_teleport.is_finite(): return false
+			if OS.get_environment("OUTPOST_WASHED_ASHORE")!="0":
+				var shore:Vector3=world.washed_ashore_site()
+				if not world.washed_ashore_pending or intro_world.hero_world_position().distance_to(shore)>2.0:
+					_fail("First Play did not start the original washed-ashore adventure")
+					return false
+				print("CLASSIC FIRST PLAY BEACH INTRO PASS")
+				# Subsequent restoration fixtures begin at the established
+				# starter camp. Complete the intro using its actual quest gate.
+				world.hero.global_position=Vector3(0,0.35,0)
+				world.washed_ashore_pending=false
 			var portal_biome: Node = world.terrain_surface
 			var gate_count: int = 0
 			for x in range(-portal_biome.map_half, portal_biome.map_half, portal_biome.CHUNK_SIZE):
@@ -1171,6 +1183,13 @@ func _physics_process(delta:float)->bool:
 			if not mainland_test_at.is_finite() or not mainland.queue_teleport(mainland_test_at):
 				_fail("Could not prepare dry mainland playtest")
 				return false
+			# A queued destination must not overwrite the last admitted
+			# inventory checkpoint or allow Save & Exit before arrival.
+			var save_before:String=FileAccess.get_file_as_string(world.save_path)
+			if world._save() or FileAccess.get_file_as_string(world.save_path)!=save_before:
+				_fail("Pending travel modified the last safe checkpoint")
+				return false
+			print("CLASSIC PENDING ARRIVAL SAVE PROTECTION PASS")
 			phase=4
 		4:
 			var world:=current_scene

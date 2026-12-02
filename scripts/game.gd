@@ -296,7 +296,7 @@ func _ready() -> void:
 			if resume_world.queue_saved_surface_cell(saved_mainland_cell):
 				hud.toast("Preparing your saved exploration location.")
 				return
-	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")=="1")):
+	if is_instance_valid(starter_castle) and (washed_ashore_pending or (fresh_start and OS.get_environment("OUTPOST_WASHED_ASHORE")!="0")):
 		if _begin_washed_ashore(): return
 	hud.toast("Welcome to OUTPOST! Find resources and visit a crafting station.")
 
@@ -333,7 +333,14 @@ func _begin_washed_ashore()->bool:
 	if not at.is_finite():
 		washed_ashore_pending=false
 		return false
-	# Materialize the original streamed ground before placing the actor.
+	# Use the same collision-admitted travel path as mainland Continue.
+	# The initial home queue must finish before the beach arrival.
+	var mainland:Variant=terrain_surface.get("continental_world")
+	if is_instance_valid(mainland) and mainland.restoration_checkpoint:
+		if not mainland.queue_teleport(at): return false
+		washed_ashore_pending=true
+		hud.toast("Washed ashore. Find the Outpost.")
+		return true
 	terrain_surface.update_streaming_for(at)
 	hero.global_position=at
 	hero.velocity=Vector3.ZERO
@@ -444,7 +451,9 @@ func _process(delta: float) -> void:
 			if not event.is_empty() and not event.get("completed", false):
 				goal = event.get("objective", goal)
 	if washed_ashore_pending:
-		if is_instance_valid(starter_castle) and STARTER_CASTLE.protected_ground(_hero_logical_position().x,_hero_logical_position().z) and hero.global_position.y>=-1.0 and hero.global_position.y<4.0:
+		var travel_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		var arriving:bool=is_instance_valid(travel_world) and travel_world.pending_teleport.is_finite()
+		if not arriving and is_instance_valid(starter_castle) and STARTER_CASTLE.protected_ground(_hero_logical_position().x,_hero_logical_position().z) and hero.global_position.y>=-1.0 and hero.global_position.y<4.0:
 			washed_ashore_pending=false
 			hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
 			_save()

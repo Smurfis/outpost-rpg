@@ -7,6 +7,7 @@ var _launch_in_progress:=false
 var startup_report:=""
 const NATIVE_LOADING:="res://scenes/ui/native_outpost_loading.tscn"
 const CLASSIC_LOADING:="res://scenes/ui/world_loading.tscn"
+const CLASSIC_SAVE:="user://outpost_restored_archipelago_progress_v1.json"
 var _classic_entry:Button
 
 func _title_updates_allowed()->bool:
@@ -16,7 +17,10 @@ func _has_valid_save()->bool:
 	return _has_expanded_save()
 
 func _has_expanded_save()->bool:
-	return not preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_restored_archipelago_progress_v1.json").is_empty()
+	return not preload("res://scripts/world/continental_progress.gd").load_progress(CLASSIC_SAVE,false).is_empty()
+
+func _has_classic_save_files()->bool:
+	return FileAccess.file_exists(CLASSIC_SAVE) or FileAccess.file_exists(CLASSIC_SAVE+".bak")
 
 func _has_native_save()->bool:
 	return BAKED_DATABASE.has_database_header("user://voxel_tools_lab/outpost_city_baked_probe_seed64012_v1.sqlite") and DirAccess.dir_exists_absolute("user://voxel_tools_lab/inventory_city_baked_probe_v1")
@@ -85,10 +89,16 @@ func _begin_continue()->void:
 func _launch_classic()->void:
 	if _launch_in_progress or not is_inside_tree():
 		return
+	# An unreadable checkpoint is not a new adventure. Preserve it for
+	# recovery and avoid showing an apparently fresh, unsavable game.
+	var continuing:bool=_has_classic_save_files()
+	if continuing and not _has_expanded_save():
+		_adventure_feedback.text="Outpost save could not be read. Your existing files are preserved."
+		return
 	_launch_in_progress=true
 	var tree:=get_tree()
-	# Never replace a classic save just by entering the restoration mode.
-	tree.root.set_meta("outpost_new_adventure",false)
+	# Entering the adventure never overwrites a prior save.
+	tree.root.set_meta("outpost_new_adventure",not continuing)
 	tree.root.set_meta("outpost_lan_mode","solo")
 	tree.root.set_meta("outpost_classic_restoration",true)
 	var result:=tree.change_scene_to_file(CLASSIC_LOADING)
