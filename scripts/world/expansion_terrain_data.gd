@@ -21,7 +21,7 @@ var underground_site: UNDERGROUND
 # columns for vertical sections, bounded to 16 horizontal tiles.
 const COLUMN_CACHE_LIMIT:=16
 var _section_columns:Dictionary={}
-var _section_order:Array[Vector2i]=[]
+var _section_order:Array[String]=[]
 
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	geography = Geography.new(seed_value)
@@ -107,7 +107,8 @@ func column(x: int,z: int) -> Dictionary:
 	return data
 
 func section_columns(sx:int,sz:int)->Array:
-	var key:=Vector2i(sx,sz)
+	# Exact keys avoid aliasing columns separated by 2^32 sections.
+	var key:String=chunk_key(sx,sz)
 	if _section_columns.has(key):
 		_section_order.erase(key)
 		_section_order.append(key)
