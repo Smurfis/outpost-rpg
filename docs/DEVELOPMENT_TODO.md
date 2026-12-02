@@ -1,5 +1,9 @@
 # World development TODO
 
+## Later — procedural dungeon interiors (owner note, 2 December)
+
+- [ ] Retain the existing instanced dungeon room and floor progression system, but extend interior generation with connected natural cave chambers, winding tunnels and traversable hallways between rooms. Use these dungeons as a controlled testbed for the cave-generation algorithm before broader overworld integration. Preserve portal entry/exit, floor transitions, combat, bosses, loot and completion/save semantics. Validate deterministic connectivity, walkable routes, headroom, collision, and mobile performance. Defer until current classic-world restoration and startup fixes are complete.
+
 ## 2 December — remote archipelago dungeon discovery
 
 - Dedicated gameplay-only workflow at af7627a failed to parse restoration test because of a duplicate biome variable. Fixed at 933ce78; its broad smoke passed, focused rerun pending.
