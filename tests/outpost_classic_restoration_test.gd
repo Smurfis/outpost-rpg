@@ -1400,6 +1400,12 @@ func _physics_process(delta:float)->bool:
 			if not disk is Dictionary or int(disk.get("version",0))!=6 or not disk.has("mainland_surface_cell") or disk.has("player_voxel_edits"):
 				_fail("Mainland checkpoint not saved as regional pages and logical position")
 				return false
+			var logical_codec=preload("res://scripts/world/logical_world_coordinates.gd")
+			var saved_exact:Dictionary=logical_codec.decode_position(disk.get("mainland_logical_position",{}))
+			if saved_exact.is_empty() or logical_codec.encode_cell(saved_exact.cell)!=disk.mainland_surface_cell:
+				_fail("Regional checkpoint lost exact safe landing address")
+				return false
+			print("CLASSIC LOGICAL LANDING CHECKPOINT PASS")
 			phase=7
 			current_scene.call("_begin_continue")
 		7:
