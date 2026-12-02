@@ -55,12 +55,12 @@ var temporary_guard: Callable
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
-func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "") -> bool:
+func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "", ocean_half:int=DATA.HOME_HALF) -> bool:
 	assert(not initialized)
 	if (not save_path.is_empty() and not save_path.begins_with("user://")) or generator_version < 1: return false
 	streamer = STREAMER.new()
 	add_child(streamer)
-	streamer.configure(seed_value,terrain_profile)
+	streamer.configure(seed_value,terrain_profile,ocean_half)
 	journal_path = save_path
 	journal_seed = seed_value
 	journal_generator_version = generator_version
