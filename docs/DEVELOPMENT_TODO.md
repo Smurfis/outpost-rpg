@@ -1,5 +1,11 @@
 # World development TODO
 
+## 2 December — remote archipelago dungeon discovery
+
+- Dedicated gameplay-only workflow at af7627a failed to parse restoration test because of a duplicate biome variable. Fixed at 933ce78; its broad smoke passed, focused rerun pending.
+- Remote island portal planner lazily searches deterministic dry, level sites within a chunk, excludes cave footprints and checks an approach. One intended entrance per original remote island; stable archipelago_gate_N:0 IDs retain existing dungeon completion semantics. Existing portal model and dungeon manager are reused; physical mine/cave entrances remain separate. Trail planner receives the portal as an additional optional target only for restoration. No new startup generation pass.
+- Regression checks all three islands on the real seed, deterministic positions, footprint and stream registration/retirement. Actual island traversal, route reachability and Android graphical checks remain required. Mainland portal discovery, terrain transition blending, and native startup remain open. No APK export in this pass.
+
 ## 2 December — restoration gameplay fixes before APK
 
 - Prior broad Godot smoke passed at 18c25db (run 46879379017), after scoping stricter portal foundations to restoration mode. This is not validation of the latest changes.
