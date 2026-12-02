@@ -399,7 +399,45 @@ func _check_archipelago_mainland_blend()->bool:
 	print("CLASSIC ARCHIPELAGO MAINLAND BLEND CONTRACT PASS")
 	return true
 
+func _check_logical_world_origin()->bool:
+	var logical=preload("res://scripts/world/logical_world_coordinates.gd")
+	var cell:Array=[1000000000003,4,-1000000000001]
+	var origin:Array=logical.region_origin(cell)
+	var local:Vector3=logical.local_position(cell,origin)+Vector3(0.25,0.5,0.75)
+	var next_origin:Array=[origin[0]+256,0,origin[2]-256]
+	var shifted:Vector3=logical.shifted_position(local,origin,next_origin)
+	if logical.logical_cell(shifted,next_origin)!=cell or not (shifted-shifted.floor()).is_equal_approx(Vector3(0.25,0.5,0.75)) or logical.decode_cell(JSON.parse_string(JSON.stringify(logical.encode_cell(cell))))!=cell:
+		_fail("Exact logical location changed across region shift or JSON checkpoint")
+		return false
+	# Exercise the actual visual/collider publisher with section keys far
+	# beyond Vector3i, but locally precise render and physics transforms.
+	var store=preload("res://scripts/world/voxel_section_store.gd").new()
+	var mesher=preload("res://scripts/world/voxel_section_mesher.gd").new()
+	store.set_generated_uniform(Vector3i.ZERO,0)
+	for direction:Vector3i in mesher.NORMALS: store.set_generated_uniform(direction,0)
+	store.set_edit(Vector3i(4,4,4),3)
+	var data:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	var section:Array=[62500000001,0,-62500000001]
+	data.section=section
+	var key:String="%d:%d:%d"%section
+	var publisher=preload("res://scripts/world/voxel_section_publication.gd").new()
+	publisher.architecture="terrain"
+	publisher.material=preload("res://scripts/world/voxel_block_material.gd").create()
+	root.add_child(publisher)
+	publisher.set_revision(key,1)
+	var ok:bool=publisher.publish(data,1,[1000000000000,0,-1000000000000])
+	if ok:
+		var resident:Node3D=publisher.residents[key]
+		ok=resident.position.is_equal_approx(Vector3(16,0,-16)) and resident.find_children("*","StaticBody3D",true,false).size()==1
+	publisher.free()
+	if not ok:
+		_fail("Far logical section lost precise local physical publication")
+		return false
+	print("CLASSIC LOGICAL WORLD ORIGIN CONTRACT PASS")
+	return true
+
 func _start()->void:
+	if not _check_logical_world_origin(): return
 	if not _check_archipelago_mainland_blend(): return
 	if not _check_resource_ecology(): return
 	if not _check_coastal_flood(): return
