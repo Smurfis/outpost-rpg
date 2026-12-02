@@ -226,6 +226,13 @@ func _ready() -> void:
 		get_tree().root.remove_meta("outpost_new_adventure")
 	if not fresh_start:
 		_load()
+	if continuous_world_enabled and OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1":
+		var region_world:Variant=terrain_surface.get("continental_world")
+		if is_instance_valid(region_world) and region_world.restoration_checkpoint and not region_world.edit_checkpoint_rejected and region_world.stream.region_cache==null:
+			if not region_world.stream.enable_region_cache(save_path):
+				region_world.edit_checkpoint_rejected=true
+				experimental_building_enabled=false
+				push_warning("Regional terrain migration rejected; save preserved.")
 	var previous_skill_xp: int = int(gathering_skill_xp.get(last_trained_skill, 0)) if gathering_skill_xp.has(last_trained_skill) else int(weapon_mastery_xp.get(last_trained_skill, 0))
 	hud.set_trained_skill(last_trained_skill, previous_skill_xp)
 	menu = MENU.new()
@@ -2291,9 +2298,13 @@ func _save() -> bool:
 			data["castle_storage"]=castle_storage
 			data["field_harvest"]=terrain_surface.export_field_harvest()
 			if mainland.edit_checkpoint_rejected: return false
-			data["player_voxel_edits"]=mainland.export_player_edits()
-		# Regional disk layout is opt-in until end-to-end migration passes.
-		var regional:bool=mainland.restoration_checkpoint and OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1"
+			if mainland.stream.region_cache!=null:
+				if not mainland.stream.staged_edit.is_empty(): return false
+				var manifest:Dictionary=mainland.stream.region_cache.checkpoint_manifest()
+				if manifest.is_empty(): return false
+				data["player_voxel_region_manifest"]=manifest
+			else: data["player_voxel_edits"]=mainland.export_player_edits()
+		var regional:bool=mainland.restoration_checkpoint and (mainland.stream.region_cache!=null or OS.get_environment("OUTPOST_REGIONAL_SAVES")=="1")
 		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
@@ -2313,7 +2324,7 @@ func _save() -> bool:
 func _load() -> void:
 	if not FileAccess.file_exists(save_path) and not (continuous_world_enabled and FileAccess.file_exists(save_path+".bak")):
 		return
-	var data: Variant = CONTINENTAL_PROGRESS.load_progress(save_path) if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var data: Variant = CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1") if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
 	if not (data is Dictionary):
 		return
 	var version: int = int(data.get("version", 0))
@@ -2325,6 +2336,13 @@ func _load() -> void:
 		castle_storage_invalid=not bool(decoded.ok)
 		if not castle_storage_invalid: castle_storage=decoded.items
 		else: push_warning("Castle storage checkpoint invalid; save preserved.")
+	if continuous_world_enabled and data.has("player_voxel_region_manifest") and not data.has("player_voxel_edits"):
+		var region_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		if is_instance_valid(region_world) and region_world.restoration_checkpoint:
+			if not region_world.stream.enable_region_cache(save_path,data.player_voxel_region_manifest):
+				region_world.edit_checkpoint_rejected=true
+				experimental_building_enabled=false
+				push_warning("Regional terrain checkpoint rejected; save preserved.")
 	if continuous_world_enabled and data.has("player_voxel_edits"):
 		var edit_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(edit_world) and edit_world.restoration_checkpoint:
