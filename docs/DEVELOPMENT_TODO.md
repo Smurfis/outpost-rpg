@@ -1,5 +1,12 @@
 # World development TODO
 
+## 2 December — original archipelago and physical Goblin Mine integration
+
+- Owner clarification: finish original Outpost island and archipelago from Codex a1bd9ae, including the real renewing Goblin Mine in the newer voxel infrastructure, new oval portals and existing castle. Do not replace geography, dungeon IDs, resources, water, player/controller, save or mine renewal with native-lab alternatives.
+- Native section adapter now also accepts rectangular padded original 12-block island chunks derived from the same exact solid-column occupancy as their existing visible meshes. Compare native exposed face coverage to original unit quads; partition native triangles back into the original roof and ground collision shapes, preserving world positions, roof-picking metadata, double-sided collision and one authoritative physical body. This covers carved mine chambers, slopes/steps represented by full voxels and original/expanded remote islands; opt-in OUTPOST_NATIVE_SECTION_COLLISION=1 only. On mismatch/missing extension retain original collision. Original island rendering, atlas, camera/cutaway and mine scheduler remain unchanged. This is collision meshing, not full native editable island terrain; safe island/mine edit ownership and regeneration transactions are still required.
+- Consolidated tests now instantiate actual new oval entrances at eligible home island sites, preserve exact original three island centers/radii alongside expansion, and require native collision for a real carved Goblin Mine chunk with original roof picking when the extension is required. New tests pending at e36cd2d. Earlier 47b2a78 passed ordinary restoration, general smoke, fractal, map and shoreline suites; native workflow aborted during extension-enabled editor import before assertions (46897184005). No APK export.
+- Remaining: verify native island/mine parity, actual descent/return and renewal after save, player-owned terrain edits outside protected mine structures, original island visual fidelity and live Android startup. Surface Goblin settlements and repair behavior remain separate unfinished work.
+
 ## 2 December — original RPG visual continuity and interaction polish
 
 - Exact 6cb090e completed all applicable headless suites (restoration 46894217720, real native collision 46894217630, general smoke 46894217866, fractal, Diorama, shoreline, HUD, GM). Android and graphical workflows skipped; no device evidence. Continue preserving a1bd9ae and the owner's mobile screenshots, not the voxel laboratory.
