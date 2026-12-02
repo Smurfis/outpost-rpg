@@ -47,6 +47,32 @@ static func decode_cell(raw:Variant)->Array:
 		cell.append(int(value))
 	return cell if valid_cell(cell) else []
 
+# Exact position wire format: signed cell strings plus a bounded fractional
+# offset. World coordinates never pass through a floating-point Vector3.
+# The offset is always relative to the mathematical floor, including negatives.
+static func encode_position(local:Vector3,origin:Array)->Dictionary:
+	var cell:Array=logical_cell(local,origin)
+	if cell.is_empty(): return {}
+	var fraction:Vector3=local-local.floor()
+	return {"cell":encode_cell(cell),"fraction":[fraction.x,fraction.y,fraction.z]}
+
+static func decode_position(raw:Variant)->Dictionary:
+	if not raw is Dictionary or not raw.get("fraction") is Array or raw.fraction.size()!=3: return {}
+	var cell:Array=decode_cell(raw.get("cell"))
+	if cell.is_empty(): return {}
+	for component in raw.fraction:
+		if typeof(component) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(component)) or float(component)<0.0 or float(component)>=1.0: return {}
+	var fraction:=Vector3(float(raw.fraction[0]),float(raw.fraction[1]),float(raw.fraction[2]))
+	# Float32 rounding must never move the fraction into another cell.
+	if fraction.x>=1.0 or fraction.y>=1.0 or fraction.z>=1.0: return {}
+	return {"cell":cell,"fraction":fraction}
+
+static func position_in_frame(raw:Variant,origin:Array)->Vector3:
+	var decoded:Dictionary=decode_position(raw)
+	if decoded.is_empty(): return Vector3.INF
+	var local:Vector3=local_position(decoded.cell,origin)
+	return local+decoded.fraction if local.is_finite() else Vector3.INF
+
 # Compatibility bridge for legacy RPG systems still using Vector3/Vector2i
 # logical coordinates. Only the current bounded world is representable here;
 # the exact address API above remains authoritative for far regions.
