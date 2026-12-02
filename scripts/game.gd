@@ -175,7 +175,8 @@ func _enter_tree() -> void:
 			restoration_boot_checked=true
 			var existing:bool=FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak")
 			if existing:
-				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,not _regional_saves_requested())
+				# A migrated checkpoint stays lazy even when the preview flag is absent.
+				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,false)
 				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
 				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
 			else:
