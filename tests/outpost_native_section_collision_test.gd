@@ -213,9 +213,62 @@ func _run()->void:
 	if after.is_empty() or not is_equal_approx(after.position.y,float(far_h)) or far_actor.position!=Vector3(-251.5,far_h+0.05,260.5) or not far_stream.is_logical_physics_ready(far_section):
 		fail("Far origin shift lost actor or collision")
 		return
+	# Automatic rebase chooses the logical cell from the current local
+	# actor position, not a supplied destination origin.
+	var frame=preload("res://scripts/world/automatic_origin_frame.gd").new()
+	if not frame.configure(far_stream,far_actor,next):
+		fail("Automatic origin owner rejected the real far stream")
+		return
+	var logical_before:Array=frame.logical_cell_at(far_actor.global_position)
+	var camera_offset:Vector3=far_camera.global_position-far_actor.global_position
+	if frame.tick(far_anchors) or frame.origin!=origin or frame.logical_cell_at(far_actor.global_position)!=logical_before or not (far_camera.global_position-far_actor.global_position).is_equal_approx(camera_offset):
+		fail("Automatic origin shift lost the logical actor or camera")
+		return
+	if far_stream.is_logical_physics_ready(far_section) or frame.tick(far_anchors):
+		fail("Automatic origin shift admitted motion before physics sync")
+		return
+	await physics_frame
+	await physics_frame
+	if not frame.tick(far_anchors) or not far_stream.is_logical_physics_ready(far_section):
+		fail("Automatic origin shift did not restore motion readiness")
+		return
+	far_query.from+=Vector3(256,0,-256)
+	far_query.to+=Vector3(256,0,-256)
+	after=root.world_3d.direct_space_state.intersect_ray(far_query)
+	if after.is_empty() or not is_equal_approx(after.position.y,float(far_h)):
+		fail("Automatically restored local frame lost ground collision")
+		return
 	if not far_stream.set_logical_actor_sections([]) or not far_stream.hide_logical_section(far_section):
 		fail("Far stream could not retire released section")
 		return
+	# Request the real swept footprint across the next positive region
+	# seam. Logical section addresses must stay exact before and after.
+	var seam_h:int=int(far_stream.streamer.world.terrain.column(origin[0]+320,origin[2]+4).height)
+	var seam_from:=Vector3(319.5,seam_h+0.05,4.5)
+	var seam_to:=Vector3(320.5,seam_h+0.05,4.5)
+	far_actor.position=seam_from
+	far_camera.position=seam_from+camera_offset
+	var admitted:bool=false
+	for tick in range(600):
+		await physics_frame
+		if frame.admit_motion(seam_from,seam_to):
+			admitted=true
+			break
+	if not admitted or not frame.tick(far_anchors):
+		fail("Managed real terrain did not admit a seam-crossing footprint")
+		return
+	far_actor.position=seam_to
+	far_camera.position=seam_to+camera_offset
+	var seam_cell:Array=frame.logical_cell_at(seam_to)
+	if frame.tick(far_anchors) or frame.origin!=[origin[0]+256,0,origin[2]] or frame.logical_cell_at(far_actor.position)!=seam_cell:
+		fail("Crossing positive seam did not automatically rebase")
+		return
+	await physics_frame
+	await physics_frame
+	if not frame.tick(far_anchors) or not frame.admit_motion(far_actor.position,far_actor.position):
+		fail("Automatic seam shift could not resume real physical motion")
+		return
+	print("NATIVE SECTION AUTOMATIC ORIGIN MOTION PASS")
 	far_actor.free()
 	far_camera.free()
 	far_stream.free()
