@@ -178,30 +178,41 @@ func _begin_world_generation() -> void:
 	_stage.text = "Setting up your camp..."
 	_progress.value = 5.0
 	_detail.text = "Building your outpost..."
+	if restoration: RESTORE_BOOT.mark("classic scene load begin")
 	var packed: PackedScene = load(GAME_SCENE)
+	if restoration: RESTORE_BOOT.mark("classic scene load complete")
 	if _cancel_requested or not is_inside_tree():
 		return
 	if packed == null:
 		_stage.text = "Couldn't load the world"
 		_detail.text = "Return to title and try again."
 		return
+	if restoration: RESTORE_BOOT.mark("classic instantiate begin")
 	_loaded_world = packed.instantiate() as Node3D
+	if restoration: RESTORE_BOOT.mark("classic instantiate complete")
 	if _loaded_world == null:
 		_stage.text = "Couldn't create the world"
 		return
 	_loaded_world.visible = false
 	get_tree().root.set_meta("outpost_defer_world_generation", true)
+	if restoration: RESTORE_BOOT.mark("classic ready begin")
 	get_tree().root.add_child(_loaded_world)
+	if restoration: RESTORE_BOOT.mark("classic ready complete")
 	get_tree().root.remove_meta("outpost_defer_world_generation")
 	if _cancel_requested or not is_inside_tree():
 		return
 
 	var terrain: Node = _loaded_world.get_node_or_null("VoxelAtmosphere")
 	if terrain != null and terrain.has_method("initial_generation_complete"):
+		var last_reported:=-1
 		while is_instance_valid(terrain) and not terrain.initial_generation_complete():
 			if _cancel_requested or not is_inside_tree():
 				return
 			var ratio: float = clampf(float(terrain.initial_generation_progress()), 0.0, 1.0)
+			var bucket:=floori(ratio*4.0)
+			if restoration and bucket!=last_reported:
+				RESTORE_BOOT.mark("classic terrain progress %d%%"%roundi(ratio*100.0))
+				last_reported=bucket
 			_progress.value = 10.0 + ratio * 88.0
 			_stage.text = "Generating your world..."
 			_detail.text = "Building terrain and paths  •  %d%%" % int(roundf(ratio * 100.0))
