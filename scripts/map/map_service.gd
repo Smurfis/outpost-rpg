@@ -93,6 +93,9 @@ func underground_active() -> bool:
 	return is_instance_valid(world) and world.is_underground(at)
 
 func observe_player() -> void:
+	# A shifted root during travel can place the old actor far from the
+	# destination. Only reveal ground after actual collision admission.
+	if game.has_method("travel_pending") and game.travel_pending(): return
 	var point: Vector3 = hero_world_position()
 	if not point.is_finite(): return
 	if underground_active():

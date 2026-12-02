@@ -412,6 +412,11 @@ func _complete_washed_ashore()->bool:
 	hud.toast("Outpost discovered! Find the quartermaster and crafting stations.")
 	return true
 
+func travel_pending()->bool:
+	if not is_instance_valid(terrain_surface): return false
+	var mainland:Variant=terrain_surface.get("continental_world")
+	return is_instance_valid(mainland) and mainland.restoration_checkpoint and mainland.pending_teleport.is_finite()
+
 func _hero_logical_position()->Vector3:
 	return to_local(hero.global_position)
 
@@ -426,7 +431,7 @@ func _process(delta: float) -> void:
 	attack_delay = maxf(0.0, attack_delay - delta)
 	gather_delay = maxf(0.0, gather_delay - delta)
 	recent_target_seconds = maxf(0.0, recent_target_seconds - delta)
-	_advance_whirlwind_ticks(delta)
+	if not travel_pending(): _advance_whirlwind_ticks(delta)
 	for id in skill_cooldowns:
 		skill_cooldowns[id] = maxf(0.0, float(skill_cooldowns[id]) - delta)
 	for slot in quick_use_cooldowns:
@@ -436,6 +441,13 @@ func _process(delta: float) -> void:
 	_camera(delta)
 	_update_shadow_budget()
 	if hero == null or hud == null:
+		return
+	if travel_pending():
+		# Reuse the existing lightweight quest/status text. No blocking
+		# panel is added over the old mobile joystick or currency strip.
+		var mainland:Variant=terrain_surface.get("continental_world")
+		hud.render_status(hero.health,inventory,experience,kills,str(equipment.get("weapon","training_blade")),"Travelling",mainland.arrival_status())
+		hud.update_context(false,false,false)
 		return
 	# Swimming now handles the shore and surface. Only recover if the hero
 	# somehow falls below the seabed; don't teleport normal swimmers home.
@@ -910,6 +922,7 @@ func station_at_screen(screen_pos: Vector2) -> String:
 	return closest
 
 func visit_crafting_station(station_id: String) -> bool:
+	if travel_pending(): return false
 	if hero == null or menu == null or menu.visible or not station_positions.has(station_id):
 		return false
 	# If standing beside the clicked station, open immediately. Otherwise
@@ -1206,6 +1219,7 @@ func perform_action(action: String) -> void:
 		"interact": smart_interact()
 
 func target_available(target: Node3D) -> bool:
+	if travel_pending(): return false
 	if not is_instance_valid(target) or not target.is_inside_tree() or not target.is_visible_in_tree():
 		return false
 	if target.is_in_group("resources"):
@@ -1287,6 +1301,7 @@ func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1
 	return resource
 
 func gather(selected: Node3D = null) -> void:
+	if travel_pending(): return
 	if gather_delay > 0.0 or (menu != null and menu.visible):
 		return
 	var resource = selected if selected != null else _nearest_resource()
@@ -1434,6 +1449,7 @@ func select_quick_tool(item_id: String) -> bool:
 	return true
 
 func smart_context() -> Dictionary:
+	if travel_pending(): return {"kind":"none","label":"TRAVELLING","icon":"hand"}
 	if valid_interaction_focus():
 		if interaction_focus.is_in_group("resources"):
 			var kind:String=str(interaction_focus.kind)
@@ -1465,6 +1481,7 @@ func smart_context() -> Dictionary:
 	return {"kind": "none", "label": "INTERACT", "icon": "hand"}
 
 func smart_interact() -> void:
+	if travel_pending(): return
 	if menu != null and menu.visible:
 		return
 	if valid_interaction_focus():
@@ -1973,6 +1990,7 @@ func apply_crafted_lifesteal() -> void:
 		hero.health = minf(100.0, hero.health + 2.0)
 
 func use_weapon_skill(slot: int) -> bool:
+	if travel_pending(): return false
 	if slot < 0 or slot >= unlocked_skill_slots() or hero == null or (menu != null and menu.visible):
 		return false
 	# LAN dungeon combat remains host-authoritative; never apply local
@@ -2051,6 +2069,7 @@ func set_quick_consumable(slot: String, item_id: String) -> bool:
 	return true
 
 func use_quick_consumable(slot: String) -> bool:
+	if travel_pending(): return false
 	if slot not in ["potion", "consumable"]:
 		return false
 	if float(quick_use_cooldowns.get(slot, 0.0)) > 0.0:
@@ -2083,9 +2102,11 @@ func consume(item_id: String, heal: float) -> void:
 	_refresh_menu()
 
 func use_meal() -> void:
+	if travel_pending(): return
 	consume("meal", 40.0)
 
 func attack(selected: Node3D = null) -> void:
+	if travel_pending(): return
 	if attack_delay > 0.0 or menu != null and menu.visible:
 		return
 	var target = selected if selected != null else focus_target if valid_focus() else _nearest_enemy()

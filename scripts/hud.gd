@@ -3373,9 +3373,11 @@ func _resolve_zone_name() -> String:
 		return "DUNGEON"
 	var biome: Node = game.get_node_or_null("VoxelAtmosphere")
 	var mainland: Variant=biome.get("continental_world") if is_instance_valid(biome) else null
-	if is_instance_valid(mainland) and mainland.is_underground(hero_ref.global_position):
+	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite(): return ""
+	var world_at:Vector3=mainland.world_position(hero_ref.global_position) if is_instance_valid(mainland) else hero_ref.global_position
+	if is_instance_valid(mainland) and mainland.is_underground(world_at):
 		return "SKELETAL CITY" if mainland.city_view_active else "MOUNTAIN INTERIOR"
-	return ZONE_NAMES.resolve(hero_ref.global_position, biome, false)
+	return ZONE_NAMES.resolve(world_at, biome, false)
 
 func _update_zone_state(delta: float) -> void:
 	zone_poll_seconds += delta

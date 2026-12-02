@@ -104,6 +104,11 @@ func move_along_station_path(path: PackedVector3Array) -> void:
 	interaction_target = station_waypoints[0]
 	interaction_moving = true
 
+func rebase_interaction_route(shift:Vector3)->void:
+	if not interaction_moving: return
+	interaction_target-=shift
+	for i in station_waypoints.size(): station_waypoints[i]-=shift
+
 func stop_interaction_move() -> void:
 	if interaction_moving:
 		interaction_move_stopping.emit()
@@ -841,6 +846,7 @@ func apply_knockback(source: Vector3, force: float = 6.0) -> void:
 	stop_interaction_move()
 
 func take_hit(amount: float, source: Vector3 = Vector3.ZERO, environmental:bool=false) -> void:
+	if is_instance_valid(game) and game.has_method("travel_pending") and game.travel_pending(): return
 	# Native local admin inspection cannot participate in combat.
 	if is_instance_valid(game) and game.has_method("admin_travelling") and game.admin_travelling():
 		return

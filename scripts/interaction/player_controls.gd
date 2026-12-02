@@ -60,6 +60,7 @@ func set_desktop(value: bool) -> void:
 	hide_inspection()
 
 func modal_open() -> bool:
+	if game.has_method("travel_pending") and game.travel_pending(): return true
 	if game.world_map != null and game.world_map.is_open():
 		return true
 	var hud = game.hud
@@ -269,6 +270,7 @@ func primary_at(screen: Vector2, allow_hold: bool = true) -> bool:
 	return accepted
 
 func move_to(point: Vector3) -> bool:
+	if game.has_method("travel_pending") and game.travel_pending(): return false
 	cancel()
 	game.clear_interaction_focus()
 	game.focus_target=null
@@ -281,6 +283,7 @@ func move_to(point: Vector3) -> bool:
 	return true
 
 func approach(clicked: Node3D) -> bool:
+	if game.has_method("travel_pending") and game.travel_pending(): return false
 	# Holding Interact while walking to a selected tree must not reset the
 	# same route every 220ms. Let the existing planner repath on movement.
 	if navigating and is_instance_valid(target) and target==clicked and game.target_available(clicked):
@@ -324,6 +327,16 @@ func _plan(reach: float) -> bool:
 	repath_left = REPATH_SECONDS
 	game.hero.move_along_station_path(path)
 	return true
+
+func rebase_route(shift:Vector3)->void:
+	if is_instance_valid(target) and target.is_queued_for_deletion():
+		cancel()
+		return
+	if navigating or hold_ground:
+		destination-=shift
+		last_position-=shift
+	if aim_valid: aim_position-=shift
+	if _trace_waypoint.is_finite(): _trace_waypoint-=shift
 
 func cancel() -> void:
 	if trace_movement and navigating:

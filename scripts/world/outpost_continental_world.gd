@@ -256,9 +256,16 @@ func _shift_scene_origin(next:Array,relocation:bool=false)->bool:
 	game.hero.force_update_transform()
 	game.camera.force_update_transform()
 	game.camera_focus_smooth-=shift
-	if game.controls!=null: game.controls.cancel()
-	game.hero.stop_interaction_move()
-	game.cancel_station_walk()
+	if relocation:
+		if game.controls!=null: game.controls.cancel()
+		game.hero.stop_interaction_move()
+		game.cancel_station_walk()
+	else:
+		# All active navigation waypoints live in the old physics frame.
+		# Translate them together with the hero; don't discard a walk just
+		# because it crosses an otherwise invisible coordinate seam.
+		game.hero.rebase_interaction_route(shift)
+		if game.controls!=null: game.controls.rebase_route(shift)
 	if is_instance_valid(game.building):
 		game.building.clear_selection()
 		game.building.range_dirty=true
@@ -413,7 +420,21 @@ func queue_teleport(at: Vector3) -> bool:
 	stream.cancel_pending_generation()
 	if game.controls != null: game.controls.cancel()
 	game.hero.stop_interaction_move()
+	game.hero.blocking=false
+	if is_instance_valid(game.hud): game.hud._reset_touch()
+	if is_instance_valid(game.building): game.building.clear_selection()
 	return true
+
+func arrival_status()->String:
+	if not pending_teleport.is_finite(): return ""
+	if not terrain.initial_generation_complete(): return "Preparing the original island"
+	if arrival_recovering: return "Preparing a safe return to Outpost"
+	var required:Dictionary=_collect(pending_teleport,pending_teleport)
+	if required.is_empty(): return "Preparing the island landing"
+	var ready:int=0
+	for section:Vector3i in required.values():
+		if stream.is_physics_ready(section): ready+=1
+	return "Preparing terrain · %d/%d collision sections ready"%[ready,required.size()]
 
 # Recovery is a real streamed arrival, not a cancellation that leaves
 # the hero standing on the retired floor at the previous destination.
