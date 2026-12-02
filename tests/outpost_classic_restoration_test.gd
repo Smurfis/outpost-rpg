@@ -7,6 +7,7 @@ var returning:=false
 var expected_wood:=0
 var expected_drop_count:=0
 var mainland_test_at:=Vector3.INF
+var origin_test_shift_count:int=0
 var native_test_cell:=Vector3i.ZERO
 var native_test_wood:=0
 
@@ -1175,7 +1176,7 @@ func _physics_process(delta:float)->bool:
 			var world:=current_scene
 			var mainland:Variant=world.terrain_surface.continental_world
 			if mainland.pending_teleport.is_finite(): return false
-			if world.hero.global_position.distance_to(mainland_test_at)>2.0:
+			if mainland.hero_world_position().distance_to(mainland_test_at)>2.0:
 				_fail("Original RPG actor failed mainland arrival")
 				return false
 			var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(Vector3i((mainland_test_at-Vector3.UP*0.2).floor()))
@@ -1190,6 +1191,14 @@ func _physics_process(delta:float)->bool:
 				_fail("Real RPG mainland ground did not use a single native collider")
 				return false
 			if not world.hero.is_on_floor(): return false
+			if OS.get_environment("OUTPOST_FLOATING_ORIGIN")=="1":
+				if not mainland.floating_origin_preview or mainland.current_origin()==[0,0,0] or absf(world.hero.global_position.x)>=320.0 or absf(world.hero.global_position.z)>=320.0:
+					_fail("Original actor did not arrive in a shifted local physics frame")
+					return false
+				if not resident.global_position.is_equal_approx(mainland.scene_position(Vector3(section*16))):
+					_fail("Physical terrain used a different origin than the player")
+					return false
+				print("CLASSIC REAL RPG ORIGIN ARRIVAL PASS")
 			var building:Node3D=world.building
 			building.set_enabled(true)
 			building.selected_item="wood"
@@ -1251,7 +1260,7 @@ func _physics_process(delta:float)->bool:
 			var world:=current_scene
 			var mainland:Variant=world.terrain_surface.continental_world
 			if mainland.pending_teleport.is_finite(): return false
-			if world.hero.global_position.distance_to(mainland_test_at)>2.0:
+			if mainland.hero_world_position().distance_to(mainland_test_at)>2.0:
 				_fail("Continue did not return the original hero to saved mainland")
 				return false
 			var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(native_test_cell)
@@ -1260,6 +1269,30 @@ func _physics_process(delta:float)->bool:
 				_fail("Continue lost regional terrain or matching inventory")
 				return false
 			print("CLASSIC REGIONAL MAINLAND CONTINUE PASS")
+			if mainland.floating_origin_preview:
+				var previous:Array=mainland.current_origin()
+				var displaced:Array=[previous[0]+512,0,previous[2]]
+				if not mainland._shift_scene_origin(displaced):
+					_fail("Could not prepare displaced live RPG frame")
+					return false
+				origin_test_shift_count=mainland.origin_shift_count
+				phase=9
+				return false
+			phase=9
+		9:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.floating_origin_preview:
+				if mainland.origin_shift_count<=origin_test_shift_count: return false
+				if mainland.current_origin()!=mainland._target_origin(mainland_test_at) or mainland.hero_world_position().distance_to(mainland_test_at)>2.0:
+					_fail("Automatic rebase moved the original RPG logical player")
+					return false
+				var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(native_test_cell)
+				if not mainland.stream.is_physics_ready(section) or not world.hero.is_on_floor(): return false
+				if mainland.stream.streamer.world.voxels.voxel_at(native_test_cell)!=7 or int(world.inventory.wood)!=native_test_wood-1:
+					_fail("Automatic rebase lost terrain or inventory")
+					return false
+				print("CLASSIC REAL RPG AUTOMATIC ORIGIN PASS")
 			if mainland.source.camps_enabled:
 				var camp:Dictionary={}
 				for region:Array in [[6,5],[7,5],[9,10],[9,12]]:
@@ -1276,7 +1309,7 @@ func _physics_process(delta:float)->bool:
 			var world:=current_scene
 			var mainland:Variant=world.terrain_surface.continental_world
 			if mainland.pending_teleport.is_finite(): return false
-			var at:Vector3=world.hero.global_position
+			var at:Vector3=mainland.hero_world_position()
 			var camp:Dictionary=mainland.source.camp_at(floori(at.x),floori(at.z))
 			if camp.is_empty() or not mainland.stream.streamer.world.terrain.camps_enabled:
 				_fail("Real RPG camp and worker profile disagree")
@@ -1292,7 +1325,24 @@ func _physics_process(delta:float)->bool:
 			for actor in encounters.population.actors.values():
 				if is_instance_valid(actor) and actor.admitted:
 					print("CLASSIC REAL RPG PROCEDURAL GOBLIN CAMP PASS")
+					if mainland.floating_origin_preview:
+						if not mainland.queue_teleport(Vector3(0,0.35,0)):
+							_fail("Unable to return to original Outpost after shifted mainland exploration")
+							return false
+						phase=10
+						return false
 					print("CLASSIC RESTORATION PASS")
 					quit(0)
 					return false
+		10:
+			var world:=current_scene
+			var mainland:Variant=world.terrain_surface.continental_world
+			if mainland.pending_teleport.is_finite(): return false
+			if mainland.current_origin()!=[0,0,0] or world.hero.global_position.distance_to(Vector3(0,0.35,0))>2.0 or not is_instance_valid(world.starter_castle) or not is_instance_valid(world.hud):
+				_fail("Return from shifted mainland did not restore original Outpost frame")
+				return false
+			if not world.hero.is_on_floor(): return false
+			print("CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS")
+			print("CLASSIC RESTORATION PASS")
+			quit(0)
 	return false

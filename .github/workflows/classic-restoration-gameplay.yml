@@ -34,11 +34,14 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration-regional"
           export OUTPOST_REGIONAL_SAVES=1
           export OUTPOST_PROCEDURAL_CAMPS=1
+          export OUTPOST_FLOATING_ORIGIN=1
           timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration-regional.log
           grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration-regional.log
           if grep -Ei 'SCRIPT ERROR|Parse Error|Invalid call|Invalid access|CLASSIC RESTORATION FAIL' logs/restoration-regional.log; then exit 1; fi
           grep -Fq 'CLASSIC REAL RPG PROCEDURAL GOBLIN CAMP PASS' logs/restoration-regional.log
-          unset OUTPOST_REGIONAL_SAVES OUTPOST_PROCEDURAL_CAMPS
+          grep -Fq 'CLASSIC REAL RPG AUTOMATIC ORIGIN PASS' logs/restoration-regional.log
+          grep -Fq 'CLASSIC REAL RPG RETURN TO OUTPOST FRAME PASS' logs/restoration-regional.log
+          unset OUTPOST_REGIONAL_SAVES OUTPOST_PROCEDURAL_CAMPS OUTPOST_FLOATING_ORIGIN
           export XDG_DATA_HOME="$RUNNER_TEMP/classic-restoration"
           timeout 240 "$engine" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee logs/restoration.log
           grep -Fq 'CLASSIC RESTORATION PASS' logs/restoration.log
