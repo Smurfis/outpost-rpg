@@ -97,7 +97,13 @@ void fragment() {
 	// Only the restored terrain profile enables the original atlas.
 	if (classic_atlas_enabled && material >= 7.5 && material < 16.0 && !water) {
 		float tile = 4.0;
-		if (material < 8.5) tile = 0.0;
+		if (material < 8.5) {
+			// The original fields alternate grass patches on top and
+			// exposed brown soil on terrace sides, rather than green cliffs.
+			vec2 cell = floor(world_voxel_position.xz - n.xz*0.015);
+			float patch = mod(cell.x*17.0+cell.y*31.0,13.0);
+			tile = n.y > 0.5 ? (patch < 2.0 ? 2.0 : patch < 5.0 ? 1.0 : 0.0) : 3.0;
+		}
 		else if (material < 9.5) tile = 3.0;
 		else if (material < 10.5) tile = 5.0;
 		else if (material < 11.5) tile = 4.0;
