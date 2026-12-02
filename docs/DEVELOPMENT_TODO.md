@@ -1,5 +1,13 @@
 # World development TODO
 
+## 2 December — original RPG visual continuity and interaction polish
+
+- Exact 6cb090e completed all applicable headless suites (restoration 46894217720, real native collision 46894217630, general smoke 46894217866, fractal, Diorama, shoreline, HUD, GM). Android and graphical workflows skipped; no device evidence. Continue preserving a1bd9ae and the owner's mobile screenshots, not the voxel laboratory.
+- Held Interact no longer repeatedly cancels/replans an already active route to the same explicit resource. Mainland ecology keeps the central 3×3 columns and prioritizes already loaded outer columns within the existing 12-column cap; temporarily reserved resource footprints retry rather than permanently losing a candidate for that residency. This mitigates pop-in, not a complete distant foliage LOD handoff.
+- Original atlas terrain now uses varied grass tops and brown soil terrace sides. Shared foliage shader and CPU pick aperture compare depth against actual projected avatar height, preserving rear foliage and allowing interaction through clipped foreground fragments. Original prop trees only; solid voxel felling remains deferred. Device visual verification required.
+- Construction capsule clearance accepts upright unscaled yaw rotation; still fails closed for tilted/scaled shapes. Added regression for four camera orbit directions, rear/foreground head occlusion, rotated pillar bridging and repeated held-interact route continuity. New checks pending at fd53e6b.
+- Next: finish visual parity and real Android startup/phone acceptance; integrate live Goblin settlements/repair, remaining water and terrain seam work. Full native rendering/streaming still pending. APK last.
+
 ## 2 December — mobile identity and explicit interaction focus (owner screenshot review)
 
 - Owner screenshots Screenshot_20261201-212337.png (voxel playtest) versus Screenshot_20261202-123122.png (original RPG) establish the visual acceptance direction: original textured grass/soil, varied small harvestable trees/reeds/ores, visible avatar, large right-side radial multi-Interact, tools/abilities, left joystick, top wallet/BAG/MENU/zone and circular Diorama. Do not use the native lab's flat desktop-like HUD or GM fly controls as the normal Android adventure. Default launch stays actual RPG. Android control mode now remains touch even with a desktop preference or synthetic events.
