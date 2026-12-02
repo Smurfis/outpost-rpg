@@ -147,11 +147,19 @@ func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=fals
 	var occupancy_usec:=Time.get_ticks_usec()-occupancy_started
 	var greedy_started:=Time.get_ticks_usec()
 	var geometry:=_native_packed(voxels,architecture) if native_packed else {}
-	if geometry.is_empty(): geometry=_selected_greedy(voxels)
+	if geometry.is_empty():
+		var key:=Store.section_key(sx,sy,sz)
+		var uniform_boundary:bool=not city_view and _native==null and OS.get_environment("OUTPOST_DISABLE_MACRO_MESH")!="1" and store.generated.get(key,{}).has("uniform") and not store.edits.has(key) and not store.temporary_air.has(key)
+		if uniform_boundary:
+			geometry=_greedy(voxels,true)
+			geometry["native_greedy"]=false
+			geometry["macro_boundary"]=true
+		else: geometry=_selected_greedy(voxels)
 	var quads: Variant=geometry.quads
 	var exposed: int=geometry.exposed
 	var greedy_usec:=Time.get_ticks_usec()-greedy_started
 	var result := {"quads": quads, "exposed": exposed, "section": [sx, sy, sz],"occupancy_usec":occupancy_usec,"greedy_usec":greedy_usec,"native_greedy":geometry.native_greedy}
+	if geometry.get("macro_boundary",false): result["macro_boundary"]=true
 	if geometry.get("native_packed",false):
 		result["native_packed"]=true
 		result["packed_arrays"]=geometry.packed_arrays
@@ -162,7 +170,7 @@ func build_data_xyz(store: Store, sx: int, sy: int, sz: int,city_view: bool=fals
 
 # The same face/plane/row order as the reference. A flat padded index
 # advances by precomputed strides instead of allocating Vector3i per cell.
-func _greedy(voxels: PackedByteArray) -> Dictionary:
+func _greedy(voxels: PackedByteArray, boundary_only:bool=false) -> Dictionary:
 	var quads: Array=[]
 	var exposed:=0
 	var mask:=PackedInt32Array()
@@ -173,7 +181,9 @@ func _greedy(voxels: PackedByteArray) -> Dictionary:
 		var plane_stride:=1 if face<2 else PLANE if face<4 else PAD
 		var u_stride:=PAD if face<2 else 1
 		var v_stride:=PAD if face>=2 and face<4 else PLANE
-		for plane in Store.SIZE:
+		var first_plane:int=Store.SIZE-1 if boundary_only and normal.x+normal.y+normal.z>0 else 0
+		var end_plane:int=first_plane+1 if boundary_only else Store.SIZE
+		for plane in range(first_plane,end_plane):
 			mask.fill(Store.AIR)
 			var plane_base:=PLANE+PAD+1+plane*plane_stride
 			var has_faces:=false
