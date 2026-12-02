@@ -98,7 +98,12 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		if restoration_checkpoint and (origin_override=="1" or (origin_override!="0" and OS.has_feature("outpost_regional_preview"))):
 			stream.publisher.top_level=true
 			stream.publisher.global_transform=Transform3D.IDENTITY
-			floating_origin_preview=stream.rebase_publication([0,0,0],[0,0,0],[])
+			var initial_anchors:Array[Node3D]=[]
+			floating_origin_preview=stream.rebase_publication([0,0,0],[0,0,0],initial_anchors)
+			if not floating_origin_preview:
+				stream.publisher.top_level=false
+				push_error("Restoration floating origin initialization failed")
+				return false
 		if restoration_checkpoint:
 			stream.edit_published.connect(_water_edit_published)
 			stream.section_published.connect(_water_section_published)
