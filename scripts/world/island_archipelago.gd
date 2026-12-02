@@ -1181,6 +1181,21 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 		members.append(chest)
 	_loaded[key] = members
 	_sync_remote_portal(key,true)
+	if terrain.expanded and is_instance_valid(game):
+		# A seeded, sparse wilderness prop, never a portal or cave floor.
+		var roll:int=posmod(key.x*37+key.y*53+terrain.seed,7)
+		if roll==0:
+			var x:int=key.x+6
+			var z:int=key.y+6
+			var h:int=terrain.height_at(x,z)
+			var site:=Vector3(x+0.5,h+0.055,z+0.5)
+			var clear:bool=h>DATA.SEA_LEVEL+0.5 and terrain.margin_at(site.x,site.z)>6.0 and not terrain.caves.has_cave(x,z)
+			for gate:Vector3 in terrain.portal_sites.values():
+				if gate.is_finite() and site.distance_to(gate)<6.0: clear=false
+			if clear:
+				var kind:String=["barrel","sealed_crate","urn"][posmod(key.x+floori(float(key.y)/CHUNK),3)]
+				var prop:Node3D=game.spawn_wilderness_breakable(self,"island_supply_%d_%d"%[key.x,key.y],site,kind,{"wood":2,"fiber":1} if kind!="urn" else {"clay":2,"stone":1})
+				if is_instance_valid(prop): members.append(prop)
 	if natural_population != null:
 		natural_population.populate(self,game,key,members)
 	if mine != null:
