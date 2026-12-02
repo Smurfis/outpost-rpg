@@ -68,7 +68,18 @@ func _bind_game() -> void:
 # v4 world streamer calls this for each loaded chunk. 'bounds' maps X/Z in
 # world space. Pass terrain-approved placement positions to avoid blocked doors.
 # When placements is nonempty, only those candidate slots are attempted.
+func _restored_portal_allowed(site:Vector3)->bool:
+	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return true
+	# Portals belong to streamed wilderness, not the starter castle.
+	# Reserve a margin for the oval monument's physical footprint.
+	var castle=preload("res://scripts/world/classic_starter_castle.gd")
+	for dx:float in [-3.0,0.0,3.0]:
+		for dz:float in [-3.0,0.0,3.0]:
+			if castle.protected_ground(site.x+dx,site.z+dz): return false
+	return site.is_finite()
+
 func register_chunk(chunk_key: String, bounds: Rect2, chunk_quality: int, placements: Array = [], force_quality: bool = false) -> void:
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) and (placements.is_empty() or chunk_key.begins_with("preview_")): return
 	if chunk_key.is_empty() or chunks.has(chunk_key):
 		return
 	var quality: int = RARITY.bounded(chunk_quality)
@@ -93,6 +104,7 @@ func register_chunk(chunk_key: String, bounds: Rect2, chunk_quality: int, placem
 			var x: float = random.randf_range(bounds.position.x + margin_x, bounds.end.x - margin_x)
 			var z: float = random.randf_range(bounds.position.y + margin_z, bounds.end.y - margin_z)
 			site = Vector3(x, 0.0, z)
+		if not _restored_portal_allowed(site): continue
 		var entrance_quality: int = quality if force_quality else RARITY.roll_quality(quality, random)
 		var portal = PORTAL.new()
 		add_child(portal)
@@ -113,6 +125,7 @@ func unregister_chunk(chunk_key: String) -> void:
 
 ## Streaming owns only the visual entrance. The registry survives unloading.
 func register_world_site(site_id: String, world_seed: int, entrance: Vector3i, chunk_key: String) -> void:
+	if not _restored_portal_allowed(Vector3(entrance)+Vector3(0.5,0,0.5)): return
 	if not world_sites.sites.has(site_id):
 		if not world_sites.register_site(site_id, world_seed, entrance, [chunk_key]):
 			return
@@ -121,6 +134,7 @@ func register_world_site(site_id: String, world_seed: int, entrance: Vector3i, c
 	if chunk_key not in site.chunks or world_site_nodes.has(site_id):
 		return
 	var stored: Array = site.entrance
+	if not _restored_portal_allowed(Vector3(float(stored[0])+0.5,float(stored[1]),float(stored[2])+0.5)): return
 	var portal = PORTAL.new()
 	add_child(portal)
 	portal.scale = Vector3.ONE * 0.45
