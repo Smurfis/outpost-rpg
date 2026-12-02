@@ -179,7 +179,63 @@ func _check_placement_clearance()->bool:
 	print("CLASSIC AND NATIVE PILLAR BRIDGE CLEARANCE CONTRACT PASS")
 	return true
 
+func _check_field_harvest_and_footprints()->bool:
+	var placement=preload("res://scripts/world/prop_placement.gd").new()
+	var owner:=Node3D.new()
+	root.add_child(owner)
+	placement.reserve(Vector3.ZERO,1.0,owner)
+	var valid: bool=not placement.available(Vector3.ZERO,1.0)
+	root.remove_child(owner)
+	valid=valid and placement.available(Vector3.ZERO,1.0)
+	owner.free()
+	if not valid:
+		_fail("Detached prop still occupies placement footprint")
+		return false
+	var biome=preload("res://scripts/voxel/voxel_biome.gd").new()
+	root.add_child(biome)
+	biome.map_half=96
+	root.set_meta("outpost_classic_restoration",true)
+	var resource=preload("res://scripts/resource_node.gd")
+	var first=resource.new()
+	biome.add_child(first)
+	first.position=Vector3(42.25,0,-36.0)
+	first.setup("fiber",1)
+	biome._restore_field_resource(first)
+	first.hits_left=1
+	biome._remember_field_resource(first)
+	var saved: Dictionary=biome.export_field_harvest()
+	first.free()
+	var second=resource.new()
+	biome.add_child(second)
+	second.position=Vector3(42.25,0,-36.0)
+	second.setup("fiber",1)
+	valid=biome.import_field_harvest(saved)
+	biome._restore_field_resource(second)
+	valid=valid and second.hits_left==1 and second.active
+	second.hits_left=0
+	second.active=false
+	second.cooldown=12.0
+	biome._remember_field_resource(second)
+	saved=biome.export_field_harvest()
+	second.free()
+	var third=resource.new()
+	biome.add_child(third)
+	third.position=Vector3(42.25,0,-36.0)
+	third.setup("fiber",1)
+	valid=valid and biome.import_field_harvest(saved)
+	biome._restore_field_resource(third)
+	valid=valid and not third.active and not third.visible and third.cooldown>0.0 and third.cooldown<=12.0
+	valid=valid and not biome.import_field_harvest({"fiber:999999:0":{"hits":1,"until":0}})
+	biome.free()
+	root.remove_meta("outpost_classic_restoration")
+	if not valid:
+		_fail("Streamed original island resource lost partial hits or regrowth state")
+		return false
+	print("CLASSIC FIELD HARVEST AND PROP FOOTPRINT CONTRACT PASS")
+	return true
+
 func _start()->void:
+	if not _check_field_harvest_and_footprints(): return
 	if not _check_placement_clearance(): return
 	if not _check_macro_geology(): return
 	if not _check_orbit_cutaway(): return
