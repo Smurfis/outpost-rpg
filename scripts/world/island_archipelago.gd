@@ -537,7 +537,7 @@ func setup(world_seed: int, physical_mineshaft := true) -> void:
 	natural_population = null
 	mine_pending = false
 	mine_load_failed = false
-	terrain = DATA.new(world_seed)
+	terrain = DATA.new(world_seed,bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
 	mine = null
 	side_chamber = null
 	if OS.get_environment("OUTPOST_TEST_SIDE_CHAMBER") == "1":
@@ -576,8 +576,8 @@ func finish_mine_loading(game) -> void:
 			mine_load_failed = true
 			push_error("Renewed mine unavailable: player construction save is missing or invalid")
 			return
-		var original = DATA.new(terrain.seed)
-		var proposal = DATA.new(terrain.seed)
+		var original = DATA.new(terrain.seed,terrain.expanded)
+		var proposal = DATA.new(terrain.seed,terrain.expanded)
 		if not original.caves.carve_mine(original, MINE.REGISTRY.cycle_seed(terrain.seed, id, 0, "initial")) or not proposal.caves.carve_mine(proposal, int(site.layout_seed)):
 			mine_load_failed = true
 			push_error("Cannot reconstruct the saved physical mine")
