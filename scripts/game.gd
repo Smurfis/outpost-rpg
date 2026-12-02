@@ -24,6 +24,9 @@ const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
 var starter_castle:Node3D
 var washed_ashore_pending:bool=false
 var saved_mainland_cell:Array=[]
+var restoration_camps_enabled:bool=false
+var restoration_boot_progress:Dictionary={}
+var restoration_boot_checked:bool=false
 const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
 var castle_storage:Dictionary={}
 var castle_storage_chest:Node3D
@@ -159,6 +162,17 @@ func _enter_tree() -> void:
 		# overwrite ordinary character or dungeon progress.
 		var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 		if save_path == SAVE: save_path = "user://outpost_restored_archipelago_progress_v1.json" if restoration else "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
+		if restoration:
+			# Bind generated camp geometry to the save, not a mutable process
+			# setting. Existing saves keep the old terrain baseline.
+			restoration_boot_checked=true
+			var existing:bool=FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak")
+			if existing:
+				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1")
+				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
+			else:
+				var legacy_journal:String="user://outpost_restored_archipelago_voxels_v1.json"
+				restoration_camps_enabled=OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")=="1" and not FileAccess.file_exists(legacy_journal) and not FileAccess.file_exists(legacy_journal+".bak")
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
 			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
@@ -2303,6 +2317,7 @@ func _save() -> bool:
 		if mainland.restoration_checkpoint:
 			if castle_storage_invalid: return false
 			data["castle_storage"]=castle_storage
+			data["procedural_camps_version"]=1 if mainland.source.camps_enabled else 0
 			data["field_harvest"]=terrain_surface.export_field_harvest()
 			if mainland.stream.region_cache!=null:
 				var resume:Array=mainland.checkpoint_surface_cell()
@@ -2334,7 +2349,8 @@ func _save() -> bool:
 func _load() -> void:
 	if not FileAccess.file_exists(save_path) and not (continuous_world_enabled and FileAccess.file_exists(save_path+".bak")):
 		return
-	var data: Variant = CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1") if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var data: Variant = restoration_boot_progress if restoration_boot_checked else CONTINENTAL_PROGRESS.load_progress(save_path,OS.get_environment("OUTPOST_REGIONAL_SAVES")!="1") if continuous_world_enabled else JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	restoration_boot_progress={}
 	if not (data is Dictionary):
 		return
 	var version: int = int(data.get("version", 0))
