@@ -72,7 +72,9 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	add_child(stream)
 	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile,source.legacy_ocean_half)
 	if initialized:
-		if restoration_checkpoint: stream.edit_published.connect(_water_edit_published)
+		if restoration_checkpoint:
+			stream.edit_published.connect(_water_edit_published)
+			stream.section_published.connect(_water_section_published)
 		# Existing journal is read as a baseline; all subsequent restoration
 		# edits and inventory are checkpointed together by game._save().
 		if restoration_checkpoint: stream.journal_path=""
@@ -487,6 +489,13 @@ func _invalidate_water_column(cell:Vector2i)->void:
 		old.queue_free()
 	water.erase(cell)
 
+func _water_section_published(section:Vector3i)->void:
+	if section.y>0 or section.y<-1 or not is_instance_valid(game.hero): return
+	var at:Vector3=game.hero.global_position
+	if at.y>SEA+1.0: return
+	var cell:=Vector2i(floori(at.x)>>4,floori(at.z)>>4)
+	if absi(section.x-cell.x)<=1 and absi(section.z-cell.y)<=1: flood_dirty=true
+
 func _water_edit_published(position:Vector3i,_material:int)->void:
 	if position.y>-2: return
 	flood_dirty=true
@@ -508,7 +517,7 @@ func _tick_flood(at:Vector3,delta:float)->void:
 		return
 	flood_clock+=delta
 	var cell:=Vector2i(floori(at.x),floori(at.z))
-	if not flood.running and (flood_dirty or flood_clock>=0.75 or (flood.center-cell).length_squared()>9):
+	if not flood.running and (flood_dirty or flood_clock>=2.0 or (flood.center-cell).length_squared()>9):
 		flood.begin(cell,_flood_air,_ocean_column)
 		flood_clock=0.0
 		flood_dirty=false
