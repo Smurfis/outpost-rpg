@@ -3,8 +3,9 @@ extends Node3D
 ## follows camera rays from connected, supported air on the occupied level.
 const Store = preload("res://scripts/world/voxel_section_store.gd")
 const SIZE := 96
-const RADIUS := 9
-const FOCUS_RADIUS := 4
+const ROOM=preload("res://scripts/world/connected_room_cells.gd")
+const RADIUS := 14
+const ROOM_BUDGET:=640
 const GEOLOGY_RADIUS := 16
 const REACH := 30
 const FOOT_CLEARANCE_LENGTH:=6.0
@@ -25,6 +26,9 @@ var blocker := StaticBody3D.new()
 var shape := CollisionShape3D.new()
 var rebuilds := 0
 var peak_usec := 0
+var room_cells:Array[Vector3i]=[]
+var room_seed:=Vector3i.MAX
+var room_revision:=-1
 
 func _ready() -> void:
 	add_child(edges)
@@ -47,6 +51,8 @@ func close() -> void:
 	last_cell = Vector3i.MAX
 	mask.clear()
 	air_band.clear()
+	room_cells.clear()
+	room_seed=Vector3i.MAX
 
 func hides(point: Vector3, normal: Vector3) -> bool:
 	if mask.is_empty(): return false
@@ -96,30 +102,27 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	air_band.resize(2*SIZE*SIZE)
 	air_band.fill(0)
 	var direction := Vector2(sin(heading*TAU/32.0),cos(heading*TAU/32.0))
-	var queue: Array[Vector3i]=[seed]
-	var seen: Dictionary={seed:true}
+	if room_seed!=seed or room_revision!=revision:
+		room_cells=ROOM.collect(store,seed,RADIUS,4,ROOM_BUDGET)
+		room_seed=seed
+		room_revision=revision
+	var queue:Array[Vector3i]=room_cells
+	var seen:Dictionary={}
+	for p:Vector3i in queue: seen[p]=true
 	var offsets: Array[Vector3i]=[]
 	for step in REACH*2:
 		var distance := step*0.5
 		var horizontal := Vector2i((direction*distance).round())
 		var offset := Vector3i(horizontal.x,floori(distance*ORBIT_SLOPE),horizontal.y)
 		if offsets.is_empty() or offsets.back()!=offset: offsets.append(offset)
-	for p: Vector3i in queue:
-		if Vector2(p.x-foot.x,p.z-foot.z).length_squared()<=FOCUS_RADIUS*FOCUS_RADIUS:
-			for offset: Vector3i in offsets:
-				var local: Vector3i=p+offset-origin
-				var index := local.z*SIZE+local.x
-				mask[index]=mini(mask[index],local.y)
-		for d: Vector2i in DIRECTIONS:
-			var next := p+Vector3i(d.x,0,d.y)
-			if Vector2(next.x-foot.x,next.z-foot.z).length_squared()>RADIUS*RADIUS: continue
-			for dy in [0,1,-1]:
-				var candidate := next+Vector3i.UP*int(dy)
-				if seen.has(candidate): break
-				if absi(candidate.y-foot.y)<=4 and _walkable(store,candidate):
-					seen[candidate]=true
-					queue.append(candidate)
-					break
+	for p:Vector3i in queue:
+		# Clear the camera-facing projection of every reached room cell,
+		# rather than just a small circle around the hero.
+		for offset:Vector3i in offsets:
+			var local:Vector3i=p+offset-origin
+			if local.x<0 or local.x>=SIZE or local.z<0 or local.z>=SIZE: continue
+			var index:=local.z*SIZE+local.x
+			mask[index]=mini(mask[index],local.y)
 	# A ray from a lower step can cross the next step's floor.
 	for p: Vector3i in queue:
 		var local := p-origin
