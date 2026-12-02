@@ -32,7 +32,7 @@ func _ready()->void:
 		_update_status.text="Outpost • restoration playtest"
 	var version:Label=_canvas.get_node_or_null("Version") as Label
 	if version!=null:
-		version.text="OUTPOST\nRESTORATION"
+		version.text="OUTPOST"
 	startup_report=BOOT.previous()
 	if not startup_report.is_empty():
 		var report_button:=_menu_button("COPY LAST STARTUP REPORT",_copy_startup_report)
@@ -53,7 +53,7 @@ func _ready()->void:
 func _build_adventure_panel()->void:
 	super._build_adventure_panel()
 	var stack:=_adventure_heading.get_parent() as VBoxContainer
-	_classic_entry=_menu_button("ENTER CLASSIC OUTPOST",_launch_classic)
+	_classic_entry=_menu_button("PLAY OUTPOST",_launch_classic)
 	stack.add_child(_classic_entry)
 	stack.move_child(_classic_entry,1)
 	for node in _adventure_panel.find_children("*","Button",true,false):
@@ -75,7 +75,7 @@ func _build_adventure_panel()->void:
 func _open_adventure_panel(new_game:bool)->void:
 	super._open_adventure_panel(new_game)
 	_adventure_heading.text="Your Outpost adventure"
-	_classic_entry.text="CONTINUE CLASSIC OUTPOST" if _has_expanded_save() else "ENTER CLASSIC OUTPOST"
+	_classic_entry.text="CONTINUE OUTPOST" if _has_expanded_save() else "ENTER CLASSIC OUTPOST"
 	_adventure_feedback.text="Explore the original Outpost and its surrounding islands."
 	
 func _begin_continue()->void:
