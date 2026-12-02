@@ -6,6 +6,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const BUILDER = preload("res://scripts/world/distant_terrain_lod_mesh.gd")
 const TREES = preload("res://scripts/world/distant_terrain_lod_trees.gd")
 const HALF := 1024
+var half_extent:int=HALF
 const NEAR := 1
 const RADIUS := 5
 const FINE_RADIUS := 3
@@ -112,15 +113,15 @@ func set_haze(enabled: bool,color: Color = Color("#91a6b3"),start: float = 35.0,
 	for entry: Dictionary in _regions.values(): entry.node.material_override = _material
 	return true
 
-static func _in_mainland(cell: Vector2i) -> bool:
+static func _in_mainland(cell: Vector2i, extent:int=HALF) -> bool:
 	var x := cell.x * TILE
 	var z := cell.y * TILE
-	if x < -HALF or z < -HALF or x + TILE > HALF or z + TILE > HALF:
+	if x < -extent or z < -extent or x + TILE > extent or z + TILE > extent:
 		return false
 	# HOME_HALF and HALF are exact multiples of TILE.
 	return x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF
 
-static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS) -> Dictionary:
+static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS, extent:int=HALF) -> Dictionary:
 	var result := {}
 	radius=clampi(radius,3,RADIUS)
 	for dz in range(-radius, radius + 1):
@@ -129,7 +130,7 @@ static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS) -> 
 			if distance <= NEAR:
 				continue
 			var cell := center + Vector2i(dx, dz)
-			if not _in_mainland(cell) or excluded.has(cell):
+			if not _in_mainland(cell,extent) or excluded.has(cell):
 				continue
 			result[cell] = BUILDER.FINE if distance <= mini(FINE_RADIUS,radius-1) else BUILDER.COARSE
 	return result
@@ -238,7 +239,7 @@ func _replan(center: Vector2i, excluded: Dictionary,desired: Dictionary) -> void
 ## a teleport, reseed or inactive overworld. Set build_tile=false during
 ## expensive physical publication: exclusions still take effect immediately.
 func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = [],camera: Camera3D=null) -> void:
-	if not active or _source == null or not focus.is_finite() or focus.x < -HALF or focus.x >= HALF or focus.z < -HALF or focus.z >= HALF:
+	if not active or _source == null or not focus.is_finite() or focus.x < -half_extent or focus.x >= half_extent or focus.z < -half_extent or focus.z >= half_extent:
 		clear()
 		return
 	var center := Vector2i(floori(focus.x) >> 4, floori(focus.z) >> 4)
@@ -246,7 +247,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	for cell in physical_columns:
 		if maxi(absi(cell.x - center.x), absi(cell.y - center.y)) <= RADIUS:
 			excluded[cell] = true
-	var desired:=plan(center,excluded,_radius)
+	var desired:=plan(center,excluded,_radius,half_extent)
 	var unfiltered_count:=desired.size()
 	if camera!=null: desired=CAMERA_LOD.filter(desired,camera,_wanted)
 	_camera_filtered=unfiltered_count-desired.size()
