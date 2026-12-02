@@ -146,10 +146,10 @@ func _enter_tree() -> void:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
 		# overwrite ordinary character or dungeon progress.
 		var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
-		if save_path == SAVE: save_path = "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
+		if save_path == SAVE: save_path = "user://outpost_restored_archipelago_progress_v1.json" if restoration else "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
-			dungeon.save_path = "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
+			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
 
 func _ready() -> void:
 	# Preserve fullscreen content scale on phones with extra-wide displays.
@@ -532,7 +532,7 @@ func _world() -> void:
 		terrain_surface = landscape
 		# Stream the first 7x7 region across frames. Loading UI can show honest progress.
 		var loading_entry: bool = bool(get_tree().root.get_meta("outpost_defer_world_generation", false))
-		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled and not continuous_world_enabled, continuous_world_enabled)
+		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled and (not continuous_world_enabled or bool(get_tree().root.get_meta("outpost_classic_restoration",false))), continuous_world_enabled)
 	else:
 		block(Vector3(46, 0.98, 46), Vector3(0, -0.55, 0), Color("597a4d"))
 		_terrain_path(Vector3(-18, 0, -1), Vector3(20, 0, 2), 2.05, Color("9a8464"))
