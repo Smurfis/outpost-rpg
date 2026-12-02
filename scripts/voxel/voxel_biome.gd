@@ -61,6 +61,8 @@ var _initial_completed: bool = true
 # Sparse state for the original island's streamed harvestables, independent
 # of the mainland ecology ledger. The deterministic generator owns identity.
 var field_harvest: Dictionary = {}
+var starter_trail:Dictionary={}
+var starter_beach:Vector3=Vector3.INF
 const FIELD_HARVEST_LIMIT := 2048
 
 func _field_state_enabled() -> bool:
@@ -192,12 +194,67 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			_boot_stage("ocean mask begin")
 			_configure_island_ocean_mask()
 			_boot_stage("ocean mask complete")
+		if restoration: _plan_starter_trail()
 	else:
 		_make_cliff_rim()
 	if not stream_enabled:
 		_make_grass_detail()
 		if fields_enabled:
 			_make_fields_scenery()
+
+# One seed-derived route, shared by the opening spawn, terrain atlas
+# and map sampling. No raised road meshes or replacement colliders.
+func _plan_starter_trail()->void:
+	starter_trail.clear()
+	starter_beach=Vector3.INF
+	var start:=Vector2i(0,13)
+	var queue:Array[Vector2i]=[start]
+	var previous:Dictionary={start:start}
+	var portal_cache:Dictionary={}
+	var cursor:int=0
+	while cursor<queue.size():
+		var p:Vector2i=queue[cursor]
+		cursor+=1
+		var h:float=_tile_height(p.x,p.y)
+		var margin:float=_coast_margin(p.x+0.5,p.y+0.5)
+		if p.y>=28 and margin>=3.5 and margin<=8.0 and h>=SEA_LEVEL+0.5:
+			starter_beach=Vector3(p.x+0.5,h+0.08,p.y+0.5)
+			while p!=start:
+				starter_trail[p]=true
+				p=previous[p]
+			starter_trail[start]=true
+			return
+		for d:Vector2i in [Vector2i.DOWN,Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP]:
+			var q:Vector2i=p+d
+			if previous.has(q) or absi(q.x)>32 or q.y<13 or q.y>=map_half-1: continue
+			var next_h:float=_tile_height(q.x,q.y)
+			if next_h<SEA_LEVEL+0.25 or absf(next_h-h)>1.05: continue
+			if q.y>=27:
+				# Never reroll or obstruct an existing deterministic portal.
+				var blocked:bool=false
+				var chunk:=Vector2i(floori(float(q.x)/CHUNK_SIZE)*CHUNK_SIZE,floori(float(q.y)/CHUNK_SIZE)*CHUNK_SIZE)
+				for dz:int in [-CHUNK_SIZE,0,CHUNK_SIZE]:
+					for dx:int in [-CHUNK_SIZE,0,CHUNK_SIZE]:
+						var key:=chunk+Vector2i(dx,dz)
+						if not portal_cache.has(key): portal_cache[key]=streamed_portal_site(key.x,key.y)
+						var site:Vector3=portal_cache[key]
+						if site.is_finite() and Vector2(q.x+0.5-site.x,q.y+0.5-site.z).length()<4.5: blocked=true
+				if blocked: continue
+			previous[q]=p
+			queue.append(q)
+
+func starter_trail_conflicts(at:Vector3,radius:float)->bool:
+	# Preserve the established central camp props; keep the new extension
+	# clear of streamed vegetation and minerals.
+	if starter_trail.is_empty() or at.z<23.0 or at.z>map_half+radius: return false
+	var cell:=Vector2i(floori(at.x),floori(at.z))
+	var reach:int=ceili(radius+1.0)
+	for dz:int in range(-reach,reach+1):
+		for dx:int in range(-reach,reach+1):
+			var q:=cell+Vector2i(dx,dz)
+			if q.y<23 or not starter_trail.has(q): continue
+			if Vector2(q.x+0.5-at.x,q.y+0.5-at.z).length()<radius+0.85: return true
+	return false
 
 func surface_y_at(x: float, z: float) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
@@ -845,6 +902,8 @@ func _ground_tile(x: int, z: int) -> int:
 			return TILE_WET_SAND
 		if margin < DRY_SAND_BAND:
 			return TILE_DRY_SAND
+		if starter_trail.has(Vector2i(x,z)) and z>=20 and margin>=DRY_SAND_BAND:
+			return 5 if posmod(x*137+z*113,5)!=0 else 6
 		if margin < SAND_GRASS_BAND:
 			return TILE_GRASS_SAND
 		if margin < COAST_BLEND_END:

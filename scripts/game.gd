@@ -308,6 +308,7 @@ func _ready() -> void:
 # Do not change seed, coastline, castle positions or existing saves.
 func washed_ashore_site()->Vector3:
 	if not is_instance_valid(terrain_surface): return Vector3.INF
+	if terrain_surface.starter_beach.is_finite(): return terrain_surface.starter_beach
 	# Search from the southern castle approach, rather than demand an
 	# entirely straight route across the original irregular terraces.
 	var start:=Vector2i(0,13)
@@ -1283,7 +1284,7 @@ static func healing_for(item: String) -> float:
 func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1, relocate: bool = false, preserve_height:bool=false):
 	var radius: float = PLACEMENT.radius_for(kind, count)
 	var site: Vector3 = point
-	if not prop_placement.available(site, radius):
+	if not prop_placement.available(site, radius) or (is_instance_valid(terrain_surface) and kind!="shrimp" and terrain_surface.starter_trail_conflicts(site,radius)):
 		if not relocate:
 			return null
 		var found: bool = false
@@ -1291,7 +1292,7 @@ func spawn_resource(parent: Node3D, kind: String, point: Vector3, count: int = 1
 			var angle: float = float(i) * 2.39996
 			var offset := Vector3(cos(angle), 0, sin(angle)) * (2.0 + float(i / 8))
 			site = point + offset
-			if prop_placement.available(site, radius):
+			if prop_placement.available(site, radius) and (not is_instance_valid(terrain_surface) or kind=="shrimp" or not terrain_surface.starter_trail_conflicts(site,radius)):
 				found = true
 				break
 		if not found:
