@@ -388,8 +388,8 @@ func can_place(cell: Vector3i) -> bool:
 		if game.hero.swimming: return false
 		var mainland:Variant=_mainland()
 		if is_instance_valid(mainland) and mainland.contains(cell.x,cell.z):
-			if mainland.flooded_at(Vector3(cell)+Vector3.ONE*0.5): return false
-		elif cell.y+0.5<-2.82 and game.terrain_surface!=null and not game.terrain_surface.is_land_at(cell.x+0.5,cell.z+0.5):
+			if mainland.flooded_at(Vector3(cell)+Vector3(0.5,0.05,0.5)): return false
+		elif cell.y+0.05<-2.82 and game.terrain_surface!=null and game.terrain_surface.surface_y_at(cell.x+0.5,cell.z+0.5)<-2.82:
 			return false
 
 	if absi(cell.x)>_world_half() or absi(cell.z)>_world_half() or absi(cell.y)>128: return false
