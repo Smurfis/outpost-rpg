@@ -117,6 +117,33 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
 				return false
+			var castle:Node3D=world.get("starter_castle")
+			if not is_instance_valid(castle) or castle.walls.size()<40 or not is_instance_valid(castle.get_node_or_null("CastleBattlements")) or not is_instance_valid(castle.get_node_or_null("CastleCollision")):
+				_fail("Demo castle not restored")
+				return false
+			for gate:Vector2 in [Vector2(-12.5,0.5),Vector2(13.5,1.0),Vector2(0.5,-9.5),Vector2(0.5,10.5)]:
+				if castle.blocks_navigation(gate):
+					_fail("Original path gate obstructed")
+					return false
+			if not castle.blocks_navigation(Vector2(13.5,6.5)):
+				_fail("Castle wall is not a navigation obstacle")
+				return false
+			var station_path=preload("res://scripts/navigation/crafting_station_path.gd")
+			for id:String in world.station_positions:
+				var station:Node3D=world.stations.get(id)
+				var at:Vector3=world.station_positions[id]
+				if not is_instance_valid(station) or not station.global_position.is_equal_approx(at) or castle.blocks_navigation(Vector2(at.x,at.z),1.7):
+					_fail("Original crafting station missing or inside masonry: "+id)
+					return false
+				var route:PackedVector3Array=station_path.plan(Vector3(0,0.35,15),id,world.station_positions,world.terrain_surface)
+				if route.is_empty():
+					_fail("No route to original crafting station: "+id)
+					return false
+				for point:Vector3 in route:
+					if castle.blocks_navigation(Vector2(point.x,point.z)):
+						_fail("Station route crosses castle wall: "+id)
+						return false
+			print("CLASSIC STARTER CASTLE PASS")
 			var building:Node3D=world.building
 			building.set_enabled(true)
 			building.selected_item="wood"
