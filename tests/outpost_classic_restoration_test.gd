@@ -1064,6 +1064,22 @@ func _physics_process(delta:float)->bool:
 			if not castle.blocks_navigation(Vector2(13.5,6.5)):
 				_fail("Castle wall is not a navigation obstacle")
 				return false
+			# Gardening uses the original crafting station and bag, not a parallel inventory.
+			if not world.stations.has("gardening") or not world.station_positions.has("gardening"):
+				_fail("Gardening Bench missing from restored castle")
+				return false
+			for item:String in ["hoe","berry_seeds","herb_seeds"]:
+				var recipe:Dictionary=world._recipe_by_id(item)
+				if recipe.get("station","")!="gardening" or recipe.get("result","")!=item or item not in world.menu.item_ids:
+					_fail("Gardening recipe or bag registration missing: "+item)
+					return false
+				var item_icon:TextureRect=world.menu._icon(item)
+				var icon_valid:bool=item_icon.texture!=null and item_icon.texture.resource_path=="res://assets/icons/"+item+".svg"
+				item_icon.free()
+				if not icon_valid or world.menu._bag_type(item)!=("EQUIPMENT" if item=="hoe" else "MATERIAL"):
+					_fail("Gardening bag icon or filter missing: "+item)
+					return false
+			print("CLASSIC GARDENING STATION AND BAG REGISTRATION PASS")
 			var station_path=preload("res://scripts/navigation/crafting_station_path.gd")
 			for id:String in world.station_positions:
 				var station:Node3D=world.stations.get(id)
