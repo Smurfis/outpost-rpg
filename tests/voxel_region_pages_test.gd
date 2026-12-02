@@ -154,6 +154,24 @@ func _run()->void:
 	if not next_cache.ensure_sections([[sx,0,sz]]) or next_store.voxel_at_xyz(x,5,z)!=6:
 		_fail("Continue did not restore the newest resident region")
 		return
+	# Round-trip a position beyond Float32 and Vector2i world precision,
+	# including a negative fractional cell and a neighbouring origin.
+	var logical=preload("res://scripts/world/logical_world_coordinates.gd")
+	var origin:Array=[-1000000000000,0,1000000000000]
+	var local:=Vector3(-0.75,5.25,255.875)
+	var exact:Dictionary=logical.encode_position(local,origin)
+	var roundtrip:Variant=JSON.parse_string(JSON.stringify(exact))
+	if exact.get("cell")!=["-1000000000001","5","1000000000255"] or not logical.position_in_frame(roundtrip,origin).is_equal_approx(local):
+		_fail("Exact player position lost signed cell or fractional offset")
+		return
+	var shifted:Array=[origin[0]-256,0,origin[2]+256]
+	if not logical.position_in_frame(roundtrip,shifted).is_equal_approx(local+Vector3(256,0,-256)):
+		_fail("Exact player position moved during origin shift")
+		return
+	if not logical.decode_position({"cell":exact.cell,"fraction":[1.0,0.25,0.875]}).is_empty() or logical.position_in_frame(roundtrip,[0,0,0]).is_finite():
+		_fail("Unsafe fraction or distant absolute float position accepted")
+		return
+	print("REGIONAL EXACT POSITION CODEC PASS")
 	print("REGIONAL BOUNDED RESIDENCY PASS")
 	print("REGIONAL VOXEL PAGES PASS")
 	quit(0)
