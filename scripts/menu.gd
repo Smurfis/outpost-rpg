@@ -39,7 +39,7 @@ var preview_rig: Node3D
 var preview_angle: float = 0.0
 var station_names: Dictionary = {"workbench":"WOODWORK", "forge":"FORGE", "loom":"LOOM", "campfire":"CAMPFIRE", "enchanting":"ENCHANT", "gardening":"GARDENING"}
 var action_names: Dictionary = {"workbench":"HAMMER", "forge":"STRIKE", "loom":"WEAVE", "campfire":"STIR", "enchanting":"IMBUE", "gardening":"PREPARE"}
-var item_ids: Array = ["dirt","grass","sand","snow","leaves","shrimp", "shrimp_net", "cooked_shrimp", "wood", "stone", "fiber", "berries", "iron", "coal", "clay", "herbs", "mushrooms", "reeds", "hide", "coins", "iron_ingot", "linen", "bricks", "meal", "tonic", "stew", "cooked_shrimp", "spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak", "backpack_t1", "backpack_t2", "wood_satchel_t1", "wood_satchel_t2", "ore_satchel_t1", "ore_satchel_t2", "fiery_weapon"]
+var item_ids: Array = ["dirt","grass","sand","snow","leaves","shrimp", "shrimp_net", "cooked_shrimp", "wood", "stone", "fiber", "berries", "iron", "coal", "clay", "herbs", "mushrooms", "reeds", "hide", "coins", "iron_ingot", "linen", "bricks", "meal", "tonic", "stew", "cooked_shrimp", "spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak", "backpack_t1", "backpack_t2", "wood_satchel_t1", "wood_satchel_t2", "ore_satchel_t1", "ore_satchel_t2", "fiery_weapon", "hoe", "berry_seeds", "herb_seeds"]
 
 func setup(ref: Node) -> void:
 	game = ref
@@ -574,6 +574,8 @@ func _render_bag() -> void:
 		SKIN.apply_button(use_button, "green")
 		use_button.pressed.connect(_use_food.bind(focused))
 		detail.add_child(use_button)
+	elif focused == "hoe":
+		detail.add_child(_label("Soil preparation is not available yet.", 17, SKIN.CREAM))
 	elif _bag_type(focused) == "EQUIPMENT":
 		var equip_button := Button.new()
 		equip_button.text = "UNEQUIP" if game.is_equipped(focused) else "EQUIP"
@@ -598,7 +600,7 @@ func _set_bag_filter(category: String) -> void:
 	refresh()
 
 func _bag_type(id: String) -> String:
-	if id in ["spear", "iron_blade", "shield", "torch", "cloak", "axe", "pickaxe", "satchel"] or CARRY.is_bag(id):
+	if id in ["spear", "iron_blade", "shield", "torch", "cloak", "axe", "pickaxe", "satchel", "hoe"] or CARRY.is_bag(id):
 		return "EQUIPMENT"
 	if id in ["meal", "tonic", "stew", "cooked_shrimp"]:
 		return "CONSUMABLE"
