@@ -53,6 +53,28 @@ func _physics_process(delta:float)->bool:
 			if not world.continuous_world_enabled or not is_instance_valid(mainland) or not mainland.initialized or mainland.source.underground_site==null or not is_instance_valid(mainland.lod_bridge) or not world.experimental_building_enabled:
 				_fail("Original continental streamer, cities, distant terrain or construction missing")
 				return false
+			if mainland.half_extent!=2048 or world.terrain_surface.map_world_half!=2048 or mainland.lod_bridge.lod.half_extent!=2048:
+				_fail("Expanded world, map and LOD disagree")
+				return false
+			if not mainland.contains(1536.0,-1536.0) or mainland.contains(2048.0,0.0) or mainland.contains(0.0,0.0):
+				_fail("Expanded bounds or protected home regression")
+				return false
+			if mainland.map_cell_at(1536,-1536).is_empty() or not world.map_service.inside(Vector3(1536,0,-1536)):
+				_fail("Expanded map sampling failed")
+				return false
+			var lod_script=preload("res://scripts/world/distant_terrain_lod.gd")
+			var far_tiles:Dictionary=lod_script.plan(Vector2i(96,-96),{},5,2048)
+			if far_tiles.is_empty() or far_tiles.size()>lod_script.MAX_TILES or not lod_script.plan(Vector2i(96,-96),{},5).is_empty():
+				_fail("Expanded LOD plan or bounded legacy plan regression")
+				return false
+			if mainland.stream.MAX_VISIBLE!=32 or not mainland.lod_bridge.reserve_site("expansion_test",Rect2i(1536,-1536,32,32)):
+				_fail("Stream budget or distant site reservation regression")
+				return false
+			mainland.lod_bridge.release_site("expansion_test")
+			if mainland.queue_teleport(Vector3(2048,10,0)):
+				_fail("Out-of-bounds teleport accepted")
+				return false
+			print("CLASSIC EXPANDED WORLD BOUNDS PASS")
 			var hud:Node=world.get("hud")
 			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
 				_fail("Original HUD was not mounted")
