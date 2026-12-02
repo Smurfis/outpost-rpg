@@ -255,9 +255,37 @@ func _physics_process(delta:float)->bool:
 			if not is_instance_valid(islands) or islands.mine==null or islands.mine_load_failed or islands.terrain.islands.size()!=3 or mainland.contains(172,62) or mainland.contains(18,232) or mainland.contains(-200,-58) or not mainland.contains(640,708):
 				_fail("Legacy island/mine ownership not restored or city overwritten")
 				return false
-			if not is_instance_valid(world.terrain_surface._distant_ocean) or world.terrain_surface._island_ocean_mask.get_width()!=768:
-				_fail("Legacy ocean horizon or bounded island mask missing")
+			var biome:Node=world.terrain_surface
+			if not is_instance_valid(biome._distant_ocean) or biome.ocean_mask_half!=384 or biome._island_ocean_mask!=null or biome.ocean_water_rects.is_empty():
+				_fail("Exact texture-free restored ocean horizon missing")
 				return false
+			var mask_script=preload("res://scripts/world/island_ocean_mask.gd")
+			var dry:PackedByteArray=mask_script.sample(islands.terrain,384,biome.SEA_LEVEL)
+			var coverage:=PackedByteArray()
+			coverage.resize(768*768)
+			coverage.fill(0)
+			for rect:Rect2i in biome.ocean_water_rects:
+				if not Rect2i(-384,-384,768,768).encloses(rect):
+					_fail("Ocean geometry escapes reserved sea")
+					return false
+				for z in range(rect.position.y,rect.end.y):
+					for x in range(rect.position.x,rect.end.x):
+						var i: int=(z+384)*768+x+384
+						if coverage[i]!=0:
+							_fail("Ocean rectangles overlap")
+							return false
+						coverage[i]=1
+			for z in range(-384,384):
+				for x in range(-384,384):
+					var i:int=(z+384)*768+x+384
+					var expected:bool=dry[i]==0 and not Rect2i(-96,-96,192,192).has_point(Vector2i(x,z))
+					if (coverage[i]!=0)!=expected:
+						_fail("Water coverage differs from original island mask")
+						return false
+			if biome._distant_ocean.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()!=biome.ocean_water_rects.size()*6 or biome._water_material().get_shader_parameter("island_land_mask_enabled")!=false:
+				_fail("Ocean horizon mesh or shader state mismatch")
+				return false
+			print("CLASSIC EXACT OCEAN GEOMETRY PASS")
 			var path_planner=preload("res://scripts/world/intentional_island_paths.gd")
 			islands.terrain.plan_trails(0)
 			var mine_route:Array=islands.terrain.planned_routes.get("island_0_cave",[])
