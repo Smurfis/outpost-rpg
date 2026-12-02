@@ -729,8 +729,10 @@ func _configure_island_ocean_mask() -> void:
 	if archipelago == null or archipelago.terrain == null:
 		return
 	var half: int = mini(map_world_half,int(OCEAN_SWIM_HALF))
-	var mask := Image.create(half * 2, half * 2, false, Image.FORMAT_R8)
-	mask.fill(Color.BLACK)
+	var pixels:=PackedByteArray()
+	pixels.resize(half*half*4)
+	pixels.fill(0)
+	_boot_stage("ocean mask buffer allocated")
 	# Sample the existing terrain rather than approximating island shorelines.
 	# Restrict evaluation to island bounds; all other cells remain ocean.
 	for island in archipelago.terrain.islands:
@@ -739,8 +741,12 @@ func _configure_island_ocean_mask() -> void:
 		for x in range(maxi(-half, center.x - radius), mini(half, center.x + radius + 1)):
 			for z in range(maxi(-half, center.y - radius), mini(half, center.y + radius + 1)):
 				if archipelago.terrain.height_at(x, z) > SEA_LEVEL:
-					mask.set_pixel(x + half, z + half, Color.WHITE)
+					pixels[(z+half)*half*2+x+half]=255
+	_boot_stage("ocean mask sampled")
+	var mask:=Image.create_from_data(half*2,half*2,false,Image.FORMAT_R8,pixels)
+	_boot_stage("ocean mask image created")
 	_island_ocean_mask = ImageTexture.create_from_image(mask)
+	_boot_stage("ocean mask texture uploaded")
 	var water := _water_material()
 	water.set_shader_parameter("island_land_mask", _island_ocean_mask)
 	water.set_shader_parameter("island_mask_half_extent", float(half))
