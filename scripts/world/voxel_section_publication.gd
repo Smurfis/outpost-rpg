@@ -6,6 +6,7 @@ const SCREEN_CULL = preload("res://scripts/world/renderer_screen_occlusion.gd")
 const CUTAWAY_CULL = preload("res://scripts/world/renderer_cutaway_cull.gd")
 const COMPRESSION = preload("res://scripts/world/voxel_visual_compression.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
+const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
 var mesher := MESHER.new()
 var native_collision:RefCounted
 var revisions: Dictionary = {}
@@ -140,12 +141,12 @@ func set_retained(keys: Array[String]) -> void:
 
 ## Build mesh and shape before touching the tree; reject stale prepared results.
 ## Call from a main-thread physics synchronization point, never from workers.
-func publish(data: Dictionary, revision: int, origin: Vector3i = Vector3i.ZERO) -> bool:
+func publish(data: Dictionary, revision: int, origin: Variant = Vector3i.ZERO) -> bool:
 	return publish_batch([{"data":data,"revision":revision}],origin)
 
 ## Validate and allocate every replacement before changing any resident.
 ## An invalid or stale member leaves the entire previous group untouched.
-func publish_batch(entries: Array, origin: Vector3i = Vector3i.ZERO) -> bool:
+func publish_batch(entries: Array, origin: Variant = Vector3i.ZERO) -> bool:
 	var started:=Time.get_ticks_usec()
 	if not _preflight(entries):
 		rejected_groups+=1
@@ -175,7 +176,7 @@ func _preflight(entries: Array) -> bool:
 		seen[key]=true
 	return true
 
-func _publish_validated(entries: Array,origin: Vector3i) -> bool:
+func _publish_validated(entries: Array,origin: Variant) -> bool:
 	var prepared: Dictionary = {}
 	for entry in entries:
 		var data: Dictionary = entry.data
@@ -203,12 +204,22 @@ func _publish_validated(entries: Array,origin: Vector3i) -> bool:
 			old.queue_free()
 	return true
 
-func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
+func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 	if not data.has("section") or not data.has("quads"): return {}
 	var section: Array = data.section
 	if section.size() != 3: return {}
 	var key := STORE.section_key(int(section[0]),int(section[1]),int(section[2]))
 	if int(revisions.get(key,-1)) != revision: return {}
+	var local:Vector3
+	if origin is Array:
+		for value in section:
+			if not value is int or absi(value)>(LOGICAL.LIMIT>>4): return {}
+		local=LOGICAL.local_position([int(section[0])*STORE.SIZE,int(section[1])*STORE.SIZE,int(section[2])*STORE.SIZE],origin)
+		if not local.is_finite(): return {}
+	elif origin is Vector3i:
+		local=Vector3(int(section[0])*STORE.SIZE-origin.x,int(section[1])*STORE.SIZE-origin.y,int(section[2])*STORE.SIZE-origin.z)
+	else: return {}
+
 	var mesh: ArrayMesh
 	var shape: ConcavePolygonShape3D
 	if compress_visuals and not data.quads.is_empty():
@@ -234,7 +245,7 @@ func _prepare(data: Dictionary, revision: int, origin: Vector3i) -> Dictionary:
 	replacement.name = "Section_%s" % key.replace(":","_")
 	if data.has("visibility"): replacement.set_meta("physical_visibility",data.visibility)
 	if data.has("city_view") and data.city_view.has("visibility"): replacement.set_meta("city_visibility",data.city_view.visibility)
-	replacement.position = Vector3(int(section[0])*STORE.SIZE-origin.x,int(section[1])*STORE.SIZE-origin.y,int(section[2])*STORE.SIZE-origin.z)
+	replacement.position = local
 	if mesh != null:
 		var visual := MeshInstance3D.new()
 		visual.name="PhysicalVisual"
