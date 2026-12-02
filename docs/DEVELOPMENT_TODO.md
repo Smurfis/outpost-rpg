@@ -1,5 +1,12 @@
 # World development TODO
 
+## 2 December — surface-first water and coastal excavation (owner direction)
+
+- Keep original ocean, shoreline, surface swimming pose and automatic buoyancy. No dive controls or underwater construction in this milestone; reject placement while swimming or in wet target cells, including partially submerged blocks. Dry excavation below sea level is still allowed where existing edit guards permit it.
+- Mainland only: bounded derived flood connectivity from ocean-exposed cells into committed, collision-ready excavated air. 15×15 horizontal window, up to 12 cells below the sea cell, 180 visited cells per tick. Recompute on edits, nearby section publication, player movement and a slow refresh. Sealed/disconnected caves stay dry; no second fluid occupancy ledger or persistent simulated water. Closing a breach invalidates the old result; remote/deep tunnels outside the local budget and actual rendered waterfall faces remain later work.
+- Preserve original animated water material, update affected surface meshes after terrain edits and newly flooded cells. In wet mainland air, constrain buoyancy through actual collision (no teleport through ceilings), apply 58% steering speed and gentle 0.75 block/s directional current. Automatic rise rather than diving. Oxygen provisional 20 seconds, 5 seconds restored per second breathing, 10 HP drowning damage per second after depletion through normal death/respawn. Original HUD gets a temporary oxygen readout only when needed.
+- Latest native section collision validation passed at 6f5c892 with the real extension; broad smoke, fractal and restoration checks passed too. Added flood connectivity/reseal, oxygen/HUD and placement regressions; new runs pending. Actual breach traversal, fluid visuals, oxygen death, phone performance, deeper/wider connected water and original-island physical excavation are not yet verified. No full underwater building, native fluid simulation, or APK export.
+
 ## 2 December — first real native integration seam (not a replacement game)
 
 - Corrected detached archipelago construction: legacy cave-camera fixtures do not require a scene tree. Exact bc6ca11 passed focused restoration, fractal archipelago and general Godot smoke. Original resource regression passed. The owner-approved reference remains a1bd9ae; castle/benches/storage, normal HUD, camera, resources, and dungeon ownership are retained.
