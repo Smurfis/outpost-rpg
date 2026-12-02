@@ -11,7 +11,10 @@ const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Legacy opt-in playtest envelope.
-const RESTORATION_HALF := 4096
+# Retain all original world addresses; the playable safety envelope is
+# provisional until floating-origin physics and region persistence land.
+const LEGACY_RESTORATION_HALF := 4096
+const RESTORATION_HALF := 32768
 const RESTORED_OCEAN_HALF:=384
 var half_extent:int=HALF
 const RADIUS := 1
