@@ -148,6 +148,15 @@ func _check_connected_room()->bool:
 	if not foliage.peer_hides_point(ray*5.0) or foliage.peer_hides_point(-ray*5.0) or foliage.peer_hides_point(ray*5.0+Vector3.RIGHT*3.0):
 		_fail("Foliage pick aperture must reveal foreground avatar and preserve rear/side foliage")
 		return false
+	# Orbit all four quarters; a point in front of the head clips, a
+	# point behind the head (but ahead of feet) must remain visible.
+	for direction:Vector3 in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT]:
+		var view:Vector3=(direction*26.0+Vector3.UP*20.0).normalized()
+		foliage.update_peer(Vector3.ZERO,view*32.0,view,true)
+		var head:Vector3=Vector3.UP*1.75
+		if not foliage.peer_hides_point(head+view*2.0) or foliage.peer_hides_point(head-view*0.5):
+			_fail("Tree aperture disagrees with avatar depth during orbit")
+			return false
 	foliage.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
 	if foliage.peer_hides_point(ray*5.0):
 		_fail("Disabled foliage aperture clipped picking")
@@ -178,6 +187,21 @@ func _check_placement_clearance()->bool:
 		return false
 	if clearance.capsule_overlaps_cell(Vector3i(1,9,0),Vector3(0.85,10.75,0.5),0.32,1.5):
 		_fail("Underfoot side extension incorrectly blocked")
+		return false
+	var actor:=CharacterBody3D.new()
+	var shape:=CollisionShape3D.new()
+	var capsule:=CapsuleShape3D.new()
+	capsule.radius=0.38
+	capsule.height=1.75
+	shape.shape=capsule
+	actor.add_child(shape)
+	root.add_child(actor)
+	actor.global_position=classic
+	actor.rotation.y=PI*0.37
+	var yaw_ok:bool=not clearance.actor_overlaps_cell(Vector3i(1,9,0),actor) and clearance.actor_overlaps_cell(Vector3i(0,10,0),actor)
+	actor.free()
+	if not yaw_ok:
+		_fail("Upright yaw rotation incorrectly blocks side placement")
 		return false
 	print("CLASSIC AND NATIVE PILLAR BRIDGE CLEARANCE CONTRACT PASS")
 	return true
@@ -643,6 +667,13 @@ func _physics_process(delta:float)->bool:
 			if chosen_resource.hits_left!=old_hits-1:
 				_fail("Multi-interact ignored the selected original tree")
 				return false
+			world.controls.navigating=true
+			world.controls.target=chosen_resource
+			world.controls.route_age=2.0
+			if not world.controls.approach(chosen_resource) or not is_equal_approx(world.controls.route_age,2.0):
+				_fail("Repeated focused Interact reset active movement route")
+				return false
+			world.controls.cancel()
 			world.clear_interaction_focus()
 			world.hero.global_position=original_at
 			world.controls.set_desktop(was_desktop)
