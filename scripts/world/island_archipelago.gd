@@ -999,6 +999,8 @@ func _sync_remote_portal(key:Vector2i,register:bool) -> void:
 		var id: String = _remote_portal_key(index)
 		if register:
 			manager.register_chunk(id,Rect2(Vector2(key),Vector2(CHUNK,CHUNK)),mini(index+1,3),[site],false)
+			var portal: Node3D = manager.entrances.get(id+":0") as Node3D
+			if is_instance_valid(portal): portal.scale=Vector3.ONE*0.45
 		else:
 			manager.unregister_chunk(id)
 
