@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pick-only geometry uses a separate layer; it never changes player collisions.
 const PICK_LAYER: int = 16
+const FOLIAGE = preload("res://scripts/voxel/foliage_renderer.gd")
 
 static func attach(target: Node3D, kind: String) -> void:
 	target.set_meta("world_kind", kind)
@@ -142,6 +143,20 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 			continue
 		var collider: Node3D = hit.collider
 		var target: Node3D = collider.get_meta("world_target", collider)
+		# In restoration, use the actual tree mesh pick area instead of the
+		# broad solid canopy box. Ignore only clipped foliage ray fragments;
+		# movement collision and visible harvestable faces stay intact.
+		if bool(game.get_tree().root.get_meta("outpost_classic_restoration", false)):
+			var tree: Node3D = target if target.is_in_group("resources") else collider.get_parent() as Node3D
+			if is_instance_valid(tree) and tree.is_in_group("resources") and tree.get("kind") == "wood":
+				var art: MeshInstance3D = tree.get_node_or_null("HarvestableModel") as MeshInstance3D
+				if is_instance_valid(art) and art.material_override is ShaderMaterial and art.material_override.shader == preload("res://scripts/voxel/foliage_peer_in.gdshader"):
+					if collider == tree.get("resource_body"):
+						excluded.append(collider.get_rid())
+						continue
+					if FOLIAGE.peer_hides_point(Vector3(hit.position)):
+						origin = Vector3(hit.position) + direction * 0.025
+						continue
 		if target.has_meta("dungeon_room_owner"):
 			var dungeon: Variant = target.get_meta("dungeon_room_owner")
 			if is_instance_valid(dungeon) and int(target.get_meta("dungeon_room_id", -1)) != int(dungeon.active_room_id):
