@@ -83,5 +83,39 @@ func _run()->void:
 	if not PAGES.load_page(directory,rx,rz,hash_b).is_empty() or PAGES.load_page(directory,rx,rz,hash_a).get("records",[])!=original:
 		_fail("Corruption accepted or previous page lost")
 		return
+	# Checkpoint inventory and immutable region references must recover
+	# together. A corrupt latest page must recover the previous full save.
+	var progress=preload("res://scripts/world/continental_progress.gd")
+	var slot:String=directory.path_join("progress.json")
+	var checkpoint:Dictionary={"version":5,"inventory":{"wood":7},"player_voxel_edits":original}
+	if not progress.save_progress(slot,checkpoint) or not progress.save_progress(slot,checkpoint,true):
+		_fail("Legacy save migration to regional manifest failed")
+		return
+	var disk:Variant=JSON.parse_string(FileAccess.get_file_as_string(slot))
+	if not disk is Dictionary or int(disk.get("version",0))!=6 or disk.has("player_voxel_edits"):
+		_fail("Regional checkpoint still stores monolithic edits")
+		return
+	var loaded:Dictionary=progress.load_progress(slot)
+	if loaded.get("player_voxel_edits",[])!=original or int(loaded.get("inventory",{}).get("wood",0))!=7:
+		_fail("Migrated checkpoint did not restore terrain and inventory")
+		return
+	checkpoint.inventory={"wood":6}
+	checkpoint.player_voxel_edits=store.serialise_edits()
+	if not progress.save_progress(slot,checkpoint):
+		_fail("Regional checkpoint could not save another revision")
+		return
+	disk=JSON.parse_string(FileAccess.get_file_as_string(slot))
+	var reference:Array=disk.player_voxel_region_manifest.pages[0]
+	var bad:=FileAccess.open(PAGES._page_path(slot+".regions",int(reference[0]),int(reference[1]),reference[2]),FileAccess.WRITE)
+	if bad==null:
+		_fail("Could not create corrupt checkpoint fixture")
+		return
+	bad.store_string("corrupt latest page")
+	bad.close()
+	loaded=progress.load_progress(slot)
+	if loaded.get("player_voxel_edits",[])!=original or int(loaded.get("inventory",{}).get("wood",0))!=7:
+		_fail("Backup recovery mixed inventory with a different terrain revision")
+		return
+	print("REGIONAL INVENTORY CHECKPOINT RECOVERY PASS")
 	print("REGIONAL VOXEL PAGES PASS")
 	quit(0)
