@@ -185,7 +185,7 @@ func publish(data: Dictionary, revision: int, origin: Variant = null) -> bool:
 func publish_batch(entries: Array, origin: Variant = null) -> bool:
 	var started:=Time.get_ticks_usec()
 	if origin==null: origin=managed_origin if not managed_origin.is_empty() else Vector3i.ZERO
-	if not managed_origin.is_empty() and origin!=managed_origin:
+	if not managed_origin.is_empty() and (not origin is Array or origin!=managed_origin):
 		rejected_groups+=1
 		return false
 	if not _preflight(entries):
