@@ -9,6 +9,7 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
 const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
+const REGION_CACHE=preload("res://scripts/world/voxel_region_cache.gd")
 const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
 const MAX_VISIBLE := 32
 const MAX_EDIT_CELLS := 16
@@ -47,6 +48,7 @@ var journal_path := ""
 var journal_seed := 0
 var journal_generator_version := 1
 var journal_dirty := false
+var region_cache:REGION_CACHE
 var full_city_geometry := false
 signal edit_published(position: Vector3i, material_id: int)
 signal player_edit_finished(committed:bool)
@@ -104,6 +106,16 @@ func save_edits() -> bool:
 	journal_dirty = false
 	return true
 
+func enable_region_cache(path:String,manifest:Variant=null)->bool:
+	if not initialized or region_cache!=null or not visible_sections.is_empty(): return false
+	var cache:=REGION_CACHE.new()
+	if not cache.configure(path,streamer.world.voxels,manifest): return false
+	region_cache=cache
+	return true
+
+func _admit_region(section:Array)->bool:
+	return region_cache==null or region_cache.ensure_sections(_neighbours(section))
+
 func show_section(section: Vector3i, priority: int = 0) -> bool:
 	if not initialized: return false
 	if not publisher.managed_origin.is_empty() and not _fits_origin(_coords(section),publisher.managed_origin): return false
@@ -112,6 +124,7 @@ func show_section(section: Vector3i, priority: int = 0) -> bool:
 		priorities[key] = priority
 		return true
 	if not visible_sections.has(key) and visible_sections.size() >= MAX_VISIBLE: return false
+	if not _admit_region(_coords(section)): return false
 	section_requested.emit(section)
 	visible_sections[key] = section
 	priorities[key] = priority
@@ -146,7 +159,7 @@ func show_logical_section(section:Array,priority:int=0)->bool:
 	if visible_sections.has(key):
 		priorities[key]=priority
 		return true
-	if visible_sections.size()>=MAX_VISIBLE: return false
+	if visible_sections.size()>=MAX_VISIBLE or not _admit_region(section): return false
 	visible_sections[key]=section.duplicate()
 	priorities[key]=priority
 	_mark_pending(key)
@@ -356,6 +369,7 @@ func _try_commit_edit() -> void:
 		else:
 			var applied: bool = streamer.world.voxels.set_edit(row.position,int(row.material))
 			assert(applied)
+			if region_cache!=null: region_cache.mark_cell(row.position.x,row.position.z)
 	for key: String in committed.keys_set:
 		streamer.world.voxels.dirty.erase(key)
 		pending_meshes.erase(key)
@@ -380,6 +394,10 @@ func _update_retention() -> void:
 	for section in visible_sections.values():
 		for p:Array in _neighbours(_coords(section)):
 			keep[_section_key(p)]=true
+	if region_cache!=null:
+		var sections:Array=[]
+		for section in visible_sections.values(): sections.append_array(_neighbours(_coords(section)))
+		region_cache.retain_sections(sections)
 	var keys: Array[String] = []
 	for key: String in keep: keys.append(key)
 	streamer.set_retained_sections(keys)
