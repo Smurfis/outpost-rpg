@@ -9,7 +9,6 @@ const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
 var world
 var game: Node
 var rows: Array=[]
-var camp_cache:Dictionary={}
 var active_site:String=""
 var population: Node3D
 var nav:=NAV.new()
@@ -43,7 +42,7 @@ func tick() -> void:
 			chosen=city_rows
 			site_id="original_skeletal_city"
 			break
-	if site_id.is_empty() and world.restoration_checkpoint and not world.is_underground(at) and OS.get_environment("OUTPOST_PROCEDURAL_CAMPS")=="1":
+	if site_id.is_empty() and world.restoration_checkpoint and not world.is_underground(at) and world.source.camps_enabled:
 		var camp:Dictionary=_nearby_camp(at)
 		if not camp.is_empty():
 			site_id=camp.id
@@ -77,11 +76,7 @@ func _nearby_camp(at:Vector3)->Dictionary:
 	var best_distance:float=INF
 	for dz in range(-1,2):
 		for dx in range(-1,2):
-			var key:String="%d:%d" % [rx+dx,rz+dz]
-			if not camp_cache.has(key):
-				if camp_cache.size()>=64: camp_cache.clear()
-				camp_cache[key]=CAMPS.plan(world.source,rx+dx,rz+dz)
-			var camp:Dictionary=camp_cache[key]
+			var camp:Dictionary=world.source.camp_plan_at(rx+dx,rz+dz)
 			if camp.is_empty(): continue
 			var cell:Array=camp.cell
 			if not world.contains(cell[0],cell[2]): continue
