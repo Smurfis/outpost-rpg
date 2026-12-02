@@ -82,7 +82,7 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 	if publisher.compress_visuals: publisher.material.set_shader_parameter("section_grid_snap",true)
 	add_child(publisher)
 	mesh_stopping = false
-	mesh_thread.start(_mesh_work)
+	# Start the mesh worker on its first ready snapshot, not at boot.
 	initialized = true
 	return true
 
@@ -379,6 +379,9 @@ func _physics_process(_delta: float) -> void:
 				if snapshot.generated.has(STORE.section_key(section.x,section.y,section.z)):
 					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
 					else: snapshot.set_edit(position,int(row.material))
+		if not mesh_thread.is_started() and mesh_thread.start(_mesh_work)!=OK:
+			push_error("Voxel mesh worker could not start")
+			return
 		mesh_mutex.lock()
 		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction,"architecture":publisher.architecture,"packed":OS.get_environment("OUTPOST_PACKED_MESH")=="1" or publisher.compress_visuals}
 		mesh_busy = true
