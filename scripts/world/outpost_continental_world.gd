@@ -59,6 +59,7 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 	# A new geography is opt-in until existing terrain-edit saves have a migration contract.
 	if restoration and OS.get_environment("OUTPOST_ARCHIPELAGO_BLEND")=="1": source.legacy_ocean_half=RESTORED_OCEAN_HALF
 	stream = STREAM.new()
+	stream.native_section_collision_enabled=restoration and OS.get_environment("OUTPOST_NATIVE_SECTION_COLLISION")=="1"
 	stream.full_city_geometry=underground
 	if underground:
 		aperture=APERTURE.new()
