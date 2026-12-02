@@ -238,10 +238,15 @@ func overview() -> void:
 			north = minf(north, float(centre.y) - radius)
 			south = maxf(south, float(centre.y) + radius)
 	if GM.enabled() and gm_teleport and is_instance_valid(service.biome.get("continental_world")):
-		left=-float(service.biome.map_world_half)
-		right=-left
-		north=left
-		south=right
+		# The larger world must not shrink the familiar archipelago into
+		# a tiny dot. Fit a local region around the player for GM travel;
+		# panning and coordinate teleport can explore beyond that region.
+		var at:Vector3=game.hero.global_position
+		var half:float=minf(4096.0,float(service.biome.map_world_half))
+		left=maxf(-float(service.biome.map_world_half),at.x-half)
+		right=minf(float(service.biome.map_world_half),at.x+half)
+		north=maxf(-float(service.biome.map_world_half),at.z-half)
+		south=minf(float(service.biome.map_world_half),at.z+half)
 	target_focus = Vector3((left + right) * 0.5, 0.0, (north + south) * 0.5)
 	var extent: float = maxf(right - left, south - north)
 	target_span = extent * sqrt(2.0) * maxf(sin(PITCH), 1.0 / aspect) * 1.20
@@ -380,7 +385,7 @@ func pan(relative: Vector2) -> void:
 
 func zoom_by(factor: float, cursor: Vector2 = Vector2.INF) -> void:
 	var old: float = target_span
-	target_span = clampf(target_span * factor, MIN_VIEW_SIZE, maxf(512.0, service.biome.map_world_half * 8.0))
+	target_span = clampf(target_span * factor, MIN_VIEW_SIZE, minf(16000.0,maxf(512.0,service.biome.map_world_half*8.0)))
 	if cursor != Vector2.INF:
 		var anchor := ground_at(cursor)
 		target_focus += (anchor - focus) * (1.0 - target_span / old)
