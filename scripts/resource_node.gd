@@ -104,6 +104,8 @@ func _model(id: String, size_factor: Vector3) -> void:
 			var species := environment_tree_species if environment_tree_species >= 0 else FOLIAGE.species_at(global_position.x, global_position.z)
 			model = FOLIAGE.tree(species,
 				posmod(roundi(global_position.x * 7.0 + global_position.z * 11.0), 3))
+			if is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+				model.material_override=FOLIAGE.peer_material()
 		elif id == "rock_deposit":
 			model = VOXEL_PROPS.rock()
 	if model == null:

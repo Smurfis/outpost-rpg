@@ -8,6 +8,7 @@ const FOLIAGE = preload("res://scripts/voxel/foliage_renderer.gd")
 const HARVESTABLE = preload("res://scripts/resource_node.gd")
 const WILD_BOAR = preload("res://scripts/enemy.gd")
 const WATER_SHADER = preload("res://scripts/voxel/coastal_water.gdshader")
+const OCEAN_MASK=preload("res://scripts/world/island_ocean_mask.gd")
 const ARCHIPELAGO = preload("res://scripts/world/island_archipelago.gd")
 const CONTINENTAL = preload("res://scripts/world/outpost_continental_world.gd")
 const SEA_LEVEL: float = -2.82
@@ -46,6 +47,8 @@ var _noise: FastNoiseLite
 var chunk_meshes: Array[MeshInstance3D] = []
 var _shared_water_material: ShaderMaterial
 var _island_ocean_mask: ImageTexture
+var ocean_mask_half:=0
+var ocean_water_rects:Array[Rect2i]=[]
 var _distant_ocean: MeshInstance3D
 var stream_enabled: bool = false
 var _stream_center: Vector2i = Vector2i(99999, 99999)
@@ -55,6 +58,10 @@ var _pending_chunks: Array[Vector2i] = []
 var _initial_total: int = 0
 var _initial_built: int = 0
 var _initial_completed: bool = true
+
+func _boot_stage(message:String)->void:
+	if is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		preload("res://scripts/debug/native_startup_trace.gd").mark("classic "+message)
 
 func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: bool = false, defer_initial_chunks: bool = false, enable_archipelago: bool = false, enable_continental: bool = false) -> void:
 	name = "VoxelAtmosphere"
@@ -66,7 +73,8 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 	_initial_built = 0
 	_initial_completed = not defer_streaming
 	map_half = STREAM_MAP_HALF if stream_enabled else FIELDS_MAP_HALF if fields_enabled else MAP_HALF
-	map_world_half = CONTINENTAL.HALF if stream_enabled and enable_continental else 384 if stream_enabled and enable_archipelago else map_half
+	var restoration:=is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	map_world_half = (CONTINENTAL.RESTORATION_HALF if restoration else CONTINENTAL.HALF) if stream_enabled and enable_continental else 384 if stream_enabled and enable_archipelago else map_half
 	world_seed = seed
 	_noise = FastNoiseLite.new()
 	_noise.seed = world_seed
@@ -82,20 +90,28 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			update_streaming_for(Vector3.ZERO)
 	else:
 		_make_ground()
+	_boot_stage("home chunk queue ready")
 	if stream_enabled:
 		if enable_continental:
 			continental_world = CONTINENTAL.new()
 			continental_world.name = "ContinentalWorld"
 			add_child(continental_world)
+			_boot_stage("continental configure begin")
 			if not continental_world.configure(self,world_seed):
 				push_error("Continental journal rejected; experimental movement disabled")
+			_boot_stage("continental configure complete")
 		else:
 			_make_water_horizon()
-		if enable_archipelago and not enable_continental:
+		if enable_archipelago and (not enable_continental or restoration):
 			archipelago = ARCHIPELAGO.new()
 			add_child(archipelago)
+			_boot_stage("archipelago setup begin")
 			archipelago.setup(world_seed)
+			_boot_stage("archipelago setup complete")
+			if enable_continental: _make_water_horizon(OCEAN_SWIM_HALF)
+			_boot_stage("ocean mask begin")
 			_configure_island_ocean_mask()
+			_boot_stage("ocean mask complete")
 	else:
 		_make_cliff_rim()
 	if not stream_enabled:
@@ -106,6 +122,8 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 func surface_y_at(x: float, z: float) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		return continental_world.surface_y_at(x,z)
+	if archipelago!=null and is_instance_valid(continental_world) and (absf(x)>=map_half or absf(z)>=map_half):
+		return archipelago.height_at(floori(x),floori(z))
 	# All landmarks, stations and starter portals remain on the original flat
 	# ground. Quantized Perlin elevation beyond the clearing gives the visual
 	# silhouette and traversable one-block steps of Minecraft Dungeons.
@@ -322,6 +340,8 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 func _tile_height(x: int, z: int) -> float:
 	if is_instance_valid(continental_world) and continental_world.contains(x,z):
 		return continental_world.surface_y_at(x+0.5,z+0.5)
+	if archipelago!=null and is_instance_valid(continental_world) and (x< -map_half or x>=map_half or z< -map_half or z>=map_half):
+		return archipelago.height_at(x,z)
 	var px: float = float(x) + 0.5
 	var pz: float = float(z) + 0.5
 	var margin: float = _coast_margin(px, pz)
@@ -711,23 +731,35 @@ func _water_material() -> ShaderMaterial:
 func _configure_island_ocean_mask() -> void:
 	if archipelago == null or archipelago.terrain == null:
 		return
-	var half: int = map_world_half
-	var mask := Image.create(half * 2, half * 2, false, Image.FORMAT_R8)
-	mask.fill(Color.BLACK)
-	# Sample the existing terrain rather than approximating island shorelines.
-	# Restrict evaluation to island bounds; all other cells remain ocean.
-	for island in archipelago.terrain.islands:
-		var center: Vector2i = island["center"]
-		var radius: int = ceili(float(island["radius"]) + 5.0)
-		for x in range(maxi(-half, center.x - radius), mini(half, center.x + radius + 1)):
-			for z in range(maxi(-half, center.y - radius), mini(half, center.y + radius + 1)):
-				if archipelago.terrain.height_at(x, z) > SEA_LEVEL:
-					mask.set_pixel(x + half, z + half, Color.WHITE)
-	_island_ocean_mask = ImageTexture.create_from_image(mask)
-	var water := _water_material()
-	water.set_shader_parameter("island_land_mask", _island_ocean_mask)
-	water.set_shader_parameter("island_mask_half_extent", float(half))
-	water.set_shader_parameter("island_land_mask_enabled", true)
+	var half: int = mini(map_world_half,int(OCEAN_SWIM_HALF))
+	var pixels:=OCEAN_MASK.sample(archipelago.terrain,half,SEA_LEVEL)
+	_boot_stage("ocean mask sampled")
+	if pixels.is_empty(): return
+	var water:=_water_material()
+	if is_instance_valid(continental_world) and continental_world.restoration_checkpoint:
+		# Exclude dry cells in the actual horizon geometry, not via a
+		# runtime GPU texture or shader discard. Same exact coast, same
+		# water shader, same central opening and same bounded ocean.
+		ocean_water_rects=OCEAN_MASK.water_rectangles(pixels,half,map_half)
+		if ocean_water_rects.is_empty():
+			_distant_ocean.hide()
+			push_error("Restoration ocean geometry is empty")
+			return
+		var st:=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for rect:Rect2i in ocean_water_rects:
+			_add_deep_ocean_quad(st,rect.position.x,rect.end.x,rect.position.y,rect.end.y)
+		_distant_ocean.mesh=st.commit()
+		ocean_mask_half=half
+		water.set_shader_parameter("island_land_mask_enabled",false)
+		_boot_stage("ocean mask geometry ready")
+		return
+	# Preserve legacy non-restoration worlds outside the bounded sea.
+	var mask:=Image.create_from_data(half*2,half*2,false,Image.FORMAT_R8,pixels)
+	_island_ocean_mask=ImageTexture.create_from_image(mask)
+	water.set_shader_parameter("island_land_mask",_island_ocean_mask)
+	water.set_shader_parameter("island_mask_half_extent",float(half))
+	water.set_shader_parameter("island_land_mask_enabled",true)
 
 
 func _append_pixel_water_vertex(st: SurfaceTool, at: Vector3, shallow_amount: float) -> void:
@@ -785,7 +817,7 @@ func _add_deep_ocean_quad(st: SurfaceTool, x0: float, x1: float, z0: float, z1: 
 		st.add_vertex(vertex)
 
 
-func _make_water_horizon() -> void:
+func _make_water_horizon(extent:float=OCEAN_VISUAL_EXTENT) -> void:
 	# Endless-looking ocean must NEVER reuse the previous solid 352x352
 	# overlay across the camp. Four wide surrounding strips instead of a
 	# gigantic plane with land underneath = zero inland sea bleed.
@@ -794,7 +826,7 @@ func _make_water_horizon() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var edge: float = float(map_half)
-	var far: float = OCEAN_VISUAL_EXTENT
+	var far: float = extent
 	_add_deep_ocean_quad(st, -far, -edge, -far, far)  # west
 	_add_deep_ocean_quad(st, edge, far, -far, far)    # east
 	_add_deep_ocean_quad(st, -edge, edge, -far, -edge) # north
@@ -815,7 +847,13 @@ func _update_water_horizon(point: Vector3) -> void:
 	# Camp begins around 90m inland; its distant invisible chunks stay dry.
 	# Private dungeons are outside the swimmable extent and remain isolated.
 	var in_ocean_world: bool = absf(point.x) < OCEAN_SWIM_HALF and absf(point.z) < OCEAN_SWIM_HALF
-	_distant_ocean.visible = in_ocean_world and _coast_margin(point.x, point.z) < OCEAN_HORIZON_MARGIN
+	if is_instance_valid(continental_world) and continental_world.restoration_checkpoint:
+		# The finite legacy sea is also visible when approaching from the
+		# mainland. Its mesh is clipped to the reserved square, not the land.
+		var near_reserved_sea:bool=absf(point.x)<OCEAN_SWIM_HALF+120.0 and absf(point.z)<OCEAN_SWIM_HALF+120.0
+		_distant_ocean.visible=continental_world.active_overworld() and near_reserved_sea and _coast_margin(point.x,point.z)<OCEAN_HORIZON_MARGIN
+	else:
+		_distant_ocean.visible = in_ocean_world and _coast_margin(point.x, point.z) < OCEAN_HORIZON_MARGIN
 
 func _make_cliff_rim() -> void:
 	var st := SurfaceTool.new()

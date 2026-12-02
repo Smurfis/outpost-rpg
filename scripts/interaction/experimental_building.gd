@@ -3,6 +3,12 @@ extends Node3D
 const PICKER = preload("res://scripts/interaction/world_picker.gd")
 const MAX_REACH := 5.0
 const MAX_BLOCKS := 1024
+const DROPS=preload("res://scripts/world/outpost_block_drops.gd")
+const VISUAL=preload("res://scripts/world/continental_voxel_break_visual.gd")
+var drops:Node3D
+var selected_item:="wood"
+var pending_terrain:Dictionary={}
+const MATERIAL_ORDER=["wood","stone","dirt","grass","sand","snow","leaves"]
 var game: Node3D
 var enabled := false
 var preview: MeshInstance3D
@@ -12,15 +18,58 @@ var blocks: Dictionary = {}
 var valid_material: StandardMaterial3D
 var invalid_material: StandardMaterial3D
 var preview_support: WeakRef
+const BUILD_PREFS="user://outpost_build_controls.cfg"
+var single_tap:=false
+var auto_pillar:=true
+var range_visual:MeshInstance3D
+var range_clock:=0.0
+var range_dirty:=true
+var range_last_foot:=Vector3i.MAX
+var range_last_inventory:=-1
+var range_last_publication:=-1
+var tap_selected:=false
+var pillar_selected:=false
+var pillar_request:=false
+var pillar_cell:=Vector3i.ZERO
+var pillar_item:=""
 const ROOM_SCAN_RADIUS := 8
 var _room_clock := 0.0
 var _room_cell := Vector3i(99999, 99999, 99999)
 var _room_block_count := -1
 var _room_cells: Dictionary = {}
 
-func setup(owner_game: Node3D, saved: Array) -> void:
+func _world_half()->int:
+	return maxi(1024,int(game.terrain_surface.map_world_half)) if is_instance_valid(game.terrain_surface) else 1024
+
+static func preference(key:String,fallback:bool)->bool:
+	var config:=ConfigFile.new()
+	config.load(BUILD_PREFS)
+	return bool(config.get_value("building",key,fallback))
+
+static func save_preference(key:String,value:bool)->bool:
+	var config:=ConfigFile.new()
+	config.load(BUILD_PREFS)
+	config.set_value("building",key,value)
+	return config.save(BUILD_PREFS)==OK
+
+func set_preference(key:String,value:bool)->bool:
+	if key=="single_tap": single_tap=value
+	elif key=="auto_pillar": auto_pillar=value
+	else: return false
+	clear_selection()
+	return save_preference(key,value)
+
+func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	game = owner_game
 	name = "ExperimentalBuilding"
+	single_tap=preference("single_tap",false)
+	auto_pillar=preference("auto_pillar",true)
+	range_visual=MeshInstance3D.new()
+	range_visual.name="BuildReachTiles"
+	range_visual.material_override=_preview_material(Color(0.37,0.85,0.91,0.23))
+	range_visual.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(range_visual)
+	range_visual.hide()
 	preview = MeshInstance3D.new()
 	var cube := BoxMesh.new()
 	cube.size = Vector3.ONE * 0.98
@@ -31,20 +80,39 @@ func setup(owner_game: Node3D, saved: Array) -> void:
 	add_child(preview)
 	preview.hide()
 	for entry in saved.slice(0, MAX_BLOCKS):
-		if entry is Array and entry.size() == 3 and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
+		if entry is Array and entry.size() in [3,4] and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
 			var cell := Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
-			if absi(cell.x) <= 384 and absi(cell.z) <= 384 and absi(cell.y) <= 128 and not blocks.has(cell):
-				_spawn(cell)
+			if absi(cell.x) <= _world_half() and absi(cell.z) <= _world_half() and absi(cell.y) <= 128 and not blocks.has(cell):
+				var item:String=str(entry[3]) if entry.size()==4 else "wood"
+				if DROPS.MATERIALS.has(item): _spawn(cell,item)
+	drops=DROPS.new()
+	add_child(drops)
+	drops.setup(game,saved_drops)
 
 func serialize() -> Array:
 	var result: Array = []
 	for cell in blocks:
-		result.append([cell.x, cell.y, cell.z])
+		var item:String=blocks[cell].get_meta("block_item","wood")
+		result.append([cell.x, cell.y, cell.z] if item=="wood" else [cell.x,cell.y,cell.z,item])
 	return result
 
 func set_enabled(value: bool) -> void:
 	enabled = value
-	preview.visible = value and preview_valid
+	clear_selection()
+	range_dirty=true
+	if not enabled: range_visual.hide()
+
+func cycle_mode()->void:
+	if not enabled:
+		selected_item="wood"
+		set_enabled(true)
+	elif MATERIAL_ORDER.find(selected_item)<MATERIAL_ORDER.size()-1:
+		selected_item=MATERIAL_ORDER[MATERIAL_ORDER.find(selected_item)+1]
+	else:
+		set_enabled(false)
+	clear_selection()
+	range_dirty=true
+	game.hud.toast(("Build %s (%d) • "+("tap place" if single_tap else "tap select / tap confirm")+" / hold break" if not game.controls.desktop else "Build %s (%d) • RMB place / LMB break") % [selected_item,int(game.inventory.get(selected_item,0))] if enabled else "Building closed")
 
 func _preview_material(colour: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -178,10 +246,141 @@ func update_preview(screen: Vector2) -> void:
 	preview_valid = can_place(preview_cell)
 	preview.global_position = center
 	preview.material_override = valid_material if preview_valid else invalid_material
-	preview.show()
+	preview.visible=preview_valid or not get_tree().root.has_meta("outpost_classic_restoration")
+
+func clear_selection()->void:
+	tap_selected=false
+	pillar_selected=false
+	preview_valid=false
+	preview_support=null
+	if is_instance_valid(preview): preview.hide()
+
+# A geometric reach overlay, sampled from nearby actual support surfaces.
+# Candidate tiles still pass the same final inventory/occupancy/edit guard.
+func _physics_process(delta:float)->void:
+	if game==null or not is_instance_valid(game.hero): return
+	if not enabled or not get_tree().root.has_meta("outpost_classic_restoration") or game.controls.modal_open():
+		range_visual.hide()
+		clear_selection()
+		pillar_request=false
+		return
+	if pillar_request:
+		pillar_request=false
+		_place_pillar()
+	range_clock+=delta
+	var foot:=Vector3i(game.hero.global_position.floor())
+	var count:=int(game.inventory.get(selected_item,0))
+	var mainland:Variant=_mainland()
+	var publication:int=int(mainland.stream.publisher.published_sections) if is_instance_valid(mainland) and mainland.initialized else -1
+	if foot!=range_last_foot or count!=range_last_inventory or publication!=range_last_publication: range_dirty=true
+	if range_dirty and range_clock>=0.15 or range_clock>=1.5:
+		range_last_foot=foot
+		range_last_inventory=count
+		range_last_publication=publication
+		range_clock=0.0
+		range_dirty=false
+		_rebuild_range()
+	if tap_selected:
+		if pillar_selected and not _pillar_allowed(preview_cell): clear_selection()
+		elif not pillar_selected and not can_place(preview_cell): clear_selection()
+
+func _rebuild_range()->void:
+	var hero:Vector3=game.hero.global_position
+	var foot:=Vector3i(hero.floor())
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces:=0
+	var space:=get_world_3d().direct_space_state
+	var mainland:Variant=_mainland()
+	for z in range(foot.z-5,foot.z+6):
+		for x in range(foot.x-5,foot.x+6):
+			var center:=Vector3(x+0.5,hero.y,z+0.5)
+			if Vector2(center.x-hero.x,center.z-hero.z).length()>MAX_REACH: continue
+			var query:=PhysicsRayQueryParameters3D.create(center+Vector3.UP*2.2,center-Vector3.UP*3.0,1,[game.hero.get_rid()])
+			var hit:=space.intersect_ray(query)
+			if hit.is_empty() or Vector3(hit.normal).y<0.7: continue
+			var cell:=Vector3i(x,ceili(float(hit.position.y)-0.01),z)
+			if not can_place(cell): continue
+			if is_instance_valid(mainland) and mainland.contains(x,z):
+				if mainland.underground_region(Vector3(cell)) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): continue
+			var p:=Vector3(x+0.06,float(hit.position.y)+0.025,z+0.06)
+			for v:Vector3 in [p,p+Vector3(0,0,0.88),p+Vector3(0.88,0,0.88),p,p+Vector3(0.88,0,0.88),p+Vector3(0.88,0,0)]:
+				st.add_vertex(v)
+			faces+=1
+	range_visual.mesh=st.commit() if faces>0 else null
+	range_visual.visible=faces>0
+
+func _standing_cell()->Vector3i:
+	var hero:Vector3=game.hero.global_position
+	return Vector3i(floori(hero.x),roundi(hero.y),floori(hero.z))
+
+func _pillar_allowed(cell:Vector3i)->bool:
+	if not auto_pillar or not enabled or game.hero.swimming or not game.hero.is_on_floor() or game.hero.in_combat: return false
+	if cell!=_standing_cell() or blocks.has(cell) or blocks.size()>=MAX_BLOCKS or int(game.inventory.get(selected_item,0))<1: return false
+	if not pending_terrain.is_empty() or game.controls.modal_open(): return false
+	# The legacy placement path commits immediately. Mainland publication
+	# is asynchronous and must use its own staged hop, never a fake floor.
+	var mainland:Variant=_mainland()
+	if is_instance_valid(mainland) and mainland.contains(cell.x,cell.z): return false
+	if game.terrain_surface.archipelago!=null and game.terrain_surface.archipelago.terrain.caves.has_cave(cell.x,cell.z): return false
+	var at:Vector3=game.hero.global_position
+	if absf(at.x-(cell.x+0.5))>0.40 or absf(at.z-(cell.z+0.5))>0.40: return false
+	var lift:=Vector3.UP*maxf(0.0,cell.y+1.06-at.y)
+	return lift.y<=1.2 and not game.hero.test_move(game.hero.global_transform,lift)
+
+func tap_at(screen:Vector2)->bool:
+	if not enabled or not pending_terrain.is_empty(): return false
+	var previous:=preview_cell
+	var confirmed:=tap_selected
+	var was_pillar:=pillar_selected
+	update_preview(screen)
+	var foot:=_standing_cell()
+	# The same ground tile can be selected with the character standing on
+	# it. It is not a normal placement collision exception.
+	var underfoot:bool=preview_support!=null and preview_cell==foot and _pillar_allowed(foot)
+	if underfoot:
+		preview_valid=true
+		preview.global_position=Vector3(foot)+Vector3.ONE*0.5
+		preview.material_override=valid_material
+		preview.show()
+	if not preview_valid:
+		clear_selection()
+		return false
+	tap_selected=true
+	pillar_selected=underfoot
+	if not single_tap and (not confirmed or previous!=preview_cell or was_pillar!=underfoot): return true
+	if underfoot:
+		pillar_cell=foot
+		pillar_item=selected_item
+		pillar_request=true
+		clear_selection()
+		return true
+	var placed:=place_preview()
+	if not placed: clear_selection()
+	return placed
+
+func _place_pillar()->void:
+	if pillar_item!=selected_item or not _pillar_allowed(pillar_cell): return
+	var hero:CharacterBody3D=game.hero
+	var before:=hero.global_position
+	var lift:=Vector3.UP*maxf(0.0,pillar_cell.y+1.06-before.y)
+	hero.global_position+=lift
+	if not can_place(pillar_cell):
+		hero.global_position=before
+		return
+	game.inventory[pillar_item]=int(game.inventory.get(pillar_item,0))-1
+	_spawn(pillar_cell,pillar_item)
+	hero.velocity.y=0.0
+	# Reuse the existing smooth one-voxel auto-step presentation.
+	hero.visual_step_offset-=lift
+	hero.step_hop_remaining=hero.STEP_HOP_DURATION
+	game._save()
+	game._refresh_menu()
+	range_dirty=true
 
 func can_place(cell: Vector3i) -> bool:
-	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get("wood", 0)) < 1:
+	if absi(cell.x)>_world_half() or absi(cell.z)>_world_half() or absi(cell.y)>128: return false
+	if blocks.has(cell) or blocks.size() >= MAX_BLOCKS or int(game.inventory.get(selected_item, 0)) < 1:
 		return false
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null and dungeon.get("active_instance") != null:
@@ -204,17 +403,120 @@ func can_place(cell: Vector3i) -> bool:
 
 func place_preview() -> bool:
 	var support: Object = preview_support.get_ref() if preview_support != null else null
-	if not enabled or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
+	if not enabled or not pending_terrain.is_empty() or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
 		return false
-	game.inventory["wood"] = int(game.inventory.get("wood", 0)) - 1
-	_spawn(preview_cell)
+	var mainland:Variant=_mainland()
+	if is_instance_valid(mainland) and mainland.contains(preview_cell.x,preview_cell.z):
+		return _request_terrain(preview_cell,int(DROPS.MATERIALS[selected_item]),selected_item)
+	game.inventory[selected_item] = int(game.inventory.get(selected_item, 0)) - 1
+	_spawn(preview_cell,selected_item)
 	game._save()
-	preview_valid = false
+	clear_selection()
+	range_dirty=true
 	return true
 
-func _spawn(cell: Vector3i) -> void:
+func break_at(screen:Vector2)->bool:
+	clear_selection()
+	range_dirty=true
+	if not enabled or game.controls.point_over_ui(screen): return false
+	var hit:Dictionary=PICKER.resolve(game,screen)
+	var body:Variant=hit.get("collider")
+	if not is_instance_valid(body): return false
+	if body.has_meta("placed_cell"): return break_cell(body.get_meta("placed_cell"))
+	if not body.get_meta("physical_voxel_section",false): return false
+	var cell:=Vector3i((Vector3(hit.position)-Vector3(hit.normal)*0.05).floor())
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return false
+	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
+	var item:Variant=DROPS.MATERIALS.find_key(material)
+	return item!=null and _request_terrain(cell,0,str(item))
+
+func _mainland()->Variant:
+	if not get_tree().root.has_meta("outpost_classic_restoration") or not is_instance_valid(game.terrain_surface):
+		return null
+	return game.terrain_surface.get("continental_world")
+
+func _terrain_guard(cell:Vector3i,material:int)->bool:
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not mainland.initialized or mainland.edit_checkpoint_rejected or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
+		return false
+	if not mainland.contains(cell.x,cell.z) or mainland.underground_region(Vector3(cell)) or blocks.has(cell):
+		return false
+	var center:=Vector3(cell)+Vector3.ONE*0.5
+	if center.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH:
+		return false
+	# First excavation pass is deliberately shallow; authored cities and
+	# the original starter island are not destructive terrain.
+	var surface:float=mainland.surface_y_at(center.x,center.z)
+	if cell.y<floori(surface)-6 or cell.y>floori(surface)+16:
+		return false
+	if not is_instance_valid(mainland.craters) or not mainland.craters._clearance(cell,material==0):
+		return false
+	var current:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
+	if material==0:
+		return current==int(DROPS.MATERIALS.get(pending_terrain.get("item",""),-1)) and drops.stacks.size()<DROPS.MAX_STACKS
+	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell)
+
+func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
+	if not pending_terrain.is_empty(): return false
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not mainland.initialized: return false
+	pending_terrain={"cell":cell,"material":material,"item":item}
+	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
+		mainland.stream.player_edit_finished.connect(_terrain_finished)
+	if not mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard):
+		pending_terrain.clear()
+		return false
+	preview_valid=false
+	preview.hide()
+	return true
+
+func _terrain_finished(committed:bool)->void:
+	if pending_terrain.is_empty(): return
+	var row:=pending_terrain
+	pending_terrain={}
+	if not committed:
+		game.hud.toast("Terrain changed before your edit was ready.")
+		return
+	var cell:Vector3i=row.cell
+	var item:String=row.item
+	if int(row.material)==0:
+		VISUAL.fragments(self,cell,DROPS.MATERIALS[item])
+		var at:=Vector3(cell)+Vector3(0.5,0.42,0.5)
+		# This cell is now air; spawn inside it rather than through a wall.
+		if not drops.add_drop(item,at):
+			# Capacity was checked again at commit; preserve reward defensively.
+			game.grant_item(item,1,true)
+	else:
+		game.inventory[item]=int(game.inventory.get(item,0))-1
+	game._save()
+	range_dirty=true
+	game._refresh_menu()
+
+func break_cell(cell:Vector3i)->bool:
+	if not enabled or not pending_terrain.is_empty() or not blocks.has(cell): return false
+	var body:StaticBody3D=blocks[cell]
+	if body.global_position.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return false
+	var item:String=body.get_meta("block_item","wood")
+	var center:=body.global_position
+	var ray:=PhysicsRayQueryParameters3D.create(center+Vector3.UP*0.45,center-Vector3.UP*8.0,1,[body.get_rid(),game.hero.get_rid()])
+	var floor_hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	var at:Vector3=Vector3(floor_hit.position)+Vector3.UP*0.32 if not floor_hit.is_empty() else center
+	if not drops.add_drop(item,at): return false
+	blocks.erase(cell)
+	body.collision_layer=0
+	body.hide()
+	body.queue_free()
+	_room_block_count=-1
+	VISUAL.fragments(self,cell,DROPS.MATERIALS[item])
+	game._save()
+	return true
+
+func _spawn(cell: Vector3i,item:String="wood") -> void:
 	var body := StaticBody3D.new()
-	body.name = "PlacedWood_%d_%d_%d" % [cell.x, cell.y, cell.z]
+	body.set_meta("placed_cell",cell)
+	body.set_meta("block_item",item)
+	body.name = "PlacedBlock_%d_%d_%d" % [cell.x, cell.y, cell.z]
 	body.position = Vector3(cell) + Vector3.ONE * 0.5
 	body.collision_layer = 1
 	add_child(body)
@@ -229,7 +531,7 @@ func _spawn(cell: Vector3i) -> void:
 	box.size = Vector3.ONE
 	mesh.mesh = box
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("9a6a3b")
+	material.albedo_color = VISUAL.block_color(DROPS.MATERIALS[item])
 	mesh.material_override = material
 	body.add_child(mesh)
 	var shadow := MeshInstance3D.new()

@@ -1,0 +1,405 @@
+extends SceneTree
+## Exercise the real classic world and HUD from the combined title.
+var elapsed:=0.0
+var phase:=0
+var saw_loading:=false
+var returning:=false
+var expected_wood:=0
+var expected_drop_count:=0
+
+func _initialize()->void:
+	call_deferred("_start")
+
+func _check_macro_geology()->bool:
+	var store_script=preload("res://scripts/world/voxel_section_store.gd")
+	var mesher_script=preload("res://scripts/world/voxel_section_mesher.gd")
+	var generator=preload("res://scripts/world/expansion_terrain_data.gd")
+	var world_script=preload("res://scripts/world/expansion_voxel_world.gd")
+	var store=store_script.new()
+	var mesher=mesher_script.new()
+	store.set_generated_uniform(Vector3i.ZERO,3)
+	for d:Vector3i in mesher_script.NORMALS:
+		store.set_generated_uniform(d,0)
+	var macro:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	var reference:Dictionary=mesher._greedy(mesher._padded(store,0,0,0))
+	if not macro.get("macro_mesh",false) or macro.quads!=reference.quads or macro.exposed!=1536:
+		_fail("Macro rock exterior differs from exact greedy geometry")
+		return false
+	for d:Vector3i in mesher_script.NORMALS:
+		store.set_generated_uniform(d,3)
+	macro=mesher.build_data(store,Vector3i.ZERO)
+	if not macro.get("macro_mesh",false) or not macro.quads.is_empty():
+		_fail("Buried homogeneous rock emitted geometry")
+		return false
+	var block:=Vector3i(8,8,8)
+	store.set_edit(block,0)
+	var carved:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	reference=mesher._greedy(mesher._padded(store,0,0,0))
+	if carved.get("macro_mesh",false) or carved.quads!=reference.quads or carved.exposed!=6 or store.voxel_at(block)!=0:
+		_fail("Destruction did not refine the solid macro section exactly")
+		return false
+	store.set_edit(block,3)
+	if not mesher.build_data(store,Vector3i.ZERO).get("macro_mesh",false):
+		_fail("Restored macro block failed to consolidate")
+		return false
+	store.set_temporary(Vector3i(16,8,8),true)
+	var edge:Dictionary=mesher.build_data(store,Vector3i.ZERO)
+	if edge.get("macro_mesh",false) or not edge.get("macro_boundary",false) or edge.exposed!=1 or edge.quads!=mesher._greedy(mesher._padded(store,0,0,0)).quads:
+		_fail("Neighbour destruction did not refine the shared boundary")
+		return false
+	var source=generator.new(64012,generator.UNDERGROUND_PROFILE)
+	var deep:Dictionary=world_script.prepare_snapshot(source,192,-12,-192)
+	var high:Dictionary=world_script.prepare_snapshot(source,192,12,-192)
+	if deep.get("uniform",-1)!=3 or high.get("uniform",-1)!=0 or source._section_columns.size()!=1 or deep.surface_levels!=high.surface_levels:
+		_fail("Vertical generation did not reuse the same horizontal geology")
+		return false
+	for i in range(20): source.section_columns(192+i,-192)
+	if source._section_columns.size()>generator.COLUMN_CACHE_LIMIT:
+		_fail("Vertical generation cache exceeded its bound")
+		return false
+	var aperture_script=preload("res://scripts/world/underground_aperture.gd")
+	var aperture:Node3D=aperture_script.new()
+	root.add_child(aperture)
+	var material=preload("res://scripts/world/voxel_block_material.gd").create()
+	var unknown=store_script.new()
+	unknown.set_generated_uniform(Vector3i(0,-1,0),3)
+	var opened:bool=aperture.refresh(unknown,material,Vector3i(8,0,8),0.0,0)
+	aperture.free()
+	if opened:
+		_fail("Cutaway accepted ungenerated air")
+		return false
+	print("CLASSIC MACRO GEOLOGY PASS")
+	return true
+
+func _check_orbit_cutaway()->bool:
+	var store=preload("res://scripts/world/voxel_section_store.gd").new()
+	var aperture_script=preload("res://scripts/world/underground_aperture.gd")
+	var aperture:Node3D=aperture_script.new()
+	root.add_child(aperture)
+	var material=preload("res://scripts/world/voxel_block_material.gd").create()
+	store.set_generated_uniform(Vector3i.ZERO,3)
+	# Narrow east-west passage, plus a separate chamber behind solid rock.
+	for x in range(4,13):
+		for y in range(4,7):
+			store.set_edit(Vector3i(x,y,8),0)
+			store.set_edit(Vector3i(x,y,11),0)
+	var foot:=Vector3i(8,4,8)
+	var floor_hit:=Vector3(8.5,4,8.5)
+	var south_wall:=Vector3(8.5,4.5,9)
+	var north_wall:=Vector3(8.5,4.5,8)
+	var separate_wall:=Vector3(8.5,4.5,11)
+	var valid:bool=aperture.refresh(store,material,foot,0.0,1)
+	valid=valid and aperture.hides(south_wall,Vector3.FORWARD) and not aperture.hides(north_wall,Vector3.BACK)
+	valid=valid and not aperture.hides(floor_hit,Vector3.UP) and aperture.hides(separate_wall,Vector3.BACK)
+	valid=valid and aperture.refresh(store,material,foot,PI,1)
+	valid=valid and aperture.hides(north_wall,Vector3.BACK) and not aperture.hides(south_wall,Vector3.FORWARD)
+	valid=valid and not aperture.hides(floor_hit,Vector3.UP)
+	# Camera presentation cannot destroy terrain or its support.
+	valid=valid and store.voxel_at(foot+Vector3i.DOWN)==3 and store.voxel_at(foot+Vector3i.BACK)==3
+	aperture.free()
+	if not valid:
+		_fail("Orbit aperture did not reveal the foreground feet while preserving the floor, rear wall and isolated chamber")
+		return false
+	print("CLASSIC ORBIT FOOT CLEARANCE PASS")
+	return true
+
+func _check_connected_room()->bool:
+	var store=preload("res://scripts/world/voxel_section_store.gd").new()
+	var flood=preload("res://scripts/world/connected_room_cells.gd")
+	var aperture_script=preload("res://scripts/world/underground_aperture.gd")
+	# A chamber extends beyond the previous 4-block focus and 9-block
+	# flood radius. A second chamber is entirely disconnected.
+	for sx in [0,1]:
+		store.set_generated_uniform(Vector3i(sx,0,0),3)
+	for x in range(3,21):
+		for z in range(3,9):
+			for y in range(4,7): store.set_edit(Vector3i(x,y,z),0)
+	for z in range(11,14):
+		for y in range(4,7): store.set_edit(Vector3i(8,y,z),0)
+	var foot:=Vector3i(5,4,5)
+	var corner:=Vector3i(17,4,8)
+	var isolated:=Vector3i(8,4,12)
+	var cells:Array[Vector3i]=flood.collect(store,foot,14,4,640)
+	if not cells.has(corner) or cells.has(isolated) or flood.collect(store,foot,14,4,12).size()!=12:
+		_fail("Connected room exceeds old camera focus or leaks through wall")
+		return false
+	var aperture:Node3D=aperture_script.new()
+	root.add_child(aperture)
+	var material=preload("res://scripts/world/voxel_block_material.gd").create()
+	var valid:bool=aperture.refresh(store,material,foot,0.0,1)
+	var floor_hit:=Vector3(corner)+Vector3(0.5,0,0.5)
+	valid=valid and aperture.room_cells.has(corner) and not aperture.hides(floor_hit,Vector3.UP)
+	valid=valid and aperture.hides(Vector3(isolated)+Vector3(0.5,0,0.5),Vector3.UP)
+	valid=valid and aperture.refresh(store,material,foot,PI,1) and aperture.room_cells==cells
+	aperture.free()
+	if not valid:
+		_fail("Room aperture lost distant floor or revealed unrelated chamber during orbit")
+		return false
+	var foliage=preload("res://scripts/voxel/foliage_renderer.gd")
+	var peer:ShaderMaterial=foliage.peer_material()
+	foliage.update_peer(Vector3.ZERO,Vector3(0,20,26),Vector3(0,20,26).normalized(),true)
+	if peer.get_shader_parameter("peer_enabled")!=true or peer.get_shader_parameter("foliage_atlas")!=foliage.material().albedo_texture:
+		_fail("Foliage aperture lost original atlas or camera state")
+		return false
+	foliage.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
+	print("CLASSIC CONNECTED ROOM AND FOLIAGE CONTRACT PASS")
+	return true
+
+func _start()->void:
+	if not _check_macro_geology(): return
+	if not _check_orbit_cutaway(): return
+	if not _check_connected_room(): return
+	if change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")!=OK:
+		_fail("Title unavailable")
+
+func _fail(message:String)->void:
+	push_error("CLASSIC RESTORATION FAIL: "+message)
+	quit(1)
+
+func _physics_process(delta:float)->bool:
+	elapsed+=delta
+	if elapsed>180.0:
+		_fail("Timeout phase "+str(phase))
+		return false
+	if current_scene==null:
+		return false
+	match phase:
+		0:
+			if current_scene.name!="NativeOutpostTitle":
+				_fail("Wrong initial title")
+				return false
+			current_scene.call("_open_adventure_panel",true)
+			if not is_instance_valid(current_scene._classic_entry) or not current_scene._classic_entry.is_visible_in_tree():
+				_fail("Classic entry unavailable")
+				return false
+			phase=1
+			current_scene._classic_entry.pressed.emit()
+		1:
+			if current_scene.scene_file_path=="res://scenes/ui/world_loading.tscn":
+				saw_loading=true
+				return false
+			if current_scene.scene_file_path!="res://scenes/main.tscn":
+				return false
+			if not saw_loading or not root.has_meta("outpost_classic_restoration") or root.has_meta("outpost_native_unified"):
+				_fail("Classic loading or mode boundary missing")
+				return false
+			var world:=current_scene
+			if not is_instance_valid(world.get("hero")) or not is_instance_valid(world.get("terrain_surface")) or not is_instance_valid(world.get("menu")) or not is_instance_valid(world.get_node_or_null("Dungeons")):
+				_fail("Original RPG components missing")
+				return false
+			var mainland:Variant=world.terrain_surface.get("continental_world")
+			if not world.continuous_world_enabled or not is_instance_valid(mainland) or not mainland.initialized or mainland.source.underground_site==null or not is_instance_valid(mainland.lod_bridge) or not world.experimental_building_enabled:
+				_fail("Original continental streamer, cities, distant terrain or construction missing")
+				return false
+			if mainland.half_extent!=4096 or world.terrain_surface.map_world_half!=4096 or mainland.lod_bridge.lod.half_extent!=4096:
+				_fail("Expanded world, map and LOD disagree")
+				return false
+			if not mainland.contains(3072.0,-3072.0) or mainland.contains(4096.0,0.0) or mainland.contains(0.0,0.0):
+				_fail("Expanded bounds or protected home regression")
+				return false
+			if mainland.map_cell_at(3072,-3072).is_empty() or not world.map_service.inside(Vector3(3072,0,-3072)):
+				_fail("Expanded map sampling failed")
+				return false
+			var lod_script=preload("res://scripts/world/distant_terrain_lod.gd")
+			var far_tiles:Dictionary=lod_script.plan(Vector2i(192,-192),{},5,4096)
+			if far_tiles.is_empty() or far_tiles.size()>lod_script.MAX_TILES or not lod_script.plan(Vector2i(192,-192),{},5).is_empty():
+				_fail("Expanded LOD plan or bounded legacy plan regression")
+				return false
+			if mainland.stream.MAX_VISIBLE!=32 or not mainland.lod_bridge.reserve_site("expansion_test",Rect2i(3072,-3072,32,32)):
+				_fail("Stream budget or distant site reservation regression")
+				return false
+			mainland.lod_bridge.release_site("expansion_test")
+			if mainland.queue_teleport(Vector3(4096,10,0)):
+				_fail("Out-of-bounds teleport accepted")
+				return false
+			var high_tiles:Dictionary=lod_script.plan(Vector2i(192,-192),{},7,4096,7)
+			if high_tiles.size()!=216 or not mainland.lod_bridge.set_distance_preset("High",false) or mainland.lod_bridge.lod.visual_radius()!=7:
+				_fail("High distance planning or preset failed")
+				return false
+			if not mainland.lod_bridge.set_distance_preset("Low",false) or mainland.lod_bridge.lod.visual_radius()!=4 or not mainland.lod_bridge.set_distance_preset("Medium",false) or mainland.lod_bridge.lod.visual_radius()!=6:
+				_fail("Low/medium distance setting failed")
+				return false
+			var harvest=preload("res://scripts/world/continental_harvest_state.gd")
+			var fixture={"natural:3074:-3070":{"hits":1,"active":true,"until":0}}
+			var packed:Dictionary=harvest.pack(fixture,64012,mainland.source.profile,0,100,4096)
+			var loaded:Dictionary=harvest.unpack(packed,64012,mainland.source.profile,0,100,4096)
+			if not loaded.get("ok",false) or not loaded.history.has("natural:3074:-3070"):
+				_fail("Expanded harvest state lost")
+				return false
+			# Independent synchronous visual-only fixture: no physics or worker.
+			var fixture_lod:Node3D=lod_script.new()
+			root.add_child(fixture_lod)
+			if not fixture_lod.configure(64012,mainland.source.profile):
+				fixture_lod.free()
+				_fail("LOD handoff fixture configuration failed")
+				return false
+			var empty_columns:Array[Vector2i]=[]
+			fixture_lod.tick(Vector3(400,0,400),empty_columns)
+			if fixture_lod._nodes.is_empty():
+				fixture_lod.free()
+				_fail("LOD handoff fixture failed to publish a proxy")
+				return false
+			var tile:Vector2i=fixture_lod._nodes.keys()[0]
+			var requested:Array[Vector2i]=[tile]
+			var previous:Node3D=fixture_lod._nodes[tile]
+			fixture_lod.tick(Vector3(400,0,400),requested,true,false,{},empty_columns,null,{tile:true})
+			var retained:bool=fixture_lod._nodes.get(tile)==previous
+			fixture_lod.retire_column(tile)
+			var retired:bool=not fixture_lod._nodes.has(tile)
+			fixture_lod.free()
+			if not retained or not retired:
+				_fail("LOD proxy was removed early or survived publication")
+				return false
+			print("CLASSIC EXPANDED WORLD BOUNDS PASS")
+			var islands:Node=world.terrain_surface.archipelago
+			if not is_instance_valid(islands) or islands.mine==null or islands.mine_load_failed or islands.terrain.islands.size()!=3 or mainland.contains(172,62) or mainland.contains(18,232) or mainland.contains(-200,-58) or not mainland.contains(640,708):
+				_fail("Legacy island/mine ownership not restored or city overwritten")
+				return false
+			var biome:Node=world.terrain_surface
+			if not is_instance_valid(biome._distant_ocean) or biome.ocean_mask_half!=384 or biome._island_ocean_mask!=null or biome.ocean_water_rects.is_empty():
+				_fail("Exact texture-free restored ocean horizon missing")
+				return false
+			var mask_script=preload("res://scripts/world/island_ocean_mask.gd")
+			var dry:PackedByteArray=mask_script.sample(islands.terrain,384,biome.SEA_LEVEL)
+			var coverage:=PackedByteArray()
+			coverage.resize(768*768)
+			coverage.fill(0)
+			for rect:Rect2i in biome.ocean_water_rects:
+				if not Rect2i(-384,-384,768,768).encloses(rect):
+					_fail("Ocean geometry escapes reserved sea")
+					return false
+				for z in range(rect.position.y,rect.end.y):
+					for x in range(rect.position.x,rect.end.x):
+						var i: int=(z+384)*768+x+384
+						if coverage[i]!=0:
+							_fail("Ocean rectangles overlap")
+							return false
+						coverage[i]=1
+			for z in range(-384,384):
+				for x in range(-384,384):
+					var i:int=(z+384)*768+x+384
+					var expected:bool=dry[i]==0 and not Rect2i(-96,-96,192,192).has_point(Vector2i(x,z))
+					if (coverage[i]!=0)!=expected:
+						_fail("Water coverage differs from original island mask")
+						return false
+			if biome._distant_ocean.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()!=biome.ocean_water_rects.size()*6 or biome._water_material().get_shader_parameter("island_land_mask_enabled")!=false:
+				_fail("Ocean horizon mesh or shader state mismatch")
+				return false
+			print("CLASSIC EXACT OCEAN GEOMETRY PASS")
+			var path_planner=preload("res://scripts/world/intentional_island_paths.gd")
+			islands.terrain.plan_trails(0)
+			var mine_route:Array=islands.terrain.planned_routes.get("island_0_cave",[])
+			if mine_route.size()<2 or mine_route.back()!=Vector2i(floori(islands.mine.entrance.x),floori(islands.mine.entrance.z)):
+				_fail("No intentional route to original Goblin mine")
+				return false
+			for i in range(1,mine_route.size()):
+				var a:Vector2i=mine_route[i-1]
+				var b:Vector2i=mine_route[i]
+				if absi(a.x-b.x)+absi(a.y-b.y)!=1 or absi(path_planner.surface_floor(islands.terrain,a)-path_planner.surface_floor(islands.terrain,b))>1:
+					_fail("Intentional mine route crosses an unsafe step")
+					return false
+			if islands.terrain.caves.natural==null:
+				_fail("Original natural cave and sinkhole were not enabled")
+				return false
+			var natural:Variant=islands.terrain.caves.natural
+			var shaft_open:=false
+			for cell:Vector2i in natural.shaft:
+				var top:int=islands.terrain.height_at(cell.x,cell.y)
+				if not islands.terrain.is_solid(cell.x,top-1,cell.y): shaft_open=true
+			if not shaft_open:
+				_fail("Natural cave shaft never intersects surface occupancy")
+				return false
+			print("CLASSIC INTENTIONAL CAVE ROUTE PASS")
+			print("CLASSIC ARCHIPELAGO AND OCEAN PASS")
+			var hud:Node=world.get("hud")
+			if not is_instance_valid(hud) or hud.get_script().resource_path!="res://scripts/hud.gd":
+				_fail("Original HUD was not mounted")
+				return false
+			var castle:Node3D=world.get("starter_castle")
+			if not is_instance_valid(castle) or castle.walls.size()<40 or not is_instance_valid(castle.get_node_or_null("CastleBattlements")) or not is_instance_valid(castle.get_node_or_null("CastleCollision")):
+				_fail("Demo castle not restored")
+				return false
+			for gate:Vector2 in [Vector2(-12.5,0.5),Vector2(13.5,1.0),Vector2(0.5,-9.5),Vector2(0.5,10.5)]:
+				if castle.blocks_navigation(gate):
+					_fail("Original path gate obstructed")
+					return false
+			if not castle.blocks_navigation(Vector2(13.5,6.5)):
+				_fail("Castle wall is not a navigation obstacle")
+				return false
+			var station_path=preload("res://scripts/navigation/crafting_station_path.gd")
+			for id:String in world.station_positions:
+				var station:Node3D=world.stations.get(id)
+				var at:Vector3=world.station_positions[id]
+				if not is_instance_valid(station) or not station.global_position.is_equal_approx(at) or castle.blocks_navigation(Vector2(at.x,at.z),1.7):
+					_fail("Original crafting station missing or inside masonry: "+id)
+					return false
+				var route:PackedVector3Array=station_path.plan(Vector3(0,0.35,15),id,world.station_positions,world.terrain_surface)
+				if route.is_empty():
+					_fail("No route to original crafting station: "+id)
+					return false
+				for point:Vector3 in route:
+					if castle.blocks_navigation(Vector2(point.x,point.z)):
+						_fail("Station route crosses castle wall: "+id)
+						return false
+			var guide:Node3D=world.get_node_or_null("CampGuideNPC")
+			if not is_instance_valid(guide) or not is_instance_valid(world.restored_guide_art) or world.restored_guide_art.player!=world.hero or guide.position.x>=0.0 or world.station_positions.campfire.x<=0.0 or absf(guide.position.z-world.station_positions.campfire.z)>0.1:
+				_fail("Path-side campfire and modular guide missing")
+				return false
+			print("CLASSIC STARTER CASTLE PASS")
+			var building:Node3D=world.building
+			building.set_enabled(true)
+			building.selected_item="wood"
+			world.inventory["wood"]=0
+			var chosen:=Vector3i.ZERO
+			var found:=false
+			for x in range(-4,5):
+				for z in range(-4,5):
+					var cell:=Vector3i(x,0,z)
+					if building.can_place(cell):
+						_fail("Construction accepted missing inventory")
+						return false
+					world.inventory["wood"]=2
+					if building.can_place(cell):
+						chosen=cell
+						found=true
+						break
+					world.inventory["wood"]=0
+				if found: break
+			if not found:
+				_fail("No legal placement near starting hero")
+				return false
+			building.preview_cell=chosen
+			building.preview_valid=true
+			building.preview_support=weakref(world.get_node("Terrain"))
+			if not building.place_preview() or int(world.inventory.wood)!=1 or not building.blocks.has(chosen):
+				_fail("Inventory-backed placement failed")
+				return false
+			if not building.break_cell(chosen) or building.blocks.has(chosen) or int(world.inventory.wood)!=1 or building.drops.stacks.size()!=1:
+				_fail("Break failed or instantly granted inventory")
+				return false
+			var drop_at:Vector3=building.drops.stacks[0].at
+			if not building.drops.add_drop("wood",drop_at,2) or building.drops.stacks.size()!=1 or int(building.drops.stacks[0].amount)!=3:
+				_fail("Identical drops did not merge exactly")
+				return false
+			if not building.drops.add_drop("stone",drop_at,1) or building.drops.stacks.size()!=2:
+				_fail("Different materials merged")
+				return false
+			expected_wood=1
+			expected_drop_count=4
+			phase=2
+			world.call("save_and_return_to_title")
+		2:
+			if current_scene.name!="NativeOutpostTitle":
+				return false
+			if root.has_meta("outpost_classic_restoration") or not current_scene.call("_has_valid_save"):
+				_fail("Classic return/save boundary failed")
+				return false
+			var saved:=preload("res://scripts/world/continental_progress.gd").load_progress("user://outpost_restored_archipelago_progress_v1.json")
+			var amount:=0
+			for row in saved.get("block_drops",[]): amount+=int(row[4])
+			if int(saved.get("inventory",{}).get("wood",-1))!=expected_wood or amount!=expected_drop_count or not saved.has("player_voxel_edits"):
+				_fail("Inventory, terrain and drop checkpoint mismatch")
+				return false
+			print("CLASSIC RESTORATION PASS")
+			quit(0)
+	return false

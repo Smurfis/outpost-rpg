@@ -354,7 +354,10 @@ func _enter_confirmed() -> void:
 	var dungeon = INSTANCE.new()
 	add_child(dungeon)
 	# A new isolated cell, out of reach of the current overworld geometry.
-	dungeon.position = Vector3(1800.0 + float(run_number % 30) * 65.0, 0.0, 1800.0)
+	var dungeon_origin:float=1800.0
+	if is_instance_valid(game.terrain_surface):
+		dungeon_origin=maxf(dungeon_origin,float(game.terrain_surface.map_world_half)+776.0)
+	dungeon.position = Vector3(dungeon_origin + float(run_number % 30) * 65.0, 0.0, dungeon_origin)
 	var checkpoint: int = int(floor_checkpoints.get(str(active_info["id"]), 1))
 	dungeon.setup(str(active_info["id"]), int(active_info["quality"]), hero, checkpoint, broken_props.get(str(active_info["id"]), []), world_sites.sites.has(site_id))
 	dungeon.chest_selected.connect(_on_chest_selected)

@@ -1,4 +1,4 @@
-name: Outpost Native 06 Android
+name: Outpost Classic Restoration Android
 on:
   pull_request:
   workflow_dispatch:
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   android-voxel:
-    if: github.head_ref == 'feature/native-outpost-06-crash-isolation' || github.ref == 'refs/heads/feature/native-outpost-06-crash-isolation'
+    if: github.head_ref == 'feature/outpost-classic-world-ui-restoration' || github.ref == 'refs/heads/feature/outpost-classic-world-ui-restoration'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -15,7 +15,7 @@ jobs:
         include:
           - world: Unified
             scene: ui/native_outpost_title
-            package: native06
+            package: native06restore
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.android" "$HOME/.config/godot" "$RUNNER_TEMP/apk"
-          keytool -genkeypair -keystore "$HOME/.android/voxel-test.jks" -alias androiddebugkey -storepass android -keypass android -dname 'CN=Outpost Native 06 Test,O=Five Star Interactive,C=GB' -keyalg RSA -keysize 2048 -validity 10000
+          keytool -genkeypair -keystore "$HOME/.android/voxel-test.jks" -alias androiddebugkey -storepass android -keypass android -dname 'CN=Outpost Restoration Test,O=Five Star Interactive,C=GB' -keyalg RSA -keysize 2048 -validity 10000
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/voxel-test.jks" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
@@ -96,7 +96,7 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
           sed -i "s|^run/main_scene=.*|run/main_scene=\"res://scenes/$SCENE.tscn\"|" project.godot
-          sed -i "s|^config/name=.*|config/name=\"Outpost Native 06\"|" project.godot
+          sed -i "s|^config/name=.*|config/name=\"Outpost Restoration\"|" project.godot
           sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
           printf '\n[voxel]\nthreads/count/minimum=2\nthreads/count/ratio_over_maximum=0.0\nthreads/main/time_budget_ms=4.0\n' >> project.godot
           cat > export_presets.cfg <<EOF
@@ -132,7 +132,7 @@ jobs:
           version/code=$GITHUB_RUN_NUMBER
           version/name="0.5.0-native-06"
           package/unique_name="com.fivestarinteractive.outpost.voxel.$PACKAGE_SUFFIX"
-          package/name="Outpost Native 06"
+          package/name="Outpost Restoration"
           package/signed=true
           permissions/internet=false
           permissions/access_network_state=false
@@ -178,13 +178,20 @@ jobs:
           grep -Fq 'VOXEL ADMIN TRAVEL TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
           grep -Fq 'VOXEL CREATOR NATIVE TEST PASS' "$RUNNER_TEMP/creator-mobile.log"
           if grep -Ei 'SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Invalid access|TEST FAILED' "$RUNNER_TEMP/creator-mobile.log"; then exit 1; fi
+      - name: Verify classic world and original production HUD
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/classic-restore-smoke"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --script res://tests/outpost_classic_restoration_test.gd 2>&1 | tee "$RUNNER_TEMP/classic-restoration.log"
+          grep -Fq 'CLASSIC RESTORATION PASS' "$RUNNER_TEMP/classic-restoration.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|CLASSIC RESTORATION FAIL' "$RUNNER_TEMP/classic-restoration.log"; then exit 1; fi
       - name: Export and verify signed native APK
         env:
           WORLD: ${{ matrix.world }}
           PACKAGE_SUFFIX: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          apk="$RUNNER_TEMP/apk/Outpost-Native-06.apk"
+          apk="$RUNNER_TEMP/apk/Outpost-Restoration.apk"
           "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$apk" 2>&1 | tee "$RUNNER_TEMP/export.log"
           test -s "$apk"
           unzip -t "$apk" >/dev/null
@@ -199,7 +206,7 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as z:
               settings=z.read("assets/project.binary")
               assert b"res://scenes/ui/native_outpost_title.tscn" in settings, "Incorrect embedded startup scene"
-              assert b"Outpost Native 06" in settings, "Incorrect embedded app name"
+              assert b"Outpost Restoration" in settings, "Incorrect embedded app name"
               assert any("native_portal_art.gdc" in n for n in z.namelist()), "Missing new portal art"
               assert any("native_portal_entry.gdc" in n for n in z.namelist()), "Missing new entry UI"
               assert b"voxel_admin_test" in settings, "Missing diagnostic-only admin feature"
@@ -207,7 +214,7 @@ jobs:
               assert "assets/data/native06_seed64012.sqlite" in z.namelist(), "Missing baked world seed"
               import hashlib
               assert hashlib.sha256(z.read("assets/data/native06_seed64012.sqlite")).hexdigest() == z.read("assets/data/native06_seed64012.sha256").decode().strip(), "Embedded seed mismatch"
-              assert b"voxel_emulator_probe" not in settings, "Emulator auto-launch leaked into phone APK"
+              assert b"voxel_emulator_probe" not in settings and b"voxel_classic_emulator_probe" not in settings, "Emulator auto-launch leaked into phone APK"
               for script in ("native_admin_travel", "native_creator_editor", "native_touch_controls", "native_block_wheel", "native_outpost_title", "native_outpost_loading", "native_startup_trace"):
                   assert any(script+".gdc" in n for n in z.namelist()), "Missing "+script
               libs=[n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
@@ -216,12 +223,23 @@ jobs:
               print("Verified native ARM64 APK libraries:", libs)
           PY
           (cd "$RUNNER_TEMP/apk" && sha256sum *.apk > SHA256SUMS.txt)
+      # A phone-specific diagnostic candidate is useful even if the x86_64
+      # emulator fails. This is NOT the verified artifact or an Alpha release.
+      - name: Retain signed ARM64 diagnostic candidate before emulator testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-UNVERIFIED-arm64-${{ github.run_id }}
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+          retention-days: 7
       - name: Export Android emulator probe
         run: |
           set -euo pipefail
           cp export_presets.cfg "$RUNNER_TEMP/phone-preset.cfg"
-          sed -i 's/architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/architectures\/x86_64=false/architectures\/x86_64=true/; s/voxel_phone_test,voxel_admin_test,voxel_baked_probe/voxel_phone_test,voxel_admin_test,voxel_baked_probe,voxel_emulator_probe/; s/\.native06"/.native06probe"/' export_presets.cfg
+          sed -i 's/architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/architectures\/x86_64=false/architectures\/x86_64=true/; s/voxel_phone_test,voxel_admin_test,voxel_baked_probe/voxel_phone_test,voxel_admin_test,voxel_baked_probe,voxel_emulator_probe/; s/\.native06restore"/.native06probe"/' export_presets.cfg
           "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$RUNNER_TEMP/Native06-Emulator.apk" 2>&1 | tee "$RUNNER_TEMP/emulator-export.log"
+          sed -i 's/voxel_emulator_probe/voxel_classic_emulator_probe/; s/\.native06probe"/.native06classicprobe"/' export_presets.cfg
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --export-debug "Voxel Phone" "$RUNNER_TEMP/Classic-Emulator.apk" 2>&1 | tee "$RUNNER_TEMP/classic-emulator-export.log"
           mv "$RUNNER_TEMP/phone-preset.cfg" export_presets.cfg
           unzip -Z1 "$RUNNER_TEMP/Native06-Emulator.apk" > "$RUNNER_TEMP/emulator-entries.log"
           grep -E 'lib/x86_64/.*voxel.*\.so$' "$RUNNER_TEMP/emulator-entries.log"
@@ -238,7 +256,9 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash tools/test-native-android-emulator.sh "$RUNNER_TEMP/Native06-Emulator.apk" "$RUNNER_TEMP"
+          script: bash tools/test-native-android-emulator.sh "$RUNNER_TEMP/Native06-Emulator.apk" "$RUNNER_TEMP" && adb shell am force-stop com.fivestarinteractive.outpost.voxel.native06probe && bash tools/test-classic-android-emulator.sh "$RUNNER_TEMP/Classic-Emulator.apk" "$RUNNER_TEMP"
+      - name: Reject flat Android world screenshots
+        run: python3 tools/check-android-rendered-frame.py "$RUNNER_TEMP/emulator-classic-world.png"
       - name: Upload phone test APK
         uses: actions/upload-artifact@v4
         with:

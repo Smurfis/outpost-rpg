@@ -29,6 +29,8 @@ var max_array_usec := 0
 var native_jobs := 0
 var native_packed_jobs := 0
 var gdscript_jobs := 0
+var macro_jobs:=0
+var macro_boundary_jobs:=0
 var max_publication_usec := 0
 var mesh_mutex := Mutex.new()
 var mesh_wake := Semaphore.new()
@@ -45,7 +47,9 @@ var journal_generator_version := 1
 var journal_dirty := false
 var full_city_geometry := false
 signal edit_published(position: Vector3i, material_id: int)
+signal player_edit_finished(committed:bool)
 signal section_requested(section: Vector3i)
+signal section_published(section:Vector3i)
 signal temporary_finished(id: int,committed: bool)
 var temporary_guard: Callable
 
@@ -78,7 +82,7 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 	if publisher.compress_visuals: publisher.material.set_shader_parameter("section_grid_snap",true)
 	add_child(publisher)
 	mesh_stopping = false
-	mesh_thread.start(_mesh_work)
+	# Start the mesh worker on its first ready snapshot, not at boot.
 	initialized = true
 	return true
 
@@ -163,7 +167,7 @@ func cancel_pending_generation() -> void:
 func request_edit(position: Vector3i, material_id: int) -> bool:
 	return request_edits([{"position":position,"material":material_id}])
 
-func request_edits(changes: Array) -> bool:
+func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 	if not initialized or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	# Permanent edits cannot race temporary support or regeneration.
 	if not streamer.world.voxels.temporary_air.is_empty(): return false
@@ -176,6 +180,7 @@ func request_edits(changes: Array) -> bool:
 		var material_id: int = raw.material
 		if material_id<0 or material_id>7 or seen.has(position): return false
 		if streamer.world.voxels.voxel_at(position)==material_id: return false
+		if guard.is_valid() and not guard.call(position,material_id): return false
 		seen[position] = true
 		rows.append({"position":position,"material":material_id})
 		var section := STORE.section_of(position)
@@ -185,9 +190,11 @@ func request_edits(changes: Array) -> bool:
 			if adjacent!=section: keys_set[STORE.section_key(adjacent.x,adjacent.y,adjacent.z)] = adjacent
 	if keys_set.size()>MAX_EDIT_SECTIONS: return false
 	for key: String in keys_set:
-		if actor_sections.has(key) or not is_published(keys_set[key]): return false
+		if guard.is_valid():
+			if not is_physics_ready(keys_set[key]): return false
+		elif actor_sections.has(key) or not is_published(keys_set[key]): return false
 	edit_generation += 1
-	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{}}
+	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid()}
 	for key: String in keys_set: _mark_pending(key)
 	return true
 
@@ -227,13 +234,19 @@ func _abort_temporary() -> void:
 	for key: String in aborted.keys_set: _mark_pending(key)
 	temporary_finished.emit(int(aborted.id),false)
 
+func _abort_player_edit()->void:
+	var aborted:Dictionary=staged_edit
+	staged_edit={}
+	for key:String in aborted.keys_set: _mark_pending(key)
+	player_edit_finished.emit(false)
+
 func _try_commit_edit() -> void:
 	if staged_edit.is_empty(): return
 	var prepared: Dictionary = staged_edit.prepared
 	var entries: Array = []
 	for key: String in staged_edit.keys_set:
 		if not prepared.has(key): return
-		if not visible_sections.has(key) or (not staged_edit.get("temporary",false) and actor_sections.has(key)) or int(prepared[key].revision)!=int(versions.get(key,-1)):
+		if not visible_sections.has(key) or (not staged_edit.get("temporary",false) and not staged_edit.get("player",false) and actor_sections.has(key)) or int(prepared[key].revision)!=int(versions.get(key,-1)):
 			prepared.erase(key)
 			return
 		entries.append(prepared[key])
@@ -243,11 +256,18 @@ func _try_commit_edit() -> void:
 			if not temporary_guard.is_valid() or not temporary_guard.call(row.position,row.remove):
 				_abort_temporary()
 				return
+	if staged_edit.get("player",false):
+		var guard:Callable=staged_edit.guard
+		for row:Dictionary in staged_edit.rows:
+			if not guard.is_valid() or not guard.call(row.position,int(row.material)):
+				_abort_player_edit()
+				return
 	var started := Time.get_ticks_usec()
 	if not publisher.publish_batch(entries):
 		# No partial swap on failure; release reservations and rebuild old
 		# authoritative occupancy through the ordinary publication path.
 		if temporary: _abort_temporary()
+		elif staged_edit.get("player",false): _abort_player_edit()
 		else: staged_edit.clear()
 		return
 	var committed: Dictionary = staged_edit
@@ -266,6 +286,7 @@ func _try_commit_edit() -> void:
 	if temporary: temporary_finished.emit(int(committed.id),true)
 	else:
 		for row: Dictionary in committed.rows: edit_published.emit(row.position,int(row.material))
+		if committed.get("player",false): player_edit_finished.emit(true)
 
 func _mark_pending(key: String) -> void:
 	revision_counter += 1
@@ -305,6 +326,8 @@ func _physics_process(_delta: float) -> void:
 		max_occupancy_usec=maxi(max_occupancy_usec,int(result.get("occupancy_usec",0)))
 		max_greedy_usec=maxi(max_greedy_usec,int(result.get("greedy_usec",0)))
 		max_array_usec=maxi(max_array_usec,int(result.get("array_usec",0)))
+		if result.data.get("macro_mesh",false): macro_jobs+=1
+		if result.data.get("macro_boundary",false): macro_boundary_jobs+=1
 		if result.get("native_packed",false): native_packed_jobs+=1
 		if result.get("native",false): native_jobs+=1
 		else: gdscript_jobs+=1
@@ -317,6 +340,7 @@ func _physics_process(_delta: float) -> void:
 			elif publisher.publish(result.data,int(result.revision)):
 				pending_meshes.erase(key)
 				published_frames[key] = Engine.get_physics_frames()
+				section_published.emit(visible_sections[key])
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	_try_commit_edit()
 	if busy: return
@@ -355,6 +379,9 @@ func _physics_process(_delta: float) -> void:
 				if snapshot.generated.has(STORE.section_key(section.x,section.y,section.z)):
 					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
 					else: snapshot.set_edit(position,int(row.material))
+		if not mesh_thread.is_started() and mesh_thread.start(_mesh_work)!=OK:
+			push_error("Voxel mesh worker could not start")
+			return
 		mesh_mutex.lock()
 		mesh_job = {"key":key,"section":p,"revision":versions[key],"store":snapshot,"transaction":transaction,"architecture":publisher.architecture,"packed":OS.get_environment("OUTPOST_PACKED_MESH")=="1" or publisher.compress_visuals}
 		mesh_busy = true

@@ -679,6 +679,11 @@ func _process(delta: float) -> void:
 	# It only checks the mine once per second and uses the existing journal.
 	mine_auto.tick(self, game, delta)
 	var position: Vector3 = hero.global_position
+	var mainland:Variant=get_parent().get("continental_world")
+	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite() and terrain.near_island(mainland.pending_teleport):
+		prepare_arrival(mainland.pending_teleport)
+		_build_pending()
+		return
 	if not terrain.near_island(position):
 		if section_active:
 			_restore_section()
@@ -689,6 +694,7 @@ func _process(delta: float) -> void:
 			_clear_stream()
 		return
 	var started := Time.get_ticks_usec() if profile_stream else 0
+	_plan_nearby_trails(position)
 	_queue_near(position)
 	_build_pending()
 	if profile_stream:
@@ -896,6 +902,25 @@ func map_cell_at(x: int, z: int) -> Dictionary:
 func height_at(x: int, z: int) -> float:
 	return float(terrain.height_at(x, z)) if terrain != null else -5.0
 
+func has_chunk_at(x:float,z:float)->bool:
+	return _loaded.has(_cell_at(Vector3(x,0,z)))
+
+func _plan_nearby_trails(at:Vector3)->void:
+	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return
+	for i in terrain.islands.size():
+		if terrain.road_regions.has(i): continue
+		var row:Dictionary=terrain.islands[i]
+		if Vector2(at.x,at.z).distance_to(Vector2(row.center))<float(row.radius)+70.0:
+			# Paint-only trails never mutate saved construction or reroute
+			# according to the player save. Seeded terrain remains canonical.
+			terrain.plan_trails(i)
+
+func prepare_arrival(at:Vector3)->void:
+	_plan_nearby_trails(at)
+	# Called by the admission gate as well as the normal stream tick.
+	# Keep actual mesh/physics allocation in the regular process callback.
+	_queue_near(at)
+
 func loaded_chunk_count() -> int:
 	return _loaded.size()
 
@@ -1024,6 +1049,8 @@ func _build_chunk_geometry(key: Vector2i, source) -> Array:
 				var zf: float = float(z)
 				var tile: int = source.top_tile(x, z) if y == top - 1 else 4
 				if up & bit:
+					var trail_tile:int=source.road_tile(x,y,z)
+					if trail_tile>=0: tile=trail_tile
 					var cutaway: bool = cave_here and y + 1 == top and source.caves.floor_at(x, z) < top - 1
 					var st: SurfaceTool = roof if cutaway else surface
 					_emit_face(st, Vector3(xf, yf + 1, zf), Vector3(xf, yf + 1, zf + 1),

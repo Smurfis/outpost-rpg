@@ -138,7 +138,10 @@ func _input(event: InputEvent) -> void:
 			var click_context: bool = gesture_button == MOUSE_BUTTON_RIGHT and not gesture_dragged and not gesture_started_over_ui and not point_over_ui(event.position) and not modal_open()
 			gesture_button = 0
 			rotating = false
-			if click_context:
+			if click_context and game.experimental_building_enabled and game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+				game.building.update_preview(event.position)
+				if not game.building.place_preview(): game.hud.toast("Cannot place: check materials, reach and space")
+			elif click_context:
 				var hit: Dictionary = PICKER.resolve(game, event.position)
 				var clicked: Node3D = hit.get("target")
 				if is_instance_valid(clicked):
@@ -165,8 +168,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if modal_open():
 			return
 		if event.is_action_pressed("outpost_build") and game.experimental_building_enabled and game.building != null:
-			game.building.set_enabled(not game.building.enabled)
-			game.hud.toast("Building enabled" if game.building.enabled else "Building closed")
+			if get_tree().root.has_meta("outpost_classic_restoration"):
+				game.building.cycle_mode()
+			else:
+				game.building.set_enabled(not game.building.enabled)
+				game.hud.toast("Building enabled" if game.building.enabled else "Building closed")
 			get_viewport().set_input_as_handled()
 			return
 		if event.is_action_pressed("outpost_map"):
@@ -187,8 +193,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				if game.building != null and game.building.enabled:
-					game.building.update_preview(event.position)
-					game.building.place_preview()
+					if get_tree().root.has_meta("outpost_classic_restoration"):
+						game.building.break_at(event.position)
+					else:
+						game.building.update_preview(event.position)
+						game.building.place_preview()
 					get_viewport().set_input_as_handled()
 					return
 				if not rotating and gesture_button == 0:

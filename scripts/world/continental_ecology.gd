@@ -110,23 +110,34 @@ func tick(hero: CharacterBody3D) -> void:
 	var center := Vector2i(floori(at.x)>>4,floori(at.z)>>4)
 	var wanted: Dictionary = {}
 	var ordered: Array[Vector2i] = []
-	for dz in range(-RADIUS,RADIUS+1):
-		for dx in range(-RADIUS,RADIUS+1):
+	var radius:int=2 if mainland.restoration_checkpoint else RADIUS
+	for dz in range(-radius,radius+1):
+		for dx in range(-radius,radius+1):
 			var key := center+Vector2i(dx,dz)
 			if not mainland.contains(key.x*16+8,key.y*16+8): continue
+			if maxi(absi(dx),absi(dz))>RADIUS:
+				var surface:int=floori(mainland.surface_y_at(key.x*16+8,key.y*16+8))-1
+				if not mainland.stream.is_physics_ready(Vector3i(key.x,surface>>4,key.y)): continue
 			wanted[key] = true
 			ordered.append(key)
+	ordered.sort_custom(func(a: Vector2i,b: Vector2i)->bool: return Vector2(a*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z))<Vector2(b*16+Vector2i(8,8)).distance_squared_to(Vector2(at.x,at.z)))
+	if mainland.restoration_checkpoint and ordered.size()>12:
+		for key:Vector2i in ordered.slice(12): wanted.erase(key)
+		ordered.resize(12)
 	for key: Vector2i in columns.keys():
 		if not wanted.has(key): _retire(key)
 	_prune_unloaded()
-	ordered.sort_custom(func(a: Vector2i,b: Vector2i)->bool: return a.distance_squared_to(center)<b.distance_squared_to(center))
 	# Build candidates once per column; next ticks allocate real resources.
 	for key: Vector2i in ordered:
 		if columns.has(key): continue
 		var root := Node3D.new()
 		root.name = "Natural_%d_%d" % [key.x,key.y]
 		add_child(root)
-		columns[key] = {"root":root,"pending":PLAN.plan(mainland.source,key.x,key.y)}
+		var candidates:=PLAN.plan(mainland.source,key.x,key.y)
+		if mainland.restoration_checkpoint:
+			# Reverse traversal below takes the nearest candidate first.
+			candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return Vector3(a.position).distance_squared_to(at)>Vector3(b.position).distance_squared_to(at))
+		columns[key] = {"root":root,"pending":candidates}
 		peak_tick_usec = maxi(peak_tick_usec,Time.get_ticks_usec()-started)
 		return
 	for key: Vector2i in ordered:
@@ -153,13 +164,13 @@ func export_state() -> Dictionary:
 			snapshot.erase(id)
 			if node.active and node.hits_left == node.max_hits: continue
 			snapshot[id] = {"hits":int(node.hits_left),"active":bool(node.active),"until":now+int(maxf(0.0,float(node.cooldown))*1000.0)}
-	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0))
+	return STATE.pack(snapshot,mainland.source.geography.world_seed,mainland.source.profile,now,int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
 
 func import_state(raw: Variant) -> bool:
 	# Only at startup, before any resource is allocated. Never partially
 	# replace a live population or restore an incompatible world profile.
 	if not columns.is_empty(): return false
-	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0))
+	var decoded := STATE.unpack(raw,mainland.source.geography.world_seed,mainland.source.profile,Time.get_ticks_msec(),int(Time.get_unix_time_from_system()*1000.0),mainland.half_extent)
 	if not bool(decoded.get("ok",false)): return false
 	history = decoded.history
 	return true

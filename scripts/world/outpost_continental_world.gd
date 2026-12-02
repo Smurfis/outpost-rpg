@@ -10,7 +10,10 @@ const LOD_BRIDGE = preload("res://scripts/world/continental_lod_bridge.gd")
 const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
 const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
-const HALF := 1024 # Deliberate first-playtest limit, not the macro world limit.
+const HALF := 1024 # Legacy opt-in playtest envelope.
+const RESTORATION_HALF := 4096
+const RESTORED_OCEAN_HALF:=384
+var half_extent:int=HALF
 const RADIUS := 1
 const SEA := -2.82
 const JOURNAL := "user://outpost_continental_voxel_edits_v2.json"
@@ -26,6 +29,8 @@ var craters: CRATERS
 var player_sections: Dictionary={}
 var npc_sections: Dictionary={}
 var initialized := false
+var restoration_checkpoint:=false
+var edit_checkpoint_rejected:=false
 var pending_teleport := Vector3.INF
 var wanted: Dictionary = {}
 var motion_required: Dictionary = {}
@@ -40,12 +45,16 @@ const APERTURE=preload("res://scripts/world/underground_aperture.gd")
 var aperture: APERTURE
 var site_thread:=Thread.new()
 var site_preparation_failed:=false
+var site_requested:=false
 var queued_site_command:=""
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
-	var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	restoration_checkpoint=restoration
+	half_extent=RESTORATION_HALF if restoration else HALF
+	var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
 	source = DATA.new(seed_value,DATA.UNDERGROUND_PROFILE if underground else DATA.OUTPOST_PROFILE)
 	stream = STREAM.new()
 	stream.full_city_geometry=underground
@@ -53,14 +62,17 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 		aperture=APERTURE.new()
 		add_child(aperture)
 	add_child(stream)
-	initialized = stream.configure(seed_value,UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
+	initialized = stream.configure(seed_value,"user://outpost_restored_archipelago_voxels_v1.json" if restoration else UNDERGROUND_JOURNAL if underground else JOURNAL,3 if underground else 2,source.profile)
 	if initialized:
-		if underground and site_thread.start(_prepare_site.bind(seed_value))!=OK: site_preparation_failed=true
+		# Existing journal is read as a baseline; all subsequent restoration
+		# edits and inventory are checkpointed together by game._save().
+		if restoration_checkpoint: stream.journal_path=""
+		if underground and not restoration: _start_site_plan()
 		ecology = ECOLOGY.new()
 		ecology.name = "MainlandEcology"
 		add_child(ecology)
 		ecology.configure(self,game)
-		if OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
+		if restoration or OS.get_environment("OUTPOST_DISTANT_LOD")=="1":
 			lod_bridge=LOD_BRIDGE.new()
 			if not lod_bridge.configure(self,seed_value,source.profile): lod_bridge=null
 		if underground and OS.get_environment("OUTPOST_GOBLIN_ENCOUNTERS")!="0":
@@ -73,6 +85,13 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 			add_child(encounters)
 			encounters.setup(self,game)
 	return initialized
+
+# Do not begin the distant city generation during classic island startup.
+# Start only when approaching the mountain or explicitly requesting it.
+func _start_site_plan()->void:
+	if site_requested or source.underground_site==null: return
+	site_requested=true
+	if site_thread.start(_prepare_site.bind(source.geography.world_seed))!=OK: site_preparation_failed=true
 
 # One main-world plan prepared off-thread and shared by GM and encounters.
 # Generation worker still owns a separate deterministic voxel snapshot source.
@@ -99,6 +118,8 @@ func request_site_destination(cmd: String) -> String:
 	var site: Variant=source.underground_site
 	if site.plan.is_empty():
 		if site_preparation_failed: return "City plan unavailable."
+		_start_site_plan()
+		if site_preparation_failed: return "City plan unavailable."
 		queued_site_command=cmd
 		return "Preparing city layout; destination will load automatically."
 	var route: Array=site.plan.route
@@ -124,8 +145,31 @@ func request_site_destination(cmd: String) -> String:
 func _exit_tree() -> void:
 	if site_thread.is_started(): site_thread.wait_to_finish()
 
+func export_player_edits()->Array:
+	return stream.streamer.world.voxels.serialise_edits()
+
+func import_player_edits(raw:Variant)->bool:
+	if not raw is Array:
+		edit_checkpoint_rejected=true
+		return false
+	var decoded:Array=[]
+	for row in raw:
+		if not row is Array or row.size()!=5:
+			edit_checkpoint_rejected=true
+			return false
+		var entry:Array=[]
+		for value in row:
+			if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or absf(float(value))>1000000 or int(value)!=value:
+				edit_checkpoint_rejected=true
+				return false
+			entry.append(int(value))
+		decoded.append(entry)
+	edit_checkpoint_rejected=not stream.streamer.world.voxels.load_edits(decoded)
+	return not edit_checkpoint_rejected
+
 func contains(x: float,z: float) -> bool:
-	return (x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF) and x >= -HALF and x < HALF and z >= -HALF and z < HALF
+	var protected_half:int=RESTORED_OCEAN_HALF if restoration_checkpoint else DATA.HOME_HALF
+	return (x < -protected_half or x >= protected_half or z < -protected_half or z >= protected_half) and x >= -half_extent and x < half_extent and z >= -half_extent and z < half_extent
 
 func active_overworld() -> bool:
 	if not is_instance_valid(game): return false
@@ -150,7 +194,9 @@ func underground_region(at: Vector3) -> bool:
 	return source.profile==DATA.UNDERGROUND_PROFILE and DATA.UNDERGROUND.intersects(floori(at.x)>>4,floori(at.y)>>4,floori(at.z)>>4)
 
 func is_underground(at: Vector3) -> bool:
-	return initialized and active_overworld() and underground_region(at) and at.y<surface_y_at(at.x,at.z)-3.0
+	if not initialized or not active_overworld(): return false
+	if underground_region(at): return at.y<surface_y_at(at.x,at.z)-3.0
+	return restoration_checkpoint and contains(at.x,at.z) and at.y<surface_y_at(at.x,at.z)-1.8
 
 func city_floor_at(at: Vector3) -> float:
 	var store: STORE=stream.streamer.world.voxels
@@ -164,15 +210,16 @@ func city_floor_at(at: Vector3) -> float:
 
 func update_cutaway(at: Vector3) -> bool:
 	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
-	var enabled:=is_underground(at)
+	var material:ShaderMaterial=stream.publisher.material
+	var enabled:bool=is_underground(at) and not bool(game.hero.swimming)
+	if enabled:
+		enabled=aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
 	var floor_height:=city_floor_at(at) if enabled else INF
 	city_view_active=enabled and is_finite(floor_height) and at.y>=floor_height-1.5 and at.y<=floor_height+3.0
 	stream.publisher.set_city_view(city_view_active)
-	var material: ShaderMaterial=stream.publisher.material
 	material.set_shader_parameter("underground_cutaway",enabled)
 	if enabled:
 		material.set_shader_parameter("room_cutaway",true)
-		aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
 		material.set_shader_parameter("cutaway_focus",Vector2(at.x,at.z))
 	else:
 		aperture.close()
@@ -189,7 +236,7 @@ func focus_for_stream(at: Vector3) -> Vector3:
 	return pending_teleport if pending_teleport.is_finite() else at
 
 func queue_teleport(at: Vector3) -> bool:
-	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=HALF-2 or absf(at.z)>=HALF-2: return false
+	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=half_extent-2 or absf(at.z)>=half_extent-2: return false
 	queued_site_command=""
 	if encounters!=null: encounters.suspend()
 	pending_teleport = at
@@ -226,6 +273,9 @@ func _home_ready(at: Vector3,to: Vector3) -> bool:
 			var x := p.x+d.x
 			var z := p.z+d.y
 			if not contains(x,z) and absf(x)<DATA.HOME_HALF and absf(z)<DATA.HOME_HALF and not terrain.has_chunk_at(x,z): return false
+			if restoration_checkpoint and terrain.archipelago!=null and terrain.archipelago.is_land_at(x,z) and not terrain.archipelago.has_chunk_at(x,z):
+				terrain.archipelago.prepare_arrival(p)
+				return false
 	return true
 
 func _request_sections(required: Dictionary) -> bool:
@@ -241,7 +291,7 @@ func _request_sections(required: Dictionary) -> bool:
 func admit_motion(at: Vector3,to: Vector3) -> bool:
 	if not active_overworld(): return true
 	if not initialized or pending_teleport.is_finite(): return false
-	if absf(to.x)>=HALF-1 or absf(to.z)>=HALF-1: return false
+	if absf(to.x)>=half_extent-1 or absf(to.z)>=half_extent-1: return false
 	if not _home_ready(at,to): return false
 	var required := _collect(at,to)
 	motion_required = required
@@ -288,8 +338,12 @@ func _plan_window(at: Vector3) -> void:
 	var desired: Dictionary = immediate.duplicate()
 	if not pending_teleport.is_finite(): desired.merge(motion_required)
 	var candidates: Array[Dictionary] = []
-	for dz in range(-RADIUS,RADIUS+1):
-		for dx in range(-RADIUS,RADIUS+1):
+	var preload_radius:int=2 if restoration_checkpoint and not is_underground(at) else RADIUS
+	var heading:=Vector2.ZERO
+	if restoration_checkpoint and is_instance_valid(game.hero) and not pending_teleport.is_finite():
+		heading=Vector2(game.hero.velocity.x,game.hero.velocity.z).normalized()
+	for dz in range(-preload_radius,preload_radius+1):
+		for dx in range(-preload_radius,preload_radius+1):
 			var cell := next_center+Vector2i(dx,dz)
 			var x := cell.x*16
 			var z := cell.y*16
@@ -300,7 +354,7 @@ func _plan_window(at: Vector3) -> void:
 				var h := int(surface_y_at(x+offset.x,z+offset.y))
 				low = mini(low,h)
 				high = maxi(high,h)
-			if underground_region(at) and at.y<float(low)-4.0:
+			if is_underground(at) and at.y<float(low)-4.0:
 				# Follow the actor's vertical stratum, not the mountain peak.
 				low=floori(at.y)-4
 				high=floori(at.y)+6
@@ -310,7 +364,10 @@ func _plan_window(at: Vector3) -> void:
 				var section := Vector3i(cell.x,sy,cell.y)
 				var key := _key(section)
 				if not desired.has(key):
-					candidates.append({"section":section,"key":key,"priority":100-(dx*dx+dz*dz)*10-absi(sy-((high-1)>>4))})
+					var priority:=100-(dx*dx+dz*dz)*10-absi(sy-((high-1)>>4))
+					if restoration_checkpoint and not heading.is_zero_approx():
+						priority+=roundi(heading.dot(Vector2(dx,dz))*12.0)
+					candidates.append({"section":section,"key":key,"priority":priority})
 	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a.priority)>int(b.priority))
 	# Keep capacity for motion reservations and previously retained ground.
 	for entry: Dictionary in candidates:
@@ -321,9 +378,11 @@ func _plan_window(at: Vector3) -> void:
 	for key: String in stream.visible_sections.keys():
 		if not wanted.has(key) and not stream.actor_sections.has(key):
 			stream.hide_section(stream.visible_sections[key])
+	var priorities:Dictionary={}
+	for entry:Dictionary in candidates: priorities[entry.key]=entry.priority
 	for key: String in wanted:
 		var section: Vector3i = wanted[key]
-		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else 100)
+		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else int(priorities.get(key,100)))
 
 func _sync_water() -> void:
 	# Water is deliberately visual-only. The same streamed occupancy decides
@@ -349,8 +408,8 @@ func _sync_water() -> void:
 				var c := a+Vector3(1,0,1)
 				var d := a+Vector3.RIGHT
 				for v in [a,b,c,a,c,d]:
-					st.set_color(Color(0.0,0.0,0.0,1.0))
-					st.add_vertex(v)
+					var depth:float=SEA-surface_y_at(x+0.5,z+0.5)
+					terrain._append_pixel_water_vertex(st,v,1.0-smoothstep(0.0,3.0,maxf(0.0,depth)))
 				count += 1
 		water[cell] = null
 		if count > 0:
@@ -369,13 +428,15 @@ func _physics_process(delta: float) -> void:
 		if encounters!=null: encounters.suspend()
 		return
 	var at: Vector3 = focus_for_stream(game.hero.global_position)
+	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
+		_start_site_plan()
 	clock += delta
 	if center != _column_at(at) or clock >= 0.25:
 		clock = 0.0
 		_plan_window(at)
 	_sync_water()
 	if not pending_teleport.is_finite():
-		if underground_region(game.hero.global_position) and game.hero.global_position.y<surface_y_at(game.hero.global_position.x,game.hero.global_position.z)-4.0:
+		if is_underground(game.hero.global_position):
 			if not ecology.columns.is_empty(): ecology.clear()
 		else: ecology.tick(game.hero)
 	if pending_teleport.is_finite():
@@ -403,4 +464,6 @@ func _physics_process(delta: float) -> void:
 	save_clock += delta
 	if save_clock >= 10.0:
 		save_clock = 0.0
-		if stream.journal_dirty: stream.save_edits()
+		if stream.journal_dirty:
+			if restoration_checkpoint: game._save()
+			else: stream.save_edits()

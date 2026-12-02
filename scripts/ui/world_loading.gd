@@ -7,6 +7,7 @@ const SCENERY: String = "res://assets/ui/title/title_background_clean.png"
 const FALLBACK_SCENERY: String = "res://assets/ui/title/title_backdrop.svg"
 const CREST: String = "res://assets/ui/title/outpost_loading_logo.png"
 const READY_PAUSE_FRAMES: int = 2
+const RESTORE_BOOT=preload("res://scripts/debug/native_startup_trace.gd")
 
 var _progress: ProgressBar
 var _stage: Label
@@ -152,45 +153,66 @@ func _cancel_to_title() -> void:
 	for key in ["outpost_new_adventure", "outpost_lan_mode", "outpost_lan_ip", "outpost_lan_name"]:
 		if get_tree().root.has_meta(key):
 			get_tree().root.remove_meta(key)
-	get_tree().change_scene_to_file(TITLE_SCENE)
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		get_tree().root.remove_meta("outpost_classic_restoration")
+		get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
+	else:
+		get_tree().change_scene_to_file(TITLE_SCENE)
 
 func _begin_world_generation() -> void:
 	if _started or _cancel_requested:
 		return
 	_started = true
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	if restoration: RESTORE_BOOT.begin()
 	await get_tree().process_frame
 	if _cancel_requested or not is_inside_tree():
 		return
 	await get_tree().process_frame
 	if _cancel_requested or not is_inside_tree():
 		return
+	if restoration:
+		if DisplayServer.get_name()!="headless": await RenderingServer.frame_post_draw
+		if _cancel_requested or not is_inside_tree(): return
+		RESTORE_BOOT.mark("classic loading painted")
 	_stage.text = "Setting up your camp..."
 	_progress.value = 5.0
 	_detail.text = "Building your outpost..."
+	if restoration: RESTORE_BOOT.mark("classic scene load begin")
 	var packed: PackedScene = load(GAME_SCENE)
+	if restoration: RESTORE_BOOT.mark("classic scene load complete")
 	if _cancel_requested or not is_inside_tree():
 		return
 	if packed == null:
 		_stage.text = "Couldn't load the world"
 		_detail.text = "Return to title and try again."
 		return
+	if restoration: RESTORE_BOOT.mark("classic instantiate begin")
 	_loaded_world = packed.instantiate() as Node3D
+	if restoration: RESTORE_BOOT.mark("classic instantiate complete")
 	if _loaded_world == null:
 		_stage.text = "Couldn't create the world"
 		return
 	_loaded_world.visible = false
 	get_tree().root.set_meta("outpost_defer_world_generation", true)
+	if restoration: RESTORE_BOOT.mark("classic ready begin")
 	get_tree().root.add_child(_loaded_world)
+	if restoration: RESTORE_BOOT.mark("classic ready complete")
 	get_tree().root.remove_meta("outpost_defer_world_generation")
 	if _cancel_requested or not is_inside_tree():
 		return
 
 	var terrain: Node = _loaded_world.get_node_or_null("VoxelAtmosphere")
 	if terrain != null and terrain.has_method("initial_generation_complete"):
+		var last_reported:=-1
 		while is_instance_valid(terrain) and not terrain.initial_generation_complete():
 			if _cancel_requested or not is_inside_tree():
 				return
 			var ratio: float = clampf(float(terrain.initial_generation_progress()), 0.0, 1.0)
+			var bucket:=floori(ratio*4.0)
+			if restoration and bucket!=last_reported:
+				RESTORE_BOOT.mark("classic terrain progress %d%%"%roundi(ratio*100.0))
+				last_reported=bucket
 			_progress.value = 10.0 + ratio * 88.0
 			_stage.text = "Generating your world..."
 			_detail.text = "Building terrain and paths  •  %d%%" % int(roundf(ratio * 100.0))
@@ -214,4 +236,5 @@ func _begin_world_generation() -> void:
 		return
 	_loaded_world.visible = true
 	get_tree().current_scene = _loaded_world
+	if restoration: RESTORE_BOOT.mark("classic world revealed")
 	queue_free()

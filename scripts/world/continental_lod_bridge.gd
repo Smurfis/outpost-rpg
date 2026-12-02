@@ -13,17 +13,22 @@ var skirts := false
 var adaptive: ADAPTIVE
 var profile_name := "legacy"
 var last_focus := Vector2i(99999,99999)
+const DISTANCE_PREFS="user://outpost_graphics.cfg"
+const DISTANCES={"Low":4,"Medium":6,"High":7}
+var distance_preset:="Medium"
 
 func configure(owner,seed_value: int,profile: String) -> bool:
 	world=owner
 	profile_name=OS.get_environment("OUTPOST_GRAPHICS_PROFILE")
 	if profile_name.is_empty(): profile_name="legacy"
 	camera_budget_enabled=OS.get_environment("OUTPOST_CAMERA_LOD")=="1"
-	vegetation=OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
+	vegetation=world.restoration_checkpoint or OS.get_environment("OUTPOST_LOD_VEGETATION")=="1"
 	skirts=OS.get_environment("OUTPOST_LOD_CURTAINS")=="1"
 	lod=LOD.new()
 	lod.name="DistantTerrainLOD"
-	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",OS.get_environment("OUTPOST_ASYNC_LOD")=="1"):
+	lod.half_extent=world.half_extent
+	if world.restoration_checkpoint: lod.radius_limit=LOD.EXTENDED_RADIUS
+	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1"):
 		lod.free()
 		lod=null
 		return false
@@ -35,17 +40,57 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 		adaptive.configure(target if target>0 else 30,initial)
 	world.add_child(lod)
 	world.stream.section_requested.connect(_on_section_requested)
+	if world.restoration_checkpoint:
+		world.stream.section_published.connect(_on_section_published)
+		var config:=ConfigFile.new()
+		config.load(DISTANCE_PREFS)
+		var saved:String=str(config.get_value("graphics","distance","Medium"))
+		set_distance_preset(saved if DISTANCES.has(saved) else "Medium",false)
 	if OS.get_environment("OUTPOST_LOD_HAZE")=="1": lod.set_haze(true)
 	return true
 
+func set_distance_preset(value:String,persist:bool=true)->bool:
+	if not world.restoration_checkpoint or not DISTANCES.has(value) or lod==null: return false
+	distance_preset=value
+	adaptive=null # Explicit user distance must not be silently changed.
+	lod.set_visual_radius(int(DISTANCES[value]))
+	if persist:
+		var config:=ConfigFile.new()
+		config.load(DISTANCE_PREFS)
+		config.set_value("graphics","distance",value)
+		return config.save(DISTANCE_PREFS)==OK
+	return true
+
 func _on_section_requested(section: Vector3i) -> void:
-	lod.retire_column(Vector2i(section.x,section.z))
+	if not world.restoration_checkpoint:
+		lod.retire_column(Vector2i(section.x,section.z))
+
+func _on_section_published(section:Vector3i)->void:
+	var node:Node=world.stream.publisher.residents.get(STORE.section_key(section.x,section.y,section.z))
+	if is_instance_valid(node) and node.get_node_or_null("PhysicalVisual")!=null:
+		lod.retire_column(Vector2i(section.x,section.z))
+
+func _pending_handoff()->Dictionary:
+	var pending:Dictionary={}
+	if not world.restoration_checkpoint: return pending
+	var blocked:=_non_natural()
+	var published:Dictionary={}
+	for key:String in world.stream.visible_sections:
+		var cell:=_column_key(key)
+		var node:Node=world.stream.publisher.residents.get(key)
+		if is_instance_valid(node) and node.get_node_or_null("PhysicalVisual")!=null:
+			published[cell]=true
+		elif world.stream.pending_meshes.has(key) and not blocked.has(cell):
+			pending[cell]=true
+	for cell in published: pending.erase(cell)
+	return pending
 
 ## Site planners MUST reserve their full world-cell rectangle before any
 ## structure is requested or rendered. Reservations persist until released.
 func reserve_site(id: String,bounds: Rect2i) -> bool:
 	if id.is_empty() or bounds.size.x<=0 or bounds.size.y<=0 or bounds.size.x>2048 or bounds.size.y>2048: return false
-	if bounds.position.x< -1024 or bounds.position.y< -1024 or bounds.end.x>1024 or bounds.end.y>1024: return false
+	var extent:int=world.half_extent
+	if bounds.position.x< -extent or bounds.position.y< -extent or bounds.end.x>extent or bounds.end.y>extent: return false
 	var cells: Array[Vector2i]=[]
 	for z in range(bounds.position.y>>4,((bounds.end.y-1)>>4)+1):
 		for x in range(bounds.position.x>>4,((bounds.end.x-1)>>4)+1):
@@ -77,6 +122,12 @@ func _non_natural() -> Dictionary:
 
 func exclusions() -> Array[Vector2i]:
 	var result:=_non_natural()
+	if world.restoration_checkpoint:
+		var focus:Vector2i=Vector2i(floori(world.game.hero.global_position.x)>>4,floori(world.game.hero.global_position.z)>>4)
+		for dz in range(-lod.visual_radius(),lod.visual_radius()+1):
+			for dx in range(-lod.visual_radius(),lod.visual_radius()+1):
+				var cell:=focus+Vector2i(dx,dz)
+				if not world.contains(cell.x*16+8,cell.y*16+8): result[cell]=true
 	for group: Dictionary in [world.wanted,world.motion_required,world.stream.visible_sections,world.stream.actor_sections,world.stream.pending_meshes]:
 		for key: String in group:
 			result[_column_key(key)]=true
@@ -111,7 +162,7 @@ func _ready_natural(focus: Vector3) -> Array[Vector2i]:
 	var center:=Vector2i(floori(focus.x)>>4,floori(focus.z)>>4)
 	for section: Vector3i in world.stream.visible_sections.values():
 		var cell:=Vector2i(section.x,section.z)
-		if maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=LOD.RADIUS and not blocked.has(cell):
+		if maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=lod.visual_radius() and not blocked.has(cell):
 			# Every generated vertical section carries the same natural levels.
 			# No second 256-column terrain sampling pass on the game thread.
 			var key:=STORE.section_key(section.x,section.y,section.z)
@@ -158,4 +209,5 @@ func tick(focus: Vector3,active: bool) -> void:
 	var camera: Camera3D=null
 	if camera_budget_enabled and is_instance_valid(world.game) and world.game.gameplay_camera_budget:
 		camera=world.game.camera
-	lod.tick(focus,exclusions(),true,world.stream.pending_meshes.is_empty() and not recent_expensive,hidden,natural,camera)
+	var allow_lod:bool=not recent_expensive and (world.stream.pending_meshes.is_empty() or (world.restoration_checkpoint and lod._async_enabled and Engine.get_physics_frames()%4==0))
+	lod.tick(focus,exclusions(),true,allow_lod,hidden,natural,camera,_pending_handoff())

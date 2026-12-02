@@ -31,6 +31,8 @@ func setup(owner_game: Node) -> void:
 	if biome == null:
 		return
 	world_id = ("underground-v1:%s" if OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1" else "continental-v2:%s") % str(biome.world_seed) if is_instance_valid(biome.get("continental_world")) else "fields:%s" % str(biome.world_seed)
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		world_id="restored-archipelago-v1:%s"%str(biome.world_seed)
 	cache = CACHE.new(biome)
 
 func in_overworld() -> bool:
@@ -237,7 +239,8 @@ func import_state(data: Variant) -> void:
 		revision += 1
 		changed.emit()
 		return
-	if world_id.begins_with("underground-v1:"): underground_map.import_cells(data.get("underground_cells",[]))
+	if world_id.begins_with("underground-v1:") or bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		underground_map.import_cells(data.get("underground_cells",[]),int(biome.map_world_half))
 	if data.get("cells") is Array:
 		for entry in data.cells.slice(0, 65536):
 			if entry is Array and entry.size() == 2 and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float):

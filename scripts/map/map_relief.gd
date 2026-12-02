@@ -140,3 +140,23 @@ func build(key: Vector2i) -> void:
 		meshes[key] = instance
 		mesh_versions[key] = service.chunk_versions.get(key, 0)
 	build_count += 1
+
+## Reuse the original diorama geometry builder for surveyed tunnel floors.
+## No procedural terrain sampling, cave roofs, actors or colliders.
+func cave_mesh(cells:Dictionary,at:Vector3,band:int,radius:float,limit:int,background_layers:bool)->ArrayMesh:
+	var ordered:Array[Vector3i]=[]
+	for p:Vector3i in cells:
+		var level:int=p.y>>3
+		if level!=band and (not background_layers or level<band-2 or level>band): continue
+		if Vector2(p.x+0.5-at.x,p.z+0.5-at.z).length_squared()>radius*radius: continue
+		ordered.append(p)
+	ordered.sort_custom(func(a:Vector3i,b:Vector3i)->bool: return Vector3(a).distance_squared_to(at)<Vector3(b).distance_squared_to(at))
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p:Vector3i in ordered.slice(0,limit):
+		var level:int=p.y>>3
+		var tint:=Color("#b7a27b").lerp(Color("#e2c68d"),float(posmod(p.y,8))/7.0)
+		if level!=band: tint=tint.lerp(Color("#39434a"),0.7)
+		box(st,Vector3(p)+Vector3(0.5,-0.22,0.5),Vector3(1.0,0.44,1.0),tint)
+	if ordered.is_empty(): return null
+	return st.commit()

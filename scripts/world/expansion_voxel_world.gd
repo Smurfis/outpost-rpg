@@ -45,17 +45,14 @@ static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Diction
 static func _natural_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE
 	var top := bottom + STORE.SIZE
-	var columns: Array = []
+	var columns: Array = source.section_columns(sx,sz)
 	var levels: Dictionary={}
 	var minimum := 9223372036854775807
 	var maximum := -9223372036854775807
-	for z in STORE.SIZE:
-		for x in STORE.SIZE:
-			var sample: Dictionary = source.column(sx * STORE.SIZE + x, sz * STORE.SIZE + z)
-			columns.append(sample)
-			levels[(int(sample.height)-1)>>4]=true
-			minimum = mini(minimum, int(sample["height"]))
-			maximum = maxi(maximum, int(sample["height"]))
+	for sample:Dictionary in columns:
+		levels[(int(sample.height)-1)>>4]=true
+		minimum = mini(minimum, int(sample["height"]))
+		maximum = maxi(maximum, int(sample["height"]))
 	var surface_levels:=PackedInt32Array(levels.keys())
 	surface_levels.sort()
 	if bottom >= maximum:

@@ -20,9 +20,15 @@ const CARRY = preload("res://scripts/inventory/carry_capacity.gd")
 const LEVELS = preload("res://scripts/progression/character_levels.gd")
 const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
+const STARTER_CASTLE=preload("res://scripts/world/classic_starter_castle.gd")
+var starter_castle:Node3D
+var restored_guide_art:Node3D
+const QUARTERMASTER_ART=preload("res://scripts/world/voxel_camp_quartermaster.gd")
+const RESTORE_TRACE=preload("res://scripts/debug/native_startup_trace.gd")
 const WORLD_OBJECT = preload("res://scripts/interaction/world_object.gd")
 const MAP_SERVICE = preload("res://scripts/map/map_service.gd")
 const WORLD_MAP = preload("res://scripts/ui/world_map.gd")
+const CLASSIC_DIORAMA=preload("res://scripts/ui/classic_diorama_map.gd")
 const PHYSICAL_CITY = preload("res://scripts/world/outpost_physical_city.gd")
 const PC_CHAT = preload("res://scripts/ui/outpost_pc_chat.gd")
 var map_service: Node
@@ -50,6 +56,7 @@ const EXPERIMENTAL_BUILDING = preload("res://scripts/interaction/experimental_bu
 @export var experimental_building_enabled: bool = false
 var building: Node3D
 var saved_blocks: Array = []
+var saved_block_drops:Array=[]
 var player_save_valid_for_mine := false
 var mine_started_without_saves := false
 var natural_cave_encounters: Dictionary = {}
@@ -124,6 +131,8 @@ var spear_crafted: bool = false
 var attack_delay: float = 0.0
 var gather_delay: float = 0.0
 var world_time: float = 0.0
+var restoration_survival:=0.0
+var restoration_survival_reported:=false
 var status_refresh_clock:=0.1
 var day_night
 var night_quote_seen: bool = false
@@ -132,17 +141,25 @@ var last_hit_node: Node3D
 var workshop: Vector3 = Vector3(3.5, 0.0, 0.6)
 
 func _enter_tree() -> void:
-	continuous_world_enabled = OS.get_environment("OUTPOST_CONTINENTAL_WORLD") == "1" and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
+	var restoration:=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	if restoration:
+		experimental_building_enabled=true
+		inventory.merge({"dirt":0,"grass":0,"sand":0,"snow":0,"leaves":0})
+	continuous_world_enabled = (restoration or OS.get_environment("OUTPOST_CONTINENTAL_WORLD") == "1") and voxel_art_enabled and fields_biome_enabled and chunk_streaming_enabled
 	if continuous_world_enabled:
 		# Even when a developer forgets isolated APPDATA, this mode cannot
 		# overwrite ordinary character or dungeon progress.
-		var underground := OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
-		if save_path == SAVE: save_path = "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
+		var underground := restoration or OS.get_environment("OUTPOST_UNDERGROUND_CITY")=="1"
+		if save_path == SAVE: save_path = "user://outpost_restored_archipelago_progress_v1.json" if restoration else "user://outpost_underground_progress_v1.json" if underground else "user://outpost_continental_progress_v2.json"
 		var dungeon := get_node_or_null("Dungeons")
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
-			dungeon.save_path = "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
+			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
+
+func _restore_mark(stage:String)->void:
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)): RESTORE_TRACE.mark("classic "+stage)
 
 func _ready() -> void:
+	_restore_mark("game ready entered")
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	QUALITY_BUDGET.configure(get_viewport())
@@ -150,6 +167,10 @@ func _ready() -> void:
 	inventory.merge({"shrimp": 0, "cooked_shrimp": 0, "shrimp_net": 0})
 	equipment["tool_fishing"] = ""
 	gathering_skill_xp["fishing"] = 0
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		station_positions=STARTER_CASTLE.STATIONS.duplicate(true)
+		workshop=station_positions["workbench"]
+		STARTER_CASTLE.reserve_layout(prop_placement)
 	for point in station_positions.values():
 		prop_placement.reserve(point, 1.7)
 	prop_placement.reserve(Vector3(-6.1, 0, 2.8), 2.2)
@@ -157,8 +178,11 @@ func _ready() -> void:
 		prop_placement.reserve(point, 3.2)
 	_load_recipes()
 	_lighting()
+	_restore_mark("lighting ready")
 	_world()
+	_restore_mark("terrain and camp ready")
 	_stations()
+	_restore_mark("stations ready")
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19.0
@@ -169,18 +193,22 @@ func _ready() -> void:
 	hud = HUD.new()
 	hud.setup(self)
 	add_child(hud)
+	_restore_mark("HUD ready")
 	hero = PLAYER.new()
 	add_child(hero)
 	hero.position = Vector3(0, 0.35, 0)
 	hero.setup(self, hud, camera)
+	if is_instance_valid(restored_guide_art): restored_guide_art.player=hero
 	if not continuous_world_enabled and OS.get_environment("OUTPOST_PLAYABLE_WORLD") == "1" and terrain_surface != null:
 		var physical_city := PHYSICAL_CITY.new()
 		physical_city.name = "ExperimentalPhysicalCity"
 		add_child(physical_city)
 		physical_city.setup(self,hero)
 		terrain_surface.experimental_city = physical_city
+	_restore_mark("hero ready")
 	_resources()
 	_enemies()
+	_restore_mark("population ready")
 	map_service = MAP_SERVICE.new()
 	add_child(map_service)
 	map_service.setup(self)
@@ -218,14 +246,18 @@ func _ready() -> void:
 	controls.setup(self)
 	building = EXPERIMENTAL_BUILDING.new()
 	add_child(building)
-	building.setup(self, saved_blocks)
+	building.setup(self, saved_blocks, saved_block_drops)
+	_restore_mark("inventory and building ready")
 	if terrain_surface != null and terrain_surface.get("archipelago") != null:
 		terrain_surface.archipelago.finish_mine_loading(self)
-	if terrain_surface != null and terrain_surface.get("archipelago") != null and OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1":
+		_restore_mark("original mine ready")
+	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1" or bool(get_tree().root.get_meta("outpost_classic_restoration",false))):
 		terrain_surface.archipelago.install_natural(self)
-	world_map = WORLD_MAP.new()
+		_restore_mark("natural cave planning complete")
+	world_map = CLASSIC_DIORAMA.new() if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) else WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)
+	_restore_mark("map ready")
 	chat = PC_CHAT.new()
 	chat.setup(self)
 	add_child(chat)
@@ -280,6 +312,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	pass # Shared controller routes InputMap actions after GUI consumption.
 
 func _process(delta: float) -> void:
+	if OS.has_feature("voxel_classic_emulator_probe") and not restoration_survival_reported and get_tree().current_scene==self and visible and is_instance_valid(hero) and is_instance_valid(hud):
+		restoration_survival+=delta
+		if restoration_survival>=30.0:
+			restoration_survival_reported=true
+			print("CLASSIC WORLD AND HUD ALIVE 30 SECONDS")
 	_update_station_walk(delta)
 	_update_crafting(delta)
 	attack_delay = maxf(0.0, attack_delay - delta)
@@ -406,6 +443,8 @@ func _camera(delta: float) -> void:
 	var raised_focus: Vector3 = focus + Vector3.UP * camera_occlusion_rise
 	camera.global_position = raised_focus + orbit
 	camera.look_at(raised_focus, Vector3.UP)
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		preload("res://scripts/voxel/foliage_renderer.gd").update_peer(hero.global_position,camera.global_position,camera.global_basis.z,not underground and ($Dungeons.active_instance==null))
 
 func _camera_clearance_rise(destination: Vector3) -> float:
 	if _camera_clearance_query == null:
@@ -509,18 +548,26 @@ func _world() -> void:
 	collider.shape = shape
 	floor_body.add_child(collider)
 	add_child(floor_body)
+	_restore_mark("starter floor ready")
 	if voxel_art_enabled:
 		var landscape = VOXEL_BIOME.new()
 		add_child(landscape)
 		terrain_surface = landscape
 		# Stream the first 7x7 region across frames. Loading UI can show honest progress.
 		var loading_entry: bool = bool(get_tree().root.get_meta("outpost_defer_world_generation", false))
-		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled and not continuous_world_enabled, continuous_world_enabled)
+		_restore_mark("biome build begin")
+		landscape.build(fields_biome_enabled, 64012, chunk_streaming_enabled, loading_entry, experimental_archipelago_enabled and (not continuous_world_enabled or bool(get_tree().root.get_meta("outpost_classic_restoration",false))), continuous_world_enabled)
+		_restore_mark("biome build complete")
 	else:
 		block(Vector3(46, 0.98, 46), Vector3(0, -0.55, 0), Color("597a4d"))
 		_terrain_path(Vector3(-18, 0, -1), Vector3(20, 0, 2), 2.05, Color("9a8464"))
 		_terrain_path(Vector3(0, 0, -21), Vector3(-1, 0, 21), 1.45, Color("ac956f"))
 		_terrain_path(Vector3(-1, 0, -4), Vector3(6, 0, 4), 2.95, Color("b09b75"))
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		starter_castle=STARTER_CASTLE.new()
+		add_child(starter_castle)
+		starter_castle.setup()
+		_restore_mark("castle geometry ready")
 	# Distinct 3D mesh assets for the skyline and outpost supplies.
 	for position_at in [Vector3(-18, 0, -6), Vector3(17, 0, -4), Vector3(-11, 0, 16), Vector3(15, 0, 18), Vector3(-19, 0, 13)]:
 		_mesh_asset("oak_tree", position_at, 0.82, position_at.x * 0.18)
@@ -528,6 +575,7 @@ func _world() -> void:
 		_mesh_asset("rock_deposit", position_at, 0.79, position_at.z * 0.22)
 	for position_at in [Vector3(1.7, 0, 1.8), Vector3(2.7, 0, 2.1), Vector3(7.2, 0, 5.2), Vector3(-9.5, 0, -0.9)]:
 		_mesh_asset("supply_crate", position_at, 0.9, position_at.x * 0.34)
+	_restore_mark("camp static props ready")
 	if voxel_art_enabled:
 		var shelter: MeshInstance3D = VOXEL_PROPS.tent()
 		shelter.position = Vector3(-6.1, 0.0, 2.8)
@@ -551,6 +599,7 @@ func _world() -> void:
 		var site := Vector3(rng.randf_range(-21.0, 21.0), 0, rng.randf_range(-21.0, 21.0))
 		if absf(site.x) > 6.0 or absf(site.z) > 6.0:
 			spawn_resource(self, "herbs" if i % 4 == 0 else "fiber", site)
+	_restore_mark("camp herbs and fibre ready")
 	# Deliberate counted timber/stone bundles replace untracked overlapping props.
 	spawn_resource(self, "wood", Vector3(-10, 0, 7), 3, true)
 	spawn_resource(self, "stone", Vector3(3, 0, 11), 2, true)
@@ -560,7 +609,7 @@ func _world() -> void:
 	var guide = WORLD_OBJECT.new()
 	guide.name = "CampGuideNPC"
 	add_child(guide)
-	guide.position = Vector3(0, 0, 4.5)
+	guide.position = STARTER_CASTLE.GUIDE_POSITION if is_instance_valid(starter_castle) else Vector3(0, 0, 4.5)
 	var guide_art := Node3D.new()
 	guide_art.name = "GuideOutfit"
 	for part_id in ["adventurer_torso", "adventurer_head"]:
@@ -594,7 +643,12 @@ func _world() -> void:
 	guide_name.pixel_size = 0.006
 	guide_name.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	guide_art.add_child(guide_name)
-	guide.setup(self, "camp_guide", "Outpost guide", "npc", guide_art)
+	if is_instance_valid(starter_castle):
+		guide_art.free()
+		restored_guide_art=QUARTERMASTER_ART.new()
+		guide_art=restored_guide_art
+		guide_art.setup(null)
+	guide.setup(self, "camp_guide", "Quartermaster" if is_instance_valid(starter_castle) else "Outpost guide", "npc", guide_art)
 	guide.message = "Gather fibre, craft a Shrimp net at the Workbench, then fish coastal pools. Cook shrimp at the Campfire."
 	prop_placement.reserve(guide.position, 0.6, guide)
 	# Make the Fields truly walkable. Keep the original small camp collision
@@ -812,12 +866,12 @@ func _enemies() -> void:
 	for pos in [Vector3(10, 0.2, 11), Vector3(-14, 0.2, -10), Vector3(16, 0.2, -13)]:
 		var boar = ENEMY.new()
 		add_child(boar)
-		boar.setup(self, hero, pos)
+		boar.setup(self, hero, _castle_spawn(pos))
 	# Use the existing animated pig in the former raccoon locations.
 	for pos in [Vector3(-11, 0.2, 15), Vector3(13, 0.2, -5)]:
 		var pig = WILDLIFE.new()
 		add_child(pig)
-		pig.setup(self, hero, pos, "pig")
+		pig.setup(self, hero, _castle_spawn(pos), "pig")
 	for pos in [Vector3(6, 0.2, -9), Vector3(-7, 0.2, 13)]:
 		var pig = WILDLIFE.new()
 		add_child(pig)
@@ -825,7 +879,13 @@ func _enemies() -> void:
 	for pos in [Vector3(15, 0.2, 7), Vector3(-17, 0.2, -5)]:
 		var wolf = WILDLIFE.new()
 		add_child(wolf)
-		wolf.setup(self, hero, pos, "wolf")
+		wolf.setup(self, hero, _castle_spawn(pos), "wolf")
+
+func _castle_spawn(at:Vector3)->Vector3:
+	if not is_instance_valid(starter_castle): return at
+	if absf(at.x)<14.5 and absf(at.z)<12.5:
+		at.z=signf(at.z)*15.0 if not is_zero_approx(at.z) else 15.0
+	return at
 
 func _nearest_resource():
 	var best = null
@@ -2067,7 +2127,11 @@ func save_and_return_to_title() -> void:
 	if coop != null:
 		coop.disconnect_session()
 	_save()
-	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
+	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
+		get_tree().root.remove_meta("outpost_classic_restoration")
+		get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
+	else:
+		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 func _save() -> void:
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
@@ -2077,13 +2141,18 @@ func _save() -> void:
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
+	data["block_drops"] = building.drops.serialize() if building != null and is_instance_valid(building.drops) else saved_block_drops
 	if map_service != null:
 		data["map_state"] = map_service.export_state()
 	if continuous_world_enabled:
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if not is_instance_valid(mainland) or not mainland.initialized: return
 		data["continental_harvest"] = mainland.ecology.export_state()
+		if mainland.restoration_checkpoint:
+			if mainland.edit_checkpoint_rejected: return
+			data["player_voxel_edits"]=mainland.export_player_edits()
 		if CONTINENTAL_PROGRESS.save_progress(save_path,data):
+			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
 		else:
 			push_warning("Continental progress checkpoint failed; existing save preserved.")
@@ -2104,6 +2173,12 @@ func _load() -> void:
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	if continuous_world_enabled and data.has("player_voxel_edits"):
+		var edit_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+		if is_instance_valid(edit_world) and edit_world.restoration_checkpoint:
+			if not edit_world.import_player_edits(data.player_voxel_edits):
+				push_warning("Player terrain checkpoint rejected; construction disabled and save preserved.")
+				experimental_building_enabled=false
 	if continuous_world_enabled and data.has("continental_harvest"):
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if is_instance_valid(mainland) and mainland.initialized:
@@ -2115,17 +2190,19 @@ func _load() -> void:
 	player_save_valid_for_mine = saved_constructions is Array and saved_constructions.size() <= EXPERIMENTAL_BUILDING.MAX_BLOCKS
 	if player_save_valid_for_mine:
 		for entry in saved_constructions:
-			if not entry is Array or entry.size() != 3:
+			if not entry is Array or entry.size() not in [3,4] or (entry.size()==4 and entry[3] not in ["wood","stone","dirt","grass","sand","snow","leaves"]):
 				player_save_valid_for_mine = false
 				break
 			for index in 3:
 				var value: Variant = entry[index]
-				var limit := 128 if index == 1 else 384
+				var limit := 128 if index == 1 else maxi(1024,int(terrain_surface.map_world_half)) if is_instance_valid(terrain_surface) else 1024
 				if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or absf(float(value)) > limit or int(value) != value:
 					player_save_valid_for_mine = false
 					break
 	if data.get("natural_cave_encounters") is Dictionary:
 		natural_cave_encounters = data.natural_cave_encounters.duplicate()
+	if data.get("block_drops") is Array:
+		saved_block_drops=data["block_drops"].duplicate(true)
 	if data.get("placed_blocks") is Array:
 		saved_blocks = data["placed_blocks"].duplicate(true)
 	if map_service != null:

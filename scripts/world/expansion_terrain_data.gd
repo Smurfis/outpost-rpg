@@ -16,6 +16,11 @@ const HOME_HALF := 96
 var geography := Geography.new()
 var profile := ""
 var underground_site: UNDERGROUND
+# Each generator instance is thread-private. Reuse immutable horizontal
+# columns for vertical sections, bounded to 16 horizontal tiles.
+const COLUMN_CACHE_LIMIT:=16
+var _section_columns:Dictionary={}
+var _section_order:Array[Vector2i]=[]
 
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	geography = Geography.new(seed_value)
@@ -95,6 +100,22 @@ func column(x: int,z: int) -> Dictionary:
 	data["palette_region"] = float(data["moisture"])*0.55+float(data["land_signal"])*0.25+float(data["temperature"])*0.20
 	data["palette_patch"] = float(data["ridge"])*0.60+local_detail*0.40
 	return data
+
+func section_columns(sx:int,sz:int)->Array:
+	var key:=Vector2i(sx,sz)
+	if _section_columns.has(key):
+		_section_order.erase(key)
+		_section_order.append(key)
+		return _section_columns[key]
+	var rows:Array=[]
+	for z in SIZE:
+		for x in SIZE:
+			rows.append(column(sx*SIZE+x,sz*SIZE+z))
+	if _section_order.size()>=COLUMN_CACHE_LIMIT:
+		_section_columns.erase(_section_order.pop_front())
+	_section_order.append(key)
+	_section_columns[key]=rows
+	return rows
 
 func tree_at(x: int,z: int,data: Dictionary) -> int:
 	if int(data["height"]) <= SEA or float(data["canopy"]) <= 0.0: return 0

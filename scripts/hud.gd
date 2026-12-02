@@ -248,6 +248,7 @@ var world_touch_inspected: bool = false
 var shield_block_button: Button
 var shield_block_finger: int = -1
 var shadow_budget_button: Button
+var distance_preset_button:Button
 var key_rebind_buttons: Dictionary = {}
 var key_rebind_waiting: String = ""
 var mouse_binding_button: Button
@@ -864,6 +865,17 @@ func _ready() -> void:
 	_anchors(exit_entry, 0.895, 0.500, 0.984, 0.575)
 	exit_entry.pressed.connect(_open_leave_menu)
 	top_menu_actions.append(exit_entry)
+	if game.experimental_building_enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+		var build_entry:=Button.new()
+		build_entry.name="BuildMenuButton"
+		build_entry.text="BUILD / MATERIAL"
+		SKIN.apply_translucent_button(build_entry,"wood")
+		root.add_child(build_entry)
+		build_entry.pressed.connect(func()->void:
+			_set_top_menu(false)
+			if is_instance_valid(game.building): game.building.cycle_mode()
+		)
+		top_menu_actions.append(build_entry)
 	# Integrate approved matching art into each real menu action, without
 	# creating fake extra tabs or sacrificing their existing pressed signals.
 	for option in top_menu_actions:
@@ -1693,6 +1705,42 @@ func _build_control_settings() -> void:
 	stack.add_child(shadow_budget_button)
 	settings_touch_buttons.append(shadow_budget_button)
 	_refresh_shadow_budget_label()
+	if game!=null and "terrain_surface" in game and is_instance_valid(game.terrain_surface):
+		var mainland:Variant=game.terrain_surface.get("continental_world")
+		if is_instance_valid(mainland) and mainland.restoration_checkpoint and mainland.lod_bridge!=null:
+			distance_preset_button=Button.new()
+			distance_preset_button.name="TerrainDistanceButton"
+			distance_preset_button.custom_minimum_size.y=44
+			SKIN.apply_translucent_button(distance_preset_button,"wood")
+			distance_preset_button.text="View distance: "+mainland.lod_bridge.distance_preset
+			distance_preset_button.pressed.connect(func()->void:
+				var presets:=["Low","Medium","High"]
+				var next:String=presets[(presets.find(mainland.lod_bridge.distance_preset)+1)%presets.size()]
+				var saved:bool=mainland.lod_bridge.set_distance_preset(next)
+				distance_preset_button.text="View distance: "+next
+				if not saved: toast("Distance applied; preference could not be saved.")
+			)
+			stack.add_child(distance_preset_button)
+			settings_touch_buttons.append(distance_preset_button)
+	if game!=null and game.experimental_building_enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+		var build_script=preload("res://scripts/interaction/experimental_building.gd")
+		for option:String in ["single_tap","auto_pillar"]:
+			var button:=Button.new()
+			button.name="BuildPreference_"+option
+			button.custom_minimum_size.y=44
+			var title:String="Single-tap building" if option=="single_tap" else "Auto pillar jump"
+			var current:bool=build_script.preference(option,option=="auto_pillar")
+			button.text=title+": "+("ON" if current else "OFF")
+			SKIN.apply_translucent_button(button,"wood")
+			button.pressed.connect(func()->void:
+				if not is_instance_valid(game.building): return
+				var next:bool=not bool(game.building.get(option))
+				var saved:bool=game.building.set_preference(option,next)
+				button.text=title+": "+("ON" if next else "OFF")
+				if not saved: toast("Build preference applied; could not save.")
+			)
+			stack.add_child(button)
+			settings_touch_buttons.append(button)
 	mouse_binding_button = Button.new()
 	mouse_binding_button.name = "MouseBindingButton"
 	mouse_binding_button.custom_minimum_size.y = 40
@@ -2366,7 +2414,8 @@ func _layout_touch_hud() -> void:
 			Vector2.ONE * 41.0 * scale))
 	var gutter: float = 16.0 * scale
 	var menu_col_width: float = (menu_width - 48.0 * scale - gutter) * 0.5
-	var row_height: float = (menu_height - 152.0 * scale) / 3.0
+	var rows:=ceili(float(top_menu_actions.size())/2.0)
+	var row_height: float = (menu_height - (130.0+11.0*float(rows-1)) * scale) / float(rows)
 	for index in range(top_menu_actions.size()):
 		var column: int = index % 2
 		var row_index: int = index / 2
@@ -3398,7 +3447,10 @@ func _process(delta: float) -> void:
 		camera_hold_seconds += delta
 		if camera_hold_seconds >= 0.50 and not world_touch_dragged and not world_touch_inspected and game.controls != null:
 			world_touch_inspected = true
-			game.controls.inspect_at(camera_hold_origin)
+			if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+				game.building.break_at(camera_hold_origin)
+			else:
+				game.controls.inspect_at(camera_hold_origin)
 		if camera_hold_seconds >= 0.82:
 			camera_hold_ready = true
 	if (quick_hold_finger >= 0 or quick_hold_mouse) and not quick_tray_open:
@@ -3420,6 +3472,8 @@ func _process(delta: float) -> void:
 			toast_panel.visible = false
 
 func _position_stick() -> void:
+	# Native test HUD inherits this notification but owns a different joystick.
+	if not is_instance_valid(joystick): return
 	if desktop_mode:
 		joystick.hide()
 		return
@@ -3737,12 +3791,15 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		elif not event.pressed and event.index == camera_drag_finger:
-			var tapped: bool = not world_touch_dragged and not world_touch_inspected and event.position.distance_to(camera_hold_origin) < 16.0
+			var tapped: bool = not event.canceled and not world_touch_dragged and not world_touch_inspected and event.position.distance_to(camera_hold_origin) < 16.0
 			camera_drag_finger = -1
 			camera_hold_seconds = 0.0
 			camera_hold_ready = false
 			if tapped and game.controls != null:
-				game.controls.primary_at(event.position, false)
+				if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+					game.building.tap_at(event.position)
+				else:
+					game.controls.primary_at(event.position, false)
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and event.index == camera_drag_finger and game != null:

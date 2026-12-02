@@ -3,6 +3,7 @@ extends RefCounted
 ## Y remains part of each key; no surface-map reveal occurs below ground.
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
+const ROOM=preload("res://scripts/world/connected_room_cells.gd")
 const LIMIT:=24000
 const BAND:=8
 var cells: Dictionary={}
@@ -19,27 +20,18 @@ func observe(world,at: Vector3) -> bool:
 	if not world.is_underground(at): return false
 	var stream: Node=world.stream
 	var store: STORE=stream.streamer.world.voxels
-	var queue: Array[Vector3i]=[foot]
-	var seen: Dictionary={foot:true}
-	var i:=0
+	var admitted:=func(p:Vector3i)->bool:
+		return stream.is_physics_ready(STORE.section_of(p)) and stream.is_physics_ready(STORE.section_of(p+Vector3i.DOWN)) and stream.is_physics_ready(STORE.section_of(p+Vector3i.UP))
+	# Same connectivity as gameplay, but narrower discovery and physical
+	# publication checks. Camera movement cannot reveal persistent map cells.
+	var queue:=ROOM.collect(store,foot,10,3,300,admitted)
 	var added:=false
-	while i<queue.size() and i<300:
-		var p:=queue[i]
-		i+=1
-		if Vector2i(p.x-foot.x,p.z-foot.z).length_squared()>100 or absi(p.y-foot.y)>3: continue
-		if not stream.is_physics_ready(STORE.section_of(p)) or not stream.is_physics_ready(STORE.section_of(p+Vector3i.DOWN)) or not stream.is_physics_ready(STORE.section_of(p+Vector3i.UP)): continue
-		if not nav.walkable(store,p): continue
+	for p:Vector3i in queue:
 		var permanent:=p
 		if store.has_temporary(p): permanent=p+Vector3i.UP
 		if not cells.has(permanent) and cells.size()<LIMIT:
 			cells[permanent]=true
 			added=true
-		for d in NAV.DIRS:
-			for dy in [0,1,-1]:
-				var q:=p+Vector3i(d.x,dy,d.y)
-				if not seen.has(q) and nav.walkable(store,q):
-					seen[q]=true
-					queue.append(q)
 	if added: revision+=1
 	return added
 
@@ -63,7 +55,7 @@ func export_cells() -> Array:
 	for p: Vector3i in cells: result.append([p.x,p.y,p.z])
 	return result
 
-func import_cells(raw: Variant) -> void:
+func import_cells(raw: Variant, extent:int=1024) -> void:
 	cells.clear()
 	temporary_floors.clear()
 	if raw is Array:
@@ -71,7 +63,7 @@ func import_cells(raw: Variant) -> void:
 			if not row is Array or row.size()!=3: continue
 			if not (row[0] is int or row[0] is float) or not (row[1] is int or row[1] is float) or not (row[2] is int or row[2] is float): continue
 			if not is_finite(float(row[0])) or not is_finite(float(row[1])) or not is_finite(float(row[2])): continue
-			if absf(float(row[0]))>1024 or absf(float(row[2]))>1024 or absf(float(row[1]))>80: continue
+			if absf(float(row[0]))>extent or absf(float(row[2]))>extent or absf(float(row[1]))>80: continue
 			var p:=Vector3i(int(row[0]),int(row[1]),int(row[2]))
 			cells[p]=true
 	revision+=1

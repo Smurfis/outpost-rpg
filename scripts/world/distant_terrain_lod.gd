@@ -6,9 +6,13 @@ const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const BUILDER = preload("res://scripts/world/distant_terrain_lod_mesh.gd")
 const TREES = preload("res://scripts/world/distant_terrain_lod_trees.gd")
 const HALF := 1024
+var half_extent:int=HALF
 const NEAR := 1
 const RADIUS := 5
 const FINE_RADIUS := 3
+const EXTENDED_RADIUS := 7
+const EXTENDED_MAX_TILES := 216 # 15*15 minus near 3*3
+var radius_limit:int=RADIUS
 const MAX_TILES := 112 # (2*5+1)^2 - (2*1+1)^2
 const TILE := BUILDER.TILE
 const HAZE = preload("res://scripts/world/distant_terrain_haze.gdshader")
@@ -85,7 +89,7 @@ func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, 
 	_async_discarded=0
 	_worker_peak_usec=0
 	_publish_peak_usec=0
-	if _async_enabled and _thread.start(_worker.bind(seed_value,terrain_profile,_vegetation))!=OK: _async_enabled=false
+	# No distant terrain worker until a real proxy is needed.
 	return true
 
 static func _standard_material() -> StandardMaterial3D:
@@ -112,24 +116,24 @@ func set_haze(enabled: bool,color: Color = Color("#91a6b3"),start: float = 35.0,
 	for entry: Dictionary in _regions.values(): entry.node.material_override = _material
 	return true
 
-static func _in_mainland(cell: Vector2i) -> bool:
+static func _in_mainland(cell: Vector2i, extent:int=HALF) -> bool:
 	var x := cell.x * TILE
 	var z := cell.y * TILE
-	if x < -HALF or z < -HALF or x + TILE > HALF or z + TILE > HALF:
+	if x < -extent or z < -extent or x + TILE > extent or z + TILE > extent:
 		return false
 	# HOME_HALF and HALF are exact multiples of TILE.
 	return x < -DATA.HOME_HALF or x >= DATA.HOME_HALF or z < -DATA.HOME_HALF or z >= DATA.HOME_HALF
 
-static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS) -> Dictionary:
+static func plan(center: Vector2i, excluded: Dictionary, radius: int=RADIUS, extent:int=HALF, limit:int=RADIUS) -> Dictionary:
 	var result := {}
-	radius=clampi(radius,3,RADIUS)
+	radius=clampi(radius,3,clampi(limit,RADIUS,EXTENDED_RADIUS))
 	for dz in range(-radius, radius + 1):
 		for dx in range(-radius, radius + 1):
 			var distance := maxi(absi(dx), absi(dz))
 			if distance <= NEAR:
 				continue
 			var cell := center + Vector2i(dx, dz)
-			if not _in_mainland(cell) or excluded.has(cell):
+			if not _in_mainland(cell,extent) or excluded.has(cell):
 				continue
 			result[cell] = BUILDER.FINE if distance <= mini(FINE_RADIUS,radius-1) else BUILDER.COARSE
 	return result
@@ -181,7 +185,7 @@ func clear() -> void:
 	_planned_radius=-1
 
 func set_visual_radius(radius: int) -> void:
-	_radius=clampi(radius,3,RADIUS)
+	_radius=clampi(radius,3,radius_limit)
 
 func visual_radius() -> int:
 	return _radius
@@ -237,16 +241,21 @@ func _replan(center: Vector2i, excluded: Dictionary,desired: Dictionary) -> void
 ## A single tile may be built/replaced per call; no background jobs survive
 ## a teleport, reseed or inactive overworld. Set build_tile=false during
 ## expensive physical publication: exclusions still take effect immediately.
-func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = [],camera: Camera3D=null) -> void:
-	if not active or _source == null or not focus.is_finite() or focus.x < -HALF or focus.x >= HALF or focus.z < -HALF or focus.z >= HALF:
+func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true, build_tile: bool = true, hidden_trees: Dictionary = {}, natural_ready: Array[Vector2i] = [],camera: Camera3D=null, handoff:Dictionary={}) -> void:
+	if not active or _source == null or not focus.is_finite() or focus.x < -half_extent or focus.x >= half_extent or focus.z < -half_extent or focus.z >= half_extent:
 		clear()
 		return
 	var center := Vector2i(floori(focus.x) >> 4, floori(focus.z) >> 4)
 	var excluded := {}
 	for cell in physical_columns:
-		if maxi(absi(cell.x - center.x), absi(cell.y - center.y)) <= RADIUS:
+		if maxi(absi(cell.x - center.x), absi(cell.y - center.y)) <= _radius:
 			excluded[cell] = true
-	var desired:=plan(center,excluded,_radius)
+	var desired:=plan(center,excluded,_radius,half_extent,radius_limit)
+	# Only retain already-published natural proxies while their replacement is
+	# being prepared. Never generate a second surface for an occupied column.
+	for cell:Vector2i in handoff:
+		if _nodes.has(cell) and maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=_radius:
+			desired[cell]=_steps[cell]
 	var unfiltered_count:=desired.size()
 	if camera!=null: desired=CAMERA_LOD.filter(desired,camera,_wanted)
 	_camera_filtered=unfiltered_count-desired.size()
@@ -296,8 +305,11 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_cache_hits += 1
 	else:
 		if _async_enabled:
-			_dispatch(cell,step,key)
-			return
+			if not _thread.is_started() and _thread.start(_worker.bind(_source.geography.world_seed,_source.profile,_vegetation))!=OK:
+				_async_enabled=false
+			else:
+				_dispatch(cell,step,key)
+				return
 		var arrays := BUILDER.build(_source, cell, step)
 		if arrays.is_empty(): return
 		var ids: PackedStringArray = _hidden.get(cell,PackedStringArray())
