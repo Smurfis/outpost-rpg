@@ -679,7 +679,7 @@ func _process(delta: float) -> void:
 	# The scheduler must keep gameplay time while the player is off-island.
 	# It only checks the mine once per second and uses the existing journal.
 	mine_auto.tick(self, game, delta)
-	var position: Vector3 = hero.global_position
+	var position: Vector3 = to_local(hero.global_position)
 	var mainland:Variant=get_parent().get("continental_world")
 	if is_instance_valid(mainland) and mainland.pending_teleport.is_finite() and terrain.near_island(mainland.pending_teleport):
 		prepare_arrival(mainland.pending_teleport)

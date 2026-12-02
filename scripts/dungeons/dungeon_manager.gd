@@ -96,7 +96,7 @@ func register_chunk(chunk_key: String, bounds: Rect2, chunk_quality: int, placem
 		var entrance_quality: int = quality if force_quality else RARITY.roll_quality(quality, random)
 		var portal = PORTAL.new()
 		add_child(portal)
-		portal.global_position = site
+		portal.global_position = game.to_global(site)
 		portal.configure(entrance_id, chunk_key, entrance_quality)
 		portal.selected.connect(_on_portal_selected)
 		entrances[entrance_id] = portal
@@ -124,7 +124,7 @@ func register_world_site(site_id: String, world_seed: int, entrance: Vector3i, c
 	var portal = PORTAL.new()
 	add_child(portal)
 	portal.scale = Vector3.ONE * 0.45
-	portal.global_position = Vector3(float(stored[0]) + 0.5, float(stored[1]), float(stored[2]) + 0.5)
+	portal.global_position = game.to_global(Vector3(float(stored[0]) + 0.5, float(stored[1]), float(stored[2]) + 0.5))
 	portal.configure(site_id, chunk_key, RARITY.COMMON)
 	portal.dungeon_title = "Goblin Mineshaft"
 	portal.set_meta("display_name", portal.dungeon_title)

@@ -24,7 +24,7 @@ func tick() -> void:
 	if not world.active_overworld() or world.pending_teleport.is_finite() or not is_instance_valid(game.hero):
 		suspend()
 		return
-	var at: Vector3=game.hero.global_position
+	var at: Vector3=world.hero_world_position()
 	# The settlement has entrance/outdoor patrol markers too. In the
 	# restored adventure, activate by actual marker proximity, not the
 	# underground camera classification (which can change on stairs).
@@ -59,7 +59,7 @@ func tick() -> void:
 	if world.craters!=null: world.craters.set_posts(rows)
 	population=POP.new()
 	add_child(population)
-	if not population.configure("goblin",rows,Vector3.ZERO,game.hero,{
+	if not population.configure("goblin",rows,world.scene_position(Vector3.ZERO),game.hero,{
 		"register":_register,"unregister":_unregister,"admit":_admit,
 		"route":_route,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
 		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death,
@@ -96,7 +96,7 @@ func _spawn_ready(at: Vector3) -> bool:
 
 func _large_spawn_ready(at: Vector3,radius: float,height: float) -> bool:
 	if game.hero.global_position.distance_to(at)<3.0: return false
-	if not _footprint_ready(at,radius,height,true): return false
+	if not _footprint_ready(world.world_position(at),radius,height,true): return false
 	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP*0.5,1)
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return false
@@ -136,7 +136,7 @@ func _admit(body: CharacterBody3D,motion: Vector3) -> bool:
 		var at:=body.global_position
 		if absf(motion.y)>0.2: return false
 		for i in range(3):
-			if not _footprint_ready(at+motion*float(i)*0.5,radius,height,true): return false
+			if not _footprint_ready(world.world_position(at+motion*float(i)*0.5),radius,height,true): return false
 	return world.admit_npc(body,motion)
 
 func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
@@ -145,25 +145,29 @@ func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
 	last_route_frame=frame
 	var started_at:=Time.get_ticks_usec()
 	route_searches+=1
-	var a:=Vector3i(floori(body.global_position.x),floori(body.global_position.y+0.15),floori(body.global_position.z))
-	var b:=Vector3i(floori(goal.x),floori(goal.y+0.15),floori(goal.z))
+	var from_world:Vector3=world.world_position(body.global_position)
+	var goal_world:Vector3=world.world_position(goal)
+	var a:=Vector3i(floori(from_world.x),floori(from_world.y+0.15),floori(from_world.z))
+	var b:=Vector3i(floori(goal_world.x),floori(goal_world.y+0.15),floori(goal_world.z))
 	var result: Array[Vector3i]=[]
 	if float(body.get("body_radius"))>0.40:
 		result=nav.route_local(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
 			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),3500)
 	else: result=nav.route_local(world.stream.streamer.world.voxels,a,b,_ready_cell,3500)
 	route_peak_usec=maxi(route_peak_usec,Time.get_ticks_usec()-started_at)
-	return result
+	var scene_route:Array[Vector3i]=[]
+	for cell:Vector3i in result: scene_route.append(Vector3i(world.scene_position(Vector3(cell))))
+	return scene_route
 
 func _segment_ready(a: Vector3,b: Vector3) -> bool:
 	var count:=maxi(1,ceili(a.distance_to(b)*2.0))
 	for i in range(count+1):
-		var at:=a.lerp(b,float(i)/count)
+		var at:Vector3=world.world_position(a.lerp(b,float(i)/count))
 		if not world.stream.is_physics_ready(STORE.section_of(Vector3i(at.floor()))): return false
 	return true
 
 func _impact(id: String,at: Vector3,radius: float,depth: int,recovery: float) -> bool:
-	return world.craters!=null and world.craters.impact(id,at,radius,depth,recovery)
+	return world.craters!=null and world.craters.impact(id,world.world_position(at),radius,depth,recovery)
 
 func _restore(id: String) -> Dictionary:
 	return {"hp":game.natural_cave_encounters.get(id,32.0)} if game.natural_cave_encounters.has(id) else {}

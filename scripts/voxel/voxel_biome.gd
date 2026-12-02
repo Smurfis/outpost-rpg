@@ -67,7 +67,7 @@ func _field_state_enabled() -> bool:
 	return is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false))
 
 func _field_resource_id(node: Node3D) -> String:
-	var at: Vector3 = node.global_position
+	var at: Vector3 = to_local(node.global_position)
 	return "%s:%d:%d" % [str(node.kind),roundi(at.x*100.0),roundi(at.z*100.0)]
 
 func _remember_field_resource(node: Node3D) -> void:
@@ -231,7 +231,7 @@ func _process(_delta: float) -> void:
 	var player = owner.get("hero")
 	if player == null:
 		return
-	var point: Vector3 = player.global_position
+	var point: Vector3 = to_local(player.global_position)
 	if is_instance_valid(continental_world) and continental_world.active_overworld():
 		var destination: Vector3 = continental_world.focus_for_stream(point)
 		if not continental_world.contains(destination.x,destination.z): point = destination

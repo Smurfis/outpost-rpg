@@ -34,7 +34,7 @@ func _process(delta:float)->void:
 
 func _refresh()->void:
 	if not is_instance_valid(service) or not is_instance_valid(service.game.hero): return
-	var at:Vector3=service.game.hero.global_position
+	var at:Vector3=service.hero_world_position()
 	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
 	var revision:int=service.underground_map.revision
 	if revision==last_revision and foot==last_foot: return

@@ -241,7 +241,7 @@ func overview() -> void:
 		# The larger world must not shrink the familiar archipelago into
 		# a tiny dot. Fit a local region around the player for GM travel;
 		# panning and coordinate teleport can explore beyond that region.
-		var at:Vector3=game.hero.global_position
+		var at:Vector3=service.hero_world_position()
 		var half:float=minf(4096.0,float(service.biome.map_world_half))
 		left=maxf(-float(service.biome.map_world_half),at.x-half)
 		right=minf(float(service.biome.map_world_half),at.x+half)
@@ -264,7 +264,7 @@ func set_island_circles_visible(enabled: bool) -> bool:
 	return true
 
 func centre_player() -> void:
-	target_focus = game.hero.global_position
+	target_focus = service.hero_world_position()
 	target_span = 64.0
 	dirty = true
 
@@ -348,7 +348,7 @@ func _process(delta: float) -> void:
 		focus = focus.lerp(target_focus, blend)
 		view_span = lerpf(view_span, target_span, blend)
 		_update_camera(map_camera, focus, map_yaw, view_span)
-	var at: Vector3 = focus if is_open() else game.hero.global_position
+	var at: Vector3 = focus if is_open() else service.hero_world_position()
 	schedule_clock += delta
 	if schedule_clock > 0.5 and (relief.seen_revision != service.revision or at.distance_to(last_schedule) > 12):
 		schedule_clock = 0
@@ -358,7 +358,7 @@ func _process(delta: float) -> void:
 	mini_clock += delta
 	if mini_clock >= 0.12:
 		mini_clock = 0
-		_update_camera(mini_camera, game.hero.global_position, game.camera_angle, 72.0)
+		_update_camera(mini_camera, service.hero_world_position(), game.camera_angle, 72.0)
 		mini_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		if is_open():
 			marker_layer.queue_redraw()
@@ -453,7 +453,7 @@ func _inspect(point: Vector2) -> void:
 		return
 	var record: Dictionary = marker_layer.inspect(point)
 	if not record.is_empty():
-		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(game.hero.global_position.distance_to(record.position))]
+		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(service.hero_world_position().distance_to(record.position))]
 	else:
 		var at := ground_at(point)
 		footer.text = "Unexplored" if service.visibility_at(at) == 0 else "Explored terrain"
@@ -492,7 +492,7 @@ func _minimap_destination(point: Vector2) -> Vector3:
 		var radius:=minf(rect.size.x,rect.size.y)*0.5-15.0
 		if radius<=0.0: return Vector3.INF
 		var delta: Vector2=(point-rect.get_center())*14.0/radius
-		var at: Vector3=game.hero.global_position
+		var at: Vector3=service.hero_world_position()
 		var offset:=delta.rotated(-game.camera_angle)
 		var xz:=Vector2(at.x,at.z)+offset
 		var best:=Vector3.INF
@@ -515,7 +515,7 @@ func _minimap_destination(point: Vector2) -> Vector3:
 	var direction: Vector3 = mini_camera.project_ray_normal(pixel)
 	if absf(direction.y) < 0.001:
 		return Vector3.INF
-	var land: Vector3 = origin + direction * ((game.hero.global_position.y - origin.y) / direction.y)
+	var land: Vector3 = origin + direction * ((service.hero_world_position().y - origin.y) / direction.y)
 	if not service.inside(land) or not service.biome.is_land_at(land.x, land.z):
 		return Vector3.INF
 	return land

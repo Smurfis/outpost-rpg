@@ -322,7 +322,7 @@ func _draw_underground() -> void:
 	draw_circle(center,radius+3,DARK_WOOD)
 	draw_circle(center,radius,RIM)
 	draw_circle(center,radius-3,Color("#172027"))
-	var at: Vector3=game.hero.global_position
+	var at: Vector3=game.map_service.hero_world_position()
 	var data: Variant=game.map_service.underground_map
 	var band: int=data.band(floori(at.y+0.15))
 	var restored:bool=bool(get_tree().root.get_meta("outpost_classic_restoration",false))

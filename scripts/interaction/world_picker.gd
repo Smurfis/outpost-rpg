@@ -109,7 +109,7 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 	if game.terrain_surface != null:
 		archipelago = game.terrain_surface.get("archipelago")
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
-	var sliced: bool = is_instance_valid(mainland) and mainland.is_underground(game.hero.global_position)
+	var sliced: bool = is_instance_valid(mainland) and mainland.is_underground(mainland.hero_world_position())
 	var cave_fallback := {}
 	var mask := 1 | 2 | 8 | PICK_LAYER
 	if archipelago != null and archipelago.section_active:
