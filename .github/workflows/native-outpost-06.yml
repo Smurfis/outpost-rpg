@@ -223,6 +223,15 @@ jobs:
               print("Verified native ARM64 APK libraries:", libs)
           PY
           (cd "$RUNNER_TEMP/apk" && sha256sum *.apk > SHA256SUMS.txt)
+      # A phone-specific diagnostic candidate is useful even if the x86_64
+      # emulator fails. This is NOT the verified artifact or an Alpha release.
+      - name: Retain signed ARM64 diagnostic candidate before emulator testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-UNVERIFIED-arm64-${{ github.run_id }}
+          path: ${{ runner.temp }}/apk/
+          if-no-files-found: error
+          retention-days: 7
       - name: Export Android emulator probe
         run: |
           set -euo pipefail
