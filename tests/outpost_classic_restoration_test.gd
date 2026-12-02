@@ -494,10 +494,10 @@ func _physics_process(delta:float)->bool:
 			if not world.continuous_world_enabled or not is_instance_valid(mainland) or not mainland.initialized or mainland.source.underground_site==null or not is_instance_valid(mainland.lod_bridge) or not world.experimental_building_enabled:
 				_fail("Original continental streamer, cities, distant terrain or construction missing")
 				return false
-			if mainland.half_extent!=4096 or world.terrain_surface.map_world_half!=4096 or mainland.lod_bridge.lod.half_extent!=4096:
+			if mainland.half_extent!=32768 or world.terrain_surface.map_world_half!=32768 or mainland.lod_bridge.lod.half_extent!=32768:
 				_fail("Expanded world, map and LOD disagree")
 				return false
-			if not mainland.contains(3072.0,-3072.0) or mainland.contains(4096.0,0.0) or mainland.contains(0.0,0.0):
+			if not mainland.contains(3072.0,-3072.0) or not mainland.contains(4096.0,0.0) or not mainland.contains(-16384.0,16384.0) or mainland.contains(32768.0,0.0) or mainland.contains(0.0,0.0):
 				_fail("Expanded bounds or protected home regression")
 				return false
 			if mainland.map_cell_at(3072,-3072).is_empty() or not world.map_service.inside(Vector3(3072,0,-3072)):
@@ -512,7 +512,7 @@ func _physics_process(delta:float)->bool:
 				_fail("Stream budget or distant site reservation regression")
 				return false
 			mainland.lod_bridge.release_site("expansion_test")
-			if mainland.queue_teleport(Vector3(4096,10,0)):
+			if mainland.queue_teleport(Vector3(32768,10,0)):
 				_fail("Out-of-bounds teleport accepted")
 				return false
 			var high_tiles:Dictionary=lod_script.plan(Vector2i(192,-192),{},7,4096,7)
@@ -529,6 +529,27 @@ func _physics_process(delta:float)->bool:
 			if not loaded.get("ok",false) or not loaded.history.has("natural:3074:-3070"):
 				_fail("Expanded harvest state lost")
 				return false
+			# Same generator and bounded local LOD at distant coordinates.
+			var far_point:=Vector2i(16400,-16400)
+			if not world.map_service.inside(Vector3(far_point.x,0,far_point.y)) or mainland.map_cell_at(far_point.x,far_point.y).is_empty():
+				_fail("Map cannot sample beyond former world boundary")
+				return false
+			var far_source=preload("res://scripts/world/expansion_terrain_data.gd").new(64012,mainland.source.profile)
+			far_source.legacy_ocean_half=mainland.source.legacy_ocean_half
+			if far_source.column(far_point.x,far_point.y)!=mainland.source.column(far_point.x,far_point.y):
+				_fail("Distant generation differs across source instances")
+				return false
+			var remote_tiles:Dictionary=lod_script.plan(Vector2i(1025,-1025),{},5,32768)
+			if remote_tiles.is_empty() or remote_tiles.size()>lod_script.MAX_TILES:
+				_fail("Distant LOD exceeds local streaming budget")
+				return false
+			var remote_history={"natural:16400:-16400":{"hits":1,"active":true,"until":0}}
+			var remote_packed:Dictionary=harvest.pack(remote_history,64012,mainland.source.profile,0,100,32768)
+			var remote_loaded:Dictionary=harvest.unpack(remote_packed,64012,mainland.source.profile,0,100,32768)
+			if not remote_loaded.get("ok",false) or not remote_loaded.history.has("natural:16400:-16400"):
+				_fail("Distant resource save rejected")
+				return false
+			print("CLASSIC EXTENDED PROCEDURAL WORLD PASS")
 			# Independent synchronous visual-only fixture: no physics or worker.
 			var fixture_lod:Node3D=lod_script.new()
 			root.add_child(fixture_lod)
