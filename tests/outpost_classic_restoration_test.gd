@@ -827,6 +827,18 @@ func _physics_process(delta:float)->bool:
 			if hud.desktop_mode or hud.smart_button.get_global_rect().get_center().x<world.get_viewport().get_visible_rect().size.x*0.75:
 				_fail("Mobile Interact did not retain its original right-side radial location")
 				return false
+			# The mobile wallet must use the approved unframed pixel icons,
+			# not the old dark strip or a second native-lab HUD.
+			if not hud.wallet_frame.get_theme_stylebox("panel") is StyleBoxEmpty or hud.wallet_frame.mouse_filter!=Control.MOUSE_FILTER_IGNORE or hud.wallet_collapse.visible:
+				_fail("Original mobile transparent currency backing regressed")
+				return false
+			for currency:String in ["gold","silver","copper","gems"]:
+				var number:Label=hud.wallet_currency_rows[currency]
+				var icon:TextureRect=hud.wallet_currency_icons[currency]
+				if not number.is_visible_in_tree() or not icon.is_visible_in_tree() or icon.texture==null or number.mouse_filter!=Control.MOUSE_FILTER_IGNORE or icon.mouse_filter!=Control.MOUSE_FILTER_IGNORE:
+					_fail("Missing original mobile currency: "+currency)
+					return false
+			print("CLASSIC TRANSPARENT MOBILE WALLET PASS")
 			var chosen_resource:Node3D
 			for resource:Node3D in get_nodes_in_group("resources"):
 				if resource.kind=="wood" and world.target_available(resource) and resource.global_position.distance_to(world.hero.global_position)<32.0:
