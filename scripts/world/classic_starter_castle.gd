@@ -9,7 +9,8 @@ const STATIONS={
 	"forge":Vector3(9,0,-5.5),
 	"loom":Vector3(-9,0,5.5),
 	"campfire":Vector3(3.2,0,4.4),
-	"enchanting":Vector3(9,0,5.5)
+	"enchanting":Vector3(9,0,5.5),
+	"gardening":Vector3(-4,0,-5.5)
 }
 const GUIDE_POSITION:=Vector3(-3.2,0,4.4)
 var walls:Dictionary={}

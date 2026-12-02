@@ -37,8 +37,8 @@ var action_button: Button
 var action_art: TextureRect
 var preview_rig: Node3D
 var preview_angle: float = 0.0
-var station_names: Dictionary = {"workbench":"WOODWORK", "forge":"FORGE", "loom":"LOOM", "campfire":"CAMPFIRE", "enchanting":"ENCHANT"}
-var action_names: Dictionary = {"workbench":"HAMMER", "forge":"STRIKE", "loom":"WEAVE", "campfire":"STIR", "enchanting":"IMBUE"}
+var station_names: Dictionary = {"workbench":"WOODWORK", "forge":"FORGE", "loom":"LOOM", "campfire":"CAMPFIRE", "enchanting":"ENCHANT", "gardening":"GARDENING"}
+var action_names: Dictionary = {"workbench":"HAMMER", "forge":"STRIKE", "loom":"WEAVE", "campfire":"STIR", "enchanting":"IMBUE", "gardening":"PREPARE"}
 var item_ids: Array = ["dirt","grass","sand","snow","leaves","shrimp", "shrimp_net", "cooked_shrimp", "wood", "stone", "fiber", "berries", "iron", "coal", "clay", "herbs", "mushrooms", "reeds", "hide", "coins", "iron_ingot", "linen", "bricks", "meal", "tonic", "stew", "cooked_shrimp", "spear", "axe", "pickaxe", "shield", "torch", "satchel", "iron_blade", "cloak", "backpack_t1", "backpack_t2", "wood_satchel_t1", "wood_satchel_t2", "ore_satchel_t1", "ore_satchel_t2", "fiery_weapon"]
 
 func setup(ref: Node) -> void:
@@ -753,7 +753,7 @@ func _render_craft() -> void:
 	if station.is_empty():
 		subtitle.text = "Move closer to a crafting station to see its items."
 		recipes_list.add_child(_label("No crafting station nearby.", 18, SKIN.INK))
-		details.add_child(_label("Use INTERACT beside a workbench, forge, loom, campfire or enchanting table.", 18, SKIN.INK))
+		details.add_child(_label("Use INTERACT beside a workbench, forge, loom, campfire, enchanting table or gardening bench.", 18, SKIN.INK))
 		return
 	var count: int = 0
 	for candidate in game.recipes:

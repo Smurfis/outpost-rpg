@@ -2,6 +2,8 @@
 
 ## Shallow surfaces and gardening
 
+- [x] Gardening Bench in the restored castle, original proximity crafting and click interaction, atlas-batched potting bench, initial stone hoe and berry/herb seed preparation recipes. Tool use, planting, saplings, plot preparation and crop growth remain unimplemented; recipes currently prepare inventory stock only. Initial bench location and ingredient costs are provisional.
+
 - [x] Initial original-island path geometry: 0.10-block recess, matching existing ground mesh/collider; preserve shoreline and one-block step clearance. Placing construction on the path restores its supporting grass cell, saved independently of the construction. Runtime verification pending.
 - [ ] Extend shallow surface metadata and collision publication to mainland physical voxel sections and remote islands. Preserve exact integer edit addresses, native collision fallback, adjacent face geometry, and edit/save atomicity. Path-to-grass conversion must occur in the same placement transaction; no overlay-only visual recess.
 - [ ] Gardening: share shallow surface profiles for hoed soil, not a new fractional voxel grid. Drag start/end to select a bounded rectangular span within tool reach; show a preview, reject occupied/unsafe/protected cells, and commit valid soil cells with consistent neighbour-based edge/corner autotiling across chunk seams. Use matching collision and save per-cell soil state. Plant procedural crops and saplings on hoed soil, persist seed/growth stages, restore full grass/soil when built over. Separate growth and harvest logic from terrain rendering. User requested area selection at a distance; exact range, maximum plot size and seed inventory rules remain to be decided.
