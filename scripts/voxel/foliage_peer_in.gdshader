@@ -21,8 +21,10 @@ void fragment() {
 	float vertical = dot(relative,up);
 	// Rounded aperture around the full projected avatar, rather than a
 	// narrow vertical slit. Keep the rest of the tree visible.
-	vec2 projected = vec2(lateral, vertical - clamp(vertical,0.0,1.45));
-	if (peer_enabled && ahead > 0.12 && ahead < camera_distance &&
+	float body_height = clamp(vertical,0.0,1.75*up.y);
+	float avatar_depth = body_height*ray.y/max(up.y,0.001);
+	vec2 projected = vec2(lateral, vertical-body_height);
+	if (peer_enabled && ahead > avatar_depth+0.12 && ahead < camera_distance &&
 		dot(projected,projected) < 1.35 * 1.35) {
 		discard;
 	}
