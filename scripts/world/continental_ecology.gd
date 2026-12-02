@@ -47,6 +47,14 @@ func _prune_unloaded() -> void:
 		var pending: Array = entry.pending
 		for node in parent.get_children():
 			var at: Vector3 = mainland.world_position(node.global_position)
+			# A trail can finish planning after nearby resources were streamed.
+			# Retire conflicting natural scenery only out of interaction range;
+			# preserve harvest state and retry the candidate on future visits.
+			if is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(node.kind))) and node.global_position.distance_to(game.hero.global_position)>8.0:
+				_remember(node)
+				parent.remove_child(node)
+				node.queue_free()
+				continue
 			var floor_cell := Vector3i(floori(at.x),floori(at.y)-1,floori(at.z))
 			var section := STORE.section_of(floor_cell)
 			# A staged remesh is not an unload. The publisher retains its

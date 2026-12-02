@@ -576,6 +576,7 @@ class TrailFixtureWorld extends RefCounted:
 	var game:=TrailFixtureGame.new()
 	var source=preload("res://scripts/world/expansion_terrain_data.gd").new()
 	func contains(_x:float,_z:float)->bool: return true
+	func mainland_gate_site(_region:Vector2i)->Vector3: return Vector3.INF
 	func surface_y_at(x:float,z:float)->float:
 		if int(x)==-598 and int(z)!=-597: return -5.0
 		if int(x)==-595 and int(z)!=-597: return 4.0
@@ -595,9 +596,20 @@ func _check_mainland_trails()->bool:
 	var valid:bool=trail.roads.has(a) and trail.roads.has(b) and trail.roads.has(Vector2i(-598,-597)) and trail.roads.has(Vector2i(-595,-597))
 	for p:Vector2i in trail.roads:
 		if int(trail.world.surface_y_at(p.x,p.y))!=0: valid=false
+	var original:Dictionary=trail.roads.duplicate()
+	# A loaded tree may reserve the only dry opening. Route generation
+	# must still produce the same seed-owned trail after an unload/reload.
+	trail.world.game.prop_placement.reserve(Vector3(-597.5,0,-596.5),2.0)
+	trail.roads.clear()
+	trail.regions[region].roads.clear()
+	trail._start(region,[a,b])
+	for i:int in range(300):
+		if trail.job.is_empty(): break
+		trail._advance()
+	valid=valid and trail.roads==original
 	trail.free()
 	if not valid:
-		_fail("Mainland trail did not route through dry walkable openings")
+		_fail("Mainland trail did not route through dry walkable openings deterministically")
 		return false
 	print("CLASSIC MAINLAND TRAIL ROUTING PASS")
 	return true

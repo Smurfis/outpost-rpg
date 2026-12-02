@@ -16,6 +16,7 @@ var roads:Dictionary={}
 var job:Dictionary={}
 var visuals:Dictionary={}
 var visual_clock:float=0.0
+var gate_footprints:Dictionary={}
 var nav:=NAV.new()
 
 func setup(owner)->void:
@@ -23,9 +24,19 @@ func setup(owner)->void:
 	name="MainlandTrails"
 	world.stream.edit_published.connect(_edited)
 
+# Only immutable site footprints influence generation. Live harvested
+# trees, stream order and the player's current location must not reroll a road.
+func _gate_blocked(p:Vector2i)->bool:
+	var region:=Vector2i(p.x>>6,p.y>>6)
+	if not gate_footprints.has(region):
+		if gate_footprints.size()>=64: gate_footprints.clear()
+		gate_footprints[region]=world.mainland_gate_site(region)
+	var site:Vector3=gate_footprints[region]
+	return site.is_finite() and Vector2(p.x+0.5-site.x,p.y+0.5-site.z).length()<3.0
+
 func _height(p:Vector2i)->int:
 	if not world.contains(p.x,p.y) or DATA.UNDERGROUND.intersects(p.x>>4,0,p.y>>4): return -99999
-	if world.source.camp_overlaps(p.x,p.y,0): return -99999
+	if world.source.camp_overlaps(p.x,p.y,0) or _gate_blocked(p): return -99999
 	var h:int=int(world.surface_y_at(p.x,p.y))
 	if h<=DATA.SEA: return -99999
 	return h
@@ -34,11 +45,14 @@ func _approach(site:Vector3,toward:Vector3,radius:int)->Vector2i:
 	var center:=Vector2i(floori(site.x),floori(site.z))
 	var direction:=Vector2(toward.x-site.x,toward.z-site.z)
 	var options:Array[Vector2i]=DIRS.duplicate()
-	options.sort_custom(func(a:Vector2i,b:Vector2i)->bool: return Vector2(a).dot(direction)>Vector2(b).dot(direction))
+	if radius!=4:
+		options.sort_custom(func(a:Vector2i,b:Vector2i)->bool: return Vector2(a).dot(direction)>Vector2(b).dot(direction))
+	# Every connection to a portal uses the same canonical landing.
+	# Different incoming trails therefore form a connected junction.
 	for d:Vector2i in options:
 		var p:=center+d*radius
 		var h:int=_height(p)
-		if h!=-99999 and world.game.prop_placement.available(Vector3(p.x+0.5,h,p.y+0.5),0.38): return p
+		if h!=-99999 and absi(h-floori(site.y))<=1: return p
 	return Vector2i.MAX
 
 func _region_pairs(key:Vector2i)->Array:
@@ -114,7 +128,6 @@ func _advance()->void:
 			if job.closed.has(q) or not job.bounds.has_point(q): continue
 			if not job.heights.has(q):
 				var h:int=_height(q)
-				if h!=-99999 and not world.game.prop_placement.available(Vector3(q.x+0.5,h,q.y+0.5),0.38): h=-99999
 				job.heights[q]=h
 			var h:int=job.heights[q]
 			if h==-99999 or absi(h-int(job.heights[p]))>1: continue
