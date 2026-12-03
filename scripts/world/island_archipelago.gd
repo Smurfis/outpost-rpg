@@ -47,6 +47,8 @@ var _lights: Array[Vector3] = []
 var _region := 0
 var mine_pending := false
 var mine_load_failed := false
+## Incremented only when authoritative cave occupancy is replaced/extended.
+var cave_topology_revision := 0
 var natural_population
 var side_chamber
 var mine
@@ -530,6 +532,7 @@ func _prewarm(cell: Vector2i, sector: int) -> void:
 	_prewarm_complete = true
 
 func setup(world_seed: int, physical_mineshaft := true) -> void:
+	cave_topology_revision += 1
 	if terrain != null:
 		_clear_stream()
 		if _chamber_light != null:
@@ -624,6 +627,33 @@ func finish_mine_loading(game) -> void:
 		return
 	candidate.manager = manager
 	mine = candidate
+	cave_topology_revision += 1
+
+## Export only an already-hydrated site. A missing/invalid record must never
+## silently produce cycle-zero geometry over a different saved mine.
+func capture_section_topology(manager) -> Dictionary:
+	if terrain == null or mine_pending or mine_load_failed or mine == null or not is_instance_valid(manager) or not manager.world_site_save_valid:
+		return {}
+	var site: Dictionary = manager.world_sites.sites.get(mine.site_id, {})
+	if site.is_empty(): return {}
+	var registry = MINE.REGISTRY.new()
+	if not registry.import_state({"schema": MINE.REGISTRY.SCHEMA, "sites": {mine.site_id: site}}): return {}
+	if int(site.world_seed) != terrain.seed or int(site.layout_seed) != mine.layout_seed: return {}
+	return {"revision":cave_topology_revision, "world_seed":terrain.seed, "site_id":mine.site_id, "cycle":int(site.cycle), "layout_seed":int(site.layout_seed), "caves":preload("res://scripts/world/island_section_snapshot.gd").capture_caves(terrain)}
+
+func section_topology_current(snapshot: Dictionary, manager) -> bool:
+	if terrain == null or mine == null or mine_pending or mine_load_failed or not is_instance_valid(manager) or not manager.world_site_save_valid: return false
+	if snapshot.get("revision",-1) != cave_topology_revision or snapshot.get("world_seed") != terrain.seed or snapshot.get("site_id") != mine.site_id: return false
+	var site: Dictionary = manager.world_sites.sites.get(mine.site_id,{})
+	return not site.is_empty() and snapshot.get("cycle",-1) == site.get("cycle",-2) and snapshot.get("layout_seed") == site.get("layout_seed") and snapshot.get("layout_seed") == mine.layout_seed
+
+## Full content comparison is performed once at binding, never per frame.
+func section_topology_matches_data(snapshot: Dictionary, manager) -> bool:
+	if not section_topology_current(snapshot,manager) or not snapshot.get("caves") is Dictionary: return false
+	var caves: Dictionary = snapshot.caves
+	if caves.get("floors") != terrain.caves.floors: return false
+	var ceilings: Dictionary = terrain.caves.natural.ceilings if terrain.caves.natural != null else {}
+	return caves.get("ceilings") == ceilings
 
 func run_mine_command(action: String) -> void:
 	await get_tree().process_frame
@@ -661,6 +691,7 @@ func install_natural(game) -> void:
 			for z in range(-4,5):
 				protected[gate + Vector2i(x,z)] = true
 	if terrain.caves.install_natural(terrain, protected, game.prop_placement):
+		cave_topology_revision += 1
 		natural_population = preload("res://scripts/world/natural_cave_population.gd").new()
 		natural_population.configure(self)
 

@@ -60,6 +60,25 @@ signal section_published(section:Vector3i)
 signal logical_section_published(section:Array)
 signal temporary_finished(id: int,committed: bool)
 var temporary_guard: Callable
+var island_topology_guard: Callable
+var island_topology_binding: Dictionary = {}
+
+## Bind before requesting any section. An invalidated binding stops new
+## publications and interactions; it does not remove resident collision.
+## A future live owner must coordinate actor-safe replacement separately.
+func bind_island_topology(binding: Dictionary, guard: Callable, validate: Callable) -> bool:
+	if not initialized or not visible_sections.is_empty() or not streamer.world.voxels.generated.is_empty() or streamer.worker.is_started(): return false
+	if streamer.world.island_source == null or not guard.is_valid() or not guard.call(binding) or not validate.is_valid() or not validate.call(binding): return false
+	if binding.get("world_seed") != journal_seed or not binding.get("caves") is Dictionary: return false
+	var copy: Dictionary = binding.duplicate(true)
+	if not preload("res://scripts/world/island_section_snapshot.gd").apply_caves(streamer.world.island_source,copy.caves): return false
+	streamer.island_cave_snapshot = copy.caves.duplicate(true)
+	island_topology_binding = copy
+	island_topology_guard = guard
+	return true
+
+func island_topology_current() -> bool:
+	return island_topology_binding.is_empty() or (island_topology_guard.is_valid() and island_topology_guard.call(island_topology_binding))
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
@@ -132,7 +151,7 @@ func _admit_region(section:Array)->bool:
 	return region_cache==null or region_cache.ensure_sections(_neighbours(section))
 
 func show_section(section: Vector3i, priority: int = 0) -> bool:
-	if not initialized: return false
+	if not initialized or not island_topology_current(): return false
 	if not publisher.managed_origin.is_empty() and not _fits_origin(_coords(section),publisher.managed_origin): return false
 	var key := STORE.section_key(section.x,section.y,section.z)
 	if visible_sections.has(key):
@@ -169,7 +188,7 @@ static func _fits_origin(section:Variant,origin:Array)->bool:
 	return LOGICAL.local_position([section[0]*16,section[1]*16,section[2]*16],origin).is_finite()
 
 func show_logical_section(section:Array,priority:int=0)->bool:
-	if not initialized or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
+	if not initialized or not island_topology_current() or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
 	var key:String=_section_key(section)
 	if visible_sections.has(key):
 		priorities[key]=priority
@@ -182,7 +201,7 @@ func show_logical_section(section:Array,priority:int=0)->bool:
 	return true
 
 func is_logical_physics_ready(section:Array)->bool:
-	if not initialized or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
+	if not initialized or not island_topology_current() or publisher.managed_origin.is_empty() or not _fits_origin(section,publisher.managed_origin): return false
 	var key:String=_section_key(section)
 	return publisher.residents.has(key) and not pending_meshes.has(key) and published_frames.has(key) and Engine.get_physics_frames()>int(published_frames[key])
 
@@ -241,6 +260,7 @@ func set_actor_sections(sections: Array[Vector3i]) -> bool:
 	return true
 
 func is_published(section: Vector3i) -> bool:
+	if not island_topology_current(): return false
 	var key := STORE.section_key(section.x,section.y,section.z)
 	return publisher.residents.has(key) and not pending_meshes.has(key)
 
@@ -276,7 +296,7 @@ func request_edit(position: Vector3i, material_id: int) -> bool:
 	return request_edits([{"position":position,"material":material_id}])
 
 func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
-	if not initialized or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
+	if not initialized or not island_topology_current() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	# Permanent edits cannot race temporary support or regeneration.
 	if not streamer.world.voxels.temporary_air.is_empty(): return false
 	var keys_set: Dictionary = {}
@@ -312,7 +332,7 @@ func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 ## Asynchronous temporary removal/restoration. Caller supplies a precise
 ## actor clearance guard. Permanent journal and base occupancy are untouched.
 func request_temporary(changes: Array) -> int:
-	if not initialized or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS or not temporary_guard.is_valid(): return 0
+	if not initialized or not island_topology_current() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS or not temporary_guard.is_valid(): return 0
 	var keys_set: Dictionary={}
 	var seen: Dictionary={}
 	var rows: Array[Dictionary]=[]
@@ -425,7 +445,7 @@ func _update_retention() -> void:
 	publisher.set_retained(occupied)
 
 func _physics_process(_delta: float) -> void:
-	if not initialized: return
+	if not initialized or not island_topology_current(): return
 	streamer.publish_ready(2,4000)
 	for key: String in streamer.world.voxels.take_dirty():
 		if visible_sections.has(key): _mark_pending(key)

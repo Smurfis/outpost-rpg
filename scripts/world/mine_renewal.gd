@@ -159,6 +159,7 @@ static func advance(island, game) -> String:
 				node.queue_free()
 			island._loaded.erase(key)
 		island.terrain.caves = terrain.caves
+		island.cave_topology_revision += 1
 		island.mine = candidate
 		candidate.manager = manager
 		for key in staged:
