@@ -22,6 +22,12 @@ func _run() -> void:
 	root.add_child(stream)
 	var save_path := "user://physical-section-%d.json" % Time.get_ticks_usec()
 	check(stream.configure(64012,save_path),"Fresh isolated journal configuration failed")
+	var guard_calls := [0]
+	var guard := func(_cell:Vector3i,_material:int) -> bool:
+		guard_calls[0] += 1
+		return true
+	check(not stream.request_edits([{"position":Vector3i(100000,0,100000),"material":1}],guard) and guard_calls[0]==0,
+		"Unloaded terrain was treated as air or passed to the edit guard")
 	var h: int = stream.streamer.world.terrain.column(4,4).height
 	var section := Vector3i(0,(h-1)>>4,0)
 	var key := STORE.section_key(section.x,section.y,section.z)

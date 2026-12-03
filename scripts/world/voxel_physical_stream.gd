@@ -274,11 +274,14 @@ func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 		var position: Vector3i = raw.position
 		var material_id: int = raw.material
 		if material_id<0 or material_id>7 or seen.has(position): return false
+		# An absent generated snapshot is unknown, not empty terrain. Check
+		# publication before either occupancy or caller-supplied guards read it.
+		var section := STORE.section_of(position)
+		if not streamer.world.voxels.generated.has(STORE.section_key(section.x,section.y,section.z)) or not is_physics_ready(section): return false
 		if streamer.world.voxels.voxel_at(position)==material_id: return false
 		if guard.is_valid() and not guard.call(position,material_id): return false
 		seen[position] = true
 		rows.append({"position":position,"material":material_id})
-		var section := STORE.section_of(position)
 		keys_set[STORE.section_key(section.x,section.y,section.z)] = section
 		for d in NORMALS:
 			var adjacent := STORE.section_of(position+d)
@@ -306,10 +309,11 @@ func request_temporary(changes: Array) -> int:
 		var p: Vector3i=raw.position
 		var remove: bool=raw.remove
 		if seen.has(p) or store.has_temporary(p)==remove: return 0
+		var section:=STORE.section_of(p)
+		if not store.generated.has(STORE.section_key(section.x,section.y,section.z)) or not is_physics_ready(section): return 0
 		if store.base_at_xyz(p.x,p.y,p.z)==STORE.AIR or not temporary_guard.call(p,remove): return 0
 		seen[p]=true
 		rows.append({"position":p,"remove":remove})
-		var section:=STORE.section_of(p)
 		keys_set[STORE.section_key(section.x,section.y,section.z)]=section
 		for d in NORMALS:
 			var adjacent:=STORE.section_of(p+d)
