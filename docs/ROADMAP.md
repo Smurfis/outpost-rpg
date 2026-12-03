@@ -552,3 +552,8 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Route the studio ident into the PR #178 restoration title and exercise the intro and existing Play/Continue fixture headlessly.
 - [ ] Integrate authoritative Voxel Tools terrain and editing into the original textured RPG, retaining the accepted HUD and map. Validate actual graphics, original terrain, collision, building, water and saves on both renderers.
 - [ ] Resolve PR #178 CI failures and verify Android on-device. See DEVELOPMENT_TODO.md and the three handoff documents.
+### Original island ownership checkpoint — 3 December 2026
+- [x] Restore the accepted original playtest water shader and world map, and test native collision in the real RPG's existing mainland edit fixture.
+- [x] Stage deterministic original-island occupancy into compact section snapshots, retaining original top-tile metadata; check native collision parity and edit/reload/remerge on a focused sample.
+- [ ] Publish original islands through authoritative editable terrain with correct textured faces, mine topology and cycle state, local collision/picking/cutaway updates, regional persistence, water and safe travel. The snapshot adapter is preparatory and is not active in the live world.
+- [ ] Resolve grey streaming gaps and verify original HUD/map visually, GL and Vulkan gameplay and Android.

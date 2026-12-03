@@ -679,6 +679,11 @@ func _physics_process(delta:float)->bool:
 				_fail("Classic loading or mode boundary missing")
 				return false
 			var world:=current_scene
+			if OS.get_environment("OUTPOST_CAPTURE_RESTORATION")=="1" and DisplayServer.get_name()!="headless":
+				var capture:=root.get_texture().get_image()
+				if capture==null or capture.save_png("user://classic-restoration-play.png")!=OK:
+					_fail("Could not capture the visible RPG after Play")
+					return false
 			if not is_instance_valid(world.get("hero")) or not is_instance_valid(world.get("terrain_surface")) or not is_instance_valid(world.get("menu")) or not is_instance_valid(world.get_node_or_null("Dungeons")):
 				_fail("Original RPG components missing")
 				return false

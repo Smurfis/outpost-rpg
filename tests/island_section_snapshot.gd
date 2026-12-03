@@ -42,6 +42,13 @@ func _initialize() -> void:
 			return
 	store.set_edit(block,STORE.AIR)
 	var after := mesher.build_data(store,section)
+	if OS.get_environment("OUTPOST_REQUIRE_NATIVE_COLLISION") == "1":
+		var native := NATIVE.new()
+		var padded := mesher._padded(store,section.x,section.y,section.z)
+		if native.build_collision(padded,after.quads) == null:
+			push_error("ISLAND SNAPSHOT FAIL: native collision differs after excavation")
+			quit(1)
+			return
 	var restored := STORE.new()
 	var snapshot := WORLD.prepare_island_snapshot(source,section.x,section.y,section.z)
 	if snapshot.has("uniform"): restored.set_generated_uniform(section,snapshot.uniform)
