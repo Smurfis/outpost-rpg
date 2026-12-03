@@ -1,5 +1,9 @@
 # Outpost roadmap
 
+### Prop-tree visibility and performance follow-up
+- [ ] Leaves/needles-only cutaway on original prop trees; retain visible bark/logs, collision and harvesting, use a much smaller avatar-focused reveal with matching picking. Separate future block-tree mechanics; recover their existing feature work.
+- [ ] Investigate owner-reported frame-time spikes in the actual restored RPG, benchmark matched OpenGL/Vulkan Mobile traversal and camera rotation, identify measured bottlenecks, and retain the accepted world appearance. See DEVELOPMENT_TODO.md. No cause confirmed yet.
+
 ### Future personal portal network
 - [ ] Portal Essence from destroying eligible dungeon/wilderness portals; preserve current dungeon entrances until destruction/reward/renewal policy is implemented. Craft a player-owned portal plus linking portal using essence and resources; place, name, link to an index of owned portals, persist stable links across regions and reload. Owner-configurable locked/friends-only permissions; safe authenticated travel to homes and remote destinations. Recipe, yield, ownership/access details and networking later. Not a core integration gate.
 - [ ] Verify simplified oval portal art and original surface Diorama default on desktop/mobile. No underground peer-in implementation now.
