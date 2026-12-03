@@ -16,6 +16,7 @@ const MAX_EDIT_CELLS := 16
 const MAX_EDIT_SECTIONS := 4
 ## Separate identity until the mixed island/mainland generator has one schema.
 const ISLAND_TEST_GENERATOR_VERSION := 10001
+const MIXED_TEST_GENERATOR_VERSION := 10002
 var streamer: Node
 var publisher: Node3D
 var visible_sections: Dictionary = {}
@@ -62,13 +63,17 @@ var temporary_guard: Callable
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
-func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, island_roads:Dictionary={}) -> bool:
+func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, island_roads:Dictionary={}, mixed_island_half:int=-1) -> bool:
 	assert(not initialized)
 	if (not save_path.is_empty() and not save_path.begins_with("user://")) or generator_version < 1: return false
-	if not save_path.is_empty() and island_sections != (generator_version == ISLAND_TEST_GENERATOR_VERSION): return false
+	if mixed_island_half >= 0 and (not island_sections or mixed_island_half % STORE.SIZE != 0): return false
+	if not save_path.is_empty():
+		var expected_test_version := MIXED_TEST_GENERATOR_VERSION if mixed_island_half >= 0 else ISLAND_TEST_GENERATOR_VERSION if island_sections else -1
+		if expected_test_version >= 0 and generator_version != expected_test_version: return false
+		if expected_test_version < 0 and generator_version in [ISLAND_TEST_GENERATOR_VERSION,MIXED_TEST_GENERATOR_VERSION]: return false
 	streamer = STREAMER.new()
 	add_child(streamer)
-	streamer.configure(seed_value,terrain_profile,ocean_half,camps,island_sections,island_roads)
+	streamer.configure(seed_value,terrain_profile,ocean_half,camps,island_sections,island_roads,mixed_island_half)
 	journal_path = save_path
 	journal_seed = seed_value
 	journal_generator_version = generator_version

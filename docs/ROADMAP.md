@@ -5,6 +5,7 @@
 - [ ] Replace pill clipping with whole obstructing leaf-cuboid visibility, preserve supporting foliage and matching picking, and compare GPU/CPU costs before selecting the approach. See DEVELOPMENT_TODO.md; no live testing while the owner is playing League.
 
 ### Island atlas publication
+- [x] Isolated mixed-source physical stream supports transactional placement, collision, save/reload and removal across the island/mainland section boundary under a test-only generator identity. Live RPG ownership and save migration remain outstanding.
 - [x] Add isolated section-aligned island/mainland source selection shared by asynchronous workers and synchronous halo generation; focused boundary fixture passes. Live ownership, seamless boundaries and save integration remain open.
 - [x] Merge same-tile horizontal runs in the streamed island atlas mesh while retaining original world UVs and edit boundaries; focused section and collision regressions pass.
 - [ ] Measure representative workloads and verify live RPG appearance, then complete safe native island ownership and gameplay editing. This optimization alone does not deliver the ownership handoff.
