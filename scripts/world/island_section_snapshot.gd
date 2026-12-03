@@ -7,6 +7,26 @@ const ISLAND = preload("res://scripts/world/fractal_archipelago_data.gd")
 const STONE := 3
 const GRASS := 1
 const SAND := 4
+const NATURAL = preload("res://scripts/world/natural_cave_network.gd")
+
+## Capture from the already validated live island after mine and natural-cave
+## loading. Do not share its mutable cave objects with a worker thread.
+static func capture_caves(source) -> Dictionary:
+	return {"floors": source.caves.floors.duplicate(true), "ceilings": source.caves.natural.ceilings.duplicate(true) if source.caves.natural != null else {}}
+
+static func apply_caves(source, snapshot: Dictionary) -> bool:
+	if not snapshot.get("floors") is Dictionary or not snapshot.get("ceilings") is Dictionary: return false
+	for key in snapshot.floors:
+		if not key is Vector2i or not snapshot.floors[key] is int: return false
+	for key in snapshot.ceilings:
+		if not key is Vector2i or not snapshot.ceilings[key] is int or not snapshot.floors.has(key) or int(snapshot.ceilings[key]) <= int(snapshot.floors[key]): return false
+	source.caves.floors = snapshot.floors.duplicate(true)
+	if not snapshot.ceilings.is_empty():
+		source.caves.natural = NATURAL.new()
+		source.caves.natural.ceilings = snapshot.ceilings.duplicate(true)
+	else:
+		source.caves.natural = null
+	return true
 
 static func prepare(source, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE

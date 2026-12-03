@@ -5,6 +5,7 @@ const WORLD = preload("res://scripts/world/expansion_voxel_world.gd")
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const ISLAND = preload("res://scripts/world/fractal_archipelago_data.gd")
+const ISLAND_SNAPSHOT = preload("res://scripts/world/island_section_snapshot.gd")
 const MAX_PENDING := 32
 const MAX_READY := 8
 const DEFAULT_RESIDENT_LIMIT := 96
@@ -18,6 +19,7 @@ var camps_enabled:bool=false
 var island_sections_enabled:=false
 var island_roads: Dictionary = {}
 var island_region_half := -1
+var island_cave_snapshot: Dictionary = {}
 var epoch := 0
 var pending: Array[Dictionary] = []
 var prepared: Array[Dictionary] = []
@@ -34,7 +36,7 @@ var resident_limit := DEFAULT_RESIDENT_LIMIT
 var recent: Array[String] = []
 var retained: Dictionary = {}
 
-func configure(seed: int, profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, roads:Dictionary={}, mixed_island_half:int=-1) -> void:
+func configure(seed: int, profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, roads:Dictionary={}, mixed_island_half:int=-1, cave_snapshot:Dictionary={}) -> void:
 	if mixed_island_half >= 0 and mixed_island_half % STORE.SIZE != 0:
 		push_error("Mixed island boundary must align with voxel sections")
 		return
@@ -46,10 +48,15 @@ func configure(seed: int, profile: String = "", ocean_half:int=DATA.HOME_HALF,ca
 	island_sections_enabled=island_sections
 	island_region_half=mixed_island_half
 	island_roads=roads.duplicate(true)
+	island_cave_snapshot=cave_snapshot.duplicate(true)
 	world = WORLD.new(seed,profile)
 	if island_sections_enabled:
 		world.island_source=ISLAND.new(seed,true)
 		world.island_source.planned_roads=island_roads.duplicate(true)
+		if not island_cave_snapshot.is_empty() and not ISLAND_SNAPSHOT.apply_caves(world.island_source,island_cave_snapshot):
+			push_error("Invalid island cave occupancy snapshot")
+			world = null
+			return
 		world.island_region_half=island_region_half
 	world.terrain.legacy_ocean_half=legacy_ocean_half
 	world.terrain.camps_enabled=camps_enabled
@@ -163,6 +170,10 @@ func _work() -> void:
 	var source := DATA.new(seed_value,terrain_profile) # Thread-private deterministic generator.
 	var island_source = ISLAND.new(seed_value,true) if island_sections_enabled else null
 	if island_source != null: island_source.planned_roads=island_roads.duplicate(true)
+	if island_source != null and not island_cave_snapshot.is_empty():
+		if not ISLAND_SNAPSHOT.apply_caves(island_source,island_cave_snapshot):
+			push_error("Invalid worker island cave occupancy snapshot")
+			return
 	source.legacy_ocean_half=legacy_ocean_half
 	source.camps_enabled=camps_enabled
 	while true:
