@@ -60,7 +60,7 @@ func _run() -> void:
 		for i in range(0,points.size(),3):
 			var center := (points[i]+points[i+1]+points[i+2])/3.0+Vector3(section*16)
 			var normal := (points[i+1]-points[i]).cross(points[i+2]-points[i])
-			if normal.y > 0.9 and floori(center.x)==at.x and floori(center.z)==at.y and is_equal_approx(center.y,float(height)) and int(tiles[i].x)==expected:
+			if normal.y > 0.9 and _covers(points, i, section, at) and is_equal_approx(center.y,float(height)) and int(tiles[i].x)==expected:
 				found = true
 				break
 		if not found:
@@ -94,7 +94,7 @@ func _run() -> void:
 			for i in range(0,points.size(),3):
 				var center := (points[i]+points[i+1]+points[i+2])/3.0+Vector3(section*16)
 				var normal := (points[i+1]-points[i]).cross(points[i+2]-points[i])
-				if normal.y > 0.9 and floori(center.x)==at.x and floori(center.z)==at.y and is_equal_approx(center.y,float(height)) and int(tiles[i].x)==3:
+				if normal.y > 0.9 and _covers(points, i, section, at) and is_equal_approx(center.y,float(height)) and int(tiles[i].x)==3:
 					found = true
 					break
 			if not found:
@@ -112,6 +112,17 @@ func _run() -> void:
 	stream.queue_free()
 	await process_frame
 	quit(0)
+
+func _covers(points: PackedVector3Array, i: int, section: Vector3i, at: Vector2i) -> bool:
+	var offset := Vector2(section.x * 16, section.z * 16)
+	var p := Vector2(at.x + 0.5, at.y + 0.5)
+	var a := Vector2(points[i].x,points[i].z) + offset
+	var b := Vector2(points[i+1].x,points[i+1].z) + offset
+	var c := Vector2(points[i+2].x,points[i+2].z) + offset
+	var s1 := (b-a).cross(p-a)
+	var s2 := (c-b).cross(p-b)
+	var s3 := (a-c).cross(p-c)
+	return (s1 >= 0.0 and s2 >= 0.0 and s3 >= 0.0) or (s1 <= 0.0 and s2 <= 0.0 and s3 <= 0.0)
 
 func _wait(stream, section: Vector3i) -> bool:
 	for i in 600:

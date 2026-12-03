@@ -1,5 +1,9 @@
 # Outpost roadmap
 
+### Island atlas publication
+- [x] Merge same-tile horizontal runs in the streamed island atlas mesh while retaining original world UVs and edit boundaries; focused section and collision regressions pass.
+- [ ] Measure representative workloads and verify live RPG appearance, then complete safe native island ownership and gameplay editing. This optimization alone does not deliver the ownership handoff.
+
 ### Prop-tree clipping checkpoint
 - [x] Restrict projected foliage clipping and pick-through to leaf/needle atlas tiles, retaining bark and reducing the opening radius. Seven species pass focused tests; controlled captures were rendered on OpenGL and Vulkan Mobile.
 - [ ] Verify normal RPG orbit, harvesting/picking and real-game frame spikes. Portal and original Diorama headless checks passed; inspect them in gameplay and on mobile.

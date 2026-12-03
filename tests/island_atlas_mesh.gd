@@ -36,6 +36,17 @@ func _initialize() -> void:
 		if int(uv2[i].x) != 4:
 			_fail("Rock wall or cave underside tile mismatch")
 			return
+	# Uniform faces merge, while tile changes and edited cells remain distinct.
+	var uniform := {"section":[0,0,0], "quads":[[Vector3i(2,0,0),0,0,16,1]], "island_top_tiles":PackedInt32Array(), "island_heights":heights, "island_edits":{STORE.local_index(Vector3i(8,0,0)):7}}
+	uniform.island_top_tiles.resize(256)
+	var optimized := BUILDER.build(uniform).surface_get_arrays(0)
+	if optimized[Mesh.ARRAY_VERTEX].size() != 18:
+		_fail("Expected three runs around edited block")
+		return
+	var optimized_tiles: PackedVector2Array = optimized[Mesh.ARRAY_TEX_UV2]
+	if int(optimized_tiles[0].x) != 0 or int(optimized_tiles[6].x) != 11 or int(optimized_tiles[12].x) != 0:
+		_fail("Merged runs crossed an edited material boundary")
+		return
 	print("ISLAND ATLAS MESH PASS")
 	quit(0)
 

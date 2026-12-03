@@ -1,5 +1,11 @@
 # World development TODO
 
+### Island atlas horizontal run checkpoint
+
+- `scripts/world/island_atlas_mesh.gd` now groups consecutive faces on each row only when their atlas tile is identical. World UVs and side fringe heights remain unchanged; edits split runs, and collision remains owned by the existing physical mesh. This is a bounded horizontal optimization, not full two-dimensional atlas greedy meshing or live RPG ownership transfer.
+- Windows Godot 4.7.2 headless `island_atlas_mesh`, `island_atlas_regions`, and `island_section_streaming` passed. The focused 16-cell example produces three rectangles around one edited block (18 vertices rather than 96). OpenGL region captures of original grass/path/stone and edited dirt/shore passed; the path capture was inspected. These are isolated sections, not an RPG walkthrough or an FPS benchmark. The player requested no live testing while playing League.
+- Next: measure representative generated sections and publication timings, check full visual parity on both backends when live testing is allowed, then continue the section ownership and safe collision handoff below. Preserve path/atlas tiles, shoreline, water, protected settlement and existing RPG interactions. Do not claim mainland/island ownership is complete.
+
 ### Prop-tree clipping checkpoint
 
 - The peer shader classifies atlas tiles 4–10 as foliage and keeps bark/log-end tiles 0–3 and 11 visible. The foreground projected capsule radius is 0.65 instead of 1.35. Collision and harvesting shapes are unchanged. `world_picker.gd` associates each pick shape with its original mesh and skips a clipped hit only when the hit triangle is a leaf; unknown face IDs stay pickable. Shared tree meshes cache triangle classifications, and unchanged camera state avoids repeated shader parameter writes.
