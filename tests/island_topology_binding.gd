@@ -13,6 +13,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	root.set_meta("outpost_classic_restoration",true)
 	var island := ISLAND.new()
 	root.add_child(island)
 	island.setup(64013,false)
@@ -81,10 +82,27 @@ func _run() -> void:
 	manager.world_site_save_valid = false
 	if not island.capture_section_topology(manager).is_empty():
 		_fail("Invalid mine save was accepted"); return
+	manager.world_site_save_valid = true
+	manager.world_sites.sites.erase(id)
+	island.setup(64013,false)
+	var initial := MINE.new()
+	if not initial.configure(island):
+		_fail("Fresh mine could not be generated"); return
+	island.mine = initial
+	var live := STREAM.new()
+	root.add_child(live)
+	if not live.configure(64013,"",3,"",384) or not live.attach_live_island(island,manager,384):
+		_fail("Could not attach fresh RPG island to existing mainland stream"); return
+	if not live.island_topology_current() or live.streamer.world.island_source == null:
+		_fail("Fresh source binding is invalid"); return
+	if not manager.world_sites.register_site(id,64013,Vector3i(island.terrain.caves.entrances[0]),["island_0_0"],REGISTRY.MINE) or not live.island_topology_current():
+		_fail("Normal site discovery invalidated fresh binding"); return
+	live.queue_free()
 	print("ISLAND TOPOLOGY BINDING PASS")
 	stream.queue_free()
 	island.queue_free()
 	manager.queue_free()
+	root.remove_meta("outpost_classic_restoration")
 	await process_frame
 	quit(0)
 

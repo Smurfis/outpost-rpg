@@ -64,6 +64,28 @@ var island_topology_guard: Callable
 var island_topology_binding: Dictionary = {}
 var owner_handoff: Dictionary = {}
 
+## Attach the already-loaded RPG island to the existing mainland store before
+## any generated sections or workers exist. Never replace its journal/store.
+func attach_live_island(island, manager, half: int) -> bool:
+	if not initialized or not island_topology_binding.is_empty() or not visible_sections.is_empty() or not streamer.world.voxels.generated.is_empty() or streamer.worker.is_started(): return false
+	if not is_instance_valid(island) or island.terrain == null or not island.terrain.expanded or half <= 0 or half % STORE.SIZE != 0 or island.terrain.seed != journal_seed: return false
+	var binding: Dictionary = island.capture_section_topology(manager)
+	if binding.is_empty(): return false
+	var source = preload("res://scripts/world/fractal_archipelago_data.gd").new(journal_seed,island.terrain.expanded)
+	source.planned_roads = island.terrain.planned_roads.duplicate(true)
+	streamer.world.island_source = source
+	streamer.world.island_region_half = half
+	streamer.island_sections_enabled = true
+	streamer.island_region_half = half
+	streamer.island_roads = source.planned_roads.duplicate(true)
+	if bind_island_topology(binding,island.section_topology_current.bind(manager),island.section_topology_matches_data.bind(manager)): return true
+	streamer.world.island_source = null
+	streamer.world.island_region_half = -1
+	streamer.island_sections_enabled = false
+	streamer.island_region_half = -1
+	streamer.island_roads.clear()
+	return false
+
 ## Stage replacement sections using this stream's existing world and edits.
 ## No candidate is installed in the scene tree before commit.
 func stage_owner_handoff(sections: Array[Vector3i]) -> bool:

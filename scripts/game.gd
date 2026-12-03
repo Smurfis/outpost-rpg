@@ -295,6 +295,10 @@ func _ready() -> void:
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1" or bool(get_tree().root.get_meta("outpost_classic_restoration",false))):
 		terrain_surface.archipelago.install_natural(self)
 		_restore_mark("natural cave planning complete")
+	if OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" and terrain_surface != null and terrain_surface.get("archipelago") != null:
+		var mainland: Variant = terrain_surface.get("continental_world")
+		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):
+			push_warning("Mixed island preparation unavailable; original terrain remains authoritative.")
 	world_map = WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)

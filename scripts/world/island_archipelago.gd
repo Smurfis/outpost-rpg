@@ -635,16 +635,24 @@ func capture_section_topology(manager) -> Dictionary:
 	if terrain == null or mine_pending or mine_load_failed or mine == null or not is_instance_valid(manager) or not manager.world_site_save_valid:
 		return {}
 	var site: Dictionary = manager.world_sites.sites.get(mine.site_id, {})
-	if site.is_empty(): return {}
-	var registry = MINE.REGISTRY.new()
-	if not registry.import_state({"schema": MINE.REGISTRY.SCHEMA, "sites": {mine.site_id: site}}): return {}
-	if int(site.world_seed) != terrain.seed or int(site.layout_seed) != mine.layout_seed: return {}
-	return {"revision":cave_topology_revision, "world_seed":terrain.seed, "site_id":mine.site_id, "cycle":int(site.cycle), "layout_seed":int(site.layout_seed), "caves":preload("res://scripts/world/island_section_snapshot.gd").capture_caves(terrain)}
+	var cycle := 0
+	if site.is_empty():
+		# A fresh, valid registry can legitimately precede site discovery.
+		# This is an in-memory descriptor, never a fabricated save record.
+		if mine.layout_seed != MINE.REGISTRY.cycle_seed(terrain.seed,mine.site_id,0,"initial"): return {}
+	else:
+		var registry = MINE.REGISTRY.new()
+		if not registry.import_state({"schema": MINE.REGISTRY.SCHEMA, "sites": {mine.site_id: site}}): return {}
+		if int(site.world_seed) != terrain.seed or int(site.layout_seed) != mine.layout_seed: return {}
+		cycle = int(site.cycle)
+	return {"revision":cave_topology_revision, "world_seed":terrain.seed, "site_id":mine.site_id, "cycle":cycle, "layout_seed":mine.layout_seed, "caves":preload("res://scripts/world/island_section_snapshot.gd").capture_caves(terrain)}
 
 func section_topology_current(snapshot: Dictionary, manager) -> bool:
 	if terrain == null or mine == null or mine_pending or mine_load_failed or not is_instance_valid(manager) or not manager.world_site_save_valid: return false
 	if snapshot.get("revision",-1) != cave_topology_revision or snapshot.get("world_seed") != terrain.seed or snapshot.get("site_id") != mine.site_id: return false
 	var site: Dictionary = manager.world_sites.sites.get(mine.site_id,{})
+	if site.is_empty():
+		return snapshot.get("cycle",-1) == 0 and snapshot.get("layout_seed") == mine.layout_seed and mine.layout_seed == MINE.REGISTRY.cycle_seed(terrain.seed,mine.site_id,0,"initial")
 	return not site.is_empty() and snapshot.get("cycle",-1) == site.get("cycle",-2) and snapshot.get("layout_seed") == site.get("layout_seed") and snapshot.get("layout_seed") == mine.layout_seed
 
 ## Full content comparison is performed once at binding, never per frame.

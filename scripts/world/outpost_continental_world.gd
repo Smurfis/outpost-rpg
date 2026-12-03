@@ -75,6 +75,12 @@ var site_preparation_failed:=false
 var site_requested:=false
 var queued_site_command:=""
 
+## Preparation only: legacy island meshes and collision remain authoritative
+## until a complete actor-safe exchange has been implemented and accepted.
+func prepare_live_island_source(island, manager) -> bool:
+	if not restoration_checkpoint or not initialized or not is_instance_valid(stream): return false
+	return stream.attach_live_island(island,manager,RESTORED_OCEAN_HALF)
+
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
