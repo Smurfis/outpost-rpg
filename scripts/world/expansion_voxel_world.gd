@@ -5,9 +5,15 @@ const CAMPS=preload("res://scripts/world/procedural_goblin_camp.gd")
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const ISLAND_SNAPSHOT = preload("res://scripts/world/island_section_snapshot.gd")
 var terrain: DATA
 var voxels := STORE.new()
 var mesher := MESHER.new()
+
+## Explicit staging entry point. The island's current owner remains in charge
+## until its textured renderer, collision and cave caches can swap together.
+static func prepare_island_snapshot(source, sx: int, sy: int, sz: int) -> Dictionary:
+	return ISLAND_SNAPSHOT.prepare(source, sx, sy, sz)
 
 func _init(seed_value: int = 64012, terrain_profile: String = "") -> void:
 	terrain = DATA.new(seed_value,terrain_profile)
