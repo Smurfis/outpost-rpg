@@ -1,0 +1,33 @@
+# Outpost — master Codex consolidation handoff
+3 December 2026. Owner review required. This is a backlog, not evidence of completion.
+
+## Binding direction
+Continue the **near-working original RPG + Voxel Tools integration**, PR #178 / fix/classic-surface-gameplay-parity at dc4e50e. This is the primary implementation candidate. Do NOT start another replacement engine, native demo or blank map. Use Alpha v1074 / 6e3fcda8f3b07a75dfe10e1d25b503bfab1b7085 as the gameplay/visual baseline and selectively recover regressions into that integration. If a specific subsystem needs reverting, preserve newer useful work and document why. A clean v1074 reference worktree is for comparison, not an instruction to abandon the nearly integrated world. Keep original map, player, camera, UI, progression, assets and water. All additions must work in the same adventure.
+
+Owner requests reconciliation of **everything since 6e3fcda**, including all GitHub branches, local-only commits, previous handoff documents, conversation planning and yesterday's work. Codex has a requested five-hour working budget: implement in tested increments, not a guarantee that every design can be finished. Use existing code before rewriting. Keep source evidence, planning and verified implementation separate. Preserve main, alpha, stable, saves, working changes and branches; no destructive reset/clean, force push or unapproved release.
+
+## Reference checkpoints
+- Alpha v1074 (23 Nov): https://github.com/Smurfis/outpost-rpg/releases/tag/outpost-alpha-v1074 . Last published full RPG. Five Star intro, mine renewal, step dust, enemy white hit flash, death pose/crumble. Owner-confirmed mine via .tp 192.5 65, timber-marked hillside entrance; verify runtime.
+- a1bd9ae787c8c8c01c2a2d1b3b58a6bae5d38b79 (30 Nov), pre-Voxel Tools renderer playtest. Owner/Codex confirms .mountain → X 728.5 Y 42.45 Z 720.5, walk into Goblin City; .goblins near encounter. Preserve both distinct mine and city. Original RPG ran on Radeon OpenGL, isolated save. project.godot defaults to City Lab, but playtest.ps1 launches scenes/main.tscn with feature flags. Reproduce the actual playtest, not the lab.
+- PR #178 at dc4e50e contains most of the recent integrated implementation. Prior c743c2c passed headless regional walking both directions and exported signed APK, but Android graphical test failed (flat screen); owner phone test confirmed wrong launch/UI/demo/castle presentation. Do not call this a working release. Subsequent fixes are unverified.
+- Castle: preserve new castle assets and design as reference/additive world site. Owner asked not to replace the original camp with it. Review castle placement/layout with owner; no hub portal cluster. Preserve original protected Outpost, usable props, guide, stations.
+
+## 1. Import and reconcile all work [P0]
+- [ ] Inventory git status, all worktrees, remotes, refs, tags, PRs, reflogs, local-only/untracked work, launch settings and saves. Back up before edits. Enumerate unique post-v1074 changes across *all* branches, including divergent histories, using merge-base, log --all, left-right/cherry comparisons, diffs; dates/ancestry alone insufficient.
+- [ ] Import every relevant README, ROADMAP, TODO/FIXME, planning doc, handoff, PR/issue discussion, benchmark and reference asset from all branches. Locate OUTPOST_CODEX_HANDOFF.md, OUTPOST_VOXEL_SHADER_HANDOVER.md, docs/BRANCH_CONSOLIDATION.md, docs/RESTORATION_PARITY.md, docs/DISTANT_TERRAIN_LOD.md and native evaluation roadmap. Do not discard old notes; mark superseded choices.
+- [ ] Import conversation notes and Codex transcripts (Nov 23–Dec 3, including 1–2 Dec). Codex cannot assume access to ChatGPT chats; use owner-exported text, this handoff and attached planning inventory. Record gaps for owner review; continue work where unambiguous.
+- [ ] Feature ledger: ID, requirement, source ref/SHA/chat/doc, dependencies, actual files, disposition (present/ported/needs implementation/reference/deferred with reason), acceptance test, result, commit. Every relevant unique change gets disposition. Keep runnable commits.
+- [ ] Reproduce v1074 and a1bd9ae isolated desktop references; capture real screenshots/routes. Compare against PR #178. Repair the integrated original RPG rather than restarting. Use exact baseline snippets/assets where regression proven.
+
+## 2. Priority integration gates
+- [ ] G1 actual Five Star cinematic → original title → Play/Continue → original loading → playable RPG. One player/HUD/camera/inventory, no demo entry. Isolated save and package. Fix startup crash/flat screen before distributing.
+- [ ] G2 original home and original archipelago geography (seed 64012), original props, animated water/shore foam, swimming/fishing, map, quests, combat, mine and UI. Original camp remains recognizable. Reconcile newer terrain and preserve boundaries without duplicate water/colliders.
+- [ ] G3 actual original RPG reaches both mine and mountain city, live Goblins, camera/aperture and navigation. Original terrain transitions into native voxel terrain in the same world.
+- [ ] G4 actual in-game inventory-backed building/breaking, drops, edit persistence, protected camp, regenerating terrain and Goblin repairs. No demo-only controls or fake collider.
+- [ ] G5 expand procedural land/ocean, paths, camps, regions and exploration; floating origin and save/Continue. Remove finite boundary only when exact-coordinate gameplay and persistence verified.
+- [ ] G6 integrate remaining gardening, creator/admin, material and feature polish from planning inventory; defer clearly labeled long-term ideas rather than destabilize MVP.
+
+## 3. Execution within requested session
+Suggested allocation, not a completion guarantee: first 30 minutes audit/reference and reproduce launch; next 90 minutes fix G1/G2 on integration branch; next 90 minutes G3/G4; next 60 minutes G5 and selected G6 ports; last 30 minutes full smoke, physical desktop play, diagnostics, handoff. Adjust based on blockers; stop adding features if Play fails. After each gate commit and update ledger with exact results. Run actual Godot with UI, not just scripts. For Android, test real Play tap (not emulator auto-launch alone), visible non-flat screenshot, repeated cold launches/background resume, touch controls and save/Continue. On user Radeon test GL and Vulkan Mobile. No new Alpha or falsely labeled playable APK if graphical/native/physical tests fail. Give owner one final report with commits, tests, known missing features, isolated install path and launch instructions.
+
+See CODEX_FEATURE_INVENTORY.md for detailed planning and source anchors. Owner review this inventory for omissions before declaring consolidation complete.
