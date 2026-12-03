@@ -1,5 +1,13 @@
 # World development TODO
 
+### Island worker handoff
+
+- The section streamer can be configured with the final `island_sections=true` argument. Its own thread-private original Fractal Island generator produces the same section snapshots as the synchronous world source. This is an isolated all-island test mode, not enabled in the RPG. A saved test stream requires generator version 10001, which prevents opening a mainland journal under the island generator. Do not use that identity for the eventual shared world.
+- Windows Godot 4.7.2 headless runs passed `island_section_streaming` (real worker, native collider, removal, journal reload and replacement), `island_section_snapshot`, `voxel_section_streamer`, `voxel_physical_stream` and `outpost_classic_restoration_test`. The island fixture requires the local Voxel Tools Windows extension. Logs: `D:/Projects/outpost-test-evidence/island-worker-regressions` and `island-worker-final`.
+- **Next:** replace this test-only all-island switch with a per-section mixed-world generator, including correct sections across the 384-block archipelago/mainland boundary. Build its worker source from immutable persisted mine cycle metadata before jobs start. The current reconstructed island source only has initial generator caves and cannot represent a renewed mineshaft. Do not publish it over that mine yet.
+- Preserve `island_top_tiles` through mesh job snapshots and implement original atlas face/UV mapping, including paths, grass/rock sides and wet/dry shore. Current section material IDs and material shader cannot reproduce the original island appearance. Home terrain has non-integer beach and path elevations and needs a compatible physical representation.
+- Transfer ownership per local area only after new visible mesh and collision are ready at a physics-safe boundary. Retire old island chunk and cutaway/picking variants atomically, retain props, shadows, active actors and old owner while preparing, and handle unload/re-entry/revisions. Connect the existing build tool to the new owner and validate placement, breaking, water, save/Continue and island/mainland travel before enabling. The separate test journal is not integrated into the RPG's regional checkpoint.
+
 ## Shallow surfaces and gardening
 
 - [x] Gardening Bench in the restored castle, original proximity crafting and click interaction, atlas-batched potting bench, initial stone hoe and berry/herb seed preparation recipes. Tool use, planting, saplings, plot preparation and crop growth remain unimplemented; recipes currently prepare inventory stock only. Initial bench location and ingredient costs are provisional.

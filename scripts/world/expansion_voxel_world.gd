@@ -9,6 +9,7 @@ const ISLAND_SNAPSHOT = preload("res://scripts/world/island_section_snapshot.gd"
 var terrain: DATA
 var voxels := STORE.new()
 var mesher := MESHER.new()
+var island_source
 
 ## Explicit staging entry point. The island's current owner remains in charge
 ## until its textured renderer, collision and cave caches can swap together.
@@ -24,7 +25,8 @@ func ensure_section(section: Vector3i) -> void:
 func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
 	if voxels.generated.has(STORE.section_key(sx, sy, sz)):
 		return
-	publish_snapshot(sx, sy, sz, prepare_snapshot(terrain, sx, sy, sz))
+	var snapshot := prepare_island_snapshot(island_source,sx,sy,sz) if island_source != null else prepare_snapshot(terrain,sx,sy,sz)
+	publish_snapshot(sx, sy, sz, snapshot)
 
 func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
 	var key:=STORE.section_key(sx,sy,sz)
@@ -36,6 +38,8 @@ func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
 	# Immutable visual-only metadata; lifetime follows the generated section.
 	if snapshot.has("surface_levels") and voxels.generated.has(key):
 		voxels.generated[key]["surface_levels"]=snapshot.surface_levels
+	if snapshot.has("island_top_tiles") and voxels.generated.has(key):
+		voxels.generated[key]["island_top_tiles"]=snapshot.island_top_tiles
 
 static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var snapshot := _natural_snapshot(source,sx,sy,sz)
