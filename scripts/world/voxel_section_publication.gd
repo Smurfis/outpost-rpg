@@ -216,6 +216,52 @@ func _preflight(entries: Array) -> bool:
 		seen[key]=true
 	return true
 
+## Prepare off-tree replacements for an external terrain-owner handoff.
+## Caller must explicitly commit or discard; no physics or scene ownership
+## changes while preparation is in progress.
+func prepare_owner_handoff(entries: Array, origin: Variant = null) -> Dictionary:
+	if origin == null: origin = managed_origin if not managed_origin.is_empty() else Vector3i.ZERO
+	if not managed_origin.is_empty() and (not origin is Array or origin != managed_origin): return {}
+	if not _preflight(entries): return {}
+	var prepared := {}
+	for entry: Dictionary in entries:
+		var replacement := _prepare(entry.data,int(entry.revision),origin)
+		if replacement.is_empty() or prepared.has(replacement.key):
+			if not replacement.is_empty(): replacement.node.free()
+			discard_owner_handoff(prepared)
+			return {}
+		prepared[replacement.key] = replacement
+	return prepared
+
+func discard_owner_handoff(prepared: Dictionary) -> void:
+	for item: Dictionary in prepared.values():
+		if is_instance_valid(item.get("node")) and not item.node.is_inside_tree(): item.node.free()
+	prepared.clear()
+
+## All safety/occupancy/topology checks must be repeated by guard immediately
+## before this call. Old nodes and replacements exchange ownership without an
+## await; this function does not infer actor safety or discover legacy nodes.
+func commit_owner_handoff(prepared: Dictionary, retire_nodes: Array, guard: Callable) -> bool:
+	if prepared.is_empty() or not guard.is_valid() or not guard.call(): return false
+	var seen := {}
+	for key in prepared:
+		var item: Dictionary = prepared[key]
+		if int(revisions.get(key,-1)) != int(item.get("revision",-2)) or not is_instance_valid(item.get("node")) or item.node.is_inside_tree() or residents.has(key): return false
+	for node in retire_nodes:
+		if not is_instance_valid(node) or node.get_parent() == null or node.is_queued_for_deletion() or seen.has(node): return false
+		seen[node] = true
+	if screen_hidden > 0: _restore_screen_occlusion()
+	for node in retire_nodes:
+		node.get_parent().remove_child(node)
+		node.queue_free()
+	for key in prepared:
+		var replacement: Node3D = prepared[key].node
+		add_child(replacement)
+		residents[key] = replacement
+		if cutaway_culling: _apply_view(replacement)
+	prepared.clear()
+	return true
+
 func _publish_validated(entries: Array,origin: Variant) -> bool:
 	var prepared: Dictionary = {}
 	for entry in entries:

@@ -6,6 +6,7 @@
 - [ ] Replace pill clipping with whole obstructing leaf-cuboid visibility, preserve supporting foliage and matching picking, and compare GPU/CPU costs before selecting the approach. See DEVELOPMENT_TODO.md; no live testing while the owner is playing League.
 
 ### Island atlas publication
+- [x] Provide detached section preparation and a guarded atomic owner-exchange interface, with a headless legacy-collider replacement fixture. Actor safety and RPG connection are not implemented by the interface.
 - [x] Add an isolated validated mine/cave topology binding with a revision guard against stale section publication; actor-safe replacement and live startup integration remain open.
 - [x] Reject an in-flight player terrain transaction with its failure signal when its island topology binding becomes stale, retaining the previous collision.
 - [x] Isolated island worker can receive copied cave occupancy from a loaded source; saved-cycle validation, revision invalidation and live owner handoff still need integration.
