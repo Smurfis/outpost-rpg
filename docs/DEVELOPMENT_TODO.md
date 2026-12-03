@@ -1,5 +1,11 @@
 # World development TODO
 
+### Low-visual-sacrifice diagnostics — tests deferred
+
+- WIP: added 90% and 95% to the existing viewport 3D scaling options, preserving the existing 50/67/75/85/100 settings and logical HUD size. Added session-only `.render foliage off|on` for harvestable vegetation art, leaving its resource root, collision and picking intact; streaming/regrowth consult the same state. Added `.render cutaway off|on` for the shared prop-tree peer shader and its matching picker state. These are diagnostics, not saved settings. Foliage currently means harvestable vegetation models: decorative grass and distant vegetation baked into terrain LOD are separate render paths and are not hidden by this switch.
+- Camera audit: original prop trees use cached shared meshes; `FOLIAGE.update_peer` writes the shared shader parameters only when the camera/player state changes. Camera rotation does not directly regenerate those prop meshes. The optional camera-filtered distant LOD can legitimately replan when the desired visible tile set changes; no specific redundant rebuild has been demonstrated, so it was not changed. No frame-time or GPU improvement has been measured.
+- Per owner request **no Godot process or tests were run while League was active**. `tests/render_foliage_diagnostic.gd` was added but remains unexecuted. Once the owner is finished, run it along with `tests/renderer_camera_chat.gd`, `tests/foliage_occlusion.gd`, and resource/picking regressions; inspect GL/Vulkan gameplay at each scale, verify HUD resolution and off/on behavior across streaming, regrowth and interaction, and compare matched frame timings. The 60 FPS Standard and 144 FPS Performance targets are not verified. Do not merge or release unverified changes.
+
 ### Deferred owner task — restore PC/Android construction controls and HUD
 
 **Priority: DEFERRED.** Finish Phase 2 terrain recovery (persistent ownership versus temporary barrier, safe release, movement, props, picking and stream-out/reload), then the durable live ownership exchange. Resume this UI/control restoration when the main terrain work permits. Do not interrupt current terrain integration to implement this task. Reuse the existing construction system, not another world or independent save/ledger.

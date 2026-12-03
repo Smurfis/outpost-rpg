@@ -8,7 +8,7 @@ static func options(command: String,args: PackedStringArray,game: Node) -> Array
 	if args.is_empty():
 		match command:
 			".cam", ".camera": return CAMERA_ACTIONS+["zoom","rotation"]
-			".render": return ["status","scale","shadows","water"]
+			".render": return ["status","scale","shadows","water","foliage","cutaway"]
 			".bench": return ["start","report","stop"]
 			".mine": return ["status","report","ready","renew"]
 			".map": return ["islands"]
@@ -22,9 +22,10 @@ static func options(command: String,args: PackedStringArray,game: Node) -> Array
 				return items
 	elif args.size()==1:
 		if command in [".cam",".camera"] and args[0] in ["zoom","rotation"]: return CAMERA_ACTIONS
-		if command==".render" and args[0]=="scale": return ["100","85","75","67","50"]
+		if command==".render" and args[0]=="scale": return ["100","95","90","85","75","67","50"]
 		if command==".render" and args[0]=="shadows": return ["on","off","default","4096","2048","1024"]
 		if command==".render" and args[0]=="water": return ["on","off"]
+		if command==".render" and args[0] in ["foliage","cutaway"]: return ["on","off"]
 		if command==".map" and args[0]=="islands": return ["true","false"]
 		if command==".give" and is_instance_valid(game) and game.inventory.has(args[0]): return ["1","5","10","20","50","99"]
 	return []

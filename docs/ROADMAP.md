@@ -1,5 +1,8 @@
 # Outpost roadmap
 
+### Low-sacrifice performance diagnostics
+- [ ] WIP 90/95% 3D scale and session foliage/cutaway switches; testing was explicitly deferred while the owner plays League. Distant baked vegetation and decorative grass are not covered by the foliage switch. Performance targets remain unverified.
+
 ### Portal presentation
 - [x] Shader vortex, smooth camera-facing visual/interaction yaw and gold/rarity detailing on both sides; headless picking and controlled OpenGL/Vulkan Mobile renders pass.
 - [ ] Verify real-game portal entry, camera-orbit interaction and Android device performance.

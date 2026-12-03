@@ -352,11 +352,17 @@ static func _camera_command(game: Node,words: PackedStringArray) -> String:
 	return "Camera rotation %s | zoom %s | size %.1f | far %.1f" % ["locked" if game.camera_rotation_locked else "unlocked","locked" if game.camera_zoom_locked else "unlocked",game.camera.size,game.camera.far]
 
 static func _render_command(game: Node,words: PackedStringArray) -> String:
-	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows on|off|1024|2048|4096|default | water on|off | status"
+	var usage: String="Usage: .render scale 50|67|75|85|90|95|100 | shadows on|off|1024|2048|4096|default | water|foliage|cutaway on|off | status"
 	var vp:=game.get_viewport()
 	if words.size()==1 or (words.size()==2 and words[1]=="status"): return QUALITY_BUDGET.status(vp)
 	if words.size()!=3: return usage
 	match words[1]:
+		"foliage", "cutaway":
+			if words[2] not in ["on","off"]: return usage
+			var method: String = "set_foliage_diagnostic" if words[1]=="foliage" else "set_cutaway_diagnostic"
+			if not game.has_method(method): return "Diagnostic unavailable."
+			game.call(method,words[2]=="on")
+			return "%s %s (session diagnostic)." % [words[1].capitalize(),words[2]]
 		"water":
 			if words[2] not in ["on","off"]: return usage
 			var terrain: Variant = game.get("terrain_surface")

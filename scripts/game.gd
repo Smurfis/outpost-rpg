@@ -221,6 +221,8 @@ func _ready() -> void:
 		set_process(false)
 		set_physics_process(false)
 		return
+	FOLIAGE.diagnostic_foliage_visible=true
+	FOLIAGE.diagnostic_cutaway_enabled=true
 	_restore_mark("game ready entered")
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
@@ -626,7 +628,18 @@ func _camera(delta: float) -> void:
 	camera.global_position = raised_focus + orbit
 	camera.look_at(raised_focus, Vector3.UP)
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
-		preload("res://scripts/voxel/foliage_renderer.gd").update_peer(hero.global_position,camera.global_position,camera.global_basis.z,not underground and ($Dungeons.active_instance==null))
+		FOLIAGE.update_peer(hero.global_position,camera.global_position,camera.global_basis.z,FOLIAGE.diagnostic_cutaway_enabled and not underground and ($Dungeons.active_instance==null))
+
+func set_foliage_diagnostic(enabled: bool) -> void:
+	FOLIAGE.diagnostic_foliage_visible=enabled
+	for resource in get_tree().get_nodes_in_group("resources"):
+		if is_instance_valid(resource) and resource.has_method("set_diagnostic_foliage_visible"):
+			resource.set_diagnostic_foliage_visible(enabled)
+
+func set_cutaway_diagnostic(enabled: bool) -> void:
+	FOLIAGE.diagnostic_cutaway_enabled=enabled
+	if not enabled:
+		FOLIAGE.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
 
 func _camera_clearance_rise(destination: Vector3) -> float:
 	if _camera_clearance_query == null:
