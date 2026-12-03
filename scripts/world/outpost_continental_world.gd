@@ -616,6 +616,7 @@ func _collect(at: Vector3,to: Vector3,radius: float=0.40,headroom: float=2.9) ->
 	return sections
 
 func _home_ready(at: Vector3,to: Vector3) -> bool:
+	if terrain.archipelago != null and preload("res://scripts/world/island_ownership_reservations.gd").blocks_motion(terrain.archipelago.recovery_areas,at,to): return false
 	for p: Vector3 in [at,to]:
 		for d: Vector2 in [Vector2(-0.40,-0.40),Vector2(0.40,-0.40),Vector2(-0.40,0.40),Vector2(0.40,0.40)]:
 			var x := p.x+d.x
@@ -692,6 +693,9 @@ func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
 	if not initialized or not active_overworld() or pending_teleport.is_finite() or not is_instance_valid(body): return false
 	var at:=world_position(body.global_position)
 	if not at.is_finite(): return false
+	var radius_value: Variant = body.get("body_radius")
+	var recovery_radius := maxf(0.4,float(radius_value)) if typeof(radius_value) in [TYPE_INT,TYPE_FLOAT] else 0.4
+	if terrain.archipelago != null and preload("res://scripts/world/island_ownership_reservations.gd").blocks_motion(terrain.archipelago.recovery_areas,at,at+motion,recovery_radius): return false
 	var required:=_collect(at,at+motion,maxf(0.40,float(body.get("body_radius"))),maxf(2.9,float(body.get("body_height"))+1.0))
 	if required.is_empty(): return false
 	# NPCs may not expand the physical window or claim unready terrain.

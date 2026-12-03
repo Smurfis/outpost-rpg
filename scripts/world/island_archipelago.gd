@@ -47,6 +47,8 @@ var _lights: Array[Vector3] = []
 var _region := 0
 var mine_pending := false
 var mine_load_failed := false
+var recovery_areas: Array[Rect2i] = []
+var recovery_barrier: StaticBody3D
 ## Incremented only when authoritative cave occupancy is replaced/extended.
 var cave_topology_revision := 0
 var natural_population
@@ -542,6 +544,7 @@ func setup(world_seed: int, physical_mineshaft := true) -> void:
 	mine_pending = false
 	mine_load_failed = false
 	terrain = DATA.new(world_seed,is_inside_tree() and bool(get_tree().root.get_meta("outpost_classic_restoration",false)))
+	_install_recovery_barrier()
 	mine = null
 	side_chamber = null
 	if OS.get_environment("OUTPOST_TEST_SIDE_CHAMBER") == "1":
@@ -562,6 +565,30 @@ func setup(world_seed: int, physical_mineshaft := true) -> void:
 	_cutaway_material.set_shader_parameter("island_cutaway_enabled", false)
 	_outline_material = ShaderMaterial.new()
 	_outline_material.shader = HERO_OUTLINE
+
+## The pending region has no terrain until recovery publishes its owner.
+## Collision barriers also stop legacy NPCs that do not use admit_npc().
+func _install_recovery_barrier() -> void:
+	if is_instance_valid(recovery_barrier):
+		remove_child(recovery_barrier)
+		recovery_barrier.queue_free()
+		recovery_barrier = null
+	if recovery_areas.is_empty(): return
+	recovery_barrier = StaticBody3D.new()
+	recovery_barrier.name = "IslandRecoveryBarrier"
+	recovery_barrier.collision_layer = 1
+	recovery_barrier.collision_mask = 0
+	for area: Rect2i in recovery_areas:
+		var cx := float(area.position.x)+24.0
+		var cz := float(area.position.y)+24.0
+		for row in [[Vector3(float(area.position.x),0,cz),Vector3(0.25,256,48.25)], [Vector3(float(area.end.x),0,cz),Vector3(0.25,256,48.25)], [Vector3(cx,0,float(area.position.y)),Vector3(48.25,256,0.25)], [Vector3(cx,0,float(area.end.y)),Vector3(48.25,256,0.25)]]:
+			var shape := BoxShape3D.new()
+			shape.size = row[1]
+			var collision := CollisionShape3D.new()
+			collision.shape = shape
+			collision.position = row[0]
+			recovery_barrier.add_child(collision)
+	add_child(recovery_barrier)
 
 func finish_mine_loading(game) -> void:
 	if not mine_pending:
@@ -1038,6 +1065,7 @@ func _queue_near(point: Vector3) -> void:
 	for dx in range(-_active_radius(), _active_radius() + 1):
 		for dz in range(-_active_radius(), _active_radius() + 1):
 			var cell: Vector2i = center + Vector2i(dx, dz) * CHUNK
+			if _recovery_blocks_chunk(cell): continue
 			if not terrain.chunk_near_land(cell.x, cell.y, CHUNK):
 				continue
 			wanted[cell] = true
@@ -1121,9 +1149,17 @@ func _emit_face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
 	GREEDY.tiled_quad(st, a, b, c, d, tile, axes)
 
 func _build_chunk(key: Vector2i) -> void:
+	if _recovery_blocks_chunk(key): return
 	_install_chunk(key, _build_chunk_geometry(key, terrain))
 
+func _recovery_blocks_chunk(key: Vector2i) -> bool:
+	var chunk := Rect2i(key,Vector2i(CHUNK,CHUNK))
+	for area: Rect2i in recovery_areas:
+		if area.intersects(chunk): return true
+	return false
+
 func _build_chunk_geometry(key: Vector2i, source) -> Array:
+	if _recovery_blocks_chunk(key): return []
 	# Cull invisible interior voxels. The same world-coordinate occupancy
 	# sample is used on chunk boundaries, so seams cannot expose rock faces.
 	var surface := SurfaceTool.new()
@@ -1323,6 +1359,12 @@ func _populate_surface_resources(key:Vector2i,game:Node,members:Array)->void:
 	else: members.append(parent)
 
 func _install_chunk(key: Vector2i, members: Array) -> void:
+	if _recovery_blocks_chunk(key):
+		for member: Node in members:
+			if not is_instance_valid(member): continue
+			if member.is_inside_tree(): member.queue_free()
+			else: member.free()
+		return
 	for member in members:
 		if member.name.begins_with("CaveCutaway_"):
 			_roof_nodes.append(member)

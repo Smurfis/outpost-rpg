@@ -28,6 +28,9 @@ var saved_mainland_position:Dictionary={}
 var restoration_camps_enabled:bool=false
 var restoration_coast_blend:bool=false
 var restoration_boot_progress:Dictionary={}
+var island_recovery_areas: Array[Rect2i] = []
+var island_recovery_record: Dictionary = {}
+var island_recovery_invalid := false
 var restoration_boot_checked:bool=false
 const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
 var castle_storage:Dictionary={}
@@ -178,6 +181,24 @@ func _enter_tree() -> void:
 			if existing:
 				# A migrated checkpoint stays lazy even when the preview flag is absent.
 				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,false)
+				# A corrupt regional manifest can make the generic loader select an
+				# older backup. Never silently drop a readable primary reservation.
+				if FileAccess.file_exists(save_path):
+					var primary: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+					if primary is Dictionary and primary.has("island_ownership"):
+						var decoder = preload("res://scripts/world/island_ownership_reservations.gd")
+						var primary_record: Dictionary = decoder.decode(primary.island_ownership)
+						var selected_record: Dictionary = decoder.decode(restoration_boot_progress.get("island_ownership"))
+						if not primary_record.ok or not selected_record.ok or primary_record.areas != selected_record.areas:
+							island_recovery_invalid=true
+				if restoration_boot_progress.is_empty():
+					island_recovery_invalid=true
+				elif restoration_boot_progress.has("island_ownership"):
+					var decoded: Dictionary = preload("res://scripts/world/island_ownership_reservations.gd").decode(restoration_boot_progress.island_ownership)
+					if not decoded.ok: island_recovery_invalid=true
+					else:
+						island_recovery_areas.assign(decoded.areas)
+						island_recovery_record=restoration_boot_progress.island_ownership.duplicate(true)
 				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
 				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
 			else:
@@ -193,6 +214,11 @@ func _restore_mark(stage:String)->void:
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)): RESTORE_TRACE.mark("classic "+stage)
 
 func _ready() -> void:
+	if island_recovery_invalid:
+		push_error("Restored world checkpoint or island ownership record is invalid; world construction stopped and save preserved.")
+		set_process(false)
+		set_physics_process(false)
+		return
 	_restore_mark("game ready entered")
 	# Preserve fullscreen content scale on phones with extra-wide displays.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
@@ -2377,6 +2403,7 @@ func _save(include_resume:bool=true) -> bool:
 	if continuous_world_enabled:
 		var mainland: Variant = terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 		if not is_instance_valid(mainland) or not mainland.initialized: return false
+		if not island_recovery_record.is_empty(): data["island_ownership"]=island_recovery_record.duplicate(true)
 		data["continental_harvest"] = mainland.ecology.export_state()
 		if mainland.restoration_checkpoint:
 			if mainland.pending_teleport.is_finite(): return false
