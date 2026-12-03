@@ -7,12 +7,14 @@ func _initialize() -> void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	root.set_meta("outpost_classic_restoration",true)
-	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args() or "corrupt" in OS.get_cmdline_user_args()))
+	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args() or "full" in OS.get_cmdline_user_args() or "interrupt" in OS.get_cmdline_user_args() or "corrupt" in OS.get_cmdline_user_args()))
 	call_deferred("_run")
 
 func _run() -> void:
 	var corrupt := "corrupt" in OS.get_cmdline_user_args()
-	var resume := "resume" in OS.get_cmdline_user_args() or corrupt
+	var full := "full" in OS.get_cmdline_user_args()
+	var interrupt := "interrupt" in OS.get_cmdline_user_args()
+	var resume := "resume" in OS.get_cmdline_user_args() or full or interrupt or corrupt
 	var path := "user://recovery-v2-player.json"
 	if corrupt:
 		var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -49,6 +51,33 @@ func _run() -> void:
 		var coverage: Array[Vector3i] = mainland.island_recovery_sections(Rect2i(144,48,48,48))
 		if coverage.size() < 18 or coverage.size() > mainland.stream.MAX_VISIBLE or Vector3i(10,0,3) not in coverage:
 			_fail("Recovery footprint omitted saved edit or surface sections"); return
+		if interrupt:
+			var count := 0
+			for tick in 900:
+				count=mainland.stream.publisher.residents.size()
+				if count>0 and count<coverage.size(): break
+				await physics_frame
+			if count<=0 or count>=coverage.size() or not is_instance_valid(island.recovery_barrier):
+				_fail("Could not observe partial recovery behind barrier"); return
+			print("OUTPOST RECOVERY V2 PASS interrupt after ",count," sections")
+			game.queue_free()
+			await process_frame
+			quit(0)
+			return
+		if full:
+			for tick in 1800:
+				if mainland.island_recovery_collision_complete(): break
+				await physics_frame
+			if not mainland.island_recovery_collision_complete() or mainland.island_recovery_coverage.size() != coverage.size() or not is_instance_valid(island.recovery_barrier):
+				_fail("Complete native recovery coverage did not become ready behind barrier"); return
+			if mainland.stream.hide_section(coverage[0]):
+				_fail("Ordinary streaming evicted a pinned recovery section"); return
+			print("RECOVERY FULL SECTION COUNT ",coverage.size())
+			print("OUTPOST RECOVERY V2 PASS full")
+			game.queue_free()
+			await process_frame
+			quit(0)
+			return
 		# Exercise the real stream while the pending barrier remains intact.
 		mainland.set_physics_process(false)
 		var section := Vector3i(10,0,3)

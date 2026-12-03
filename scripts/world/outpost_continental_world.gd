@@ -76,6 +76,9 @@ var site_requested:=false
 var queued_site_command:=""
 var island_handoff_plan: Dictionary = {}
 var island_recovery_pages_ready: Dictionary = {}
+var island_recovery_coverage: Dictionary = {}
+var island_recovery_area := Rect2i()
+var island_recovery_native_ready := false
 
 ## Preparation only: legacy island meshes and collision remain authoritative
 ## until a complete actor-safe exchange has been implemented and accepted.
@@ -131,6 +134,39 @@ func island_recovery_sections(area: Rect2i) -> Array[Vector3i]:
 		for x in range(first_x,first_x+3):
 			for y in range(low,high+1): sections.append(Vector3i(x,y,z))
 	return sections
+
+## Prepare exactly one bounded recovery at a time. Do not remove its barrier
+## here: full visual/cutaway/actor and restart gates are still required.
+func begin_island_recovery(area: Rect2i) -> bool:
+	if not island_recovery_coverage.is_empty() or not is_instance_valid(stream) or not stream.island_topology_current(): return false
+	var sections := island_recovery_sections(area)
+	if sections.is_empty(): return false
+	var adapter = preload("res://scripts/world/native_section_collision.gd").new()
+	if not adapter.configure(): return false
+	if not stream.set_recovery_pins(sections): return false
+	stream.publisher.native_collision = adapter
+	stream.native_section_collision_enabled = true
+	island_recovery_area = area
+	for section: Vector3i in sections:
+		island_recovery_coverage[_key(section)] = section
+	return true
+
+func island_recovery_collision_complete() -> bool:
+	if island_recovery_coverage.is_empty() or not stream.island_topology_current(): return false
+	if not is_instance_valid(terrain.archipelago) or stream.streamer.world.island_source == null or stream.streamer.world.island_source.planned_roads != terrain.archipelago.terrain.planned_roads: return false
+	for key: String in island_recovery_coverage:
+		var section: Vector3i = island_recovery_coverage[key]
+		if not stream.is_physics_ready(section): return false
+		var resident: Node = stream.publisher.residents.get(key)
+		if not is_instance_valid(resident): return false
+		var visual := resident.get_node_or_null("PhysicalVisual") as MeshInstance3D
+		var bodies := resident.find_children("*","StaticBody3D",true,false)
+		if visual == null:
+			if not bodies.is_empty(): return false
+			continue # A fully empty/interior section has no exposed mesh.
+		if visual.mesh == null or visual.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or bodies.size() != 1 or not bodies[0].get_meta("voxel_tools_collision",false): return false
+		if bodies[0].get_child_count()!=1 or not bodies[0].get_child(0) is CollisionShape3D or bodies[0].get_child(0).shape==null: return false
+	return true
 
 ## Re-evaluate immediately before any future island owner exchange. Coverage,
 ## scene-node identity and save publication are separate mandatory checks.
@@ -766,6 +802,10 @@ func _plan_window(at: Vector3) -> void:
 	var next_center := _column_at(at)
 	var immediate := _collect(at,at)
 	var desired: Dictionary = immediate.duplicate()
+	# Recovery pins are bounded and cannot displace already occupied floors.
+	for key: String in island_recovery_coverage:
+		if desired.size() >= stream.MAX_VISIBLE: break
+		desired[key] = island_recovery_coverage[key]
 	if not pending_teleport.is_finite():
 		desired.merge(motion_required)
 		for key:String in motion_lookahead:

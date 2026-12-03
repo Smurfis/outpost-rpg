@@ -1,5 +1,7 @@
 # Outpost consolidation: next session
 
+Latest recovery progress after `21a4fdcf`: a validated single-area version 2 startup now preloads its regional pages, pins and publishes its whole section footprint, and checks synchronized native collision and shadow-casting visuals without releasing the barrier. The actual RPG headless fixture reached 18/18 sections; a controlled stop after one section and subsequent process restart also reached 18/18. This is not an abrupt-crash test, a graphical inspection, a barrier release or playable ownership. See `DEVELOPMENT_TODO.md` for remaining admission, persistent-owner, props, cutaway, streaming, origin and backup requirements. The next step is to separate persistent ownership from pending barriers and safely validate/release a fully recovered area; keep island editing disabled.
+
 Portal presentation was updated after the recovery checkpoint: the shared oval art now has gold/rarity details on both sides, a shader vortex on both desktop and conservative mobile paths, and smooth camera-facing Y rotation with its interaction shape following. The focused portal test and controlled Radeon OpenGL/Vulkan Mobile captures passed; see `DEVELOPMENT_TODO.md` for evidence and outstanding actual-game/Android checks. This does not alter island ownership work.
 
 ## Reported landscape lines: diagnostic checkpoint

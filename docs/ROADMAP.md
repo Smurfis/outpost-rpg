@@ -13,6 +13,7 @@
 - [ ] Replace pill clipping with whole obstructing leaf-cuboid visibility, preserve supporting foliage and matching picking, and compare GPU/CPU costs before selecting the approach. See DEVELOPMENT_TODO.md; no live testing while the owner is playing League.
 
 ### Island atlas publication
+- [x] Publish and pin one complete 18-section recovery footprint behind the barrier with native-collider readiness checks; controlled interruption/restart passed. Barrier release and actual gameplay remain open.
 - [x] Add and validate recovery site/cycle/generator and cave/road digest metadata on actual RPG restart. Replacement terrain recovery and barrier release remain unimplemented.
 - [x] Attach the validated island source and regional cache on version 2 restart; section edit replay and localized topology recovery remain open.
 - [x] Verify one saved regional island edit replays into a shadow-casting section with native collision on actual RPG restart. Complete-area recovery and reopening remain open.

@@ -63,6 +63,19 @@ var temporary_guard: Callable
 var island_topology_guard: Callable
 var island_topology_binding: Dictionary = {}
 var owner_handoff: Dictionary = {}
+## Recovery reservations are distinct from actors and cannot be evicted by
+## the ordinary view window while complete-area collision is being prepared.
+var recovery_pins: Dictionary = {}
+
+func set_recovery_pins(sections: Array[Vector3i]) -> bool:
+	if not initialized or sections.size() > MAX_VISIBLE: return false
+	var next := {}
+	for section: Vector3i in sections:
+		var key := STORE.section_key(section.x,section.y,section.z)
+		if next.has(key): return false
+		next[key] = section
+	recovery_pins = next
+	return true
 
 ## Attach the already-loaded RPG island to the existing mainland store before
 ## any generated sections or workers exist. Never replace its journal/store.
@@ -283,6 +296,7 @@ func hide_section(section: Vector3i) -> bool:
 
 func _hide_coords(section:Array)->bool:
 	var key:String=_section_key(section)
+	if recovery_pins.has(key): return false
 	if not owner_handoff.is_empty() and owner_handoff.sections.has(key): return false
 	if actor_sections.has(key) or (not staged_edit.is_empty() and staged_edit.keys_set.has(key)): return false
 	# Keep transient crater owners and their seam neighbours resident until

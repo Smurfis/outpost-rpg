@@ -333,9 +333,13 @@ func _ready() -> void:
 		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):
 			push_warning("Mixed island preparation unavailable; original terrain remains authoritative.")
 		elif island_recovery_validated:
+			var pages_ready := true
 			for area: Rect2i in island_recovery_areas:
 				if not mainland.prepare_island_recovery_pages(area):
+					pages_ready = false
 					push_warning("Island recovery pages unavailable; reservation remains closed.")
+			if pages_ready and island_recovery_areas.size() == 1 and not mainland.begin_island_recovery(island_recovery_areas[0]):
+				push_warning("Island recovery coverage or native collision unavailable; reservation remains closed.")
 	world_map = WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)
