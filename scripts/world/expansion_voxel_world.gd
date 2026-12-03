@@ -10,6 +10,13 @@ var terrain: DATA
 var voxels := STORE.new()
 var mesher := MESHER.new()
 var island_source
+## Negative preserves the isolated all-island fixture; a nonnegative value
+## selects the aligned original archipelago footprint for mixed snapshots.
+var island_region_half := -1
+
+static func section_uses_island(sx: int, sz: int, half: int) -> bool:
+	if half < 0: return true
+	return sx * STORE.SIZE >= -half and (sx + 1) * STORE.SIZE <= half and sz * STORE.SIZE >= -half and (sz + 1) * STORE.SIZE <= half
 
 ## Explicit staging entry point. The island's current owner remains in charge
 ## until its textured renderer, collision and cave caches can swap together.
@@ -25,7 +32,7 @@ func ensure_section(section: Vector3i) -> void:
 func ensure_section_xyz(sx: int, sy: int, sz: int) -> void:
 	if voxels.generated.has(STORE.section_key(sx, sy, sz)):
 		return
-	var snapshot := prepare_island_snapshot(island_source,sx,sy,sz) if island_source != null else prepare_snapshot(terrain,sx,sy,sz)
+	var snapshot := prepare_island_snapshot(island_source,sx,sy,sz) if island_source != null and section_uses_island(sx,sz,island_region_half) else prepare_snapshot(terrain,sx,sy,sz)
 	publish_snapshot(sx, sy, sz, snapshot)
 
 func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
