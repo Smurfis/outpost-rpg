@@ -81,6 +81,28 @@ func prepare_live_island_source(island, manager) -> bool:
 	if not restoration_checkpoint or not initialized or not is_instance_valid(stream): return false
 	return stream.attach_live_island(island,manager,RESTORED_OCEAN_HALF)
 
+## Re-evaluate immediately before any future island owner exchange. Coverage,
+## scene-node identity and save publication are separate mandatory checks.
+func island_handoff_actor_safe(area: Rect2i) -> bool:
+	if not restoration_checkpoint or not initialized or not is_instance_valid(game) or not is_instance_valid(stream) or stream.island_topology_binding.is_empty() or not stream.island_topology_current(): return false
+	if area.size != Vector2i(48,48) or posmod(area.position.x,48) != 0 or posmod(area.position.y,48) != 0: return false
+	if area.intersects(Rect2i(-DATA.HOME_HALF,-DATA.HOME_HALF,DATA.HOME_HALF*2,DATA.HOME_HALF*2)): return false
+	if not active_overworld() or pending_teleport.is_finite() or not is_instance_valid(game.hero) or not is_instance_valid(game.controls) or not is_instance_valid(game.building): return false
+	if game.controls.navigating or game.hero.interaction_moving or Vector2(game.hero.velocity.x,game.hero.velocity.z).length_squared() > 0.001 or not game.building.pending_terrain.is_empty(): return false
+	if game.coop != null and game.coop.mode != "solo": return false
+	var island = terrain.archipelago
+	if not is_instance_valid(island) or island.section_active or not island._shown.is_empty(): return false
+	var padded := area.grow(3)
+	for cave: Vector2i in island.terrain.caves.floors:
+		if padded.has_point(cave): return false
+	for block: Vector3i in game.building.blocks:
+		if padded.has_point(Vector2i(block.x,block.z)): return false
+	for node: Node in game.find_children("*","CharacterBody3D",true,false):
+		if not node is CharacterBody3D or node.is_queued_for_deletion(): continue
+		var at: Vector3 = island.to_local(node.global_position)
+		if padded.has_point(Vector2i(floori(at.x),floori(at.z))): return false
+	return true
+
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()

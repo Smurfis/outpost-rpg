@@ -21,6 +21,26 @@ func _run() -> void:
 		_fail("Mixed island source was not installed"); return
 	if not terrain.archipelago._loaded.is_empty() or not stream.publisher.residents.is_empty():
 		_fail("Terrain owner unexpectedly changed during source attachment"); return
+	var mainland = terrain.continental_world
+	var area := Rect2i(240,240,48,48)
+	if mainland.pending_teleport.is_finite() and mainland.island_handoff_actor_safe(area):
+		_fail("Pending arrival was considered safe"); return
+	# Exercise the guard after the real startup arrival has completed.
+	var saved_arrival: Vector3 = mainland.pending_teleport
+	mainland.pending_teleport = Vector3.INF
+	if not mainland.island_handoff_actor_safe(area) or mainland.island_handoff_actor_safe(Rect2i(0,0,48,48)):
+		_fail("Actor safety or protected Outpost check failed"); return
+	var occupant := CharacterBody3D.new()
+	game.add_child(occupant)
+	occupant.global_position = Vector3(250,0,250)
+	if mainland.island_handoff_actor_safe(area):
+		_fail("Occupied area was considered safe"); return
+	occupant.queue_free()
+	game.controls.navigating = true
+	if mainland.island_handoff_actor_safe(area):
+		_fail("Active navigation was considered safe"); return
+	game.controls.navigating = false
+	mainland.pending_teleport = saved_arrival
 	print("OUTPOST LIVE ISLAND SOURCE PASS")
 	game.queue_free()
 	await process_frame
