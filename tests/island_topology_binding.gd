@@ -44,7 +44,18 @@ func _run() -> void:
 		await physics_frame
 	if not stream.is_physics_ready(section):
 		_fail("Bound section not ready"); return
+	var point := Vector3i(164,8,52)
+	var previous: int = stream.streamer.world.voxels.voxel_at(point)
+	var replacement := 3 if previous == 0 else 0
+	var result: Array = []
+	stream.player_edit_finished.connect(func(committed: bool) -> void: result.append(committed))
+	if not stream.request_edits([{"position":point,"material":replacement}],func(_p: Vector3i, _m: int) -> bool: return true):
+		_fail("Cannot stage player edit"); return
 	island.cave_topology_revision += 1
+	await physics_frame
+	await physics_frame
+	if result != [false] or not stream.staged_edit.is_empty() or stream.streamer.world.voxels.voxel_at(point) != previous:
+		_fail("Stale topology did not reject pending player edit atomically"); return
 	if stream.is_physics_ready(section) or stream.show_section(Vector3i(11,0,3)) or stream.request_edit(Vector3i(164,5,52),0):
 		_fail("Stale topology allowed publication or edit"); return
 	# Reconstruct a valid later cycle before capturing: old snapshots stay stale.

@@ -7,6 +7,7 @@
 
 ### Island atlas publication
 - [x] Add an isolated validated mine/cave topology binding with a revision guard against stale section publication; actor-safe replacement and live startup integration remain open.
+- [x] Reject an in-flight player terrain transaction with its failure signal when its island topology binding becomes stale, retaining the previous collision.
 - [x] Isolated island worker can receive copied cave occupancy from a loaded source; saved-cycle validation, revision invalidation and live owner handoff still need integration.
 - [x] Isolated mixed-source physical stream supports transactional placement, collision, save/reload and removal across the island/mainland section boundary under a test-only generator identity. Live RPG ownership and save migration remain outstanding.
 - [x] Add isolated section-aligned island/mainland source selection shared by asynchronous workers and synchronous halo generation; focused boundary fixture passes. Live ownership, seamless boundaries and save integration remain open.

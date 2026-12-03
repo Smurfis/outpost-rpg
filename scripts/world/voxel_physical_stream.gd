@@ -445,7 +445,15 @@ func _update_retention() -> void:
 	publisher.set_retained(occupied)
 
 func _physics_process(_delta: float) -> void:
-	if not initialized or not island_topology_current(): return
+	if not initialized: return
+	if not island_topology_current():
+		# Resolve a caller's reservation without publishing stale geometry.
+		# Existing residents remain intact until an actor-safe handoff exists.
+		if not staged_edit.is_empty():
+			if staged_edit.get("temporary",false): _abort_temporary()
+			elif staged_edit.get("player",false): _abort_player_edit()
+			else: staged_edit.clear()
+		return
 	streamer.publish_ready(2,4000)
 	for key: String in streamer.world.voxels.take_dirty():
 		if visible_sections.has(key): _mark_pending(key)
