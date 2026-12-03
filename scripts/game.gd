@@ -31,6 +31,7 @@ var restoration_boot_progress:Dictionary={}
 var island_recovery_areas: Array[Rect2i] = []
 var island_recovery_record: Dictionary = {}
 var island_recovery_invalid := false
+var island_recovery_validated := false
 var restoration_boot_checked:bool=false
 const CASTLE_STORAGE=preload("res://scripts/inventory/castle_storage.gd")
 var castle_storage:Dictionary={}
@@ -321,6 +322,12 @@ func _ready() -> void:
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1" or bool(get_tree().root.get_meta("outpost_classic_restoration",false))):
 		terrain_surface.archipelago.install_natural(self)
 		_restore_mark("natural cave planning complete")
+	if not island_recovery_record.is_empty() and int(island_recovery_record.get("version",0)) == 2 and terrain_surface != null and terrain_surface.get("archipelago") != null:
+		var island = terrain_surface.archipelago
+		var binding: Dictionary = island.capture_section_topology(get_node_or_null("Dungeons"))
+		island_recovery_validated = not binding.is_empty() and preload("res://scripts/world/island_ownership_reservations.gd").matches_binding(island_recovery_record,binding,island.terrain.planned_roads)
+		if not island_recovery_validated:
+			push_warning("Island recovery identity or topology mismatch; reservation remains closed.")
 	if OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" and terrain_surface != null and terrain_surface.get("archipelago") != null:
 		var mainland: Variant = terrain_surface.get("continental_world")
 		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):

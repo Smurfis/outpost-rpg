@@ -1,0 +1,42 @@
+extends SceneTree
+const RES=preload("res://scripts/world/island_ownership_reservations.gd")
+const REG=preload("res://scripts/dungeons/world_site_registry.gd")
+const PROGRESS=preload("res://scripts/world/continental_progress.gd")
+
+func _initialize() -> void:
+	root.set_meta("outpost_classic_restoration",true)
+	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args()))
+	call_deferred("_run")
+
+func _run() -> void:
+	var resume := "resume" in OS.get_cmdline_user_args()
+	var path := "user://recovery-v2-player.json"
+	var game = load("res://scenes/main.tscn").instantiate()
+	game.save_path=path
+	game.get_node("Dungeons").save_path="user://recovery-v2-dungeons.json"
+	root.add_child(game)
+	var island = game.terrain_surface.archipelago
+	var mainland = game.terrain_surface.continental_world
+	if resume:
+		if not game.island_recovery_validated or island.recovery_areas != [Rect2i(144,48,48,48)] or not is_instance_valid(island.recovery_barrier):
+			_fail("Restart did not validate and retain reservation"); return
+		if mainland._home_ready(Vector3(140,2,60),Vector3(200,2,60)):
+			_fail("Validated reservation was released without collision"); return
+	else:
+		var binding: Dictionary = island.capture_section_topology(game.get_node("Dungeons"))
+		if binding.is_empty(): _fail("No validated site binding"); return
+		game.island_recovery_record={"version":2,"world_seed":binding.world_seed,"site_id":binding.site_id,"cycle":binding.cycle,"layout_seed":binding.layout_seed,"generator_version":REG.GENERATOR_VERSION,"topology_digest":RES.topology_digest(binding.caves),"roads_digest":RES.roads_digest(island.terrain.planned_roads),"areas":[[144,48]]}
+		mainland.pending_teleport=Vector3.INF
+		var wrote: bool = game._save(false)
+		var saved: Dictionary = PROGRESS.load_progress(path,false)
+		if not wrote or not RES.decode(saved.get("island_ownership")).ok:
+			print("V2 DIAGNOSTIC wrote=",wrote," record=",game.island_recovery_record," saved=",saved.get("island_ownership"))
+			_fail("Could not write isolated recovery record"); return
+	print("OUTPOST RECOVERY V2 PASS ","resume" if resume else "prepare")
+	game.queue_free()
+	await process_frame
+	quit(0)
+
+func _fail(reason: String) -> void:
+	push_error("OUTPOST RECOVERY V2 FAIL: "+reason)
+	quit(1)
