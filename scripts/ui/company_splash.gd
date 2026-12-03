@@ -73,6 +73,6 @@ func _go_next() -> void:
 	await fade.finished
 	if is_inside_tree():
 		var destination:String=next_scene_path
-		if OS.has_feature("outpost_regional_preview"):
+		if OS.has_feature("outpost_regional_preview") or bool(ProjectSettings.get_setting("application/config/restoration_title", false)):
 			destination="res://scenes/ui/native_outpost_title.tscn"
 		get_tree().change_scene_to_file(destination)

@@ -547,3 +547,8 @@ Draft PR #166 remains unmerged; historical checkpoints above reflect their origi
 - [x] Mobile diagnostic GM shortcut, scrollable map menu and held vertical travel controls. Existing authorized desktop regression passed at 5bcc8f4 (46701250873). New touch fixture pending.
 - [x] Separate Build/Break mode, real face tap, explicit jump pillar using collision-ready hop, cardinal horizontal hold-to-bridge, radial selection of five existing materials. Touch holds survive brief terrain saves. No automatic stairwell; no new material IDs. Preserve protected hub and normal inventory. See NATIVE_CREATOR_EDITING.md.
 - [ ] Exact native tests and actual Android UI, prolonged bridging/collision tests, package diagnostic export separately; next remaining native voxel performance, city encounters and persistence/renewal.
+### Consolidation checkpoint — 3 December 2026
+- [x] Preserve the accepted pre-Voxel Tools playtest on remote branch `codexbackup-pointend-november` at `a1bd9ae`.
+- [x] Route the studio ident into the PR #178 restoration title and exercise the intro and existing Play/Continue fixture headlessly.
+- [ ] Integrate authoritative Voxel Tools terrain and editing into the original textured RPG, retaining the accepted HUD and map. Validate actual graphics, original terrain, collision, building, water and saves on both renderers.
+- [ ] Resolve PR #178 CI failures and verify Android on-device. See DEVELOPMENT_TODO.md and the three handoff documents.

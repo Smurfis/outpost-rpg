@@ -563,3 +563,9 @@ User screenshot at `.goblins` showed sky through missing city geometry, apparent
 
 ### Mobile building follow-through
 - Complete mode toggle, exposed-face placement, deliberate jump pillars and horizontal-only held bridging before additional creator tooling. Five-material wheel and existing shape control, preserve journal/physical terrain. Mobile GM Tools opt-in testing only. Run native regression plus graphical and phone validation before publication.
+### Consolidation checkpoint — 3 December 2026
+- Backup branch `codexbackup-pointend-november` points to the owner's accepted pre-Voxel Tools playtest `a1bd9ae`. Development continues on `feature/outpost-v1074-consolidation`, based on PR #178 `dc4e50e`.
+- Restore the Five Star startup route to the restoration title. The focused intro route and isolated classic Play/Continue fixture pass headlessly on Windows. The fixture directly loads the title, so the additional intro route test separately checks project startup and skipping the ident.
+- Native collision is an adapter over existing section/island meshes. Original island generation and voxel editing are not yet owned by Voxel Tools. Real graphical parity, actual original-terrain build/break, collision and save/reload remain required before calling this playable consolidation complete.
+- PR #178 CI reports ocean shader transparency, recipe-count and obsolete native-title startup failures. Assess each against actual intended behavior; do not suppress failures. Android graphical startup is unverified.
+- D: had approximately 180.7 GB free and C: approximately 2.1 GB. Existing worktrees, saves and caches remain preserved. No cleanup performed.
