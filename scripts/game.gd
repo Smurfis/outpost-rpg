@@ -332,6 +332,10 @@ func _ready() -> void:
 		var mainland: Variant = terrain_surface.get("continental_world")
 		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):
 			push_warning("Mixed island preparation unavailable; original terrain remains authoritative.")
+		elif island_recovery_validated:
+			for area: Rect2i in island_recovery_areas:
+				if not mainland.prepare_island_recovery_pages(area):
+					push_warning("Island recovery pages unavailable; reservation remains closed.")
 	world_map = WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)

@@ -75,12 +75,31 @@ var site_preparation_failed:=false
 var site_requested:=false
 var queued_site_command:=""
 var island_handoff_plan: Dictionary = {}
+var island_recovery_pages_ready: Dictionary = {}
 
 ## Preparation only: legacy island meshes and collision remain authoritative
 ## until a complete actor-safe exchange has been implemented and accepted.
 func prepare_live_island_source(island, manager) -> bool:
 	if not restoration_checkpoint or not initialized or not is_instance_valid(stream): return false
 	return stream.attach_live_island(island,manager,RESTORED_OCEAN_HALF)
+
+## Admit the region pages covering a reserved area and its horizontal face
+## halo before requesting any replacement section. This does not publish or
+## release the recovery barrier; callers must re-admit if cache evicts pages.
+func prepare_island_recovery_pages(area: Rect2i) -> bool:
+	if not initialized or not is_instance_valid(game) or not game.island_recovery_validated or not is_instance_valid(terrain.archipelago): return false
+	if area not in terrain.archipelago.recovery_areas or not is_instance_valid(stream) or stream.region_cache == null or not stream.island_topology_current() or stream.island_topology_binding.is_empty(): return false
+	var sections: Array = []
+	var first_x := floori(float(area.position.x)/16.0)
+	var first_z := floori(float(area.position.y)/16.0)
+	for z in range(first_z-1,first_z+4):
+		for x in range(first_x-1,first_x+4):
+			sections.append([x,0,z])
+	if not stream.region_cache.ensure_sections(sections):
+		island_recovery_pages_ready.erase(area.position)
+		return false
+	island_recovery_pages_ready[area.position] = true
+	return true
 
 ## Re-evaluate immediately before any future island owner exchange. Coverage,
 ## scene-node identity and save publication are separate mandatory checks.

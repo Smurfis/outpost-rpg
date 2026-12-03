@@ -7,16 +7,36 @@ func _initialize() -> void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	root.set_meta("outpost_classic_restoration",true)
-	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args()))
+	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args() or "corrupt" in OS.get_cmdline_user_args()))
 	call_deferred("_run")
 
 func _run() -> void:
-	var resume := "resume" in OS.get_cmdline_user_args()
+	var corrupt := "corrupt" in OS.get_cmdline_user_args()
+	var resume := "resume" in OS.get_cmdline_user_args() or corrupt
 	var path := "user://recovery-v2-player.json"
+	if corrupt:
+		var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var rows: Array = raw.get("player_voxel_region_manifest",{}).get("pages",[])
+		if rows.is_empty(): _fail("No regional page to corrupt"); return
+		var row: Array = rows[0]
+		var page: String = (path+".regions").path_join("%s_%s" % [row[0],row[1]]).path_join(str(row[2])+".json")
+		var file := FileAccess.open(page,FileAccess.WRITE)
+		if file == null: _fail("Could not corrupt isolated page"); return
+		file.store_string("invalid page")
+		file.close()
+	var before := FileAccess.get_file_as_string(path)
 	var game = load("res://scenes/main.tscn").instantiate()
 	game.save_path=path
 	game.get_node("Dungeons").save_path="user://recovery-v2-dungeons.json"
 	root.add_child(game)
+	if corrupt:
+		if not game.island_recovery_invalid or is_instance_valid(game.terrain_surface) or FileAccess.get_file_as_string(path) != before:
+			_fail("Invalid regional data did not preserve a closed recovery"); return
+		print("OUTPOST RECOVERY V2 PASS corrupt (expected error above)")
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	var island = game.terrain_surface.archipelago
 	var mainland = game.terrain_surface.continental_world
 	if resume:
@@ -24,6 +44,8 @@ func _run() -> void:
 			_fail("Restart did not validate and retain reservation"); return
 		if mainland.stream.region_cache == null or mainland.stream.island_topology_binding.is_empty() or not mainland.stream.island_topology_current():
 			_fail("Regional edit source and topology were not attached"); return
+		if not mainland.island_recovery_pages_ready.has(Vector2i(144,48)) or not mainland.stream.streamer.world.voxels.edits.has("10:0:3"):
+			_fail("Required regional edit page was not admitted at startup"); return
 		# Exercise the real stream while the pending barrier remains intact.
 		mainland.set_physics_process(false)
 		var section := Vector3i(10,0,3)
