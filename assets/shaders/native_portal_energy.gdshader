@@ -6,7 +6,8 @@ void fragment(){
 	vec2 p=UV*2.0-1.0;
 	float r=length(p);
 	float a=atan(p.y,p.x);
-	float t=TIME*0.65;
+	// Integer cycles over Godot's default 3600-second TIME rollover.
+	float t=TIME*(6.283185307179586*372.0/3600.0);
 	float spiral=0.5+0.5*sin(a*3.0-r*14.0+t);
 	float rim=smoothstep(0.58,0.98,r);
 	vec3 gold=vec3(1.0,0.75,0.35);

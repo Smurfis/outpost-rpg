@@ -1,5 +1,10 @@
 # World development TODO
 
+### Portal presentation checkpoint
+
+- `native_portal_art.gd` now turns the visual root toward the orthographic camera with shortest-angle interpolation while keeping its position and Y axis fixed. The original RPG portal's interaction shape follows the same yaw; entrance IDs and dungeon logic are unchanged. Frame and rarity-star details are mirrored around the energy plane, still in one frame mesh; the energy remains the second draw. Frame meshes, energy meshes and materials are shared by class/tier/state.
+- `native_portal_energy.gdshader` uses a continuous shader vortex with integer phase cycles over Godot's default TIME rollover. The former conservative mobile material was static; it now uses the same shader, so real Android GPU cost remains unmeasured. `voxel_portal_presentation_test.gd` passed headlessly, including shared resources, reverse geometry, smooth yaw, fixed anchor and an actual rotated Area3D ray hit. `portal_presentation_capture.gd` passed on Radeon OpenGL and Vulkan Mobile; front, true reverse (rotation held fixed) and camera-facing renders are in `D:/Projects/outpost-test-evidence/portal-facing-gl-final` and `portal-facing-vulkan`. The reverse images were inspected. This controlled fixture is not an in-game portal traversal or Android-device test; verify mobile performance, camera-orbit interaction and destination entry in gameplay.
+
 ### Landscape rendering lines
 
 - Reported high-visibility lines across grass/terrain, particularly from elevation; root cause unknown. `.render water off` / `.render water on` is a nonpersistent visual-only diagnostic for the shared coastal-water material. Focused headless and small Radeon OpenGL tests passed. The next actual playtest must isolate water, legacy/section/LOD overlap, atlas sampling, depth precision, shadows and seams in a matched location; see `docs/NEXT_SESSION_HANDOFF.md`. Do not reduce view distance or treat the switch as a fix.

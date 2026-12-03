@@ -39,6 +39,7 @@ func configure(id: String, owner_chunk: String, tier: int) -> void:
 		var art=preload("res://scripts/world/native_portal_art.gd").new()
 		art.name="RarityOvalPortal"
 		add_child(art)
+		art.interaction_shape=trigger
 		art.setup({"class":"grand","tier":quality},true,OS.has_feature("mobile"))
 		set_meta("oval_portal",true)
 	else:

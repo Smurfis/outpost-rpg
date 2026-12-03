@@ -1,5 +1,7 @@
 # Outpost consolidation: next session
 
+Portal presentation was updated after the recovery checkpoint: the shared oval art now has gold/rarity details on both sides, a shader vortex on both desktop and conservative mobile paths, and smooth camera-facing Y rotation with its interaction shape following. The focused portal test and controlled Radeon OpenGL/Vulkan Mobile captures passed; see `DEVELOPMENT_TODO.md` for evidence and outstanding actual-game/Android checks. This does not alter island ownership work.
+
 ## Reported landscape lines: diagnostic checkpoint
 
 The owner reports prominent lines across grass/terrain, possibly screen-wide and more visible at elevation. The cause is **not established**. A GM-only `.render water off` / `.render water on` switch now discards/restores pixels from the existing shared coastal-water shader; swimming, collision, water state and saves are unaffected. It covers the original water horizon, chunk water and continental flood/water nodes that use that shared material. It does not claim to hide every possible separate water material. The setting is temporary and resets on a new game. Tab completion includes the command.

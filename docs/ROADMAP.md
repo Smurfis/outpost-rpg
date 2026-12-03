@@ -1,5 +1,9 @@
 # Outpost roadmap
 
+### Portal presentation
+- [x] Shader vortex, smooth camera-facing visual/interaction yaw and gold/rarity detailing on both sides; headless picking and controlled OpenGL/Vulkan Mobile renders pass.
+- [ ] Verify real-game portal entry, camera-orbit interaction and Android device performance.
+
 ### Landscape artifact investigation
 - [ ] Reproduce and identify the reported terrain lines in an actual elevated playtest. A temporary GM water visibility diagnostic is available; the cause is not yet known.
 

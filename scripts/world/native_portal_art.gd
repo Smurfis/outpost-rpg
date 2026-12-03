@@ -6,6 +6,12 @@ const SEGMENTS:=32
 const GOLD:=Color("#d6ad60")
 const DARK:=Color("#64513d")
 const ENERGY_SHADER=preload("res://assets/shaders/native_portal_energy.gdshader")
+const TURN_SPEED:=6.0
+static var _frames:Dictionary={}
+static var _energy_meshes:Dictionary={}
+static var _energy_materials:Dictionary={}
+static var _frame_material:StandardMaterial3D
+var interaction_shape:CollisionShape3D
 
 static func star_points(center:Vector2,radius:float)->PackedVector2Array:
 	var points:=PackedVector2Array()
@@ -45,6 +51,9 @@ static func frame_mesh(row:Dictionary)->ArrayMesh:
 	_ring(st,center,r,0.76,0.53,DARK)
 	_ring(st,center,r*0.96,0.82,0.56,GOLD)
 	_ring(st,center,r*0.81,0.95,0.58,Color("#ffe4a1"))
+	_ring(st,center,r,0.76,0.55,DARK)
+	_ring(st,center,r*0.96,0.82,0.52,GOLD)
+	_ring(st,center,r*0.81,0.95,0.50,Color("#ffe4a1"))
 	var tint:=REGISTRY.tint(int(row.tier))
 	for i in range(5):
 		var a:=PI*0.17+PI*0.66*float(i)/4.0
@@ -60,6 +69,9 @@ static func frame_mesh(row:Dictionary)->ArrayMesh:
 		for j in range(10):
 			_triangle(st,edge[j],edge[(j+1)%10],points[(j+1)%10],0.60,GOLD)
 			_triangle(st,edge[j],points[(j+1)%10],points[j],0.60,GOLD)
+			_triangle(st,p,points[j],points[(j+1)%10],0.47,fill)
+			_triangle(st,edge[j],edge[(j+1)%10],points[(j+1)%10],0.48,GOLD)
+			_triangle(st,edge[j],points[(j+1)%10],points[j],0.48,GOLD)
 	return st.commit()
 
 static func _energy_mesh(row:Dictionary)->ArrayMesh:
@@ -81,25 +93,34 @@ func _mesh(mesh:Mesh,material:Material)->MeshInstance3D:
 	add_child(node)
 	return node
 
-func setup(row:Dictionary,unlocked:bool,conservative:bool=false)->void:
-	var mat:=StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo=true
-	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
-	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mesh(frame_mesh(row),mat)
-	var energy:Material
-	if conservative:
-		# Keep the same oval, stars and interaction; avoid the extra
-		# procedural fragment shader on conservative Android startup.
-		var simple:=StandardMaterial3D.new()
-		simple.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-		simple.cull_mode=BaseMaterial3D.CULL_DISABLED
-		simple.albedo_color=REGISTRY.tint(int(row.tier)).darkened(0.35 if unlocked else 0.70)
-		energy=simple
-	else:
+func setup(row:Dictionary,unlocked:bool,_conservative:bool=false)->void:
+	if _frame_material==null:
+		_frame_material=StandardMaterial3D.new()
+		_frame_material.vertex_color_use_as_albedo=true
+		_frame_material.cull_mode=BaseMaterial3D.CULL_DISABLED
+		_frame_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	var shape_key:=str(row.get("class","minor"))
+	var frame_key:="%s:%d" % [shape_key,int(row.tier)]
+	var energy_key:="%d:%s" % [int(row.tier),str(unlocked)]
+	if not _frames.has(frame_key): _frames[frame_key]=frame_mesh(row)
+	if not _energy_meshes.has(shape_key): _energy_meshes[shape_key]=_energy_mesh(row)
+	if not _energy_materials.has(energy_key):
 		var animated:=ShaderMaterial.new()
 		animated.shader=ENERGY_SHADER
 		animated.set_shader_parameter("tint",REGISTRY.tint(int(row.tier)))
 		animated.set_shader_parameter("unlocked",unlocked)
-		energy=animated
-	_mesh(_energy_mesh(row),energy)
+		_energy_materials[energy_key]=animated
+	_mesh(_frames[frame_key],_frame_material)
+	_mesh(_energy_meshes[shape_key],_energy_materials[energy_key])
+
+func _process(delta:float)->void:
+	var camera:=get_viewport().get_camera_3d()
+	var parent:=get_parent() as Node3D
+	if not is_instance_valid(camera) or not is_instance_valid(parent): return
+	var world_direction:=camera.global_basis.z if camera.projection==Camera3D.PROJECTION_ORTHOGONAL else camera.global_position-global_position
+	var local_direction:=parent.global_basis.inverse()*world_direction
+	local_direction.y=0.0
+	if local_direction.length_squared()<0.000001: return
+	var target:=atan2(local_direction.x,local_direction.z)
+	rotation.y=lerp_angle(rotation.y,target,1.0-exp(-TURN_SPEED*delta))
+	if is_instance_valid(interaction_shape): interaction_shape.rotation.y=rotation.y
