@@ -16,6 +16,7 @@ var terrain_profile := ""
 var legacy_ocean_half:int=DATA.HOME_HALF
 var camps_enabled:bool=false
 var island_sections_enabled:=false
+var island_roads: Dictionary = {}
 var epoch := 0
 var pending: Array[Dictionary] = []
 var prepared: Array[Dictionary] = []
@@ -32,15 +33,18 @@ var resident_limit := DEFAULT_RESIDENT_LIMIT
 var recent: Array[String] = []
 var retained: Dictionary = {}
 
-func configure(seed: int, profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false) -> void:
+func configure(seed: int, profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, roads:Dictionary={}) -> void:
 	stop()
 	seed_value = seed
 	terrain_profile = profile
 	legacy_ocean_half=ocean_half
 	camps_enabled=camps
 	island_sections_enabled=island_sections
+	island_roads=roads.duplicate(true)
 	world = WORLD.new(seed,profile)
-	if island_sections_enabled: world.island_source=ISLAND.new(seed,true)
+	if island_sections_enabled:
+		world.island_source=ISLAND.new(seed,true)
+		world.island_source.planned_roads=island_roads.duplicate(true)
 	world.terrain.legacy_ocean_half=legacy_ocean_half
 	world.terrain.camps_enabled=camps_enabled
 	epoch = 0
@@ -152,6 +156,7 @@ func _evict() -> void:
 func _work() -> void:
 	var source := DATA.new(seed_value,terrain_profile) # Thread-private deterministic generator.
 	var island_source = ISLAND.new(seed_value,true) if island_sections_enabled else null
+	if island_source != null: island_source.planned_roads=island_roads.duplicate(true)
 	source.legacy_ocean_half=legacy_ocean_half
 	source.camps_enabled=camps_enabled
 	while true:

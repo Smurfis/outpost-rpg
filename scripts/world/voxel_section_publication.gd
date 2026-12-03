@@ -271,6 +271,10 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 	if mesh==null:
 		mesh=mesher.publish_mesh(data,architecture)
 		shape=mesher.publish_collision(mesh) if mesh!=null else null
+	var island_visual: ArrayMesh
+	if data.has("island_top_tiles") and mesh != null:
+		island_visual=preload("res://scripts/world/island_atlas_mesh.gd").build(data)
+		if island_visual == null: return {}
 	# Exactly one physical collider is published. A native mismatch or
 	# absent extension leaves the original collision geometry authoritative.
 	var native_used:bool=false
@@ -290,8 +294,8 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 		var visual := MeshInstance3D.new()
 		visual.name="PhysicalVisual"
 		# Shape came from unquantized CPU vertices (or the original fallback).
-		visual.mesh = mesh
-		visual.material_override = material
+		visual.mesh = island_visual if island_visual != null else mesh
+		visual.material_override = preload("res://scripts/voxel/greedy_mesher.gd").material() if island_visual != null else material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
 		body.set_meta("physical_voxel_section",true)

@@ -12,9 +12,11 @@ static func prepare(source, sx: int, sy: int, sz: int) -> Dictionary:
 	var bottom := sy * STORE.SIZE
 	var columns := PackedInt64Array()
 	var tiles := PackedInt32Array()
+	var heights := PackedInt32Array()
 	var levels := {}
 	columns.resize(STORE.SIZE * STORE.SIZE)
 	tiles.resize(STORE.SIZE * STORE.SIZE)
+	heights.resize(STORE.SIZE * STORE.SIZE)
 	for z in STORE.SIZE:
 		for x in STORE.SIZE:
 			var wx := sx * STORE.SIZE + x
@@ -22,7 +24,8 @@ static func prepare(source, sx: int, sy: int, sz: int) -> Dictionary:
 			var i := z * STORE.SIZE + x
 			columns[i] = source.solid_column(wx, wz)
 			tiles[i] = source.top_tile(wx, wz)
-			levels[(source.height_at(wx, wz) - 1) >> 4] = true
+			heights[i] = source.height_at(wx, wz)
+			levels[(heights[i] - 1) >> 4] = true
 	var cells := PackedByteArray()
 	cells.resize(STORE.VOLUME)
 	var first := -1
@@ -45,7 +48,7 @@ static func prepare(source, sx: int, sy: int, sz: int) -> Dictionary:
 				elif material != first: uniform = false
 	var surface_levels := PackedInt32Array(levels.keys())
 	surface_levels.sort()
-	var result := {"surface_levels": surface_levels, "island_top_tiles": tiles}
+	var result := {"surface_levels": surface_levels, "island_top_tiles": tiles, "island_heights": heights}
 	if uniform: result["uniform"] = first
 	else: result["data"] = cells
 	return result

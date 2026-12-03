@@ -1,5 +1,10 @@
 # Outpost roadmap
 
+### Streamed island atlas checkpoint
+
+- [x] Preserve original island atlas tiles and world UVs through isolated section publication and verify path, shoreline and edited dirt on OpenGL, with native collision checks. Grass/stone comparison also captured on Vulkan Mobile.
+- [ ] Merge atlas-compatible rectangles efficiently and complete safe live ownership transfer, mine-cycle routing, original home geometry, editing, water and regional persistence. Detailed source and test handoff is in DEVELOPMENT_TODO.md.
+
 ### Island worker checkpoint
 
 - [x] Original island occupancy can be prepared by the existing asynchronous section worker and published with native collision in an isolated stream. Real collision rays, an edit, reload and replacement passed.

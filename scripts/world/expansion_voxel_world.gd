@@ -40,6 +40,7 @@ func publish_snapshot(sx: int, sy: int, sz: int, snapshot: Dictionary) -> void:
 		voxels.generated[key]["surface_levels"]=snapshot.surface_levels
 	if snapshot.has("island_top_tiles") and voxels.generated.has(key):
 		voxels.generated[key]["island_top_tiles"]=snapshot.island_top_tiles
+		voxels.generated[key]["island_heights"]=snapshot.island_heights
 
 static func prepare_snapshot(source: DATA, sx: int, sy: int, sz: int) -> Dictionary:
 	var snapshot := _natural_snapshot(source,sx,sy,sz)

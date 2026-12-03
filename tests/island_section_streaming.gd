@@ -39,6 +39,12 @@ func _run() -> void:
 		_fail("Original island did not publish native Voxel Tools collision")
 		return
 	var source := ISLAND.new(64013,true)
+	var visual := resident.get_node_or_null("PhysicalVisual") as MeshInstance3D
+	if visual == null or not visual.material_override is ShaderMaterial or not _check_atlas(visual,source,section):
+		_fail("Published island faces do not use the original atlas tiles and world UVs")
+		return
+	if OS.get_environment("OUTPOST_CAPTURE_ISLAND_ATLAS") == "1" and DisplayServer.get_name() != "headless":
+		await _capture_comparison(stream,source,section)
 	var voxel := Vector3i(164,source.height_at(164,52)-1,52)
 	if STORE.section_of(voxel) != section or not source.is_solid(voxel.x,voxel.y,voxel.z):
 		_fail("Island fixture does not select the published solid surface")
@@ -87,3 +93,59 @@ func _run() -> void:
 func _fail(message: String) -> void:
 	push_error("ISLAND SECTION STREAMING FAIL: " + message)
 	quit(1)
+
+func _check_atlas(visual: MeshInstance3D, source, section: Vector3i) -> bool:
+	var arrays := visual.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	if vertices.size() != uv.size() or vertices.size() != uv2.size() or vertices.size() != normals.size():
+		print("ATLAS ARRAY SIZES ",vertices.size()," ",uv.size()," ",uv2.size()," ",normals.size())
+		return false
+	for i in range(0,vertices.size(),3):
+		var world := (vertices[i]+vertices[i+1]+vertices[i+2])/3.0 + Vector3(section*16)
+		var normal := (vertices[i+1]-vertices[i]).cross(vertices[i+2]-vertices[i]).normalized()
+		var cell := Vector3i((world - normal*0.01).floor())
+		var expected: int = source.top_tile(cell.x,cell.z) if normal.y > 0.9 and cell.y == source.height_at(cell.x,cell.z)-1 else 4
+		if int(uv2[i].x) != expected:
+			print("ATLAS TILE MISMATCH ",cell," normal=",normal," actual=",uv2[i].x," expected=",expected)
+			return false
+		for j in range(i,i+3):
+			var vertex := vertices[j]+Vector3(section*16)
+			var expected_uv := Vector2(vertex.x,vertex.z) if absf(normal.y)>0.9 else Vector2(vertex.z,vertex.y) if absf(normal.x)>0.9 else Vector2(vertex.x,vertex.y)
+			if not uv[j].is_equal_approx(expected_uv):
+				print("ATLAS UV MISMATCH ",vertex," normal=",normal," actual=",uv[j]," expected=",expected_uv)
+				return false
+	return true
+
+func _capture_comparison(stream, source, section: Vector3i) -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 10
+	var focus := Vector3(166,source.height_at(166,54),54)
+	camera.position = focus + Vector3(10,18,10)
+	camera.look_at(focus)
+	camera.current = true
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-55,-35,0)
+	world.add_child(light)
+	var island = preload("res://scripts/world/island_archipelago.gd").new()
+	world.add_child(island)
+	island.terrain = source
+	island._cutaway_material = preload("res://scripts/voxel/greedy_mesher.gd").material()
+	var members: Array = island._build_chunk_geometry(Vector2i(160,48),source)
+	for member in members: island.add_child(member)
+	stream.hide()
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("user://island-atlas-original.png")
+	island.hide()
+	stream.show()
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("user://island-atlas-section.png")
+	world.queue_free()

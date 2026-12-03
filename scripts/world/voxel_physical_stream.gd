@@ -62,13 +62,13 @@ var temporary_guard: Callable
 
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
-func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false) -> bool:
+func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, island_roads:Dictionary={}) -> bool:
 	assert(not initialized)
 	if (not save_path.is_empty() and not save_path.begins_with("user://")) or generator_version < 1: return false
 	if not save_path.is_empty() and island_sections != (generator_version == ISLAND_TEST_GENERATOR_VERSION): return false
 	streamer = STREAMER.new()
 	add_child(streamer)
-	streamer.configure(seed_value,terrain_profile,ocean_half,camps,island_sections)
+	streamer.configure(seed_value,terrain_profile,ocean_half,camps,island_sections,island_roads)
 	journal_path = save_path
 	journal_seed = seed_value
 	journal_generator_version = generator_version
@@ -510,6 +510,12 @@ func _mesh_work() -> void:
 		var section:Array=job.section
 		var direct: bool=job.get("packed",false)
 		var data := mesher.build_data_xyz(job.store,section[0],section[1],section[2],false,direct,str(job.architecture))
+		var island_key := _section_key(section)
+		var island_snapshot:Dictionary=job.store.generated.get(island_key,{})
+		if island_snapshot.has("island_top_tiles"):
+			data["island_top_tiles"]=island_snapshot.island_top_tiles
+			data["island_heights"]=island_snapshot.island_heights
+			data["island_edits"]=job.store.edits.get(island_key,{})
 		if native_section_collision_enabled and not data.quads.is_empty():
 			data["native_collision_snapshot"]=mesher._padded(job.store,section[0],section[1],section[2],false)
 		if not full_city_geometry and job.store.city_floors.has(_section_key(section)):
