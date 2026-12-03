@@ -14,6 +14,8 @@ uniform float wave_speed : hint_range(0.0, 3.0) = 0.72;
 uniform float pixel_density : hint_range(1.0, 16.0, 1.0) = 3.0;
 uniform float highlight_strength : hint_range(0.0, 1.0) = 0.72;
 uniform bool island_land_mask_enabled = false;
+// Developer diagnostic only: hides water pixels without changing physics.
+uniform bool diagnostic_hide_water = false;
 uniform sampler2D island_land_mask : filter_nearest, repeat_disable;
 uniform float island_mask_half_extent = 384.0;
 varying vec2 surface_world;
@@ -27,6 +29,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (diagnostic_hide_water) discard;
 	// The distant ocean spans the remote islands. Never draw it inside land:
 	// terrain cutaways can otherwise expose the ocean from below a mountain.
 	if (island_land_mask_enabled) {

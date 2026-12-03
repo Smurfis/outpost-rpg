@@ -1,5 +1,8 @@
 # Outpost roadmap
 
+### Landscape artifact investigation
+- [ ] Reproduce and identify the reported terrain lines in an actual elevated playtest. A temporary GM water visibility diagnostic is available; the cause is not yet known.
+
 ### Owner-requested whole-block foliage
 - [ ] OpenGL controlled render failed visual acceptance: nearly the whole canopy disappears. Rework local obstruction selection and verify before release; see DEVELOPMENT_TODO.md.
 - [ ] WIP shared-mesh cuboid bounds and matching picking are implemented and pass focused headless tests; shader compilation, visual inspection and performance comparison are still required.

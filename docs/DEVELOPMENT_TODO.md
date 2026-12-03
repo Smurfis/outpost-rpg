@@ -1,5 +1,9 @@
 # World development TODO
 
+### Landscape rendering lines
+
+- Reported high-visibility lines across grass/terrain, particularly from elevation; root cause unknown. `.render water off` / `.render water on` is a nonpersistent visual-only diagnostic for the shared coastal-water material. Focused headless and small Radeon OpenGL tests passed. The next actual playtest must isolate water, legacy/section/LOD overlap, atlas sampling, depth precision, shadows and seams in a matched location; see `docs/NEXT_SESSION_HANDOFF.md`. Do not reduce view distance or treat the switch as a fix.
+
 ### Owner request: whole-leaf-block visibility
 
 - **OpenGL visual failure (3 December):** the controlled `foliage_occlusion.gd` capture at `D:/Projects/outpost-test-evidence/whole-cuboid-gl/Godot/app_userdata/Outpost/foliage-visible.png` compiled and ran, but inspection shows almost the entire canopy disappearing, leaving trunk/branches and one floating leaf block. The corresponding `foliage-intact.png` shows the original full canopy. This does not meet the requested local obstruction behavior. Fix selection/overlapping coarse cuboids and inspect actual gameplay before marking accepted; Vulkan, player support, picking, and comparative GPU timings remain unverified. Owner asked to defer further foliage refinement while island ownership is prioritized.

@@ -352,11 +352,19 @@ static func _camera_command(game: Node,words: PackedStringArray) -> String:
 	return "Camera rotation %s | zoom %s | size %.1f | far %.1f" % ["locked" if game.camera_rotation_locked else "unlocked","locked" if game.camera_zoom_locked else "unlocked",game.camera.size,game.camera.far]
 
 static func _render_command(game: Node,words: PackedStringArray) -> String:
-	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows 1024|2048|4096|default | status"
+	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows 1024|2048|4096|default | water on|off | status"
 	var vp:=game.get_viewport()
 	if words.size()==1 or (words.size()==2 and words[1]=="status"): return QUALITY_BUDGET.status(vp)
 	if words.size()!=3: return usage
 	match words[1]:
+		"water":
+			if words[2] not in ["on","off"]: return usage
+			var terrain: Variant = game.get("terrain_surface")
+			if not is_instance_valid(terrain) or not terrain.has_method("_water_material"): return "Water diagnostic unavailable."
+			var material: ShaderMaterial = terrain._water_material()
+			if material == null: return "Water diagnostic unavailable."
+			material.set_shader_parameter("diagnostic_hide_water",words[2]=="off")
+			return "Water rendering %s (diagnostic; water gameplay unchanged)." % words[2]
 		"scale":
 			if not words[2].is_valid_int() or not QUALITY_BUDGET.set_scale(vp,words[2].to_int()): return usage
 		"shadows":
