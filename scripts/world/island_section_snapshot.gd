@@ -39,7 +39,8 @@ static func prepare(source, sx: int, sy: int, sz: int) -> Dictionary:
 				var material := STORE.AIR
 				if bit >= 0 and bit < 63 and (columns[col] & (1 << bit)) != 0:
 					material = STONE
-					if world_y == source.height_at(sx * STORE.SIZE + x, sz * STORE.SIZE + z) - 1:
+					# The height was already sampled for this exact column above.
+					if world_y == heights[col] - 1:
 						if tiles[col] in [0, 1, 2]: material = GRASS
 						elif tiles[col] in [16, 17, 18, 19]: material = SAND
 				var index := (y * STORE.SIZE + z) * STORE.SIZE + x
