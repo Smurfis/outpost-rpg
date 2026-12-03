@@ -990,6 +990,16 @@ func section_handoff_coverage(area: Rect2i, stream) -> Dictionary:
 	if sections.is_empty() or sections.size() > stream.MAX_VISIBLE: return {}
 	return {"area":area,"sections":sections,"retire":retire,"members_by_chunk":members_by_chunk}
 
+## Compare node identity as well as the covered section set: a streamed-out
+## and rebuilt legacy chunk must invalidate a previously staged candidate.
+func section_handoff_coverage_current(plan: Dictionary, stream) -> bool:
+	if not plan.get("area") is Rect2i or not plan.get("sections") is Array or not plan.get("members_by_chunk") is Dictionary: return false
+	var current := section_handoff_coverage(plan.area,stream)
+	if current.is_empty() or current.sections != plan.sections or current.members_by_chunk.size() != plan.members_by_chunk.size(): return false
+	for key in plan.members_by_chunk:
+		if not current.members_by_chunk.has(key) or current.members_by_chunk[key] != plan.members_by_chunk[key]: return false
+	return true
+
 func _plan_nearby_trails(at:Vector3)->void:
 	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return
 	for i in terrain.islands.size():

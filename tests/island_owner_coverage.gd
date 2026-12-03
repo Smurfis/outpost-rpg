@@ -41,6 +41,19 @@ func _run() -> void:
 	var coverage: Dictionary = island.section_handoff_coverage(area,stream)
 	if coverage.is_empty() or coverage.members_by_chunk.size()!=16 or coverage.retire.size()!=48 or prop in coverage.retire or coverage.sections.size()<18:
 		_fail("Incomplete coverage or prop included"); return
+	if not island.section_handoff_coverage_current(coverage,stream):
+		_fail("Unchanged coverage rejected"); return
+	var key := area.position
+	var original: Node = island._loaded[key][0]
+	var replacement := MeshInstance3D.new()
+	replacement.name="IslandRock_replacement"
+	replacement.mesh=BoxMesh.new()
+	island.add_child(replacement)
+	island._loaded[key][0]=replacement
+	if island.section_handoff_coverage_current(coverage,stream):
+		_fail("Rebuilt legacy chunk did not invalidate staged coverage"); return
+	island._loaded[key][0]=original
+	replacement.queue_free()
 	if not island.section_handoff_coverage(Rect2i(145,0,48,48),stream).is_empty():
 		_fail("Misaligned coverage accepted"); return
 	stream.streamer.world.island_source.planned_roads[Vector2i.ZERO]=1

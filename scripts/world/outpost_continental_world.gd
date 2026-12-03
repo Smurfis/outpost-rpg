@@ -117,6 +117,12 @@ func cancel_island_handoff() -> void:
 	if is_instance_valid(stream): stream.cancel_owner_handoff()
 	island_handoff_plan.clear()
 
+## Must be called immediately before a future durable exchange; a successful
+## result alone does not write the ownership checkpoint or perform the swap.
+func island_handoff_ready_to_commit() -> bool:
+	if island_handoff_plan.is_empty() or not stream.owner_handoff_ready(): return false
+	return island_handoff_actor_safe(island_handoff_plan.area) and terrain.archipelago.section_handoff_coverage_current(island_handoff_plan,stream)
+
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()

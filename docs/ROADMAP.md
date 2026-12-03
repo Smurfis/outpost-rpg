@@ -6,6 +6,7 @@
 - [ ] Replace pill clipping with whole obstructing leaf-cuboid visibility, preserve supporting foliage and matching picking, and compare GPU/CPU costs before selecting the approach. See DEVELOPMENT_TODO.md; no live testing while the owner is playing League.
 
 ### Island atlas publication
+- [x] Revalidate staged coverage against exact current legacy node identities before a future owner exchange; durable ownership and the exchange remain unfinished.
 - [x] Enumerate full common-grid chunk/section coverage and connect guarded staging to the restored RPG stream; no gameplay swap or editable island ownership yet.
 - [x] Add a real-RPG actor, route and protected-home preflight for prospective aligned island handoffs. Coverage and complete exchange are still outstanding.
 - [x] The real restored RPG can attach a validated island source to its existing mainland stream at startup behind `OUTPOST_LIVE_ISLAND_OWNER=1`; owner exchange and gameplay editing remain disabled.
