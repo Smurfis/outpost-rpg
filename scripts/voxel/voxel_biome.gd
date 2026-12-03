@@ -1021,9 +1021,6 @@ func _water_material() -> ShaderMaterial:
 	if _shared_water_material == null:
 		_shared_water_material = ShaderMaterial.new()
 		_shared_water_material.shader = WATER_SHADER
-		# Explicit shared parameters are readable by the headless dummy renderer.
-		_shared_water_material.set_shader_parameter("deep_opacity",0.96)
-		_shared_water_material.set_shader_parameter("shallow_opacity",0.48)
 	return _shared_water_material
 
 func _configure_island_ocean_mask() -> void:

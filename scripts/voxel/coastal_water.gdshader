@@ -1,17 +1,15 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
+render_mode unshaded, cull_disabled, depth_draw_opaque;
 
-// Transparent pixel water: depth-tested against terrain, no screen reads.
-// Shallow tint also controls opacity, using the existing mesh depth proxy.
-// The land mask and all water geometry remain unchanged.
+// Illustrated opaque pixel water for Android Compatibility.
+// Keeps the existing 3D water mesh and Jess Hammer-inspired pixel grid.
+// No alpha blend, reflection textures, screen sampling or extra draw calls.
 uniform vec4 ocean_deep : source_color = vec4(0.025, 0.145, 0.360, 1.0);
 uniform vec4 ocean_swell : source_color = vec4(0.040, 0.360, 0.630, 1.0);
 uniform vec4 ocean_glint : source_color = vec4(0.370, 0.790, 0.950, 1.0);
 uniform vec4 ocean_foam : source_color = vec4(0.750, 0.940, 0.980, 1.0);
 // Shallow water uses flat per-cell shoreline colour, not a screen-space mask.
 uniform vec4 ocean_shallow : source_color = vec4(0.080, 0.670, 0.790, 1.0);
-uniform float deep_opacity : hint_range(0.0, 1.0) = 0.96;
-uniform float shallow_opacity : hint_range(0.0, 1.0) = 0.48;
 uniform float wave_speed : hint_range(0.0, 3.0) = 0.72;
 uniform float pixel_density : hint_range(1.0, 16.0, 1.0) = 3.0;
 uniform float highlight_strength : hint_range(0.0, 1.0) = 0.72;
@@ -49,7 +47,7 @@ void fragment() {
 	float water_band = step(-0.20, ripples);
 	vec3 pigment = mix(ocean_deep.rgb, ocean_swell.rgb, water_band * 0.82);
 	// Shallow tint is constant across both triangles of each streamed water cell.
-	// Bright water reveals the seabed near shore.
+	// Bright water has depth and remains opaque (Android Compatibility-safe).
 	float shallow = clamp(COLOR.r, 0.0, 1.0);
 	pigment = mix(pigment, ocean_shallow.rgb, shallow * (0.43 + water_band * 0.24));
 
@@ -71,6 +69,6 @@ void fragment() {
 	ALBEDO = pigment;
 	EMISSION = ocean_glint.rgb * cyan * 0.045;
 	ROUGHNESS = 1.0;
-	// Keep the horizon near opaque while exposing shallow seabed and actors.
-	ALPHA = clamp(mix(deep_opacity, shallow_opacity, shallow) + cyan * 0.07 + foam_mask * 0.10, 0.0, 1.0);
+	// Deliberately do not write ALPHA: the mobile terrain/water depth
+	// ordering depends on the opaque pipeline.
 }

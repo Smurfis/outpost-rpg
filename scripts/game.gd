@@ -295,7 +295,7 @@ func _ready() -> void:
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1" or bool(get_tree().root.get_meta("outpost_classic_restoration",false))):
 		terrain_surface.archipelago.install_natural(self)
 		_restore_mark("natural cave planning complete")
-	world_map = CLASSIC_DIORAMA.new() if bool(get_tree().root.get_meta("outpost_classic_restoration",false)) else WORLD_MAP.new()
+	world_map = WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)
 	_restore_mark("map ready")

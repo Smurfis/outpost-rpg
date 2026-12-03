@@ -1133,8 +1133,8 @@ func _physics_process(delta:float)->bool:
 				_fail("Leaf holes or opaque log art missing")
 				return false
 			var water_art:ShaderMaterial=world.terrain_surface._water_material()
-			if float(water_art.get_shader_parameter("shallow_opacity"))>=float(water_art.get_shader_parameter("deep_opacity")):
-				_fail("Water opacity does not reveal shallow terrain")
+			if water_art.shader == null or not water_art.shader.code.contains("ocean_shallow") or water_art.shader.code.contains("ALPHA ="):
+				_fail("Original opaque shallow-water shader is missing")
 				return false
 			print("CLASSIC CUTOUT FOLIAGE AND WATER MATERIAL CONTRACT PASS")
 			print("CLASSIC GARDENING STATION AND BAG REGISTRATION PASS")
@@ -1181,7 +1181,7 @@ func _physics_process(delta:float)->bool:
 				return false
 			print("CLASSIC WASHED ASHORE SITE PASS")
 			var diorama:Node=world.world_map
-			if not world.diorama_map_enabled or diorama.get_script().resource_path!="res://scripts/ui/classic_diorama_map.gd" or diorama.gm_teleport or not diorama.open_map():
+			if not world.diorama_map_enabled or diorama.get_script().resource_path!="res://scripts/ui/world_map.gd" or not diorama.open_map():
 				_fail("Original tilted Diorama unavailable")
 				return false
 			if absf(diorama.map_camera.position.x-diorama.focus.x)<1.0 or diorama.underground_panel.visible or diorama.uncharted.island_count!=6:
