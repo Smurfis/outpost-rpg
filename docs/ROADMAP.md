@@ -5,6 +5,7 @@
 - [ ] Verify real-game portal entry, camera-orbit interaction and Android device performance.
 
 ### Landscape artifact investigation
+- [x] Add session-only `.render shadows off|on` diagnostic that respects the existing sun/torch shadow budget without disabling lighting; headless regressions pass.
 - [ ] Reproduce and identify the reported terrain lines in an actual elevated playtest. A temporary GM water visibility diagnostic is available; the cause is not yet known.
 
 ### Owner-requested whole-block foliage

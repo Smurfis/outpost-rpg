@@ -78,6 +78,7 @@ var player_save_valid_for_mine := false
 var mine_started_without_saves := false
 var natural_cave_encounters: Dictionary = {}
 var shadow_light_budget: int = 0 if OS.has_feature("mobile") else 2
+var diagnostic_shadows_disabled := false
 var swap_context_and_orbit: bool = false
 @export var save_path: String = SAVE # Existing default; tests can isolate their saves.
 
@@ -705,6 +706,10 @@ func _lighting() -> void:
 func _update_shadow_budget() -> void:
 	if day_night == null or day_night.sunlight == null or hero == null or hero.torch_light == null:
 		return
+	if diagnostic_shadows_disabled:
+		day_night.sunlight.shadow_enabled=false
+		hero.torch_light.shadow_enabled=false
+		return
 	var budget: int = clampi(shadow_light_budget, 0, 2)
 	# A sliced mountain should not darken the entire interior with its roof
 	# shadow. Avoid the extra directional shadow pass on the test laptop.
@@ -718,6 +723,12 @@ func _update_shadow_budget() -> void:
 	var torch_priority: bool = torch_equipped and day_night.interior_blend > 0.5
 	day_night.sunlight.shadow_enabled = budget > 0 and (budget > 1 or not torch_priority)
 	hero.torch_light.shadow_enabled = budget > 1 or (budget == 1 and torch_priority)
+
+## Session-only diagnostic. "On" restores the existing budget policy; it
+## does not force shadows on for mobile or underground configurations.
+func set_shadow_diagnostic(enabled: bool) -> void:
+	diagnostic_shadows_disabled = not enabled
+	_update_shadow_budget()
 
 func _world() -> void:
 	var floor_body := StaticBody3D.new()

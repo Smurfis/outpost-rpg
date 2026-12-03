@@ -352,7 +352,7 @@ static func _camera_command(game: Node,words: PackedStringArray) -> String:
 	return "Camera rotation %s | zoom %s | size %.1f | far %.1f" % ["locked" if game.camera_rotation_locked else "unlocked","locked" if game.camera_zoom_locked else "unlocked",game.camera.size,game.camera.far]
 
 static func _render_command(game: Node,words: PackedStringArray) -> String:
-	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows 1024|2048|4096|default | water on|off | status"
+	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows on|off|1024|2048|4096|default | water on|off | status"
 	var vp:=game.get_viewport()
 	if words.size()==1 or (words.size()==2 and words[1]=="status"): return QUALITY_BUDGET.status(vp)
 	if words.size()!=3: return usage
@@ -368,6 +368,10 @@ static func _render_command(game: Node,words: PackedStringArray) -> String:
 		"scale":
 			if not words[2].is_valid_int() or not QUALITY_BUDGET.set_scale(vp,words[2].to_int()): return usage
 		"shadows":
+			if words[2] in ["on","off"]:
+				if not game.has_method("set_shadow_diagnostic"): return "Shadow diagnostic unavailable."
+				game.set_shadow_diagnostic(words[2]=="on")
+				return "Shadow casting %s (diagnostic; on restores the normal shadow budget)." % words[2]
 			if words[2]=="default":
 				if not QUALITY_BUDGET.set_atlas(vp,0): return "Shadow atlas unavailable."
 			elif not words[2].is_valid_int() or words[2].to_int()==0 or not QUALITY_BUDGET.set_atlas(vp,words[2].to_int()): return usage
