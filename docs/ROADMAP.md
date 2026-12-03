@@ -1,6 +1,7 @@
 # Outpost roadmap
 
 ### Owner-requested whole-block foliage
+- [ ] OpenGL controlled render failed visual acceptance: nearly the whole canopy disappears. Rework local obstruction selection and verify before release; see DEVELOPMENT_TODO.md.
 - [ ] WIP shared-mesh cuboid bounds and matching picking are implemented and pass focused headless tests; shader compilation, visual inspection and performance comparison are still required.
 - [ ] Replace pill clipping with whole obstructing leaf-cuboid visibility, preserve supporting foliage and matching picking, and compare GPU/CPU costs before selecting the approach. See DEVELOPMENT_TODO.md; no live testing while the owner is playing League.
 
