@@ -1,6 +1,9 @@
 # Outpost — single-world consolidation execution TODO
 3 December 2026. This execution queue is binding alongside CODEX_MASTER_CONSOLIDATION.md and CODEX_FEATURE_INVENTORY.md. Read all three. Latest owner clarification overrides previous notes: **no HUD or map changes except the existing build button/toggle and already-designed radial build HUD buttons.** Preserve original RPG behavior and appearance. One working checkout, one playable RPG, no new demo or engine rewrite.
 
+## Latest clarification
+Underground depth-layer/peer-in map work is deferred until much later, including standalone agents. Preserve original M Diorama exactly. Owner reports restored old world appears to lack building: inspect actual normal Play route and build control visibility, existing BUILD / MATERIAL entry and mode, protections and loaded terrain. At 875746ff original island ownership is still pending; native terrain breaking checks physical_voxel_section and mainland stream occupancy. Prioritize real in-world original-island building and breaking, not a new HUD or isolated demo. Reuse approved controls only.
+
 ## 0. Disk-space safety and recovery [P0]
 - [ ] Work from D:\Projects\outpost-rpg (verify path). Report free space on C: and D:, git status, worktree list --porcelain, branch -avv, submodule status, large directories, untracked and ignored files. Estimate available build space.
 - [ ] Compare local commits, working changes, refs, reflogs and launch settings against GitHub; recover useful local-only work before cleanup. Preserve source/assets, notes, saves, logs and private keys. Back up and verify recoverability before deleting anything; don't upload secrets or personal saves.
