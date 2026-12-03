@@ -22,8 +22,14 @@ func _run() -> void:
 		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var faces := model.mesh.get_faces().size()/3
+		var centers: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		var extents: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+		if centers.size() != uv.size()*3 or extents.size() != uv.size()*3:
+			_fail("Missing whole-block attributes")
+			return
 		var bark := 0
 		var leaves := 0
+		var first_leaf := -1
 		for face in faces:
 			var vertex := indices[face*3] if not indices.is_empty() else face*3
 			var tile := floori(uv[vertex].x*80.0/20.0)+4*floori(uv[vertex].y*60.0/20.0)
@@ -31,22 +37,43 @@ func _run() -> void:
 			if FOLIAGE.is_leaf_pick(area,{"shape":0,"face_index":face}) != expected:
 				_fail("Incorrect bark/leaf classification for species %d face %d" % [species,face])
 				return
-			if expected: leaves+=1
+			if expected:
+				leaves+=1
+				if first_leaf < 0: first_leaf=face
 			else: bark+=1
 		if bark == 0 or leaves == 0 or FOLIAGE.is_leaf_pick(area,{"shape":0,"face_index":-1}):
 			_fail("Tree is missing bark or foliage, or unknown faces were hidden")
 			return
+		var vertex := indices[first_leaf*3] if not indices.is_empty() else first_leaf*3
+		var center := Vector3(centers[vertex*3], centers[vertex*3+1], centers[vertex*3+2])
+		var half := Vector3(extents[vertex*3], extents[vertex*3+1], extents[vertex*3+2])
+		var ray := Vector3(0,20,26).normalized()
+		FOLIAGE.update_peer(Vector3.ZERO,ray*32,ray,true)
+		tree.position = ray*4.0-center
+		for face in range(first_leaf,first_leaf+12):
+			if not FOLIAGE.peer_hides_leaf_hit(area,{"shape":0,"face_index":face}):
+				_fail("Foreground cuboid did not hide every face")
+				return
+		tree.position = -center + Vector3(0,-half.y,0)
+		if FOLIAGE.peer_hides_leaf_hit(area,{"shape":0,"face_index":first_leaf}):
+			_fail("Supporting foliage was hidden")
+			return
+		tree.position = Vector3(20,0,0)
+		if FOLIAGE.peer_hides_leaf_hit(area,{"shape":0,"face_index":first_leaf}):
+			_fail("Unobstructing foliage was hidden")
+			return
+		tree.position = -ray*4.0-center
+		if FOLIAGE.peer_hides_leaf_hit(area,{"shape":0,"face_index":first_leaf}):
+			_fail("Rear foliage was hidden")
+			return
+		tree.position = ray*4.0-center
+		FOLIAGE.update_peer(Vector3.ZERO,ray*32,ray,false)
+		if FOLIAGE.peer_hides_leaf_hit(area,{"shape":0,"face_index":first_leaf}):
+			_fail("Disabled visibility still hides foliage")
+			return
 		tree.queue_free()
 		await process_frame
-	var direction := Vector3(0,20,26).normalized()
-	FOLIAGE.update_peer(Vector3.ZERO,direction*32,direction,true)
-	if not FOLIAGE.peer_hides_point(direction*3.0) or FOLIAGE.peer_hides_point(direction*3.0+Vector3.RIGHT*0.8):
-		_fail("Aperture is missing or wider than its 0.65-block radius")
-		return
 	FOLIAGE.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
-	if FOLIAGE.peer_hides_point(direction*3.0):
-		_fail("Disabled aperture still affects picking")
-		return
 	if OS.get_environment("OUTPOST_CAPTURE_FOLIAGE")=="1" and DisplayServer.get_name()!="headless":
 		if not await _capture(): return
 	print("FOLIAGE OCCLUSION PASS")

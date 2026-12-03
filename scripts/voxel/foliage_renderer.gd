@@ -89,25 +89,6 @@ static func update_peer(foot:Vector3,eye:Vector3,direction:Vector3,enabled:bool)
 	_peer_material.set_shader_parameter("camera_direction",normalized)
 	_peer_material.set_shader_parameter("camera_distance",distance)
 
-## Same projected capsule as foliage_peer_in.gdshader. Picking can pass
-## through a clipped fragment without disabling the tree's solid collision.
-static func peer_hides_point(point: Vector3) -> bool:
-	if not _peer_enabled or absf(_peer_direction.y) >= 0.999:
-		return false
-	var ray: Vector3 = _peer_direction
-	var up: Vector3 = (Vector3.UP - ray * ray.y).normalized()
-	var right: Vector3 = up.cross(ray).normalized()
-	var relative: Vector3 = point - _peer_foot
-	var ahead: float = relative.dot(ray)
-	var vertical: float = relative.dot(up)
-	var head_height:float=1.75*up.y
-	var body_height:float=clampf(vertical,0.0,head_height)
-	var projected := Vector2(relative.dot(right), vertical-body_height)
-	# Compare depth against the matching height on the avatar, not
-	# against its feet; rear foliage must not be clipped near the head.
-	var avatar_depth:float=body_height*ray.y/maxf(up.y,0.001)
-	return ahead > avatar_depth+0.12 and ahead < _peer_distance and projected.length_squared() < 0.65 * 0.65
-
 ## The pick collision uses the same original mesh triangles as the foliage.
 ## A missing face identity stays pickable; never guess that bark is a leaf.
 static func is_leaf_pick(collider: CollisionObject3D, hit: Dictionary) -> bool:
@@ -136,6 +117,40 @@ static func is_leaf_pick(collider: CollisionObject3D, hit: Dictionary) -> bool:
 	_peer_pick_faces[mesh] = classification
 	return face < classification.size() and classification[face] == 1
 
+## Mirrors the vertex shader's whole-cuboid test, using the same mesh
+## attributes and the pick shape's transform. Unknown metadata fails closed.
+static func peer_hides_leaf_hit(collider: CollisionObject3D, hit: Dictionary) -> bool:
+	if not _peer_enabled or absf(_peer_direction.y) >= 0.999 or not is_leaf_pick(collider, hit): return false
+	var face := int(hit.get("face_index", -1))
+	var shape := collider.shape_owner_get_owner(collider.shape_find_owner(int(hit.get("shape", -1)))) as CollisionShape3D
+	if not is_instance_valid(shape): return false
+	var mesh: Mesh = shape.get_meta("foliage_pick_mesh", null)
+	var arrays := mesh.surface_get_arrays(0)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var vertex := indices[face*3] if not indices.is_empty() else face*3
+	var centers: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+	var extents: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+	var i := vertex * 3
+	if i+2 >= centers.size() or i+2 >= extents.size(): return false
+	var center := Vector3(centers[i], centers[i+1], centers[i+2])
+	var half := Vector3(extents[i], extents[i+1], extents[i+2])
+	var transform := shape.global_transform
+	var foot := transform.affine_inverse() * _peer_foot
+	if absf(foot.x-center.x) <= half.x and absf(foot.z-center.z) <= half.z and foot.y >= center.y-half.y and foot.y <= center.y+half.y+0.15: return false
+	var ray := _peer_direction
+	var up := (Vector3.UP-ray*ray.y).normalized()
+	var right := up.cross(ray).normalized()
+	var relative := transform * center - _peer_foot
+	var ax := transform.basis * Vector3(half.x,0,0)
+	var ay := transform.basis * Vector3(0,half.y,0)
+	var az := transform.basis * Vector3(0,0,half.z)
+	var rx := absf(ax.dot(right))+absf(ay.dot(right))+absf(az.dot(right))
+	var ry := absf(ax.dot(up))+absf(ay.dot(up))+absf(az.dot(up))
+	var vertical := relative.dot(up)
+	var body := clampf(vertical,0.0,1.75*up.y)
+	var depth := body*ray.y/maxf(up.y,0.001)
+	return relative.dot(ray)>depth+0.12 and relative.dot(ray)<_peer_distance and absf(relative.dot(right))<rx+0.38 and absf(vertical-body)<ry+0.15
+
 static func species_at(x: float, z: float, seed: int = 64012) -> int:
 	# Stable clumps rather than per-frame randomness; reloading a chunk is exact.
 	var cx: int = floori(x / 14.0)
@@ -155,7 +170,7 @@ static func species_at(x: float, z: float, seed: int = 64012) -> int:
 		return BLOSSOM
 	return TWILIGHT
 
-static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, tile: int, light: float) -> void:
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, tile: int, light: float, center := Vector3.ZERO, half := Vector3.ZERO, block_data := false) -> void:
 	var t: int = clampi(tile, 0, 11)
 	# Two transparent-safe padding pixels enclose each 16x16 tile.
 	var u0: float = float((t % 4) * CELL + INSET) + 0.5
@@ -171,10 +186,13 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 	var vertices: Array[Vector3] = [a, b, c, d]
 	for index in [0, 1, 2, 0, 2, 3]:
 		st.set_color(Color(light, light, light))
+		if block_data:
+			st.set_custom(0, Color(center.x, center.y, center.z, 1.0))
+			st.set_custom(1, Color(half.x, half.y, half.z, 1.0))
 		st.set_uv(uv[index])
 		st.add_vertex(vertices[index])
 
-static func box(st: SurfaceTool, center: Vector3, size: Vector3, top_tile: int, side_tile: int, bottom_tile: int = -1) -> void:
+static func box(st: SurfaceTool, center: Vector3, size: Vector3, top_tile: int, side_tile: int, bottom_tile: int = -1, block_data: bool = false) -> void:
 	var x0: float = center.x - size.x * 0.5
 	var x1: float = center.x + size.x * 0.5
 	var y0: float = center.y - size.y * 0.5
@@ -182,12 +200,12 @@ static func box(st: SurfaceTool, center: Vector3, size: Vector3, top_tile: int, 
 	var z0: float = center.z - size.z * 0.5
 	var z1: float = center.z + size.z * 0.5
 	var bottom: int = side_tile if bottom_tile < 0 else bottom_tile
-	_quad(st, Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y1, z0), top_tile, 1.0)
-	_quad(st, Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), bottom, 0.64)
-	_quad(st, Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x0, y1, z1), side_tile, 0.94)
-	_quad(st, Vector3(x1, y0, z1), Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), side_tile, 0.81)
-	_quad(st, Vector3(x1, y0, z0), Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x1, y1, z0), side_tile, 0.87)
-	_quad(st, Vector3(x0, y0, z0), Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x0, y1, z0), side_tile, 0.75)
+	_quad(st, Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y1, z0), top_tile, 1.0, center, size*0.5, block_data)
+	_quad(st, Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), bottom, 0.64, center, size*0.5, block_data)
+	_quad(st, Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x0, y1, z1), side_tile, 0.94, center, size*0.5, block_data)
+	_quad(st, Vector3(x1, y0, z1), Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), side_tile, 0.81, center, size*0.5, block_data)
+	_quad(st, Vector3(x1, y0, z0), Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x1, y1, z0), side_tile, 0.87, center, size*0.5, block_data)
+	_quad(st, Vector3(x0, y0, z0), Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x0, y1, z0), side_tile, 0.75, center, size*0.5, block_data)
 
 static func append_tree(st: SurfaceTool, origin: Vector3, species: int = OAK, size: float = 1.0, variation: int = 0) -> void:
 	var bark: int = BIRCH_BARK if species == BIRCH else PINE_BARK if species == PINE else MOSSY_BARK if species == TWILIGHT else OAK_BARK
@@ -208,20 +226,20 @@ static func append_tree(st: SurfaceTool, origin: Vector3, species: int = OAK, si
 	var lean: float = float(posmod(variation, 3) - 1) * 0.12
 	var width: float = 0.36 if species == BIRCH else 0.48 if species == PINE else 0.61
 	var trunk_height: float = 3.65 if species == PINE else 3.15 if species == BIRCH else 2.90
-	box(st, origin + Vector3(lean * 0.25, trunk_height * 0.5, 0) * size, Vector3(width, trunk_height, width) * size, LOG_END, bark)
+	box(st, origin + Vector3(lean * 0.25, trunk_height * 0.5, 0) * size, Vector3(width, trunk_height, width) * size, LOG_END, bark, -1, true)
 	if species == PINE:
 		# Layered stepped pine: six whorls with exposed trunk between branches.
 		for tier in range(5):
 			var t: float = float(tier)
 			var spread: float = 2.85 - t * 0.46
 			var y: float = 2.05 + t * 0.66
-			box(st, origin + Vector3(0, y, 0) * size, Vector3(spread, 0.55, spread) * size, leaves, leaves)
-			box(st, origin + Vector3(0, y + 0.30, 0) * size, Vector3(spread * 0.73, 0.44, spread * 0.73) * size, leaves, leaves)
-		box(st, origin + Vector3(0, 5.22, 0) * size, Vector3(0.50, 0.67, 0.50) * size, leaves, leaves)
+			box(st, origin + Vector3(0, y, 0) * size, Vector3(spread, 0.55, spread) * size, leaves, leaves, -1, true)
+			box(st, origin + Vector3(0, y + 0.30, 0) * size, Vector3(spread * 0.73, 0.44, spread * 0.73) * size, leaves, leaves, -1, true)
+		box(st, origin + Vector3(0, 5.22, 0) * size, Vector3(0.50, 0.67, 0.50) * size, leaves, leaves, -1, true)
 		return
 	# Trunk branches remain visible between the irregular canopy clusters.
-	box(st, origin + Vector3(-0.48, 2.44, 0) * size, Vector3(1.30, 0.23, 0.28) * size, bark, bark)
-	box(st, origin + Vector3(0.49, 2.91, -0.06) * size, Vector3(1.12, 0.25, 0.28) * size, bark, bark)
+	box(st, origin + Vector3(-0.48, 2.44, 0) * size, Vector3(1.30, 0.23, 0.28) * size, bark, bark, -1, true)
+	box(st, origin + Vector3(0.49, 2.91, -0.06) * size, Vector3(1.12, 0.25, 0.28) * size, bark, bark, -1, true)
 	var crown_rise: float = 0.22 if species == BIRCH else 0.0
 	var lobes: Array[Vector3] = [
 		Vector3(-0.66, 2.86, 0.14), Vector3(0.67, 2.98, 0.16),
@@ -242,7 +260,7 @@ static func append_tree(st: SurfaceTool, origin: Vector3, species: int = OAK, si
 			shape.x *= 0.84
 			shape.z *= 0.84
 			location.y += crown_rise
-		box(st, origin + (location + Vector3(lean, 0, 0)) * size, shape * size, leaves, leaves)
+		box(st, origin + (location + Vector3(lean, 0, 0)) * size, shape * size, leaves, leaves, -1, true)
 
 static func batched(st: SurfaceTool, label: String) -> MeshInstance3D:
 	st.generate_normals()
@@ -258,6 +276,8 @@ static func tree(species: int = OAK, variation: int = 0) -> MeshInstance3D:
 	if not _meshes.has(key):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_custom_format(0, SurfaceTool.CUSTOM_RGB_FLOAT)
+		st.set_custom_format(1, SurfaceTool.CUSTOM_RGB_FLOAT)
 		append_tree(st, Vector3.ZERO, clampi(species, OAK, TWILIGHT), 1.0, variation)
 		st.generate_normals()
 		_meshes[key] = st.commit()
