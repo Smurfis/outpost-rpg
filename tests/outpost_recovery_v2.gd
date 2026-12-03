@@ -46,6 +46,9 @@ func _run() -> void:
 			_fail("Regional edit source and topology were not attached"); return
 		if not mainland.island_recovery_pages_ready.has(Vector2i(144,48)) or not mainland.stream.streamer.world.voxels.edits.has("10:0:3"):
 			_fail("Required regional edit page was not admitted at startup"); return
+		var coverage: Array[Vector3i] = mainland.island_recovery_sections(Rect2i(144,48,48,48))
+		if coverage.size() < 18 or coverage.size() > mainland.stream.MAX_VISIBLE or Vector3i(10,0,3) not in coverage:
+			_fail("Recovery footprint omitted saved edit or surface sections"); return
 		# Exercise the real stream while the pending barrier remains intact.
 		mainland.set_physics_process(false)
 		var section := Vector3i(10,0,3)

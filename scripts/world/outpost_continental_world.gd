@@ -101,6 +101,37 @@ func prepare_island_recovery_pages(area: Rect2i) -> bool:
 	island_recovery_pages_ready[area.position] = true
 	return true
 
+## Enumerate every vertical section in the reserved footprint, including
+## edited blocks above or below natural terrain. Empty result fails closed.
+func island_recovery_sections(area: Rect2i) -> Array[Vector3i]:
+	var sections: Array[Vector3i] = []
+	if not prepare_island_recovery_pages(area): return sections
+	var first_x := floori(float(area.position.x)/16.0)
+	var first_z := floori(float(area.position.y)/16.0)
+	var low := floori(float(preload("res://scripts/world/fractal_archipelago_data.gd").BEDROCK)/16.0)
+	var high := low
+	for z in range(area.position.y,area.end.y):
+		for x in range(area.position.x,area.end.x):
+			var top: int = terrain.archipelago.terrain.height_at(x,z)
+			high = maxi(high,floori(float(top-1)/16.0))
+	for cell: Vector2i in terrain.archipelago.terrain.caves.floors:
+		if area.has_point(cell):
+			high = maxi(high,floori(float(int(terrain.archipelago.terrain.caves.floors[cell])-1)/16.0))
+	for key: String in stream.streamer.world.voxels.edits:
+		var coordinates := key.split(":")
+		if coordinates.size() != 3: return []
+		var sx := int(coordinates[0])
+		var sy := int(coordinates[1])
+		var sz := int(coordinates[2])
+		if sx >= first_x and sx < first_x+3 and sz >= first_z and sz < first_z+3:
+			low = mini(low,sy)
+			high = maxi(high,sy)
+	if high < low or (high-low+1)*9 > stream.MAX_VISIBLE: return []
+	for z in range(first_z,first_z+3):
+		for x in range(first_x,first_x+3):
+			for y in range(low,high+1): sections.append(Vector3i(x,y,z))
+	return sections
+
 ## Re-evaluate immediately before any future island owner exchange. Coverage,
 ## scene-node identity and save publication are separate mandatory checks.
 func island_handoff_actor_safe(area: Rect2i) -> bool:
