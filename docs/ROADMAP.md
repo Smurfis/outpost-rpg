@@ -1,5 +1,9 @@
 # Outpost roadmap
 
+### Future personal portal network
+- [ ] Portal Essence from destroying eligible dungeon/wilderness portals; preserve current dungeon entrances until destruction/reward/renewal policy is implemented. Craft a player-owned portal plus linking portal using essence and resources; place, name, link to an index of owned portals, persist stable links across regions and reload. Owner-configurable locked/friends-only permissions; safe authenticated travel to homes and remote destinations. Recipe, yield, ownership/access details and networking later. Not a core integration gate.
+- [ ] Verify simplified oval portal art and original surface Diorama default on desktop/mobile. No underground peer-in implementation now.
+
 ### Streamed island atlas checkpoint
 
 - [x] Preserve original island atlas tiles and world UVs through isolated section publication and verify path, shoreline and edited dirt on OpenGL, with native collision checks. Grass/stone comparison also captured on Vulkan Mobile.

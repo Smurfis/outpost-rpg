@@ -4,6 +4,7 @@ var underground_panel: Control
 var underground_view: Control
 const GM = preload("res://scripts/debug/gm_commands.gd")
 var gm_teleport := false
+var gm_teleport_button: Button
 const RELIEF = preload("res://scripts/map/map_relief.gd")
 const MARKERS = preload("res://scripts/ui/map_marker_layer.gd")
 const UNCHARTED = preload("res://scripts/map/uncharted_island_silhouettes.gd")
@@ -132,9 +133,7 @@ func _build_ui() -> void:
 	_button(top, "Player", centre_player)
 	_button(top, "Islands" if has_remote_islands else "Island", overview)
 	if GM.enabled():
-		var toggle:=_button(top,"GM TP: ON",func(): gm_teleport=not gm_teleport; dirty=true)
-		gm_teleport=true
-		toggle.pressed.connect(func(): toggle.text="GM TP: ON" if gm_teleport else "GM TP: OFF")
+		gm_teleport_button=_button(top,"GM TP: OFF",func(): _set_gm_teleport(not gm_teleport))
 	_button(top, "Close", close_map)
 	var left := VBoxContainer.new()
 	left.position = Vector2(12, 68)
@@ -186,7 +185,7 @@ func _build_ui() -> void:
 	footer.offset_right = -250
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_color_override("font_color", Color("e4ce9f"))
-	footer.text = "GM: click to teleport | Drag to pan | Wheel to zoom" if GM.enabled() else ("Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom")
+	footer.text = "GM TP: OFF | Drag to pan | Wheel to zoom" if GM.enabled() else ("Drag to pan | Wheel / pinch to zoom | Dark land = uncharted" if has_remote_islands else "Drag to pan | Wheel / pinch to zoom")
 	underground_panel=Control.new()
 	screen.add_child(underground_panel)
 	underground_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -264,6 +263,14 @@ func centre_player() -> void:
 	target_span = 64.0
 	dirty = true
 
+func _set_gm_teleport(enabled: bool) -> void:
+	gm_teleport=enabled and GM.enabled()
+	if is_instance_valid(gm_teleport_button):
+		gm_teleport_button.text="GM TP: ON" if gm_teleport else "GM TP: OFF"
+	if GM.enabled() and is_instance_valid(footer):
+		footer.text="GM: click to teleport | Drag to pan | Wheel to zoom" if gm_teleport else "GM TP: OFF | Drag to pan | Wheel to zoom"
+	dirty=true
+
 func open_map() -> bool:
 	if service.biome == null or not service.in_overworld() or game.hero.in_combat:
 		game.hud.toast("Map unavailable in combat or inside a dungeon.")
@@ -276,6 +283,8 @@ func open_map() -> bool:
 	game.hud._reset_touch()
 	game.hud.move_vector = Vector2.ZERO
 	fingers.clear()
+	# Always open the original tilted diorama; top-down GM teleport is opt-in.
+	_set_gm_teleport(false)
 	screen.show()
 	underground_panel.visible=service.underground_active()
 	if underground_panel.visible:

@@ -22,6 +22,8 @@ func key(code: Key) -> void:
 	await process_frame
 
 func run() -> void:
+	var previous_gm: String = OS.get_environment("OUTPOST_GM_MODE")
+	OS.set_environment("OUTPOST_GM_MODE", "1")
 	root.set_meta("outpost_new_adventure", true)
 	root.set_meta("outpost_input_mode", "desktop")
 	var scene = load("res://scenes/main.tscn")
@@ -41,6 +43,13 @@ func run() -> void:
 	var hero_before: Vector3 = game.hero.global_position
 	var chunks_before: int = service.biome.loaded_chunk_count()
 	check(map.open_map(), "Map opens outside combat")
+	check(not map.gm_teleport and absf(map.map_camera.position.x - map.focus.x) > 1.0, "GM-enabled launch defaults to tilted surface Diorama")
+	map.gm_teleport_button.pressed.emit()
+	map._update_camera(map.map_camera,map.focus,map.map_yaw,map.view_span)
+	check(map.gm_teleport and absf(map.map_camera.position.x - map.focus.x) < 0.01, "Explicit GM toggle retains top-down teleport mode")
+	map.close_map()
+	check(map.open_map() and not map.gm_teleport and absf(map.map_camera.position.x - map.focus.x) > 1.0, "Reopening map returns to tilted Diorama")
+	OS.set_environment("OUTPOST_GM_MODE", previous_gm)
 	var revision_before_marker: int = service.revision
 	service.remember("station:map-qa", "Map QA", "stations", hero_before)
 	check(service.revision == revision_before_marker + 1, "Newly discovered POIs invalidate relief without moving the player")

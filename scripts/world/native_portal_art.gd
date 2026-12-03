@@ -1,6 +1,6 @@
 extends Node3D
 ## Non-colliding decorative overlay on the protected native voxel shell.
-## Three bounded batches: frame/crest, energy and small relic/tread details.
+## Two bounded batches: oval frame/rarity crest and energy surface.
 const REGISTRY=preload("res://scripts/world/native_portal_registry.gd")
 const SEGMENTS:=32
 const GOLD:=Color("#d6ad60")
@@ -103,25 +103,3 @@ func setup(row:Dictionary,unlocked:bool,conservative:bool=false)->void:
 		animated.set_shader_parameter("unlocked",unlocked)
 		energy=animated
 	_mesh(_energy_mesh(row),energy)
-	# Shallow ornamental treads and planted sword are visual details,
-	# not replacement collision or new terrain cells.
-	var st:=SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half:float=dimensions(row).x
-	for i in range(3):
-		_box(st,Vector3(0,0.012+0.012*i,1.35-0.25*i),Vector3(half*1.65,0.024+0.024*i,0.25),Color("#93897a"))
-		_box(st,Vector3(0,0.029+0.024*i,1.46-0.25*i),Vector3(half*1.65,0.012,0.025),GOLD)
-	# Sword anchored beside the portal, outside the travel centre.
-	_box(st,Vector3(-half*0.95,0.12,1.05),Vector3(0.34,0.24,0.32),DARK)
-	_box(st,Vector3(-half*0.95,0.42,1.05),Vector3(0.075,0.68,0.045),Color("#c2c8d4"))
-	_box(st,Vector3(-half*0.95,0.77,1.05),Vector3(0.28,0.065,0.09),GOLD)
-	_box(st,Vector3(-half*0.95,0.89,1.05),Vector3(0.07,0.20,0.07),Color("#503d37"))
-	_mesh(st.commit(),mat)
-
-static func _box(st:SurfaceTool,center:Vector3,size:Vector3,color:Color)->void:
-	var h:=size*0.5
-	var corners:Array[Vector3]=[Vector3(-h.x,-h.y,-h.z),Vector3(h.x,-h.y,-h.z),Vector3(h.x,h.y,-h.z),Vector3(-h.x,h.y,-h.z),Vector3(-h.x,-h.y,h.z),Vector3(h.x,-h.y,h.z),Vector3(h.x,h.y,h.z),Vector3(-h.x,h.y,h.z)]
-	for face:Array in [[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]]:
-		for index:int in [face[0],face[1],face[2],face[0],face[2],face[3]]:
-			st.set_color(color)
-			st.add_vertex(center+corners[index])

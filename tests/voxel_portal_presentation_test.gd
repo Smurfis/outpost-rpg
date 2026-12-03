@@ -11,10 +11,16 @@ func _run()->void:
 	for row:Dictionary in REGISTRY.DESTINATIONS:
 		var node:=ART.new()
 		root.add_child(node)
-		node.setup(row,REGISTRY.available(row,true))
-		ok=ok and node.get_child_count()==3
-		for child:MeshInstance3D in node.get_children():
-			ok=ok and child.mesh!=null and child.mesh.get_surface_count()==1
+		for conservative:bool in [false,true]:
+			var variant:=ART.new()
+			node.add_child(variant)
+			variant.setup(row,REGISTRY.available(row,true),conservative)
+			# Frame/stars and energy only; no sword, pedestal or treads.
+			ok=ok and variant.get_child_count()==2
+			for child:MeshInstance3D in variant.get_children():
+				ok=ok and child.mesh!=null and child.mesh.get_surface_count()==1
+				ok=ok and child.mesh.get_aabb().position.y>=0.1
+			variant.free()
 		ok=ok and ART.frame_mesh(row).surface_get_array_len(0)<1200
 		node.free()
 	var panel:=PANEL.new()
