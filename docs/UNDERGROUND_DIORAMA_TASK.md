@@ -1,4 +1,6 @@
-# Underground Diorama — isolated parallel implementation
+# Underground Diorama — deferred design reference
+
+**ON HOLD — owner instruction 3 December:** do not implement this task now. Keep original M Diorama and its existing behavior. The underground depth/peer-in concept is for a much later phase, after explicit owner approval. All below is archived planning only; no agent assignment or merge authorized.
 3 Dec 2026. Base 875746ff. This is an experimental feature branch; the active core integration remains feature/outpost-v1074-consolidation. Do not merge into core without owner review. No changes to existing surface map/minimap/HUD, gameplay, startup, terrain ownership, native extension, shared save format or default feature flags. New underground presentation is explicitly an opt-in review candidate, not permission to redesign the map. Use existing map systems and discovery data; preserve old saves.
 
 ## Owner's intended behavior
