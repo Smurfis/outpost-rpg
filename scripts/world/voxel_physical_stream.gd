@@ -62,6 +62,44 @@ signal temporary_finished(id: int,committed: bool)
 var temporary_guard: Callable
 var island_topology_guard: Callable
 var island_topology_binding: Dictionary = {}
+var owner_handoff: Dictionary = {}
+
+## Stage replacement sections using this stream's existing world and edits.
+## No candidate is installed in the scene tree before commit.
+func stage_owner_handoff(sections: Array[Vector3i]) -> bool:
+	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty() or sections.is_empty(): return false
+	var requested := {}
+	for section: Vector3i in sections:
+		var key := STORE.section_key(section.x,section.y,section.z)
+		if requested.has(key) or visible_sections.has(key): return false
+		requested[key] = section
+	if visible_sections.size()+requested.size() > MAX_VISIBLE: return false
+	owner_handoff = {"sections":requested,"data":{},"prepared":{}}
+	for section: Vector3i in sections:
+		if not show_section(section,1000):
+			cancel_owner_handoff()
+			return false
+	return true
+
+func owner_handoff_ready() -> bool:
+	return not owner_handoff.is_empty() and not owner_handoff.prepared.is_empty() and island_topology_current()
+
+func commit_owner_handoff(retire_nodes: Array, guard: Callable) -> bool:
+	if not owner_handoff_ready() or retire_nodes.is_empty(): return false
+	if not publisher.commit_owner_handoff(owner_handoff.prepared,retire_nodes,guard): return false
+	for key: String in owner_handoff.sections:
+		pending_meshes.erase(key)
+		published_frames[key] = Engine.get_physics_frames()
+		section_published.emit(owner_handoff.sections[key])
+	owner_handoff.clear()
+	return true
+
+func cancel_owner_handoff() -> void:
+	if owner_handoff.is_empty(): return
+	var sections: Dictionary = owner_handoff.sections.duplicate()
+	publisher.discard_owner_handoff(owner_handoff.prepared)
+	owner_handoff.clear()
+	for section: Vector3i in sections.values(): _hide_coords(_coords(section))
 
 ## Bind before requesting any section. An invalidated binding stops new
 ## publications and interactions; it does not remove resident collision.
@@ -223,6 +261,7 @@ func hide_section(section: Vector3i) -> bool:
 
 func _hide_coords(section:Array)->bool:
 	var key:String=_section_key(section)
+	if not owner_handoff.is_empty() and owner_handoff.sections.has(key): return false
 	if actor_sections.has(key) or (not staged_edit.is_empty() and staged_edit.keys_set.has(key)): return false
 	# Keep transient crater owners and their seam neighbours resident until
 	# recovery; bounded by the impact controller, never persisted.
@@ -275,7 +314,7 @@ func is_physics_ready(section: Vector3i) -> bool:
 # pending results remain valid; their publication uses the new frame.
 # Never shift during an inventory/terrain transaction or temporary crater.
 func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D])->bool:
-	if not initialized or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	if not initialized or not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
 	for section in visible_sections.values():
 		if not _fits_origin(_coords(section),next): return false
 	if not publisher.rebase_origin(previous,next,anchors): return false
@@ -287,7 +326,9 @@ func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D])->bool:
 ## Still-visible sections are requested again on subsequent physics ticks;
 ## already-running mesh jobs are protected by their revision checks.
 func cancel_pending_generation() -> void:
-	if initialized: streamer.cancel_generation()
+	if initialized:
+		cancel_owner_handoff()
+		streamer.cancel_generation()
 
 ## Conservative transaction: all affected sections must be published and
 ## unoccupied, including face neighbours touched by boundary edits. The
@@ -296,7 +337,7 @@ func request_edit(position: Vector3i, material_id: int) -> bool:
 	return request_edits([{"position":position,"material":material_id}])
 
 func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
-	if not initialized or not island_topology_current() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
+	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	# Permanent edits cannot race temporary support or regeneration.
 	if not streamer.world.voxels.temporary_air.is_empty(): return false
 	var keys_set: Dictionary = {}
@@ -332,7 +373,7 @@ func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 ## Asynchronous temporary removal/restoration. Caller supplies a precise
 ## actor clearance guard. Permanent journal and base occupancy are untouched.
 func request_temporary(changes: Array) -> int:
-	if not initialized or not island_topology_current() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS or not temporary_guard.is_valid(): return 0
+	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS or not temporary_guard.is_valid(): return 0
 	var keys_set: Dictionary={}
 	var seen: Dictionary={}
 	var rows: Array[Dictionary]=[]
@@ -422,6 +463,9 @@ func _try_commit_edit() -> void:
 		if committed.get("player",false): player_edit_finished.emit(true)
 
 func _mark_pending(key: String) -> void:
+	if not owner_handoff.is_empty() and owner_handoff.sections.has(key):
+		owner_handoff.data.erase(key)
+		publisher.discard_owner_handoff(owner_handoff.prepared)
 	revision_counter += 1
 	versions[key] = revision_counter
 	pending_meshes[key] = true
@@ -447,6 +491,7 @@ func _update_retention() -> void:
 func _physics_process(_delta: float) -> void:
 	if not initialized: return
 	if not island_topology_current():
+		if not owner_handoff.is_empty(): cancel_owner_handoff()
 		# Resolve a caller's reservation without publishing stale geometry.
 		# Existing residents remain intact until an actor-safe handoff exists.
 		if not staged_edit.is_empty():
@@ -480,6 +525,9 @@ func _physics_process(_delta: float) -> void:
 			if transaction!=0:
 				if not staged_edit.is_empty() and transaction==int(staged_edit.id) and staged_edit.keys_set.has(key):
 					staged_edit.prepared[key] = {"data":result.data,"revision":int(result.revision)}
+			elif not owner_handoff.is_empty() and owner_handoff.sections.has(key):
+				owner_handoff.data[key] = {"data":result.data,"revision":int(result.revision)}
+				pending_meshes.erase(key)
 			elif publisher.publish(result.data,int(result.revision)):
 				pending_meshes.erase(key)
 				published_frames[key] = Engine.get_physics_frames()
@@ -487,6 +535,8 @@ func _physics_process(_delta: float) -> void:
 				else: logical_section_published.emit(_coords(visible_sections[key]).duplicate())
 			max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	_try_commit_edit()
+	if not owner_handoff.is_empty() and owner_handoff.prepared.is_empty() and owner_handoff.data.size() == owner_handoff.sections.size():
+		owner_handoff.prepared = publisher.prepare_owner_handoff(owner_handoff.data.values())
 	if busy: return
 	var ordered := pending_meshes.keys()
 	ordered.sort_custom(func(a,b): return int(priorities.get(a,0)) > int(priorities.get(b,0)))
