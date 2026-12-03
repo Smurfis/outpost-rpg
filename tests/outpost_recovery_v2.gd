@@ -5,6 +5,7 @@ const PROGRESS=preload("res://scripts/world/continental_progress.gd")
 
 func _initialize() -> void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
+	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	root.set_meta("outpost_classic_restoration",true)
 	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args()))
 	call_deferred("_run")
@@ -23,12 +24,31 @@ func _run() -> void:
 			_fail("Restart did not validate and retain reservation"); return
 		if mainland.stream.region_cache == null or mainland.stream.island_topology_binding.is_empty() or not mainland.stream.island_topology_current():
 			_fail("Regional edit source and topology were not attached"); return
+		# Exercise the real stream while the pending barrier remains intact.
+		mainland.set_physics_process(false)
+		var section := Vector3i(10,0,3)
+		if not mainland.stream.show_section(section,1000):
+			_fail("Recovery section was not admitted"); return
+		for tick in 600:
+			if mainland.stream.is_physics_ready(section): break
+			await physics_frame
+		if not mainland.stream.is_physics_ready(section) or mainland.stream.streamer.world.voxels.voxel_at(Vector3i(160,5,60)) != 3:
+			_fail("Saved regional edit was not replayed before publication"); return
+		var resident: Node = mainland.stream.publisher.residents.get("10:0:3")
+		var bodies := resident.find_children("*","StaticBody3D",true,false) if resident != null else []
+		var visual := resident.get_node_or_null("PhysicalVisual") as MeshInstance3D if resident != null else null
+		if bodies.size()!=1 or not bodies[0].get_meta("voxel_tools_collision",false) or visual == null or visual.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			_fail("Native collision or shadow-casting visual missing"); return
 		if mainland._home_ready(Vector3(140,2,60),Vector3(200,2,60)):
 			_fail("Validated reservation was released without collision"); return
 	else:
 		var binding: Dictionary = island.capture_section_topology(game.get_node("Dungeons"))
 		if binding.is_empty(): _fail("No validated site binding"); return
 		game.island_recovery_record={"version":2,"world_seed":binding.world_seed,"site_id":binding.site_id,"cycle":binding.cycle,"layout_seed":binding.layout_seed,"generator_version":REG.GENERATOR_VERSION,"topology_digest":RES.topology_digest(binding.caves),"roads_digest":RES.roads_digest(island.terrain.planned_roads),"areas":[[144,48]]}
+		var cache = mainland.stream.region_cache
+		if cache == null or not cache.ensure_sections([[10,0,3]]): _fail("Could not admit edit region"); return
+		if not mainland.stream.streamer.world.voxels.set_edit(Vector3i(160,5,60),3): _fail("Could not prepare saved edit"); return
+		cache.mark_cell(160,60)
 		mainland.pending_teleport=Vector3.INF
 		var wrote: bool = game._save(false)
 		var saved: Dictionary = PROGRESS.load_progress(path,false)
