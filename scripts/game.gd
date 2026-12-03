@@ -328,7 +328,7 @@ func _ready() -> void:
 		island_recovery_validated = not binding.is_empty() and preload("res://scripts/world/island_ownership_reservations.gd").matches_binding(island_recovery_record,binding,island.terrain.planned_roads)
 		if not island_recovery_validated:
 			push_warning("Island recovery identity or topology mismatch; reservation remains closed.")
-	if OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" and terrain_surface != null and terrain_surface.get("archipelago") != null:
+	if (OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" or island_recovery_validated) and terrain_surface != null and terrain_surface.get("archipelago") != null:
 		var mainland: Variant = terrain_surface.get("continental_world")
 		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):
 			push_warning("Mixed island preparation unavailable; original terrain remains authoritative.")

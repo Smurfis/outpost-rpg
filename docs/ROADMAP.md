@@ -7,6 +7,7 @@
 
 ### Island atlas publication
 - [x] Add and validate recovery site/cycle/generator and cave/road digest metadata on actual RPG restart. Replacement terrain recovery and barrier release remain unimplemented.
+- [x] Attach the validated island source and regional cache on version 2 restart; section edit replay and localized topology recovery remain open.
 - [x] Phase 1 startup reservations validate saved areas before world construction, suppress original island chunks and block actor entry while recovery is pending. Actual replacement recovery, site/cycle validation and live editing remain outstanding.
 - [x] Revalidate staged coverage against exact current legacy node identities before a future owner exchange; durable ownership and the exchange remain unfinished.
 - [x] Enumerate full common-grid chunk/section coverage and connect guarded staging to the restored RPG stream; no gameplay swap or editable island ownership yet.

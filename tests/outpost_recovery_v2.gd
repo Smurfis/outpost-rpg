@@ -4,6 +4,7 @@ const REG=preload("res://scripts/dungeons/world_site_registry.gd")
 const PROGRESS=preload("res://scripts/world/continental_progress.gd")
 
 func _initialize() -> void:
+	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	root.set_meta("outpost_classic_restoration",true)
 	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args()))
 	call_deferred("_run")
@@ -20,6 +21,8 @@ func _run() -> void:
 	if resume:
 		if not game.island_recovery_validated or island.recovery_areas != [Rect2i(144,48,48,48)] or not is_instance_valid(island.recovery_barrier):
 			_fail("Restart did not validate and retain reservation"); return
+		if mainland.stream.region_cache == null or mainland.stream.island_topology_binding.is_empty() or not mainland.stream.island_topology_current():
+			_fail("Regional edit source and topology were not attached"); return
 		if mainland._home_ready(Vector3(140,2,60),Vector3(200,2,60)):
 			_fail("Validated reservation was released without collision"); return
 	else:
