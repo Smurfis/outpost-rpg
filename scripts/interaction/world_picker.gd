@@ -19,6 +19,7 @@ static func _add_shapes(node: Node3D, target: Node3D, area: Area3D) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		var shape := CollisionShape3D.new()
 		shape.shape = node.mesh.create_trimesh_shape()
+		shape.set_meta("foliage_pick_mesh",node.mesh)
 		if shape.shape is ConcavePolygonShape3D:
 			shape.shape.backface_collision = true
 		area.add_child(shape)
@@ -154,7 +155,7 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 					if collider == tree.get("resource_body"):
 						excluded.append(collider.get_rid())
 						continue
-					if FOLIAGE.peer_hides_point(Vector3(hit.position)):
+					if FOLIAGE.peer_hides_point(Vector3(hit.position)) and FOLIAGE.is_leaf_pick(collider,hit):
 						origin = Vector3(hit.position) + direction * 0.025
 						continue
 		if target.has_meta("dungeon_room_owner"):

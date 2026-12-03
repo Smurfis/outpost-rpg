@@ -10,6 +10,11 @@ void vertex() {
 	world_point = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
 }
 void fragment() {
+	// The padded atlas uses tiles 4–10 for leaves/needles. Bark, branch
+	// and log-end faces retain the same depth test and never disappear.
+	vec2 tile_xy = floor(UV * vec2(80.0,60.0) / 20.0);
+	float tile_id = tile_xy.x + tile_xy.y * 4.0;
+	bool canopy = tile_id >= 4.0 && tile_id <= 10.0;
 	// Camera-space column covering the player's feet through head. This
 	// affects foliage art only, never terrain, collision, or harvesting.
 	vec3 ray = normalize(camera_direction);
@@ -24,8 +29,8 @@ void fragment() {
 	float body_height = clamp(vertical,0.0,1.75*up.y);
 	float avatar_depth = body_height*ray.y/max(up.y,0.001);
 	vec2 projected = vec2(lateral, vertical-body_height);
-	if (peer_enabled && ahead > avatar_depth+0.12 && ahead < camera_distance &&
-		dot(projected,projected) < 1.35 * 1.35) {
+	if (peer_enabled && canopy && ahead > avatar_depth+0.12 && ahead < camera_distance &&
+		dot(projected,projected) < 0.65 * 0.65) {
 		discard;
 	}
 	vec4 leaf = texture(foliage_atlas,UV);

@@ -33,6 +33,7 @@ const LOG_END: int = 11
 static var _material: StandardMaterial3D
 static var _peer_material:ShaderMaterial
 static var _meshes: Dictionary = {}
+static var _peer_pick_faces: Dictionary = {}
 static var _peer_enabled: bool = false
 static var _peer_foot: Vector3 = Vector3.ZERO
 static var _peer_direction: Vector3 = Vector3.BACK
@@ -66,19 +67,27 @@ static func peer_material()->ShaderMaterial:
 		_peer_material=ShaderMaterial.new()
 		_peer_material.shader=preload("res://scripts/voxel/foliage_peer_in.gdshader")
 		_peer_material.set_shader_parameter("foliage_atlas",material().albedo_texture)
+		_peer_material.set_shader_parameter("peer_enabled",_peer_enabled)
+		_peer_material.set_shader_parameter("hero_feet",_peer_foot)
+		_peer_material.set_shader_parameter("camera_direction",_peer_direction)
+		_peer_material.set_shader_parameter("camera_distance",_peer_distance)
 	return _peer_material
 
 static func update_peer(foot:Vector3,eye:Vector3,direction:Vector3,enabled:bool)->void:
+	var normalized := direction.normalized()
+	var distance := foot.distance_to(eye)
+	var changed := enabled != _peer_enabled
+	var moved := not foot.is_equal_approx(_peer_foot) or not normalized.is_equal_approx(_peer_direction) or not is_equal_approx(distance,_peer_distance)
 	_peer_enabled = enabled
 	_peer_foot = foot
-	_peer_direction = direction.normalized()
-	_peer_distance = foot.distance_to(eye)
+	_peer_direction = normalized
+	_peer_distance = distance
 	if _peer_material==null: return
-	_peer_material.set_shader_parameter("peer_enabled",enabled)
-	if not enabled: return
+	if changed: _peer_material.set_shader_parameter("peer_enabled",enabled)
+	if not enabled or (not changed and not moved): return
 	_peer_material.set_shader_parameter("hero_feet",foot)
-	_peer_material.set_shader_parameter("camera_direction",direction)
-	_peer_material.set_shader_parameter("camera_distance",foot.distance_to(eye))
+	_peer_material.set_shader_parameter("camera_direction",normalized)
+	_peer_material.set_shader_parameter("camera_distance",distance)
 
 ## Same projected capsule as foliage_peer_in.gdshader. Picking can pass
 ## through a clipped fragment without disabling the tree's solid collision.
@@ -97,7 +106,35 @@ static func peer_hides_point(point: Vector3) -> bool:
 	# Compare depth against the matching height on the avatar, not
 	# against its feet; rear foliage must not be clipped near the head.
 	var avatar_depth:float=body_height*ray.y/maxf(up.y,0.001)
-	return ahead > avatar_depth+0.12 and ahead < _peer_distance and projected.length_squared() < 1.35 * 1.35
+	return ahead > avatar_depth+0.12 and ahead < _peer_distance and projected.length_squared() < 0.65 * 0.65
+
+## The pick collision uses the same original mesh triangles as the foliage.
+## A missing face identity stays pickable; never guess that bark is a leaf.
+static func is_leaf_pick(collider: CollisionObject3D, hit: Dictionary) -> bool:
+	var face: int = int(hit.get("face_index",-1))
+	var shape_index: int = int(hit.get("shape",-1))
+	if face < 0 or shape_index < 0: return false
+	var owner_id := collider.shape_find_owner(shape_index)
+	var shape_node := collider.shape_owner_get_owner(owner_id) as CollisionShape3D
+	if not is_instance_valid(shape_node): return false
+	var mesh: Mesh = shape_node.get_meta("foliage_pick_mesh",null)
+	if mesh == null or mesh.get_surface_count() != 1: return false
+	if _peer_pick_faces.has(mesh):
+		var cached: PackedByteArray = _peer_pick_faces[mesh]
+		return face < cached.size() and cached[face] == 1
+	var arrays := mesh.surface_get_arrays(0)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var count := int((indices.size() if not indices.is_empty() else uv.size()) / 3)
+	var classification := PackedByteArray()
+	classification.resize(count)
+	for triangle in count:
+		var index := indices[triangle*3] if not indices.is_empty() else triangle*3
+		if index < 0 or index >= uv.size(): return false
+		var tile := floori(uv[index].x * ATLAS_WIDTH / CELL) + 4 * floori(uv[index].y * ATLAS_HEIGHT / CELL)
+		classification[triangle] = 1 if tile >= OAK_LEAVES and tile <= TWILIGHT_LEAVES else 0
+	_peer_pick_faces[mesh] = classification
+	return face < classification.size() and classification[face] == 1
 
 static func species_at(x: float, z: float, seed: int = 64012) -> int:
 	# Stable clumps rather than per-frame randomness; reloading a chunk is exact.

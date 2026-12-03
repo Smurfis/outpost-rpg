@@ -1,5 +1,9 @@
 # Outpost roadmap
 
+### Prop-tree clipping checkpoint
+- [x] Restrict projected foliage clipping and pick-through to leaf/needle atlas tiles, retaining bark and reducing the opening radius. Seven species pass focused tests; controlled captures were rendered on OpenGL and Vulkan Mobile.
+- [ ] Verify normal RPG orbit, harvesting/picking and real-game frame spikes. Portal and original Diorama headless checks passed; inspect them in gameplay and on mobile.
+
 ### Prop-tree visibility and performance follow-up
 - [ ] Leaves/needles-only cutaway on original prop trees; retain visible bark/logs, collision and harvesting, use a much smaller avatar-focused reveal with matching picking. Separate future block-tree mechanics; recover their existing feature work.
 - [ ] Investigate owner-reported frame-time spikes in the actual restored RPG, benchmark matched OpenGL/Vulkan Mobile traversal and camera rotation, identify measured bottlenecks, and retain the accepted world appearance. See DEVELOPMENT_TODO.md. No cause confirmed yet.
