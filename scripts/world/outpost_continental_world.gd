@@ -74,6 +74,7 @@ var site_thread:=Thread.new()
 var site_preparation_failed:=false
 var site_requested:=false
 var queued_site_command:=""
+var island_handoff_plan: Dictionary = {}
 
 ## Preparation only: legacy island meshes and collision remain authoritative
 ## until a complete actor-safe exchange has been implemented and accepted.
@@ -102,6 +103,19 @@ func island_handoff_actor_safe(area: Rect2i) -> bool:
 		var at: Vector3 = island.to_local(node.global_position)
 		if padded.has_point(Vector2i(floori(at.x),floori(at.z))): return false
 	return true
+
+## Stage through the live RPG stream only after both safety and complete
+## original-chunk coverage pass. Publication remains a separate operation.
+func begin_island_handoff(area: Rect2i) -> bool:
+	if not island_handoff_plan.is_empty() or not island_handoff_actor_safe(area): return false
+	var coverage: Dictionary = terrain.archipelago.section_handoff_coverage(area,stream)
+	if coverage.is_empty() or not stream.stage_owner_handoff(coverage.sections): return false
+	island_handoff_plan = coverage
+	return true
+
+func cancel_island_handoff() -> void:
+	if is_instance_valid(stream): stream.cancel_owner_handoff()
+	island_handoff_plan.clear()
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
@@ -974,6 +988,8 @@ func _sync_water() -> void:
 
 func _physics_process(delta: float) -> void:
 	_poll_site()
+	if not island_handoff_plan.is_empty() and (stream.owner_handoff.is_empty() or not island_handoff_actor_safe(island_handoff_plan.area)):
+		cancel_island_handoff()
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		_clear_flood_visual()
 		if flood.running or not flood.wet.is_empty(): flood.clear()

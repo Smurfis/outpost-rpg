@@ -945,6 +945,51 @@ func height_at(x: int, z: int) -> float:
 func has_chunk_at(x:float,z:float)->bool:
 	return _loaded.has(_cell_at(Vector3(x,0,z)))
 
+## Enumerate an entire common 12/16-grid footprint. This is only coverage
+## preflight: actor, site, water, save and collision-readiness checks remain
+## the live owner's responsibility. Never retire props or mine occupants.
+func section_handoff_coverage(area: Rect2i, stream) -> Dictionary:
+	if terrain == null or not is_instance_valid(stream) or not stream.initialized or not stream.island_topology_current(): return {}
+	if area.size != Vector2i(48,48) or posmod(area.position.x,48) != 0 or posmod(area.position.y,48) != 0: return {}
+	if stream.streamer.world.island_source == null or stream.streamer.world.island_source.planned_roads != terrain.planned_roads: return {}
+	var retire: Array[Node] = []
+	var members_by_chunk := {}
+	for dz in range(0,48,CHUNK):
+		for dx in range(0,48,CHUNK):
+			var key := area.position + Vector2i(dx,dz)
+			if not _loaded.has(key): return {}
+			var ground := false
+			var collision := false
+			var shadow := false
+			var selected: Array[Node] = []
+			for node: Node in _loaded[key]:
+				if not is_instance_valid(node) or node.is_queued_for_deletion(): return {}
+				var name := str(node.name)
+				if name.begins_with("CaveCutaway_") or name.begins_with("CaveShadow_"): return {}
+				if name.begins_with("IslandRock_"): ground = node is MeshInstance3D and node.mesh != null
+				if name.begins_with("IslandShadow_"): shadow = node is MeshInstance3D and node.mesh != null
+				if name.begins_with("IslandCollision_"):
+					collision = node is StaticBody3D and node.get_child_count() > 0
+					for child in node.get_children():
+						if not child is CollisionShape3D or child.shape == null: collision = false
+				if name.begins_with("IslandRock_") or name.begins_with("IslandShadow_") or name.begins_with("IslandCollision_"):
+					if node.get_parent() != self: return {}
+					selected.append(node)
+			if not ground or not shadow or not collision: return {}
+			members_by_chunk[key] = selected
+			retire.append_array(selected)
+	var maximum := DATA.BEDROCK
+	for z in range(area.position.y,area.end.y):
+		for x in range(area.position.x,area.end.x):
+			maximum = maxi(maximum,terrain.height_at(x,z))
+	var sections: Array[Vector3i] = []
+	for z in range(floori(float(area.position.y)/16.0),floori(float(area.end.y)/16.0)):
+		for x in range(floori(float(area.position.x)/16.0),floori(float(area.end.x)/16.0)):
+			for y in range(floori(float(DATA.BEDROCK)/16.0),floori(float(maximum-1)/16.0)+1):
+				sections.append(Vector3i(x,y,z))
+	if sections.is_empty() or sections.size() > stream.MAX_VISIBLE: return {}
+	return {"area":area,"sections":sections,"retire":retire,"members_by_chunk":members_by_chunk}
+
 func _plan_nearby_trails(at:Vector3)->void:
 	if not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return
 	for i in terrain.islands.size():

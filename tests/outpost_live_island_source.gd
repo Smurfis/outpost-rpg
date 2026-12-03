@@ -30,6 +30,8 @@ func _run() -> void:
 	mainland.pending_teleport = Vector3.INF
 	if not mainland.island_handoff_actor_safe(area) or mainland.island_handoff_actor_safe(Rect2i(0,0,48,48)):
 		_fail("Actor safety or protected Outpost check failed"); return
+	if mainland.begin_island_handoff(area) or not stream.owner_handoff.is_empty():
+		_fail("Unloaded legacy chunks were accepted for handoff"); return
 	var occupant := CharacterBody3D.new()
 	game.add_child(occupant)
 	occupant.global_position = Vector3(250,0,250)
