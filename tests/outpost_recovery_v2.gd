@@ -279,36 +279,46 @@ func _edit_crash(game,island,mainland) -> void:
 	var store = mainland.stream.streamer.world.voxels
 	var placing := "place" in args
 	var after := "after" in args
-	var material := 4 if placing else 0
-	game.building.selected_item="sand"
+	# CODEX REVIEW: optional stone_tool variant proves that tool wear shares
+	# the existing terrain/inventory/drop checkpoint. Sand remains unchanged.
+	var with_tool:bool="stone_tool" in args
+	var item:String="stone" if with_tool else "sand"
+	var material:int=int(game.building.DROPS.MATERIALS[item]) if placing else 0
+	game.building.selected_item=item
 	if "verify" in args:
 		var oracle := FileAccess.open("user://edit-crash-oracle.json",FileAccess.READ)
 		if oracle==null: _fail("Missing oracle"); return
 		var state: Dictionary = JSON.parse_string(oracle.get_as_text())
 		var drop_total := 0
 		for row in game.building.drops.stacks:
-			if row.item=="sand": drop_total+=int(row.amount)
+			if row.item==item: drop_total+=int(row.amount)
 		var expected := int(state.total) + (1 if after and not placing else -1 if after else 0)
-		if store.voxel_at(cell)!=(material if after else int(state.voxel)) or int(game.inventory.sand)+drop_total!=expected:
+		if store.voxel_at(cell)!=(material if after else int(state.voxel)) or int(game.inventory.get(item,0))+drop_total!=expected:
 			_fail("Recovery mismatch for "+str(args)); return
+		if with_tool and game.construction_tool_remaining("pickaxe")!=int(state.condition)-(1 if after and not placing else 0):
+			_fail("Tool wear diverged from terrain checkpoint for "+str(args)); return
 		print("EDIT CRASH VERIFY PASS ",args)
 		game.queue_free()
 		await process_frame
 		quit()
 		return
-	if placing: game.inventory.sand=3
-	var count := int(game.inventory.sand)
+	if placing: game.inventory[item]=3
+	if with_tool:
+		game.inventory.pickaxe=1
+		game.equipment.tool_mining="pickaxe"
+		game.construction_tool_condition["pickaxe"]=3
+	var count := int(game.inventory.get(item,0))
 	for row in game.building.drops.stacks:
-		if row.item=="sand": count+=int(row.amount)
+		if row.item==item: count+=int(row.amount)
 	if not game._save(false): _fail("Crash baseline save failed"); return
 	var oracle := FileAccess.open("user://edit-crash-oracle.json",FileAccess.WRITE)
-	oracle.store_string(JSON.stringify({"voxel":store.voxel_at(cell),"total":count}))
+	oracle.store_string(JSON.stringify({"voxel":store.voxel_at(cell),"total":count,"condition":game.construction_tool_remaining("pickaxe")}))
 	oracle.close()
 	if "published" in args:
 		mainland.stream.edit_published.connect(func(_cell,_id):
 			if game._save(false): _fail("Partial transaction could save"); return
 			_interrupt_edit("published"),CONNECT_ONE_SHOT)
-	if not game.building._request_terrain(cell,material,"sand"): _fail("Crash edit rejected"); return
+	if not game.building._request_terrain(cell,material,item,false,"pickaxe" if with_tool and not placing else ""): _fail("Crash edit rejected"); return
 	if "staged" in args: _interrupt_edit("staged"); return
 	if after:
 		for tick in 300:
