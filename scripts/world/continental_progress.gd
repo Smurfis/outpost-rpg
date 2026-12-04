@@ -67,18 +67,76 @@ static func _read(path:String,directory:String,expand:bool=true)->Dictionary:
 		raw["version"]=5
 	return raw
 
+# For the first live footprint, the intent contains the exact regional
+# checkpoint, including inventory and immutable edit-page references.
+# The marker binds the committed owner to those bytes. After commitment
+# ordinary checkpoints continue to advance independently of the intent.
+static func _publish_bytes(path:String, payload:String) -> bool:
+	var temp := path+".writing"
+	var file := FileAccess.open(temp,FileAccess.WRITE)
+	if file == null: return false
+	file.store_string(payload)
+	file.flush()
+	file.close()
+	if FileAccess.get_file_as_string(temp) != payload: return false
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path)) == OK
+
+static func ownership_pending_or_committed(path:String) -> bool:
+	return FileAccess.file_exists(path+".owner.intent") or FileAccess.file_exists(path+".owner.commit")
+
+static func _recover_owner(path:String) -> Dictionary:
+	var intent := path+".owner.intent"
+	if not FileAccess.file_exists(intent): return {}
+	var raw := FileAccess.get_file_as_string(intent)
+	var parser := JSON.new()
+	if parser.parse(raw) != OK: return {}
+	var envelope: Variant = parser.data
+	if not envelope is Dictionary or envelope.get("version") != 1 or not envelope.get("checkpoint") is String: return {}
+	var payload: String = envelope.checkpoint
+	if envelope.get("digest") != payload.sha256_text(): return {}
+	var checkpoint: Variant = JSON.parse_string(payload)
+	if not checkpoint is Dictionary or checkpoint.get("version") != 6: return {}
+	var record: Variant = checkpoint.get("island_ownership")
+	var decoder = preload("res://scripts/world/island_ownership_reservations.gd")
+	if not decoder.decode(record).ok or record.version != 2 or record.areas.size() != 1: return {}
+	var marker := path+".owner.commit"
+	if FileAccess.file_exists(marker):
+		if FileAccess.get_file_as_string(marker) != raw.sha256_text(): return {}
+		return record
+	if _read_region_manifest(path+".regions",checkpoint.get("player_voxel_region_manifest"),false).is_empty() or not checkpoint.get("inventory") is Dictionary: return {}
+	for destination in [path+".bak",path]:
+		if not _publish_bytes(destination,payload): return {}
+	if not _publish_bytes(marker,raw.sha256_text()): return {}
+	return record
+
 static func load_progress(path:String,expand:bool=true)->Dictionary:
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,expand)
+	if ownership_pending_or_committed(path):
+		var record := _recover_owner(path)
+		if record.is_empty(): return {}
+		main = _read(path,directory,expand)
+		if main.get("island_ownership") == record: return main
+		var backup := _read(path+".bak",directory,expand)
+		if backup.get("island_ownership") == record: return backup
+		return {}
 	if not main.is_empty(): return main
 	return _read(path+".bak",directory,expand)
 
-static func save_progress(path:String,data:Dictionary,regional:bool=false)->bool:
+static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false)->bool:
 	if not path.begins_with("user://"): return false
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,false)
 	var backup:=_read(path+".bak",directory,false)
 	if (FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak")) and main.is_empty() and backup.is_empty(): return false
+	if ownership_pending_or_committed(path):
+		var owner := _recover_owner(path)
+		if owner.is_empty() or owner != JSON.parse_string(JSON.stringify(data.get("island_ownership"))): return false
+		main = _read(path,directory,false)
+		backup = _read(path+".bak",directory,false)
+		if main.get("island_ownership") != owner:
+			if backup.get("island_ownership") != owner: return false
+			main = {}
 	var payload_data:Dictionary=data.duplicate()
 	# Once migrated, never silently downgrade a valid regional checkpoint.
 	if regional or main.has("player_voxel_region_manifest") or backup.has("player_voxel_region_manifest"):
@@ -105,6 +163,15 @@ static func save_progress(path:String,data:Dictionary,regional:bool=false)->bool
 	if FileAccess.get_file_as_string(temp)!=payload or _read(temp,directory,false).is_empty():
 		push_warning("Continental checkpoint temporary file verification failed")
 		return false
+	# The immutable intent rename is the point of no return. Startup can
+	# complete either checkpoint write even if both old saves disappear.
+	var owner: Variant = payload_data.get("island_ownership")
+	if acquire_owner and not ownership_pending_or_committed(path):
+		if not owner is Dictionary or owner.get("version") != 2 or main.has("island_ownership") or backup.has("island_ownership"): return false
+		if owner.get("areas",[]).size() != 1 or payload_data.get("version") != 6 or not preload("res://scripts/world/island_ownership_reservations.gd").decode(owner).ok: return false
+		var intent := JSON.stringify({"version":1,"checkpoint":payload,"digest":payload.sha256_text()})
+		if not _publish_bytes(path+".owner.intent",intent): return false
+		return not _recover_owner(path).is_empty()
 	# Refresh backup only from a readable main. Never replace a valid
 	# backup with a corrupt main. Keep all operations in one directory.
 	if not main.is_empty():

@@ -154,7 +154,7 @@ func _run() -> void:
 		if not mainland.stream.streamer.world.voxels.set_edit(edit_cell,3): _fail("Could not prepare saved edit"); return
 		cache.mark_cell(edit_cell.x,edit_cell.z)
 		mainland.pending_teleport=Vector3.INF
-		var wrote: bool = game._save(false)
+		var wrote: bool = game._save(false,"transaction" in OS.get_cmdline_user_args())
 		var saved: Dictionary = PROGRESS.load_progress(path,false)
 		if not wrote or not RES.decode(saved.get("island_ownership")).ok:
 			print("V2 DIAGNOSTIC wrote=",wrote," record=",game.island_recovery_record," saved=",saved.get("island_ownership"))

@@ -179,7 +179,7 @@ func _enter_tree() -> void:
 			# Bind generated camp geometry to the save, not a mutable process
 			# setting. Existing saves keep the old terrain baseline.
 			restoration_boot_checked=true
-			var existing:bool=FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak")
+			var existing:bool=FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path+".bak") or CONTINENTAL_PROGRESS.ownership_pending_or_committed(save_path)
 			if existing:
 				# A migrated checkpoint stays lazy even when the preview flag is absent.
 				restoration_boot_progress=CONTINENTAL_PROGRESS.load_progress(save_path,false)
@@ -2414,7 +2414,7 @@ func save_and_return_to_title() -> void:
 	else:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
-func _save(include_resume:bool=true) -> bool:
+func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()
@@ -2453,7 +2453,7 @@ func _save(include_resume:bool=true) -> bool:
 				data["player_voxel_region_manifest"]=manifest
 			else: data["player_voxel_edits"]=mainland.export_player_edits()
 		var regional:bool=mainland.restoration_checkpoint and (mainland.stream.region_cache!=null or _regional_saves_requested())
-		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional):
+		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional,acquire_owner):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
 			return true
