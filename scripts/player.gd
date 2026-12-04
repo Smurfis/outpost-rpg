@@ -76,6 +76,15 @@ const STEP_HOP_DURATION: float = 0.28
 # A deliberate construction jump, not the automatic traversal step.
 const BUILD_JUMP_SPEED := 7.6
 var build_jump_requested := false
+# CODEX REVIEW: runtime-only jump receipt; no save, artificial floor or lift.
+var build_jump_active := false
+var build_jump_serial := 0
+var build_jump_origin := Vector3i.MAX
+
+func cancel_build_jump() -> void:
+	build_jump_requested=false
+	build_jump_active=false
+	build_jump_origin=Vector3i.MAX
 var last_gather: String = ""
 var gm_speed_multiplier: float = 1.0 # Temporary Alpha GM console; runtime only.
 var remote_ledge_stall_frames: int = 0 # Only recovers low voxel-edge snags on generated islands.
@@ -565,7 +574,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(arrival_world) and arrival_world.pending_teleport.is_finite():
 		velocity=Vector3.ZERO
 		knockback_velocity=Vector3.ZERO
-		build_jump_requested=false
+		cancel_build_jump()
 		return
 	update_combat(delta)
 	combat_facing_time = maxf(0.0, combat_facing_time - delta)
@@ -642,6 +651,8 @@ func _physics_process(delta: float) -> void:
 	var grounded_before_motion: bool = is_on_floor()
 	var jump_now := build_jump_requested and can_build_jump()
 	build_jump_requested = false
+	if build_jump_active and (grounded_before_motion or swimming or in_combat or modal_open or health<=0.0 or not is_instance_valid(game.building) or not game.building.enabled):
+		cancel_build_jump()
 	if flooded_mainland:
 		# Mild drag and directional flow; no free diving or teleport through
 		# a cave ceiling. Let the actual collider constrain upward motion.
@@ -674,6 +685,12 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	move_and_slide()
+	if jump_now and not is_on_floor() and global_position.y>motion_from.y:
+		build_jump_serial+=1
+		build_jump_origin=Vector3i(floori(logical_at.x),roundi(logical_at.y),floori(logical_at.z))
+		build_jump_active=true
+	elif build_jump_active and is_on_floor():
+		cancel_build_jump()
 	# Rounded capsule contact on a voxel edge can report a floor normal
 	# instead of a wall. A stalled grounded move is also eligible for the
 	# existing collision-checked one-block/ore hop solver.
