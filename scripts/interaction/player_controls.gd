@@ -91,6 +91,11 @@ func _ui_at(node: Node, point: Vector2) -> bool:
 func _input(event: InputEvent) -> void:
 	if game == null:
 		return
+	if game.building!=null:
+		if event is InputEventMouseMotion and not game.building.mining_target.is_empty():
+			game.building.mining_screen=event.position
+		elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+			game.building.stop_mining()
 	if event is InputEventKey and event.is_action("outpost_block"):
 		if not event.pressed:
 			game.hero.blocking = false

@@ -8,6 +8,13 @@ const VISUAL=preload("res://scripts/world/continental_voxel_break_visual.gd")
 var drops:Node3D
 var selected_item:="wood"
 var pending_terrain:Dictionary={}
+const MINING = preload("res://scripts/world/voxel_block_mining.gd")
+const CATALOG = MINING.CATALOG
+# RPG section IDs and the older mining catalog have different encodings.
+const MINING_IDS = {"stone":CATALOG.STONE,"wood":CATALOG.WOOD,"grass":CATALOG.GRASS,"dirt":CATALOG.DIRT,"sand":CATALOG.SAND,"snow":CATALOG.SAND,"leaves":CATALOG.LEAVES}
+var mining := MINING.new()
+var mining_target:Dictionary={}
+var mining_screen := Vector2.ZERO
 const MATERIAL_ORDER=["wood","stone","dirt","grass","sand","snow","leaves"]
 var game: Node3D
 var enabled := false
@@ -307,6 +314,12 @@ func clear_selection()->void:
 # A geometric reach overlay, sampled from nearby actual support surfaces.
 # Candidate tiles still pass the same final inventory/occupancy/edit guard.
 func _physics_process(delta:float)->void:
+	if not mining.damaged.is_empty(): mining.tick(delta)
+	if not mining_target.is_empty():
+		if not enabled or game.controls.modal_open() or break_target_at(mining_screen)!=mining_target:
+			stop_mining()
+		else:
+			_mine_step(mining_target,delta)
 	if game==null or not is_instance_valid(game.hero): return
 	if not enabled or not get_tree().root.has_meta("outpost_classic_restoration") or game.controls.modal_open():
 		range_visual.hide()
@@ -551,7 +564,29 @@ func break_at(screen:Vector2,expected:Dictionary={})->bool:
 	var cell:Vector3i=target.cell
 	if target.kind=="placed": return break_cell(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(int(target.material))
-	return item!=null and _request_terrain(cell,0,str(item))
+	if item==null: return false
+	if not _reserved_island_cell(cell): return _request_terrain(cell,0,str(item))
+	mining_screen=screen
+	mining_target=target
+	if not expected.is_empty():
+		# Touch already verified a half-second hold on this exact target.
+		_mine_step(target,0.5)
+		stop_mining()
+	return true
+
+func stop_mining() -> void:
+	mining_target={}
+	mining.reset()
+
+func _mine_step(target:Dictionary,delta:float) -> void:
+	var item:String=DROPS.MATERIALS.find_key(int(target.material))
+	var id:int=MINING_IDS[item]
+	var tools:=CATALOG.available_tools(game.equipment,game.inventory,{"axe":2.0,"pickaxe":2.0})
+	var power:=CATALOG.power(id,game.active_quick_tool,tools)
+	if mining.progress_at(target.cell,id)==0: game.hero.gather_swing(item)
+	if mining.advance(target.cell,id,power,delta)<1.0: return
+	if _request_terrain(target.cell,0,item): mining.clear(target.cell)
+	stop_mining()
 
 func _mainland()->Variant:
 	if not get_tree().root.has_meta("outpost_classic_restoration") or not is_instance_valid(game.terrain_surface):

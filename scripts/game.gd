@@ -2420,6 +2420,8 @@ func save_and_return_to_title() -> void:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
+	# Mesh publication signals precede the inventory/drop callback in the same tick.
+	if is_instance_valid(building) and not building.pending_terrain.is_empty(): return false
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(mainland) and is_instance_valid(mainland.encounters): mainland.encounters.snapshot_health()

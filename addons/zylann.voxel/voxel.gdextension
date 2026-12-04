@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "voxel_library_init"
+compatibility_minimum = "4.4.1"
+[libraries]
+windows.debug.x86_64 = "./bin/libvoxel.windows.editor.x86_64.dll"
+windows.release.x86_64 = "./bin/libvoxel.windows.editor.x86_64.dll"

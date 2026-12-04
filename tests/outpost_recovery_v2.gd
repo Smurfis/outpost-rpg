@@ -88,6 +88,9 @@ func _run() -> void:
 				if mainland.island_recovery_native_ready: break
 				await physics_frame
 			if not mainland.island_recovery_native_ready or not await _walk_boundary(game,island,trial): _fail("Streamed exchange failed return crossing"); return
+		if "edit_crash" in OS.get_cmdline_user_args():
+			await _edit_crash(game,island,mainland)
+			return
 		if not game._save(false): _fail("Post-exchange save failed"); return
 		var border := Vector3i(trial.position.x,14,trial.position.y+5)
 		var visible_count: int = mainland.stream.visible_sections.size()
@@ -98,14 +101,16 @@ func _run() -> void:
 		if "edit" in OS.get_cmdline_user_args():
 			var cell := Vector3i(290,island.terrain.height_at(290,-187),-187)
 			var store = mainland.stream.streamer.world.voxels
-			game.building.selected_item="stone"
+			var item := "wood" if "wood" in OS.get_cmdline_user_args() else "dirt" if "dirt" in OS.get_cmdline_user_args() else "stone"
+			var id:int=game.building.DROPS.MATERIALS[item]
+			game.building.selected_item=item
 			if "load_block" not in OS.get_cmdline_user_args():
-				game.inventory.stone=3
-				if not game.building._request_terrain(cell,3,"stone"): _fail("Owned placement rejected"); return
+				game.inventory[item]=3
+				if not game.building._request_terrain(cell,id,item): _fail("Owned placement rejected"); return
 				for tick in 300:
 					if game.building.pending_terrain.is_empty(): break
 					await physics_frame
-			if store.voxel_at(cell)!=3 or game.inventory.stone!=2: _fail("Placement did not commit inventory and voxel"); return
+			if store.voxel_at(cell)!=id or game.inventory[item]!=2: _fail("Placement did not commit inventory and voxel"); return
 			await physics_frame
 			await physics_frame
 			var center := Vector3(cell)+Vector3(0.5,0,0.5)
@@ -119,12 +124,12 @@ func _run() -> void:
 				await process_frame
 				quit()
 				return
-			var before_break := _stone_total(game)
-			if not game.building._request_terrain(cell,0,"stone"): _fail("Owned break rejected"); return
+			var before_break := _material_total(game,item)
+			if not game.building._request_terrain(cell,0,item): _fail("Owned break rejected"); return
 			for tick in 300:
 				if game.building.pending_terrain.is_empty(): break
 				await physics_frame
-			if store.voxel_at(cell)!=0 or _stone_total(game)!=before_break+1: _fail("Break did not remove voxel and drop stone"); return
+			if store.voxel_at(cell)!=0 or _material_total(game,item)!=before_break+1: _fail("Break did not remove voxel and drop stone"); return
 			await physics_frame
 			await physics_frame
 			hit = root.world_3d.direct_space_state.intersect_ray(ray)
@@ -258,6 +263,56 @@ func _run() -> void:
 	await process_frame
 	quit(0)
 
+func _edit_crash(game,island,mainland) -> void:
+	var args := OS.get_cmdline_user_args()
+	var cell := Vector3i(290,island.terrain.height_at(290,-187),-187)
+	var store = mainland.stream.streamer.world.voxels
+	var placing := "place" in args
+	var after := "after" in args
+	var material := 4 if placing else 0
+	game.building.selected_item="sand"
+	if "verify" in args:
+		var oracle := FileAccess.open("user://edit-crash-oracle.json",FileAccess.READ)
+		if oracle==null: _fail("Missing oracle"); return
+		var state: Dictionary = JSON.parse_string(oracle.get_as_text())
+		var drop_total := 0
+		for row in game.building.drops.stacks:
+			if row.item=="sand": drop_total+=int(row.amount)
+		var expected := int(state.total) + (1 if after and not placing else -1 if after else 0)
+		if store.voxel_at(cell)!=(material if after else int(state.voxel)) or int(game.inventory.sand)+drop_total!=expected:
+			_fail("Recovery mismatch for "+str(args)); return
+		print("EDIT CRASH VERIFY PASS ",args)
+		game.queue_free()
+		await process_frame
+		quit()
+		return
+	if placing: game.inventory.sand=3
+	var count := int(game.inventory.sand)
+	for row in game.building.drops.stacks:
+		if row.item=="sand": count+=int(row.amount)
+	if not game._save(false): _fail("Crash baseline save failed"); return
+	var oracle := FileAccess.open("user://edit-crash-oracle.json",FileAccess.WRITE)
+	oracle.store_string(JSON.stringify({"voxel":store.voxel_at(cell),"total":count}))
+	oracle.close()
+	if "published" in args:
+		mainland.stream.edit_published.connect(func(_cell,_id):
+			if game._save(false): _fail("Partial transaction could save"); return
+			_interrupt_edit("published"),CONNECT_ONE_SHOT)
+	if not game.building._request_terrain(cell,material,"sand"): _fail("Crash edit rejected"); return
+	if "staged" in args: _interrupt_edit("staged"); return
+	if after:
+		for tick in 300:
+			await physics_frame
+			if game.building.pending_terrain.is_empty() and store.voxel_at(cell)==material:
+				_interrupt_edit("after")
+				return
+	await create_timer(3).timeout
+	_fail("Did not reach edit termination point")
+
+func _interrupt_edit(stage:String) -> void:
+	print("EDIT TERMINATING ",stage)
+	OS.kill(OS.get_process_id())
+
 func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 	for pressed in [true,false]:
 		var event := InputEventMouseButton.new()
@@ -266,6 +321,34 @@ func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 		event.global_position=screen
 		event.pressed=pressed
 		root.push_input(event,true)
+
+func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
+	var button:=InputEventMouseButton.new()
+	button.button_index=MOUSE_BUTTON_LEFT
+	button.position=game.camera.unproject_position(world_point)
+	button.global_position=button.position
+	button.pressed=true
+	root.push_input(button,true)
+	if game.building.mining_target.is_empty(): return false
+	var frames:=0
+	while not game.building.mining_target.is_empty() and frames<240:
+		await physics_frame
+		frames+=1
+		var move:=InputEventMouseMotion.new()
+		move.position=game.camera.unproject_position(world_point)
+		move.global_position=move.position
+		root.push_input(move,true)
+	button.pressed=false
+	root.push_input(button,true)
+	print("MINING HOLD frames ",frames)
+	return frames>=min_frames and frames<=max_frames
+
+func _capture(game,label:String) -> void:
+	if "capture" not in OS.get_cmdline_user_args(): return
+	await RenderingServer.frame_post_draw
+	var path:String="user://phase4-"+label+".png"
+	var result:Error=game.get_viewport().get_texture().get_image().save_png(path)
+	if result!=OK: push_error("Capture failed "+path)
 
 func _pointer_edit(game,island) -> bool:
 	game.building.set_enabled(true)
@@ -281,16 +364,25 @@ func _pointer_edit(game,island) -> bool:
 			if picked.get("cell")!=cell: continue
 			game.building.update_preview(screen)
 			if not game.building.preview_valid or game.building.preview_cell!=cell+Vector3i.UP or not game.building.selection_outline.visible: continue
-			if cell.y%16!=15: continue
+			if cell.y%16!=15 or store.voxel_at(cell)!=3: continue
 			var material:int=store.voxel_at(cell)
+			root.warp_mouse(screen)
+			await physics_frame
+			screen=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1,0.5))
+			game.building.update_preview(screen)
+			await _capture(game,"preview")
+			await physics_frame
+			screen=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1,0.5))
 			_mouse_click(MOUSE_BUTTON_RIGHT,screen)
 			for tick in 300:
 				await physics_frame
 				if game.building.pending_terrain.is_empty(): break
 			if game.inventory.stone!=2 or store.voxel_at(cell+Vector3i.UP)!=3: return false
 			await physics_frame
-			var top:Vector2=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,2,0.5))
-			_mouse_click(MOUSE_BUTTON_LEFT,top)
+			await _capture(game,"placed")
+			await physics_frame
+			game.active_quick_tool="training_blade"
+			if not await _hold_mine(game,Vector3(cell)+Vector3(0.5,2,0.5),135,155): return false
 			for tick in 300:
 				await physics_frame
 				if game.building.pending_terrain.is_empty(): break
@@ -310,7 +402,10 @@ func _pointer_edit(game,island) -> bool:
 			var before:int=game.inventory.get(item,0)
 			for row in game.building.drops.stacks:
 				if row.item==item: before+=int(row.amount)
-			_mouse_click(MOUSE_BUTTON_LEFT,screen)
+			game.equipment.tool_mining="pickaxe"
+			game.inventory.pickaxe=1
+			game.active_quick_tool="pickaxe"
+			if not await _hold_mine(game,Vector3(cell)+Vector3(0.5,1,0.5),65,80): return false
 			for tick in 300:
 				await physics_frame
 				if game.building.pending_terrain.is_empty(): break
@@ -321,11 +416,12 @@ func _pointer_edit(game,island) -> bool:
 			await physics_frame
 			var ray:=PhysicsRayQueryParameters3D.create(Vector3(cell)+Vector3(0.5,3,0.5),Vector3(cell)+Vector3(0.5,-2,0.5),1,[game.hero.get_rid()])
 			var floor_hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+			await _capture(game,"broken")
 			return after==before+1 and store.voxel_at(cell)==0 and not floor_hit.is_empty() and absf(floor_hit.position.y-cell.y)<0.01
 	return false
 
-func _stone_total(game) -> int:
-	var total := int(game.inventory.get("stone",0))
+func _material_total(game,item) -> int:
+	var total := int(game.inventory.get(item,0))
 	for row in game.building.drops.stacks:
 		if row.item == "stone": total += int(row.amount)
 	return total
