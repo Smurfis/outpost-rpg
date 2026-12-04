@@ -98,6 +98,8 @@ func _run() -> void:
 			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
 		if "build_controls" in OS.get_cmdline_user_args():
 			if not await _build_controls(game): _fail("Build mode / wheel input failed"); return
+		if "build_jump" in OS.get_cmdline_user_args():
+			if not await _build_jump(game): _fail("Construction-only jump failed"); return
 		if "pointer" in OS.get_cmdline_user_args():
 			if not await _pointer_edit(game,island): _fail("Desktop pointer edit failed"); return
 		if "edit" in OS.get_cmdline_user_args():
@@ -352,6 +354,37 @@ func _build_controls(game) -> bool:
 	game.building.selected_item=selected
 	print("BUILD CONTROLS PASS: tap, held wheel, selection, toggle off")
 	return true
+
+# Verifies a genuine physical jump rather than a synthetic floor/lift.
+# The fixture needs a dry, flat position away from combat and overhead props.
+func _build_jump(game) -> bool:
+	game.controls.set_desktop(true)
+	game.building.set_enabled(false)
+	for tick in 90:
+		await physics_frame
+		if game.hero.is_on_floor(): break
+	if game.hero.request_build_jump(): return false
+	game.building.set_enabled(true)
+	if not game.hero.can_build_jump(): return false
+	var start:Vector3=game.hero.global_position
+	var event:=InputEventKey.new()
+	event.keycode=KEY_SPACE
+	event.physical_keycode=KEY_SPACE
+	event.pressed=true
+	root.push_input(event,true)
+	event.pressed=false
+	root.push_input(event,true)
+	var rise:=0.0
+	var landed:=false
+	for tick in 150:
+		await physics_frame
+		rise=maxf(rise,game.hero.global_position.y-start.y)
+		if rise>0.5 and game.hero.is_on_floor():
+			landed=true
+			break
+	game.building.set_enabled(false)
+	print("BUILD JUMP rise=",rise," landed=",landed)
+	return landed and rise>1.05 and not game.hero.request_build_jump()
 
 func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 	for pressed in [true,false]:

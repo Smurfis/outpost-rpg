@@ -201,6 +201,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			game.toggle_world_map()
 			get_viewport().set_input_as_handled()
 			return
+		if event.is_action_pressed("outpost_interact") and is_instance_valid(game.building) and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+			game.hero.request_build_jump()
+			get_viewport().set_input_as_handled()
+			return
 		var actions: Array[String] = ["ability_1", "ability_2", "ability_3", "potion", "food", "tool_cycle", "bag", "character", "skills", "focus", "interact"]
 		for action in actions:
 			if event.is_action_pressed("outpost_" + action):
@@ -598,6 +602,7 @@ func _notification(what: int) -> void:
 		build_pressed_ms = -1
 		if game != null and is_instance_valid(game.building): game.building.stop_mining()
 		if game != null and game.hero != null:
+			game.hero.build_jump_requested = false
 			game.hero.blocking = false
 		if trace_movement and navigating:
 			trace_route("application notification %d" % what)

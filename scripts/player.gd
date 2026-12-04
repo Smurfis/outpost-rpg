@@ -73,6 +73,9 @@ var walk_amount: float = 0.0
 var visual_step_offset: Vector3 = Vector3.ZERO
 var step_hop_remaining: float = 0.0
 const STEP_HOP_DURATION: float = 0.28
+# A deliberate construction jump, not the automatic traversal step.
+const BUILD_JUMP_SPEED := 7.6
+var build_jump_requested := false
 var last_gather: String = ""
 var gm_speed_multiplier: float = 1.0 # Temporary Alpha GM console; runtime only.
 var remote_ledge_stall_frames: int = 0 # Only recovers low voxel-edge snags on generated islands.
@@ -544,6 +547,16 @@ func _update_oxygen(delta:float,submerged:bool)->void:
 	if is_instance_valid(hud) and hud.has_method("show_oxygen"):
 		hud.show_oxygen(oxygen,MAX_OXYGEN,submerged)
 
+func can_build_jump() -> bool:
+	return is_instance_valid(game) and game.experimental_building_enabled and is_instance_valid(game.building) and game.building.enabled and is_instance_valid(game.controls) and not game.controls.modal_open() and health>0.0 and is_on_floor() and not swimming and not in_combat and game.building.pending_terrain.is_empty()
+
+func request_build_jump() -> bool:
+	if not can_build_jump(): return false
+	game.controls.cancel()
+	game.building.stop_mining()
+	build_jump_requested = true
+	return true
+
 func _physics_process(delta: float) -> void:
 	# A queued physical arrival can retire old terrain before the new
 	# collision is synchronized. Do not simulate drowning, input or
@@ -552,6 +565,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(arrival_world) and arrival_world.pending_teleport.is_finite():
 		velocity=Vector3.ZERO
 		knockback_velocity=Vector3.ZERO
+		build_jump_requested=false
 		return
 	update_combat(delta)
 	combat_facing_time = maxf(0.0, combat_facing_time - delta)
@@ -626,6 +640,8 @@ func _physics_process(delta: float) -> void:
 	velocity.z = direction.z * speed + knockback_velocity.z
 	knockback_velocity = knockback_velocity.move_toward(Vector3.ZERO, delta * 13.0)
 	var grounded_before_motion: bool = is_on_floor()
+	var jump_now := build_jump_requested and can_build_jump()
+	build_jump_requested = false
 	if flooded_mainland:
 		# Mild drag and directional flow; no free diving or teleport through
 		# a cave ceiling. Let the actual collider constrain upward motion.
@@ -647,7 +663,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.y = clampf((float_target - global_position.y) * 5.5, -2.4, 4.5)
 	else:
-		velocity.y = -0.1 if grounded_before_motion else velocity.y - 18.0 * delta
+		velocity.y = BUILD_JUMP_SPEED if jump_now else (-0.1 if grounded_before_motion else velocity.y - 18.0 * delta)
 	var motion_from: Vector3 = global_position
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 	if is_instance_valid(mainland) and not mainland.admit_scene_motion(motion_from,motion_from+velocity*delta):

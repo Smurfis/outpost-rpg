@@ -31,6 +31,8 @@ var world_touch_break_target:Dictionary={}
 var world_touch_break_consumed:bool=false
 var build_material_wheel: Control
 var mobile_build_button: Button
+var mobile_build_jump_button: Button
+var build_jump_finger := -1
 var build_touch_finger := -1
 var build_touch_started := -1
 var build_touch_origin := Vector2.ZERO
@@ -995,6 +997,12 @@ func _ready() -> void:
 		SKIN.apply_translucent_button(mobile_build_button,"wood")
 		root.add_child(mobile_build_button)
 		mobile_build_button.hide()
+		mobile_build_jump_button = Button.new()
+		mobile_build_jump_button.name = "MobileBuildJump"
+		mobile_build_jump_button.text = "JUMP"
+		SKIN.apply_translucent_button(mobile_build_jump_button,"wood")
+		root.add_child(mobile_build_jump_button)
+		mobile_build_jump_button.hide()
 		build_material_wheel = preload("res://scripts/ui/rpg_build_material_wheel.gd").new()
 		root.add_child(build_material_wheel)
 		build_material_wheel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2378,6 +2386,9 @@ func _layout_touch_hud() -> void:
 	var edge: float = 18.0 * scale
 	if is_instance_valid(mobile_build_button):
 		_place_px(mobile_build_button,screen,Rect2(edge,screen.y*0.49,124.0*scale,56.0*scale))
+	if is_instance_valid(mobile_build_jump_button):
+		# Provisional slot above-left of TOOLS, outside existing ability rings.
+		_place_px(mobile_build_jump_button,screen,Rect2(screen.x-242.0*scale,screen.y-355.0*scale,80.0*scale,58.0*scale))
 	# The live minimap stays a real square instead of becoming an oval on
 	# phones with wider aspect ratios. Footer and menu sit directly below it.
 	var map_side: float = minf(screen.y * 0.285, minf(228.0 * scale, screen.x * 0.23))
@@ -3475,6 +3486,23 @@ func open_build_material_wheel() -> void:
 	build_material_wheel.show()
 	build_material_wheel.queue_redraw()
 
+func _handle_build_jump_touch(event: InputEvent) -> bool:
+	if not is_instance_valid(mobile_build_jump_button): return false
+	if event is InputEventScreenTouch:
+		if not event.pressed and event.index==build_jump_finger:
+			build_jump_finger=-1
+			get_viewport().set_input_as_handled()
+			return true
+		if event.pressed and build_jump_finger<0 and mobile_build_jump_button.visible and mobile_build_jump_button.get_global_rect().has_point(event.position):
+			build_jump_finger=event.index
+			game.hero.request_build_jump()
+			get_viewport().set_input_as_handled()
+			return true
+	elif event is InputEventScreenDrag and event.index==build_jump_finger:
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
 func _handle_build_touch(event: InputEvent) -> bool:
 	if not is_instance_valid(mobile_build_button): return false
 	if event is InputEventScreenTouch:
@@ -3505,6 +3533,9 @@ func _process(delta: float) -> void:
 		mobile_build_button.visible = game.experimental_building_enabled and not desktop_mode and not game.controls.modal_open()
 		var caption := "%s ×%d" % [game.building.selected_item.capitalize(),int(game.inventory.get(game.building.selected_item,0))] if game.building.enabled else "BUILD"
 		if mobile_build_button.text != caption: mobile_build_button.text = caption
+		if is_instance_valid(mobile_build_jump_button):
+			mobile_build_jump_button.visible = mobile_build_button.visible and game.building.enabled
+			mobile_build_jump_button.disabled = not game.hero.can_build_jump()
 	if shield_block_button != null and game != null:
 		shield_block_button.visible = not desktop_mode and game.controls != null and str(game.equipment.get("offhand", "")) == "shield" and not game.controls.modal_open()
 	_advance_loot_feed(delta)
@@ -3773,6 +3804,7 @@ func _input(event: InputEvent) -> void:
 	if game != null and game.world_map != null and game.world_map.is_open():
 		return
 	if build_wheel_open(): return # Wheel GUI owns selection; no world or joystick action.
+	if _handle_build_jump_touch(event): return
 	if _handle_build_touch(event): return
 	if event is InputEventScreenTouch and game != null and not desktop_mode and shield_block_button != null:
 		var touch: InputEventScreenTouch = event
@@ -3983,6 +4015,8 @@ func _stop_sticky_movement() -> void:
 
 func _reset_touch() -> void:
 	build_touch_finger = -1
+	build_jump_finger = -1
+	if game != null and is_instance_valid(game.hero): game.hero.build_jump_requested=false
 	if game != null and is_instance_valid(game.building): game.building.stop_mining()
 	shield_block_finger = -1
 	if game != null and game.hero != null:

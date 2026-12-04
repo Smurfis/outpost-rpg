@@ -144,6 +144,7 @@ func set_enabled(value: bool) -> void:
 		game.clear_interaction_focus()
 		game.focus_target=null
 	enabled = value
+	if not enabled and is_instance_valid(game.hero): game.hero.build_jump_requested=false
 	pillar_request=false
 	clear_selection()
 	range_dirty=true
