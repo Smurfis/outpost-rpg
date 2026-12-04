@@ -1,3 +1,9 @@
+## Surface traversal and post-release restart verified
+
+Two consecutive isolated Windows Godot 4.7.2 headless processes passed tests/outpost_recovery_v2.gd -- full surface walk on the same checkpoint. Each rebuilt 27 sections at (288,-192), exercised release, eviction and re-entry, replayed the regional edit, walked the RPG hero across x=288 and back through player_controls.move_to, and saved after release. The second process loaded the first process's post-release save. The old failure came from waiting for chunk population while the live streamer still followed the distant hero and evicted the test footprint. The fixture now positions the hero on legacy ground before waiting and checks the return against the measured legacy floor elevation.
+
+Accept the scoped surface traversal and orderly restart fixture. Keep release opt-in. Remaining Phase 2 limits include abrupt process loss at release, saved arrival inside the footprint, lazy road material parity, and resource/NPC fidelity under real gameplay streaming. The fixture drives the stream planner for eviction and positions the hero for the walk. Cave-containing footprints stay excluded pending native visual, shadow and picking integration. Phase 3 begins with durable per-area ownership intent and a primary/backup recovery test for truncation before connecting live legacy retirement. Island editing stays disabled.
+
 ## Surface recovery checkpoint after 5bb5a414
 
 Phase 2 surface release is gated by OUTPOST_RECOVERY_RELEASE=1. The normal window planner checks actor/route safety and full pinned coverage, opens the temporary barrier for an eligible nearby surface footprint, and re-closes it before dropping pins on departure. Owned legacy terrain stays suppressed. Population uses the original chunk population/unload paths. Player and NPC admission check native collision across owned columns. Island editing remains disabled.

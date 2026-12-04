@@ -117,6 +117,11 @@ func _run() -> void:
 					var crossed: bool = await _walk_boundary(game, island, area)
 					if not crossed:
 						_fail("Player did not cross recovered land boundary"); return
+					if not game._save(false):
+						_fail("Post-release checkpoint failed"); return
+					var saved := PROGRESS.load_progress(path,false)
+					if not RES.decode(saved.get("island_ownership")).ok:
+						_fail("Post-release checkpoint lost ownership"); return
 			print("RECOVERY FULL SECTION COUNT ",coverage.size())
 			print("OUTPOST RECOVERY V2 PASS full")
 			game.queue_free()
@@ -170,12 +175,12 @@ func _walk_boundary(game, island, area: Rect2i) -> bool:
 		if not level: continue
 		var start := Vector3(x-2.5,h+0.05,z+0.5)
 		var end := Vector3(x+2.5,h+0.05,z+0.5)
+		game.hero.global_position=start
 		island.prepare_arrival(start)
 		for tick in 180:
 			island._build_pending()
 			if island.has_chunk_at(start.x,start.z) and island.has_chunk_at(end.x,end.z): break
 			await physics_frame
-		game.hero.global_position=start
 		for tick in 5: await physics_frame
 		if not game.controls.move_to(end):
 			print("Route rejected ",game.hero.global_position," -> ",end)
@@ -184,7 +189,18 @@ func _walk_boundary(game, island, area: Rect2i) -> bool:
 			await physics_frame
 			if game.hero.global_position.x>x+1.5 and absf(game.hero.global_position.y-h)<0.6:
 				print("RECOVERY CROSSING ",start," -> ",game.hero.global_position)
-				return true
+				var exit_point := Vector3(x-1,h,roundi(start.z))
+				var floor_ray := PhysicsRayQueryParameters3D.create(exit_point+Vector3.UP*4,exit_point-Vector3.UP*4,1,[game.hero.get_rid()])
+				var ground := root.world_3d.direct_space_state.intersect_ray(floor_ray)
+				if ground.is_empty(): return false
+				exit_point = ground.position
+				if not game.controls.move_to(exit_point): return false
+				for back_tick in 240:
+					await physics_frame
+					if game.hero.global_position.x<x-0.55 and absf(game.hero.global_position.y-exit_point.y)<0.6:
+						game.controls.cancel()
+						return true
+				return false
 		print("Route stopped ", game.hero.global_position," destination ",end," navigating ",game.controls.navigating," ready ",game.terrain_surface.continental_world._home_ready(start,end))
 		return false
 	return false
