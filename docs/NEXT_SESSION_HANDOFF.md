@@ -1,3 +1,7 @@
+## Phase 4A input follow-up — NOT runtime accepted
+
+New branch feature/voxel-building-input-feedback descends from the preserved fa2f9866 WIP; see the newest entry in NEXT_SESSION_HANDOFF.md. Input changes do not establish further world ownership acceptance. Run isolated tests/outpost_recovery_v2.gd -- exchange_reload build_controls for B tap/hold/radial selection and toggle-off, then -- exchange_reload pointer capture for the graphical placement and stone hardness failure. Re-run six sand interruption pairs. No Godot executable available in this assistant session; all new runtime verification remains open. Existing save/ownership guards remain in place. Do not merge until these checks pass.
+
 # Phase 4A — input and feedback follow-up (unverified)
 
 Base: feature/voxel-edit-persistence-and-building at fa2f9866cf53cbd3dc4c5f7c32ff59548e8b9425. Preserve this branch as the WIP backup. Owner reported all six sand forced-exit/restart pairs passed before the usage interruption; the Radeon pointer fixture exited 1 after producing phase4-preview.png. No runtime reproduction or visual sign-off here. Do not interpret this as a native crash or mark Phase 4A complete.

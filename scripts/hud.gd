@@ -3467,17 +3467,18 @@ func build_wheel_open() -> bool:
 	return is_instance_valid(build_material_wheel) and build_material_wheel.visible
 
 func open_build_material_wheel() -> void:
-	if not is_instance_valid(build_material_wheel) or not is_instance_valid(game.building): return
+	if not is_instance_valid(build_material_wheel) or not is_instance_valid(game.building) or not game.experimental_building_enabled: return
 	game.building.stop_mining()
 	game.building.clear_selection()
 	_reset_touch()
+	build_material_wheel.move_to_front()
 	build_material_wheel.show()
 	build_material_wheel.queue_redraw()
 
 func _handle_build_touch(event: InputEvent) -> bool:
 	if not is_instance_valid(mobile_build_button): return false
 	if event is InputEventScreenTouch:
-		if event.pressed and build_touch_finger < 0 and mobile_build_button.visible and mobile_build_button.get_global_rect().has_point(event.position):
+		if event.pressed and build_touch_finger < 0 and mobile_build_button.visible and not game.controls.modal_open() and mobile_build_button.get_global_rect().has_point(event.position):
 			build_touch_finger = event.index
 			build_touch_started = Time.get_ticks_msec()
 			build_touch_origin = event.position
@@ -3501,7 +3502,7 @@ func _handle_build_touch(event: InputEvent) -> bool:
 
 func _process(delta: float) -> void:
 	if is_instance_valid(mobile_build_button) and is_instance_valid(game.building) and is_instance_valid(game.controls):
-		mobile_build_button.visible = not desktop_mode and not game.controls.modal_open()
+		mobile_build_button.visible = game.experimental_building_enabled and not desktop_mode and not game.controls.modal_open()
 		var caption := "%s ×%d" % [game.building.selected_item.capitalize(),int(game.inventory.get(game.building.selected_item,0))] if game.building.enabled else "BUILD"
 		if mobile_build_button.text != caption: mobile_build_button.text = caption
 	if shield_block_button != null and game != null:

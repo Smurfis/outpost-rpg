@@ -38,7 +38,7 @@ func _pick(at:Vector2)->void:
 	if index>=0:
 		if is_instance_valid(game.building): game.building.select_material(ITEMS[index])
 func _draw()->void:
-	if not is_instance_valid(game):
+	if not is_instance_valid(game) or not is_instance_valid(game.building):
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0.03,0.05,0.08,0.65))
 	var center:=size*0.5

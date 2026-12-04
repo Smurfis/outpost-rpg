@@ -136,7 +136,7 @@ func toggle_mode() -> void:
 	game.hud.toast("Construction: RMB place / hold LMB break" if enabled and game.controls.desktop else "Construction: tap place / hold break" if enabled else "Adventure mode")
 
 func select_material(item: String) -> void:
-	if not item in MATERIAL_ORDER: return
+	if not game.experimental_building_enabled or not item in MATERIAL_ORDER: return
 	selected_item = item
 	set_enabled(true)
 

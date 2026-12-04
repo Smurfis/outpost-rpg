@@ -96,6 +96,8 @@ func _run() -> void:
 		var visible_count: int = mainland.stream.visible_sections.size()
 		if not game.building._reserved_island_cell(border) or game.building._reserved_island_cell(border+Vector3i.LEFT) or game.building.can_place(border) or game.building._request_terrain(border,0,"stone") or mainland.stream.visible_sections.size()!=visible_count:
 			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
+		if "build_controls" in OS.get_cmdline_user_args():
+			if not await _build_controls(game): _fail("Build mode / wheel input failed"); return
 		if "pointer" in OS.get_cmdline_user_args():
 			if not await _pointer_edit(game,island): _fail("Desktop pointer edit failed"); return
 		if "edit" in OS.get_cmdline_user_args():
@@ -312,6 +314,44 @@ func _edit_crash(game,island,mainland) -> void:
 func _interrupt_edit(stage:String) -> void:
 	print("EDIT TERMINATING ",stage)
 	OS.kill(OS.get_process_id())
+
+# Isolated restored-RPG test using the real keyboard router and material wheel.
+# Separate from pointer/terrain assertions: does not edit terrain.
+func _build_controls(game) -> bool:
+	game.controls.set_desktop(true)
+	game.building.set_enabled(false)
+	var key := InputEventKey.new()
+	key.keycode=KEY_B
+	key.physical_keycode=KEY_B
+	key.pressed=true
+	root.push_input(key,true)
+	key.pressed=false
+	root.push_input(key,true)
+	if not game.building.enabled or game.hud.build_wheel_open(): return false
+	var selected:String=game.building.selected_item
+	key.pressed=true
+	root.push_input(key,true)
+	await create_timer(0.45).timeout
+	key.pressed=false
+	root.push_input(key,true)
+	if not game.hud.build_wheel_open() or not game.controls.modal_open(): return false
+	var wheel=game.hud.build_material_wheel
+	var stone_index:int=wheel.ITEMS.find("stone")
+	var angle:float=-PI*0.5+TAU*float(stone_index)/wheel.ITEMS.size()
+	var point:Vector2=wheel.size*0.5+Vector2.from_angle(angle)*wheel._radius()*0.69
+	await process_frame
+	if wheel._choice(point)!=stone_index: return false
+	var amount:int=game.inventory.get("stone",0)
+	wheel._pick(point)
+	if game.hud.build_wheel_open() or not game.building.enabled or game.building.selected_item!="stone" or game.inventory.get("stone",0)!=amount: return false
+	key.pressed=true
+	root.push_input(key,true)
+	key.pressed=false
+	root.push_input(key,true)
+	if game.building.enabled or game.hud.build_wheel_open() or game.building.selected_item!="stone": return false
+	game.building.selected_item=selected
+	print("BUILD CONTROLS PASS: tap, held wheel, selection, toggle off")
+	return true
 
 func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 	for pressed in [true,false]:
