@@ -27,6 +27,8 @@ var preview: MeshInstance3D
 var selection_outline: MeshInstance3D
 var preview_cell := Vector3i.ZERO
 var preview_valid := false
+var preview_jump_placement := false
+const JUMP_EDIT_TIMEOUT_MS := 1500
 var blocks: Dictionary = {}
 var valid_material: StandardMaterial3D
 var invalid_material: StandardMaterial3D
@@ -144,7 +146,7 @@ func set_enabled(value: bool) -> void:
 		game.clear_interaction_focus()
 		game.focus_target=null
 	enabled = value
-	if not enabled and is_instance_valid(game.hero): game.hero.build_jump_requested=false
+	if not enabled and is_instance_valid(game.hero): game.hero.cancel_build_jump()
 	pillar_request=false
 	clear_selection()
 	range_dirty=true
@@ -294,6 +296,7 @@ func _make_selection_outline() -> MeshInstance3D:
 func update_preview(screen: Vector2) -> void:
 	selection_outline.hide()
 	preview_valid = false
+	preview_jump_placement=false
 	preview_support = null
 	if not enabled or game.controls.point_over_ui(screen):
 		preview.hide()
@@ -336,7 +339,8 @@ func update_preview(screen: Vector2) -> void:
 	if not scene_center.is_finite():
 		preview.hide()
 		return
-	preview_valid = can_place(preview_cell)
+	preview_jump_placement=normal.y>0.7 and support.get_meta("physical_voxel_section",false) and _native_jump_candidate(preview_cell)
+	preview_valid = can_place(preview_cell,preview_jump_placement)
 	preview.global_position = scene_center
 	preview.material_override = valid_material if preview_valid else invalid_material
 	preview.visible=preview_valid or (selection_outline.visible and _scene_at(center).distance_to(game.hero.global_position+Vector3.UP*0.8)<=MAX_REACH) or not get_tree().root.has_meta("outpost_classic_restoration")
@@ -346,6 +350,7 @@ func clear_selection()->void:
 	tap_selected=false
 	pillar_selected=false
 	preview_valid=false
+	preview_jump_placement=false
 	preview_support=null
 	if is_instance_valid(preview): preview.hide()
 
@@ -384,7 +389,7 @@ func _physics_process(delta:float)->void:
 		_rebuild_range()
 	if tap_selected:
 		if pillar_selected and not _pillar_allowed(preview_cell): clear_selection()
-		elif not pillar_selected and not can_place(preview_cell): clear_selection()
+		elif not pillar_selected and not can_place(preview_cell,preview_jump_placement and _native_jump_candidate(preview_cell)): clear_selection()
 
 func _rebuild_range()->void:
 	var hero:Vector3=_world_at(game.hero.global_position)
@@ -515,7 +520,11 @@ func _editable_island_cell(cell:Vector3i) -> bool:
 		if not world.island_recovery_coverage.has(world._key(section)): return false
 	return true
 
-func can_place(cell: Vector3i) -> bool:
+# CODEX REVIEW: preflight may omit ONLY the hero capsule for an explicitly
+# requested native jump edit. All other occupancy and ownership checks run.
+# The authoritative publication guard always uses the ordinary full check.
+func can_place(cell: Vector3i, jump_preflight:bool=false) -> bool:
+	if jump_preflight and not _native_jump_candidate(cell): return false
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if _castle_protected(cell): return false
 	if get_tree().root.has_meta("outpost_classic_restoration"):
@@ -551,15 +560,17 @@ func can_place(cell: Vector3i) -> bool:
 	query.collide_with_areas = true
 	# Test the player's actual full-cell penetration separately. All
 	# other actors, props and terrain retain the original physics guard.
-	if preload("res://scripts/interaction/voxel_placement_clearance.gd").actor_overlaps_cell(Vector3i(center.floor()), game.hero):
+	if not jump_preflight and preload("res://scripts/interaction/voxel_placement_clearance.gd").actor_overlaps_cell(Vector3i(center.floor()), game.hero):
 		return false
 	query.exclude = [game.hero.get_rid()]
 	return game.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 func place_preview() -> bool:
 	var support: Object = preview_support.get_ref() if preview_support != null else null
-	if not enabled or not pending_terrain.is_empty() or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
+	if not enabled or not pending_terrain.is_empty() or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell,preview_jump_placement):
 		return false
+	if preview_jump_placement:
+		return _request_terrain(preview_cell,int(DROPS.MATERIALS[selected_item]),selected_item,true)
 	var mainland:Variant=_mainland()
 	if is_instance_valid(mainland) and (mainland.contains(preview_cell.x,preview_cell.z) or _editable_island_cell(preview_cell)):
 		return _request_terrain(preview_cell,int(DROPS.MATERIALS[selected_item]),selected_item)
@@ -656,7 +667,38 @@ func _mainland()->Variant:
 		return null
 	return game.terrain_surface.get("continental_world")
 
-func _terrain_guard(cell:Vector3i,material:int)->bool:
+# CODEX REVIEW: launch receipt is runtime-only. Require the exact launch
+# column, a loaded solid native support and an actual construction jump.
+# No queued placement on Space alone; the face click is a separate action.
+func _native_jump_candidate(cell:Vector3i)->bool:
+	if not enabled or not is_instance_valid(game.hero) or not game.hero.build_jump_active or game.hero.build_jump_origin!=cell or game.hero.swimming or game.hero.in_combat or game.controls.modal_open(): return false
+	var hero_at:Vector3=_world_at(game.hero.global_position)
+	if not hero_at.is_finite() or floori(hero_at.x)!=cell.x or floori(hero_at.z)!=cell.z: return false
+	var world:Variant=_mainland()
+	if not is_instance_valid(world) or not world.initialized or world.pending_teleport.is_finite(): return false
+	if not world.contains(cell.x,cell.z) and not _editable_island_cell(cell): return false
+	var support:=cell+Vector3i.DOWN
+	var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(support)
+	return world.stream.is_physics_ready(section) and world.stream.streamer.world.voxels.voxel_at(support)>0
+
+func _jump_prepare_guard(cell:Vector3i,material:int)->bool:
+	return material>0 and _native_jump_candidate(cell) and _terrain_guard(cell,material,true)
+
+# CODEX REVIEW: conservative timing gate. Profile native worker latency on
+# target hardware; if too slow, prewarm meshes rather than bypassing collision.
+# No hovering or extending jump airtime. A late/cancelled edit aborts unchanged.
+func _jump_publication_gate()->int:
+	if pending_terrain.is_empty() or not pending_terrain.get("jump",false): return -1
+	var cell:Vector3i=pending_terrain.cell
+	if Time.get_ticks_msec()>int(pending_terrain.jump_deadline) or not _native_jump_candidate(cell) or game.hero.build_jump_serial!=int(pending_terrain.jump_serial) or selected_item!=pending_terrain.item: return -1
+	var hero_at:Vector3=_world_at(game.hero.global_position)
+	var clearance:float=hero_at.y-float(cell.y+1)
+	var falling_margin:float=maxf(0.0,-game.hero.velocity.y)/float(Engine.physics_ticks_per_second)+0.08
+	if clearance<falling_margin:
+		return 0 if game.hero.velocity.y>0.0 else -1
+	return 1
+
+func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized or mainland.edit_checkpoint_rejected or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
 		return false
@@ -680,9 +722,10 @@ func _terrain_guard(cell:Vector3i,material:int)->bool:
 	var current:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	if material==0:
 		return current==int(DROPS.MATERIALS.get(pending_terrain.get("item",""),-1)) and drops.stacks.size()<DROPS.MAX_STACKS
-	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell)
+	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell,jump_preflight)
 
-func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
+func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool=false)->bool:
+	if jump_placement and (material<=0 or not _native_jump_candidate(cell)): return false
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if not pending_terrain.is_empty(): return false
 	var mainland:Variant=_mainland()
@@ -700,7 +743,15 @@ func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
 	pending_terrain={"cell":cell,"material":material,"item":item}
 	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
 		mainland.stream.player_edit_finished.connect(_terrain_finished)
-	if not mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard):
+	var accepted:bool=false
+	if jump_placement:
+		pending_terrain["jump"]=true
+		pending_terrain["jump_serial"]=game.hero.build_jump_serial
+		pending_terrain["jump_deadline"]=Time.get_ticks_msec()+JUMP_EDIT_TIMEOUT_MS
+		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard,_jump_prepare_guard,_jump_publication_gate)
+	else:
+		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard)
+	if not accepted:
 		pending_terrain.clear()
 		return false
 	preview_valid=false
