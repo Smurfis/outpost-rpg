@@ -110,6 +110,8 @@ var overflow_loot: Dictionary = {} # No reward is discarded when over capacity.
 var death_tombstones: Dictionary = {} # Persisted grave-id -> position, contents, and crafted metadata.
 var next_tombstone_id: int = 1
 var tombstone_nodes: Dictionary = {}
+const CONSTRUCTION_CONDITION=preload("res://scripts/world/construction_tool_condition.gd")
+var construction_tool_condition:Dictionary={}
 var active_quick_tool: String = "training_blade"
 const QUICK_TOOL_IDS: Array[String] = ["training_blade", "spear", "iron_blade", "axe", "pickaxe", "satchel", "torch", "shield"]
 var inventory: Dictionary = {"wood": 0, "stone": 0, "hide": 0, "coins": 0, "copper": 0, "silver": 0, "gold": 0, "gems": 0, "fiber": 0, "berries": 0, "meal": 0, "axe": 0, "pickaxe": 0, "shield": 0, "torch": 0, "spear": 0, "satchel": 0, "iron": 0, "coal": 0, "clay": 0, "herbs": 0, "mushrooms": 0, "reeds": 0, "iron_ingot": 0, "iron_blade": 0, "bricks": 0, "linen": 0, "cloak": 0, "tonic": 0, "stew": 0, "backpack_t1": 0, "backpack_t2": 0, "wood_satchel_t1": 0, "wood_satchel_t2": 0, "ore_satchel_t1": 0, "ore_satchel_t2": 0}
@@ -1506,6 +1508,22 @@ func available_quick_tools() -> Array[String]:
 		candidates.append("shrimp_net")
 	return candidates
 
+# CODEX REVIEW: construction condition is intentionally independent of the
+# original RPG resource harvesting. A paid reforge refreshes a worn tool.
+func construction_tool_remaining(tool:String)->int:
+	return CONSTRUCTION_CONDITION.remaining(construction_tool_condition,tool)
+
+func construction_tool_powers()->Dictionary:
+	var powers:Dictionary={}
+	for tool:String in CONSTRUCTION_CONDITION.MAX_USES:
+		if construction_tool_remaining(tool)>0: powers[tool]=2.0
+	return powers
+
+func spend_construction_tool(tool:String)->void:
+	if not CONSTRUCTION_CONDITION.spend(construction_tool_condition,tool): return
+	if construction_tool_remaining(tool)==0 and is_instance_valid(hud):
+		hud.toast(tool.capitalize()+" worn out for construction. Reforge at the workbench.")
+
 func select_quick_tool(item_id: String) -> bool:
 	if item_id not in QUICK_TOOL_IDS and item_id != "shrimp_net":
 		return false
@@ -1881,6 +1899,7 @@ func _try_finish_craft() -> void:
 		inventory[result] = int(inventory.get(result, 0)) + maxi(1, int(recipe.get("amount", 1)))
 	if hud != null and not result.is_empty() and (not QUALITY.is_gear(result) or first_craft):
 		hud.record_loot(result, 1 if is_bag or QUALITY.is_gear(result) else maxi(1, int(recipe.get("amount", 1))))
+	CONSTRUCTION_CONDITION.restore(construction_tool_condition,result)
 	if result == "spear":
 		spear_crafted = true
 	# Newly crafted equipment is immediately equipped, but can be swapped/removed.
@@ -2429,6 +2448,7 @@ func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	if is_instance_valid(starter_castle): data["washed_ashore_pending"]=washed_ashore_pending
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
+	data["construction_tool_condition"]=construction_tool_condition.duplicate()
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
 	data["block_drops"] = building.drops.serialize() if building != null and is_instance_valid(building.drops) else saved_block_drops
 	if map_service != null:
@@ -2486,6 +2506,7 @@ func _load() -> void:
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	construction_tool_condition=CONSTRUCTION_CONDITION.decode(data.get("construction_tool_condition",{}))
 	if is_instance_valid(starter_castle):
 		if data.get("mainland_surface_cell") is Array: saved_mainland_cell=data.mainland_surface_cell.duplicate()
 		var exact:Variant=data.get("mainland_logical_position")
