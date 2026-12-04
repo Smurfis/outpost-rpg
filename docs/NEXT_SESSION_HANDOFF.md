@@ -1,3 +1,9 @@
+## Phase 4A desktop pointer checkpoint
+
+The restored RPG now draws a reusable white twelve-edge selection mesh around the pointed native or placed block. The existing placement preview still identifies the adjacent cell. On Windows Radeon OpenGL Compatibility at 960x540, tests/outpost_recovery_v2.gd -- exchange_reload pointer passed with a previously transferred isolated save and OUTPOST_RECOVERY_RELEASE=1. Synthetic desktop RMB press/release went through viewport input, validated the preview and consumed one stone. LMB broke that placed stone, then selected and broke natural stone at (289,15,-190), across the internal Y=15/16 boundary. The fixture checked the inventory/drop total and a downward physics ray on the newly exposed floor. A first graphical run revealed the camera had moved after placement; the fixture now projects the world point again before the next click. No manual visual sign-off on outline appearance or shadows yet.
+
+Continue 4A with interrupted edit publication and reload checks for exact inventory/drop accounting, resource/tool durability policy (the restored building path currently breaks immediately), additional materials and inspected shadow/mesh captures. Then extend journal and scheduler ownership to independent neighbouring areas. Keep the perimeter and unsupported cave/water edits protected. Phase 5, HUD restoration, performance branch integration and Android device acceptance remain pending.
+
 ## Phase 4 checkpoint from 7cf6a8c9
 
 Dry interior cells of the released, journaled surface trial now use experimental_building.gd's existing asynchronous placement/break, inventory debit, drop and save callbacks. Edits require the full face-neighbour halo within pinned ownership. The perimeter, unready reserves, waterline, cave columns and reserved prop footprints stay closed. Native edits cannot use the immediate legacy pillar path.

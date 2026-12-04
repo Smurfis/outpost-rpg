@@ -93,6 +93,8 @@ func _run() -> void:
 		var visible_count: int = mainland.stream.visible_sections.size()
 		if not game.building._reserved_island_cell(border) or game.building._reserved_island_cell(border+Vector3i.LEFT) or game.building.can_place(border) or game.building._request_terrain(border,0,"stone") or mainland.stream.visible_sections.size()!=visible_count:
 			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
+		if "pointer" in OS.get_cmdline_user_args():
+			if not await _pointer_edit(game,island): _fail("Desktop pointer edit failed"); return
 		if "edit" in OS.get_cmdline_user_args():
 			var cell := Vector3i(290,island.terrain.height_at(290,-187),-187)
 			var store = mainland.stream.streamer.world.voxels
@@ -255,6 +257,72 @@ func _run() -> void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+func _mouse_click(button:MouseButton, screen:Vector2) -> void:
+	for pressed in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.button_index=button
+		event.position=screen
+		event.global_position=screen
+		event.pressed=pressed
+		root.push_input(event,true)
+
+func _pointer_edit(game,island) -> bool:
+	game.building.set_enabled(true)
+	game.controls.set_desktop(true)
+	game.building.selected_item="stone"
+	game.inventory.stone=3
+	var store = game.terrain_surface.continental_world.stream.streamer.world.voxels
+	for x in range(289,293):
+		for z in range(-190,-182):
+			var cell := Vector3i(x,island.terrain.height_at(x,z)-1,z)
+			var screen:Vector2=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1.0,0.5))
+			var picked:Dictionary=game.building.break_target_at(screen)
+			if picked.get("cell")!=cell: continue
+			game.building.update_preview(screen)
+			if not game.building.preview_valid or game.building.preview_cell!=cell+Vector3i.UP or not game.building.selection_outline.visible: continue
+			if cell.y%16!=15: continue
+			var material:int=store.voxel_at(cell)
+			_mouse_click(MOUSE_BUTTON_RIGHT,screen)
+			for tick in 300:
+				await physics_frame
+				if game.building.pending_terrain.is_empty(): break
+			if game.inventory.stone!=2 or store.voxel_at(cell+Vector3i.UP)!=3: return false
+			await physics_frame
+			var top:Vector2=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,2,0.5))
+			_mouse_click(MOUSE_BUTTON_LEFT,top)
+			for tick in 300:
+				await physics_frame
+				if game.building.pending_terrain.is_empty(): break
+			if store.voxel_at(cell+Vector3i.UP)!=0: return false
+			await physics_frame
+			var floor_selected := false
+			for tick in 30:
+				await physics_frame
+				screen=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1,0.5))
+				if game.building.break_target_at(screen).get("cell")==cell:
+					floor_selected=true
+					break
+			if not floor_selected:
+				print("Floor pick after break ",game.building.break_target_at(screen)," expected ",cell)
+				return false
+			var item:String=game.building.DROPS.MATERIALS.find_key(material)
+			var before:int=game.inventory.get(item,0)
+			for row in game.building.drops.stacks:
+				if row.item==item: before+=int(row.amount)
+			_mouse_click(MOUSE_BUTTON_LEFT,screen)
+			for tick in 300:
+				await physics_frame
+				if game.building.pending_terrain.is_empty(): break
+			print("POINTER EDIT ",cell," natural material ",material," remaining ",store.voxel_at(cell))
+			var after:int=game.inventory.get(item,0)
+			for row in game.building.drops.stacks:
+				if row.item==item: after+=int(row.amount)
+			await physics_frame
+			var ray:=PhysicsRayQueryParameters3D.create(Vector3(cell)+Vector3(0.5,3,0.5),Vector3(cell)+Vector3(0.5,-2,0.5),1,[game.hero.get_rid()])
+			var floor_hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+			return after==before+1 and store.voxel_at(cell)==0 and not floor_hit.is_empty() and absf(floor_hit.position.y-cell.y)<0.01
+	return false
 
 func _stone_total(game) -> int:
 	var total := int(game.inventory.get("stone",0))

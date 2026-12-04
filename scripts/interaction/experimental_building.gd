@@ -12,6 +12,7 @@ const MATERIAL_ORDER=["wood","stone","dirt","grass","sand","snow","leaves"]
 var game: Node3D
 var enabled := false
 var preview: MeshInstance3D
+var selection_outline: MeshInstance3D
 var preview_cell := Vector3i.ZERO
 var preview_valid := false
 var blocks: Dictionary = {}
@@ -88,6 +89,9 @@ func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	invalid_material = _preview_material(Color(0.95, 0.2, 0.2, 0.45))
 	preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(preview)
+	selection_outline = _make_selection_outline()
+	add_child(selection_outline)
+	selection_outline.hide()
 	preview.hide()
 	for entry in saved.slice(0, MAX_BLOCKS):
 		if entry is Array and entry.size() in [3,4] and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
@@ -235,7 +239,24 @@ func _roofed_room(head: Vector3i, roof_y: int) -> Dictionary:
 			pending.append(next)
 	return found
 
+func _make_selection_outline() -> MeshInstance3D:
+	var lines := ImmediateMesh.new()
+	var material := _preview_material(Color.WHITE)
+	lines.surface_begin(Mesh.PRIMITIVE_LINES,material)
+	for axis in [Vector3.RIGHT,Vector3.UP,Vector3.BACK]:
+		for i in 8:
+			var corner := Vector3(i & 1,(i >> 1) & 1,(i >> 2) & 1)
+			if corner.dot(axis) != 0: continue
+			lines.surface_add_vertex((corner-Vector3.ONE*0.5)*1.008)
+			lines.surface_add_vertex((corner+axis-Vector3.ONE*0.5)*1.008)
+	lines.surface_end()
+	var outline := MeshInstance3D.new()
+	outline.mesh = lines
+	outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return outline
+
 func update_preview(screen: Vector2) -> void:
+	selection_outline.hide()
 	preview_valid = false
 	preview_support = null
 	if not enabled or game.controls.point_over_ui(screen):
@@ -264,6 +285,11 @@ func update_preview(screen: Vector2) -> void:
 	if normal.y > 0.7:
 		# Starter ground is slightly below zero rather than exactly on grid.
 		preview_cell.y = ceili(point.y - 0.01)
+	if support.get_meta("physical_voxel_section",false) or support.has_meta("placed_cell"):
+		var selected := Vector3i((point-normal.normalized()*0.05).floor())
+		if _scene_at(Vector3(selected)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)<=MAX_REACH:
+			selection_outline.global_position = _scene_at(Vector3(selected)+Vector3.ONE*0.5)
+			selection_outline.show()
 	var center := Vector3(preview_cell) + Vector3.ONE * 0.5
 	preview_valid = can_place(preview_cell)
 	preview.global_position = _scene_at(center)
@@ -271,6 +297,7 @@ func update_preview(screen: Vector2) -> void:
 	preview.visible=preview_valid or not get_tree().root.has_meta("outpost_classic_restoration")
 
 func clear_selection()->void:
+	if is_instance_valid(selection_outline): selection_outline.hide()
 	tap_selected=false
 	pillar_selected=false
 	preview_valid=false
