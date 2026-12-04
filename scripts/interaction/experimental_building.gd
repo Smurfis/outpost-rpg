@@ -414,7 +414,15 @@ func _place_pillar()->void:
 func _castle_protected(cell:Vector3i)->bool:
 	return is_instance_valid(game.get("starter_castle")) and preload("res://scripts/world/classic_starter_castle.gd").protected_ground(cell.x+0.5,cell.z+0.5)
 
+func _reserved_island_cell(cell:Vector3i) -> bool:
+	var mainland:Variant=_mainland()
+	if not is_instance_valid(mainland) or not is_instance_valid(mainland.terrain.archipelago): return false
+	for area: Rect2i in mainland.terrain.archipelago.owned_areas:
+		if area.has_point(Vector2i(cell.x,cell.z)): return true
+	return false
+
 func can_place(cell: Vector3i) -> bool:
+	if _reserved_island_cell(cell): return false
 	if _castle_protected(cell): return false
 	if get_tree().root.has_meta("outpost_classic_restoration"):
 		if game.hero.swimming: return false
@@ -486,6 +494,7 @@ func break_target_at(screen:Vector2)->Dictionary:
 	var cell:=Vector3i(world_hit.floor())
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
+	if _reserved_island_cell(cell): return {}
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
 	if item==null: return {}
@@ -533,6 +542,7 @@ func _terrain_guard(cell:Vector3i,material:int)->bool:
 	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell)
 
 func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
+	if _reserved_island_cell(cell): return false
 	if not pending_terrain.is_empty(): return false
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized: return false

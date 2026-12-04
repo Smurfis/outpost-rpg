@@ -75,7 +75,24 @@ func _run() -> void:
 			for node: Node in island._loaded[key]:
 				if str(node.name).begins_with("IslandCollision_"): _fail("Duplicate legacy collider"); return
 		if not await _walk_boundary(game,island,trial): _fail("Live exchange crossing failed"); return
+		if "stream_trip" in OS.get_cmdline_user_args():
+			game.hero.global_position=Vector3(-0.5,1,79.5)
+			for tick in 500:
+				if not mainland.island_recovery_native_ready and mainland.island_recovery_coverage.is_empty(): break
+				await physics_frame
+			if mainland.island_recovery_native_ready or not is_instance_valid(island.recovery_barrier): _fail("Departed exchange stayed open"); return
+			for node: Node in mainland.stream.publisher.residents.values():
+				if trial.has_point(Vector2i(floori(node.position.x),floori(node.position.z))): _fail("Departed resident retained"); return
+			game.hero.global_position=start
+			for tick in 1400:
+				if mainland.island_recovery_native_ready: break
+				await physics_frame
+			if not mainland.island_recovery_native_ready or not await _walk_boundary(game,island,trial): _fail("Streamed exchange failed return crossing"); return
 		if not game._save(false): _fail("Post-exchange save failed"); return
+		var border := Vector3i(trial.position.x,14,trial.position.y+5)
+		var visible_count: int = mainland.stream.visible_sections.size()
+		if not game.building._reserved_island_cell(border) or game.building._reserved_island_cell(border+Vector3i.LEFT) or game.building.can_place(border) or game.building._request_terrain(border,0,"stone") or mainland.stream.visible_sections.size()!=visible_count:
+			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
 		print("LIVE EXCHANGE PASS retained=",retained.size())
 		game.queue_free()
 		await process_frame
