@@ -168,6 +168,22 @@ func island_recovery_collision_complete() -> bool:
 		if bodies[0].get_child_count()!=1 or not bodies[0].get_child(0) is CollisionShape3D or bodies[0].get_child(0).shape==null: return false
 	return true
 
+## Recheck the saved identity, admitted pages, full footprint and pins at a
+## prospective recovery boundary. This is only a prerequisite: it does not
+## authorize barrier removal, actor admission or an ownership exchange.
+func island_recovery_coverage_current() -> bool:
+	if not initialized or not is_instance_valid(game) or not game.island_recovery_validated or not is_instance_valid(stream) or not is_instance_valid(terrain.archipelago): return false
+	var island = terrain.archipelago
+	if island_recovery_area not in island.recovery_areas or not is_instance_valid(island.recovery_barrier): return false
+	var reservations = preload("res://scripts/world/island_ownership_reservations.gd")
+	if not reservations.matches_binding(game.island_recovery_record, stream.island_topology_binding, island.terrain.planned_roads): return false
+	var required := island_recovery_sections(island_recovery_area)
+	if required.is_empty() or required.size() != island_recovery_coverage.size() or required.size() != stream.recovery_pins.size(): return false
+	for section: Vector3i in required:
+		var key := _key(section)
+		if island_recovery_coverage.get(key) != section or not stream.recovery_pins.has(key): return false
+	return island_recovery_collision_complete()
+
 ## Re-evaluate immediately before any future island owner exchange. Coverage,
 ## scene-node identity and save publication are separate mandatory checks.
 func island_handoff_actor_safe(area: Rect2i) -> bool:

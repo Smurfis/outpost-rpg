@@ -70,6 +70,21 @@ func _run() -> void:
 				await physics_frame
 			if not mainland.island_recovery_collision_complete() or mainland.island_recovery_coverage.size() != coverage.size() or not is_instance_valid(island.recovery_barrier):
 				_fail("Complete native recovery coverage did not become ready behind barrier"); return
+			if not mainland.island_recovery_coverage_current():
+				_fail("Complete recovery failed fresh footprint validation"); return
+			var missing_key: String = mainland._key(coverage[0])
+			var saved_pin = mainland.stream.recovery_pins[missing_key]
+			mainland.stream.recovery_pins.erase(missing_key)
+			if mainland.island_recovery_coverage_current():
+				_fail("Missing recovery pin passed fresh validation"); return
+			mainland.stream.recovery_pins[missing_key] = saved_pin
+			var saved_coverage = mainland.island_recovery_coverage[missing_key]
+			mainland.island_recovery_coverage.erase(missing_key)
+			if mainland.island_recovery_coverage_current():
+				_fail("Incomplete recovery footprint passed fresh validation"); return
+			mainland.island_recovery_coverage[missing_key] = saved_coverage
+			if not mainland.island_recovery_coverage_current():
+				_fail("Restored recovery footprint did not validate"); return
 			if mainland.stream.hide_section(coverage[0]):
 				_fail("Ordinary streaming evicted a pinned recovery section"); return
 			print("RECOVERY FULL SECTION COUNT ",coverage.size())

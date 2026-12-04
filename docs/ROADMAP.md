@@ -1,3 +1,11 @@
+## 4 December — original island integration audit
+
+- Phase 1 reservations: implemented and previously regression-tested; fresh validation fixture passed.
+- Phase 2: regional edits and 18/18 pinned visual/native-collision sections recover behind a barrier in the actual RPG startup fixture; fresh footprint/pin revalidation added. Barrier release, durable ownership separation, normal streaming, actor admission, props, cutaway and graphical verification remain incomplete.
+- Phase 3: actor/coverage guarded exchange is staged infrastructure, not a durable live swap; crash-safe ownership and restart recovery remain open.
+- Phase 4: island building and breaking are not playable; only isolated mixed-source edit/reload is verified. Protect the Outpost and integrate controls, drops and saves after transfer.
+- Phase 5: picking, water, movement, caves, props and streaming must be verified against a real transferred owner.
+- Phase 6: no completed integrated PC gameplay or Android device verification. Preserve original world and visual improvements. See `DEVELOPMENT_TODO.md` for commits, tests and dependencies.
 # Outpost roadmap
 
 ### Portal presentation
