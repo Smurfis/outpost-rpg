@@ -354,7 +354,7 @@ func clear_selection()->void:
 func _physics_process(delta:float)->void:
 	if not mining.damaged.is_empty(): mining.tick(delta)
 	if not mining_target.is_empty():
-		if not enabled or game.controls.modal_open() or break_target_at(mining_screen)!=mining_target:
+		if not enabled or not pending_terrain.is_empty() or game.controls.modal_open() or break_target_at(mining_screen)!=mining_target:
 			stop_mining()
 		else:
 			_mine_step(mining_target,delta)
@@ -581,7 +581,10 @@ func break_target_at(screen:Vector2)->Dictionary:
 	if body.has_meta("placed_cell"):
 		var placed:Vector3i=body.get_meta("placed_cell")
 		if not blocks.has(placed) or _scene_at(Vector3(placed)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
-		return {"kind":"placed","cell":placed,"body_id":body.get_instance_id()}
+		if _castle_protected(placed): return {}
+		var item:String=str(body.get_meta("block_item","wood"))
+		if not DROPS.MATERIALS.has(item): return {}
+		return {"kind":"placed","cell":placed,"body_id":body.get_instance_id(),"material":DROPS.MATERIALS[item]}
 	if not body.get_meta("physical_voxel_section",false): return {}
 	var face := FACE_TARGET.from_face(_world_at(Vector3(hit.position)),Vector3(hit.normal))
 	if face.is_empty(): return {}
@@ -589,7 +592,7 @@ func break_target_at(screen:Vector2)->Dictionary:
 	if _scene_at(Vector3(cell)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
-	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return {}
+	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)): return {}
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
 	if item==null: return {}
@@ -598,13 +601,13 @@ func break_target_at(screen:Vector2)->Dictionary:
 func break_at(screen:Vector2,expected:Dictionary={})->bool:
 	clear_selection()
 	range_dirty=true
+	if not pending_terrain.is_empty() or game.controls.modal_open(): return false
 	var target:Dictionary=break_target_at(screen)
 	if target.is_empty() or (not expected.is_empty() and target!=expected): return false
-	var cell:Vector3i=target.cell
-	if target.kind=="placed": return break_cell(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(int(target.material))
-	if item==null: return false
-	if not _reserved_island_cell(cell): return _request_terrain(cell,0,str(item))
+	if item==null or not MINING_IDS.has(item): return false
+	# Both legacy placed bodies and already-editable native cells use the
+	# same hardness clock. Their existing mutation paths remain separate.
 	mining_screen=screen
 	mining_target=target
 	if not expected.is_empty():
@@ -640,7 +643,12 @@ func _mine_step(target:Dictionary,delta:float) -> void:
 	var progress := mining.advance(target.cell,id,power,delta)
 	_show_mining_damage(target.cell,progress)
 	if progress<1.0: return
-	if _request_terrain(target.cell,0,item): mining.clear(target.cell)
+	var accepted:bool=false
+	if target.kind=="placed":
+		accepted=break_cell(target.cell)
+	else:
+		accepted=_request_terrain(target.cell,0,item)
+	if accepted: mining.clear(target.cell)
 	stop_mining()
 
 func _mainland()->Variant:
@@ -708,6 +716,8 @@ func _terrain_finished(committed:bool)->void:
 		return
 	var cell:Vector3i=row.cell
 	var item:String=row.item
+	# A committed replacement must never inherit damage from the old voxel.
+	mining.clear(cell)
 	if int(row.material)==0:
 		VISUAL.fragments(self,cell,DROPS.MATERIALS[item])
 		var at:=Vector3(cell)+Vector3(0.5,0.42,0.5)
@@ -733,6 +743,8 @@ func break_cell(cell:Vector3i)->bool:
 	var at:Vector3=Vector3(floor_hit.position)+Vector3.UP*0.32 if not floor_hit.is_empty() else center
 	if not drops.add_drop(item,_world_at(at)): return false
 	blocks.erase(cell)
+	mining.clear(cell)
+	range_dirty=true
 	body.collision_layer=0
 	body.hide()
 	body.queue_free()
@@ -742,6 +754,7 @@ func break_cell(cell:Vector3i)->bool:
 	return true
 
 func _spawn(cell: Vector3i,item:String="wood") -> void:
+	mining.clear(cell)
 	var body := StaticBody3D.new()
 	body.set_meta("placed_cell",cell)
 	body.set_meta("block_item",item)
