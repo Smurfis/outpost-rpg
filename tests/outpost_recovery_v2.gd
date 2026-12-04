@@ -100,6 +100,8 @@ func _run() -> void:
 			if not await _build_controls(game): _fail("Build mode / wheel input failed"); return
 		if "build_jump" in OS.get_cmdline_user_args():
 			if not await _build_jump(game): _fail("Construction-only jump failed"); return
+		if "bridge_side" in OS.get_cmdline_user_args():
+			if not await _bridge_side(game,island,mainland): _fail("Face bridge / no-auto-support regression"); return
 		if "jump_place" in OS.get_cmdline_user_args() or "jump_place_cancel" in OS.get_cmdline_user_args():
 			if not await _jump_place(game,island,mainland,"jump_place_cancel" in OS.get_cmdline_user_args()): _fail("Native underfoot jump placement failed"); return
 		if "tool_wear_reload" in OS.get_cmdline_user_args():
@@ -509,6 +511,61 @@ func _jump_place(game,island,mainland,cancel:bool) -> bool:
 	if hit.is_empty() or not hit.collider.get_meta("physical_voxel_section",false) or absf(hit.position.y-cell.y-1)>0.01: return false
 	print("JUMP PLACE PASS ",cell," rise=",rise," landed=",game.hero.global_position.y)
 	return game._save(false)
+
+# CODEX REVIEW: seed a native two-block pillar, then stand on it and use
+# the real desktop side-face pointer path. Neither an extra support nor
+# an upward stair is permitted. Run separately on a fresh isolated save.
+func _bridge_side(game,island,mainland)->bool:
+	game.controls.set_desktop(true)
+	game.building.set_enabled(true)
+	game.building.selected_item="stone"
+	game.inventory.stone=6
+	var store=mainland.stream.streamer.world.voxels
+	var base:=Vector3i(290,island.terrain.height_at(290,-187),-187)
+	var top:=base+Vector3i.UP
+	var id:int=game.building.DROPS.MATERIALS.stone
+	for cell:Vector3i in [base,top]:
+		if store.voxel_at(cell)!=0 or not game.building.can_place(cell): return false
+		if not game.building._request_terrain(cell,id,"stone"): return false
+		for tick in 300:
+			await physics_frame
+			if game.building.pending_terrain.is_empty(): break
+		if store.voxel_at(cell)!=id: return false
+		await physics_frame
+	if int(game.inventory.stone)!=4: return false
+	game.controls.cancel()
+	game.hero.global_position=Vector3(top)+Vector3(0.5,1.05,0.5)
+	game.hero.velocity=Vector3.ZERO
+	for tick in 90:
+		await physics_frame
+		if game.hero.is_on_floor(): break
+	if not game.hero.is_on_floor(): return false
+	await process_frame
+	for direction:Vector3i in [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.FORWARD,Vector3i.BACK]:
+		var adjacent:=top+direction
+		if store.voxel_at(adjacent)!=0 or store.voxel_at(adjacent+Vector3i.DOWN)!=0 or store.voxel_at(adjacent+Vector3i.UP)!=0: continue
+		if not game.building._editable_island_cell(adjacent): continue
+		var center:=Vector3(top)+Vector3.ONE*0.5
+		var point:=center+Vector3(direction)*0.5
+		var screen:Vector2=game.camera.unproject_position(point)
+		game.building.update_preview(screen)
+		if not game.building.preview_valid or game.building.preview_cell!=adjacent or not game.building.selection_outline.visible: continue
+		if game.building.selection_outline.global_position.distance_to(center)>0.01: continue
+		_mouse_click(MOUSE_BUTTON_RIGHT,screen)
+		for tick in 300:
+			await physics_frame
+			if game.building.pending_terrain.is_empty(): break
+		if store.voxel_at(adjacent)!=id or store.voxel_at(adjacent+Vector3i.DOWN)!=0 or store.voxel_at(adjacent+Vector3i.UP)!=0: return false
+		if int(game.inventory.stone)!=3 or store.voxel_at(top)!=id: return false
+		await physics_frame
+		var at:=Vector3(adjacent)+Vector3(0.5,0,0.5)
+		var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*3,at-Vector3.UP*2,1,[game.hero.get_rid()])
+		var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or not hit.collider.get_meta("physical_voxel_section",false) or absf(hit.position.y-adjacent.y-1)>0.01: return false
+		print("SIDE BRIDGE PASS ",top," -> ",adjacent," without support generation")
+		return game._save(false)
+	print("SIDE BRIDGE: no visible eligible side face at ",top)
+	return false
 
 func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 	for pressed in [true,false]:
