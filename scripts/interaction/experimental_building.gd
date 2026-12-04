@@ -118,6 +118,7 @@ func serialize() -> Array:
 	return result
 
 func set_enabled(value: bool) -> void:
+	stop_mining()
 	if enabled!=value and is_instance_valid(game.controls):
 		# Enter construction without the previous click/harvest route
 		# continuing underneath the selection preview.
@@ -129,6 +130,15 @@ func set_enabled(value: bool) -> void:
 	clear_selection()
 	range_dirty=true
 	if not enabled: range_visual.hide()
+
+func toggle_mode() -> void:
+	set_enabled(not enabled)
+	game.hud.toast("Construction: RMB place / hold LMB break" if enabled and game.controls.desktop else "Construction: tap place / hold break" if enabled else "Adventure mode")
+
+func select_material(item: String) -> void:
+	if not item in MATERIAL_ORDER: return
+	selected_item = item
+	set_enabled(true)
 
 func cycle_mode()->void:
 	if not enabled:
@@ -289,7 +299,7 @@ func update_preview(screen: Vector2) -> void:
 	# A point just beyond the face selects the adjacent world-grid cell.
 	var adjacent: Vector3 = point + normal.normalized() * 0.05
 	preview_cell = Vector3i(floori(adjacent.x), floori(adjacent.y), floori(adjacent.z))
-	if normal.y > 0.7:
+	if normal.y > 0.7 and not support.get_meta("physical_voxel_section",false) and not support.has_meta("placed_cell"):
 		# Starter ground is slightly below zero rather than exactly on grid.
 		preview_cell.y = ceili(point.y - 0.01)
 	if support.get_meta("physical_voxel_section",false) or support.has_meta("placed_cell"):
@@ -301,7 +311,7 @@ func update_preview(screen: Vector2) -> void:
 	preview_valid = can_place(preview_cell)
 	preview.global_position = _scene_at(center)
 	preview.material_override = valid_material if preview_valid else invalid_material
-	preview.visible=preview_valid or not get_tree().root.has_meta("outpost_classic_restoration")
+	preview.visible=preview_valid or (selection_outline.visible and _scene_at(center).distance_to(game.hero.global_position+Vector3.UP*0.8)<=MAX_REACH) or not get_tree().root.has_meta("outpost_classic_restoration")
 
 func clear_selection()->void:
 	if is_instance_valid(selection_outline): selection_outline.hide()
@@ -542,12 +552,13 @@ func break_target_at(screen:Vector2)->Dictionary:
 	if not is_instance_valid(body): return {}
 	if body.has_meta("placed_cell"):
 		var placed:Vector3i=body.get_meta("placed_cell")
-		if not blocks.has(placed): return {}
+		if not blocks.has(placed) or _scene_at(Vector3(placed)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
 		return {"kind":"placed","cell":placed,"body_id":body.get_instance_id()}
 	if not body.get_meta("physical_voxel_section",false): return {}
 	var world_hit:Vector3=_world_at(Vector3(hit.position)-Vector3(hit.normal)*0.05)
 	if not world_hit.is_finite(): return {}
 	var cell:=Vector3i(world_hit.floor())
+	if _scene_at(Vector3(cell)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return {}
@@ -570,8 +581,8 @@ func break_at(screen:Vector2,expected:Dictionary={})->bool:
 	mining_target=target
 	if not expected.is_empty():
 		# Touch already verified a half-second hold on this exact target.
+		# Continue mining until release, target loss or the usual edit commit.
 		_mine_step(target,0.5)
-		stop_mining()
 	return true
 
 func stop_mining() -> void:

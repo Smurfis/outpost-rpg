@@ -32,6 +32,8 @@ var gesture_button: int = 0
 var gesture_start := Vector2.ZERO
 var gesture_dragged := false
 var gesture_started_over_ui := false
+var build_pressed_ms := -1
+const BUILD_WHEEL_HOLD_MS := 350
 
 func orbit_button() -> MouseButton:
 	return MOUSE_BUTTON_MIDDLE
@@ -56,6 +58,8 @@ func set_desktop(value: bool) -> void:
 	hold_ground = false
 	rotating = false
 	gesture_button = 0
+	build_pressed_ms = -1
+	if is_instance_valid(game.building): game.building.stop_mining()
 	game.hud._reset_touch()
 	game.hud.set_desktop_mode(desktop)
 	hide_inspection()
@@ -66,7 +70,7 @@ func modal_open() -> bool:
 		return true
 	var hud = game.hud
 	var dungeon = game.get_node_or_null("Dungeons")
-	return (game.chat != null and game.chat.chat_open) or (game.menu != null and game.menu.visible) or (game.coop != null and game.coop.ui != null and game.coop.ui.visible) or hud.top_menu_open or hud.control_settings_panel.visible or hud.skill_detail_panel.visible or hud.leave_menu_panel.visible or (dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible) or game.hero.interaction_locked
+	return hud.build_wheel_open() or (game.chat != null and game.chat.chat_open) or (game.menu != null and game.menu.visible) or (game.coop != null and game.coop.ui != null and game.coop.ui.visible) or hud.top_menu_open or hud.control_settings_panel.visible or hud.skill_detail_panel.visible or hud.leave_menu_panel.visible or (dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible) or game.hero.interaction_locked
 
 func point_over_ui(point: Vector2) -> bool:
 	return modal_open() or _ui_at(get_tree().root, point)
@@ -91,10 +95,18 @@ func _ui_at(node: Node, point: Vector2) -> bool:
 func _input(event: InputEvent) -> void:
 	if game == null:
 		return
+	if event is InputEventKey and event.is_action("outpost_build") and not event.pressed and build_pressed_ms >= 0:
+		var held := Time.get_ticks_msec() - build_pressed_ms >= BUILD_WHEEL_HOLD_MS
+		build_pressed_ms = -1
+		if not modal_open() and is_instance_valid(game.building):
+			if held: game.hud.open_build_material_wheel()
+			else: game.building.toggle_mode()
+		get_viewport().set_input_as_handled()
+		return
 	if game.building!=null:
-		if event is InputEventMouseMotion and not game.building.mining_target.is_empty():
+		if desktop and event is InputEventMouseMotion and not game.building.mining_target.is_empty():
 			game.building.mining_screen=event.position
-		elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+		elif desktop and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
 			game.building.stop_mining()
 	if event is InputEventKey and event.is_action("outpost_block"):
 		if not event.pressed:
@@ -141,6 +153,7 @@ func _input(event: InputEvent) -> void:
 			gesture_start = event.position
 			gesture_started_over_ui = point_over_ui(event.position)
 			gesture_dragged = false
+			if is_instance_valid(game.building): game.building.stop_mining()
 			hold_ground = false
 			get_viewport().set_input_as_handled()
 		elif not event.pressed and gesture_button == event.button_index:
@@ -178,7 +191,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.is_action_pressed("outpost_build") and game.experimental_building_enabled and game.building != null:
 			if get_tree().root.has_meta("outpost_classic_restoration"):
-				game.building.cycle_mode()
+				build_pressed_ms = Time.get_ticks_msec()
 			else:
 				game.building.set_enabled(not game.building.enabled)
 				game.hud.toast("Building enabled" if game.building.enabled else "Building closed")
@@ -201,6 +214,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
+				if gesture_button != 0 or rotating:
+					return
 				if game.building != null and game.building.enabled:
 					if get_tree().root.has_meta("outpost_classic_restoration"):
 						game.building.break_at(event.position)
@@ -434,6 +449,12 @@ func _fail_route(reason: String) -> void:
 	game.hud.toast("Movement stopped: destination is unreachable.")
 
 func close_interface() -> void:
+	if game.hud.build_wheel_open():
+		game.hud.build_material_wheel.hide()
+		return
+	if is_instance_valid(game.building) and game.building.enabled and not modal_open():
+		game.building.set_enabled(false)
+		return
 	if game.world_map != null and game.world_map.is_open():
 		game.world_map.close_map()
 		return
@@ -525,16 +546,21 @@ func inspect_at(screen: Vector2) -> void:
 		verb = "Talk"
 	else:
 		verb = str(inspected.get_meta("world_action", "Interact"))
-	show_tip("RMB " + verb if desktop else "Tap " + verb, game.camera.unproject_position(inspected.global_position + Vector3.UP))
+	var hostile := inspected.is_in_group("enemies")
+	var colour := Color("#ef6965") if hostile else Color("#f5d46d")
+	var prefix := ("LMB " if hostile else "RMB ") if desktop else "Tap "
+	show_tip(prefix + verb, game.camera.unproject_position(inspected.global_position + Vector3.UP), colour)
+	(highlight.material_override as StandardMaterial3D).albedo_color = Color(colour,0.85)
 	highlight.global_position = inspected.global_position + Vector3.UP * 0.07
 	highlight.show()
 	if desktop:
 		Input.set_default_cursor_shape(Input.CURSOR_CROSS if inspected.is_in_group("enemies") else Input.CURSOR_POINTING_HAND)
 
-func show_tip(message: String, screen: Vector2) -> void:
+func show_tip(message: String, screen: Vector2, colour: Color = SKIN.CREAM) -> void:
+	tooltip_label.add_theme_color_override("font_color", colour)
 	tooltip_label.text = message
 	tooltip.reset_size()
-	tooltip.position = (screen + Vector2(18, 18)).clamp(Vector2(8, 8), get_viewport().get_visible_rect().size - tooltip.size - Vector2(8, 8))
+	tooltip.position = (screen - Vector2(tooltip.size.x * 0.5, tooltip.size.y + 8.0)).clamp(Vector2(8, 8), get_viewport().get_visible_rect().size - tooltip.size - Vector2(8, 8))
 	tooltip.show()
 
 func hide_inspection() -> void:
@@ -569,6 +595,8 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		rotating = false
 		gesture_button = 0
+		build_pressed_ms = -1
+		if game != null and is_instance_valid(game.building): game.building.stop_mining()
 		if game != null and game.hero != null:
 			game.hero.blocking = false
 		if trace_movement and navigating:

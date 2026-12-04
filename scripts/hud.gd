@@ -29,6 +29,12 @@ const BREAK_HOLD_DRIFT:float=8.0
 var world_touch_building:bool=false
 var world_touch_break_target:Dictionary={}
 var world_touch_break_consumed:bool=false
+var build_material_wheel: Control
+var mobile_build_button: Button
+var build_touch_finger := -1
+var build_touch_started := -1
+var build_touch_origin := Vector2.ZERO
+var build_touch_cancelled := false
 var station_touch_finger: int = -1
 var station_touch_name: String = ""
 var station_touch_start: Vector2 = Vector2.ZERO
@@ -982,6 +988,17 @@ func _ready() -> void:
 	joystick.add_child(knob)
 	knob.size = Vector2(55, 55)
 	_position_stick()
+	if game.experimental_building_enabled and get_tree().root.has_meta("outpost_classic_restoration"):
+		mobile_build_button = Button.new()
+		mobile_build_button.name = "MobileBuildMode"
+		mobile_build_button.text = "BUILD"
+		SKIN.apply_translucent_button(mobile_build_button,"wood")
+		root.add_child(mobile_build_button)
+		mobile_build_button.hide()
+		build_material_wheel = preload("res://scripts/ui/rpg_build_material_wheel.gd").new()
+		root.add_child(build_material_wheel)
+		build_material_wheel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		build_material_wheel.setup(game)
 	_make_camera_drag_hint()
 	_build_control_settings()
 	_build_skill_details()
@@ -2359,6 +2376,8 @@ func _layout_touch_hud() -> void:
 		return
 	var scale: float = clampf(minf(screen.x / 1280.0, screen.y / 720.0), 0.5, 1.2)
 	var edge: float = 18.0 * scale
+	if is_instance_valid(mobile_build_button):
+		_place_px(mobile_build_button,screen,Rect2(edge,screen.y*0.49,124.0*scale,56.0*scale))
 	# The live minimap stays a real square instead of becoming an oval on
 	# phones with wider aspect ratios. Footer and menu sit directly below it.
 	var map_side: float = minf(screen.y * 0.285, minf(228.0 * scale, screen.x * 0.23))
@@ -3444,7 +3463,47 @@ func _update_enemy_target_frame() -> void:
 		_place_px(toast_label, screen, Rect2(left + 7.0 * scale, y + 1.0 * scale,
 			width - 14.0 * scale, 30.0 * scale))
 
+func build_wheel_open() -> bool:
+	return is_instance_valid(build_material_wheel) and build_material_wheel.visible
+
+func open_build_material_wheel() -> void:
+	if not is_instance_valid(build_material_wheel) or not is_instance_valid(game.building): return
+	game.building.stop_mining()
+	game.building.clear_selection()
+	_reset_touch()
+	build_material_wheel.show()
+	build_material_wheel.queue_redraw()
+
+func _handle_build_touch(event: InputEvent) -> bool:
+	if not is_instance_valid(mobile_build_button): return false
+	if event is InputEventScreenTouch:
+		if event.pressed and build_touch_finger < 0 and mobile_build_button.visible and mobile_build_button.get_global_rect().has_point(event.position):
+			build_touch_finger = event.index
+			build_touch_started = Time.get_ticks_msec()
+			build_touch_origin = event.position
+			build_touch_cancelled = false
+			get_viewport().set_input_as_handled()
+			return true
+		if not event.pressed and event.index == build_touch_finger:
+			var held := Time.get_ticks_msec() - build_touch_started >= 350
+			var activate := not event.canceled and not build_touch_cancelled and mobile_build_button.get_global_rect().has_point(event.position)
+			build_touch_finger = -1
+			if activate and not game.controls.modal_open():
+				if held: open_build_material_wheel()
+				else: game.building.toggle_mode()
+			get_viewport().set_input_as_handled()
+			return true
+	elif event is InputEventScreenDrag and event.index == build_touch_finger:
+		if event.position.distance_to(build_touch_origin) > 16.0: build_touch_cancelled = true
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
 func _process(delta: float) -> void:
+	if is_instance_valid(mobile_build_button) and is_instance_valid(game.building) and is_instance_valid(game.controls):
+		mobile_build_button.visible = not desktop_mode and not game.controls.modal_open()
+		var caption := "%s ×%d" % [game.building.selected_item.capitalize(),int(game.inventory.get(game.building.selected_item,0))] if game.building.enabled else "BUILD"
+		if mobile_build_button.text != caption: mobile_build_button.text = caption
 	if shield_block_button != null and game != null:
 		shield_block_button.visible = not desktop_mode and game.controls != null and str(game.equipment.get("offhand", "")) == "shield" and not game.controls.modal_open()
 	_advance_loot_feed(delta)
@@ -3712,6 +3771,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if game != null and game.world_map != null and game.world_map.is_open():
 		return
+	if build_wheel_open(): return # Wheel GUI owns selection; no world or joystick action.
+	if _handle_build_touch(event): return
 	if event is InputEventScreenTouch and game != null and not desktop_mode and shield_block_button != null:
 		var touch: InputEventScreenTouch = event
 		if not touch.pressed and touch.index == shield_block_finger:
@@ -3839,6 +3900,7 @@ func _input(event: InputEvent) -> void:
 			camera_hold_seconds = 0.0
 			camera_hold_ready = false
 			world_touch_break_target.clear()
+			if world_touch_break_consumed and is_instance_valid(game.building): game.building.stop_mining()
 			world_touch_break_consumed=false
 			if tapped and game.controls != null:
 				if game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
@@ -3848,10 +3910,14 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	elif event is InputEventScreenDrag and event.index == camera_drag_finger and game != null:
-		# A committed mining hold owns this finger until release.
+		# Drift cancels a held mine before handing the gesture to camera orbit.
 		if world_touch_break_consumed:
-			get_viewport().set_input_as_handled()
-			return
+			if event.position.distance_to(camera_hold_origin)<BREAK_HOLD_DRIFT:
+				get_viewport().set_input_as_handled()
+				return
+			if is_instance_valid(game.building): game.building.stop_mining()
+			world_touch_break_consumed=false
+			world_touch_dragged=true
 		if world_touch_building and event.position.distance_to(camera_hold_origin)>=BREAK_HOLD_DRIFT:
 			world_touch_break_target.clear()
 			world_touch_dragged=true # A cancelled mining gesture is not a placement tap.
@@ -3915,6 +3981,8 @@ func _stop_sticky_movement() -> void:
 	_position_stick()
 
 func _reset_touch() -> void:
+	build_touch_finger = -1
+	if game != null and is_instance_valid(game.building): game.building.stop_mining()
 	shield_block_finger = -1
 	if game != null and game.hero != null:
 		game.hero.blocking = false

@@ -329,7 +329,11 @@ func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 	button.global_position=button.position
 	button.pressed=true
 	root.push_input(button,true)
-	if game.building.mining_target.is_empty(): return false
+	if game.building.mining_target.is_empty():
+		print("MINING HOLD did not acquire target ",game.building.break_target_at(button.position)," world ",world_point," screen ",button.position)
+		button.pressed=false
+		root.push_input(button,true)
+		return false
 	var frames:=0
 	while not game.building.mining_target.is_empty() and frames<240:
 		await physics_frame
@@ -377,7 +381,9 @@ func _pointer_edit(game,island) -> bool:
 			for tick in 300:
 				await physics_frame
 				if game.building.pending_terrain.is_empty(): break
-			if game.inventory.stone!=2 or store.voxel_at(cell+Vector3i.UP)!=3: return false
+			if game.inventory.stone!=2 or store.voxel_at(cell+Vector3i.UP)!=3:
+				print("POINTER PLACE FAIL cell=",cell+Vector3i.UP," voxel=",store.voxel_at(cell+Vector3i.UP)," count=",game.inventory.stone," preview=",game.building.preview_cell," valid=",game.building.preview_valid," over_ui=",game.controls.point_over_ui(screen)," pending=",game.building.pending_terrain)
+				return false
 			await physics_frame
 			await _capture(game,"placed")
 			await physics_frame
@@ -423,7 +429,7 @@ func _pointer_edit(game,island) -> bool:
 func _material_total(game,item) -> int:
 	var total := int(game.inventory.get(item,0))
 	for row in game.building.drops.stacks:
-		if row.item == "stone": total += int(row.amount)
+		if row.item == item: total += int(row.amount)
 	return total
 
 func _walk_boundary(game, island, area: Rect2i) -> bool:
