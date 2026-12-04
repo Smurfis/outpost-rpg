@@ -81,10 +81,6 @@ var build_jump_active := false
 var build_jump_serial := 0
 var build_jump_origin := Vector3i.MAX
 
-func cancel_build_jump() -> void:
-	build_jump_requested=false
-	build_jump_active=false
-	build_jump_origin=Vector3i.MAX
 var last_gather: String = ""
 var gm_speed_multiplier: float = 1.0 # Temporary Alpha GM console; runtime only.
 var remote_ledge_stall_frames: int = 0 # Only recovers low voxel-edge snags on generated islands.
@@ -555,6 +551,11 @@ func _update_oxygen(delta:float,submerged:bool)->void:
 		drowning_clock=0.0
 	if is_instance_valid(hud) and hud.has_method("show_oxygen"):
 		hud.show_oxygen(oxygen,MAX_OXYGEN,submerged)
+
+func cancel_build_jump() -> void:
+	build_jump_requested=false
+	build_jump_active=false
+	build_jump_origin=Vector3i.MAX
 
 func can_build_jump() -> bool:
 	return is_instance_valid(game) and game.experimental_building_enabled and is_instance_valid(game.building) and game.building.enabled and is_instance_valid(game.controls) and not game.controls.modal_open() and health>0.0 and is_on_floor() and not swimming and not in_combat and game.building.pending_terrain.is_empty()
