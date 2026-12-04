@@ -679,7 +679,7 @@ func _native_jump_candidate(cell:Vector3i)->bool:
 	if not world.contains(cell.x,cell.z) and not _editable_island_cell(cell): return false
 	var support:=cell+Vector3i.DOWN
 	var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(support)
-	return world.stream.is_physics_ready(section) and world.stream.streamer.world.voxels.voxel_at(support)>0
+	return world.stream.is_jump_motion_ready(section) and world.stream.streamer.world.voxels.voxel_at(support)>0
 
 func _jump_prepare_guard(cell:Vector3i,material:int)->bool:
 	return material>0 and _native_jump_candidate(cell) and _terrain_guard(cell,material,true)
