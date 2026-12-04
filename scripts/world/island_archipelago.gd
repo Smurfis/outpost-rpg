@@ -48,6 +48,9 @@ var _region := 0
 var mine_pending := false
 var mine_load_failed := false
 var recovery_areas: Array[Rect2i] = []
+## Durable ownership suppresses legacy terrain even after a future recovery
+## barrier is removed. Recovery areas remain the separate admission gate.
+var owned_areas: Array[Rect2i] = []
 var recovery_barrier: StaticBody3D
 ## Incremented only when authoritative cave occupancy is replaced/extended.
 var cave_topology_revision := 0
@@ -1154,7 +1157,7 @@ func _build_chunk(key: Vector2i) -> void:
 
 func _recovery_blocks_chunk(key: Vector2i) -> bool:
 	var chunk := Rect2i(key,Vector2i(CHUNK,CHUNK))
-	for area: Rect2i in recovery_areas:
+	for area: Rect2i in owned_areas:
 		if area.intersects(chunk): return true
 	return false
 

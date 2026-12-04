@@ -1,3 +1,5 @@
+4 December follow-up: `island_archipelago.owned_areas` now separately holds saved owner reservations; legacy suppression uses it while `recovery_areas` still gates the barrier and admission. `voxel_biome.gd` initializes both before setup. Isolated actual-RPG `island_recovery_startup.gd -- reserved` and a second process `-- resume` passed; the fixture temporarily clears only the pending list without advancing a frame and confirms owned chunks remain suppressed. No barrier is released, no live exchange or editing enabled; actor safety, props, cutaway, streaming and durable transaction remain required.
+
 ## 4 December — six-phase terrain integration audit (feature HEAD 9e99090c)
 
 This audits the original RPG, not an assertion that isolated fixtures make island editing playable. Preserve portal, HUD, world and rendering work. The separate `wip/low-sacrifice-perf-20261203` branch at `5726b08` contains unmerged rendering diagnostics.

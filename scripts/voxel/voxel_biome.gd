@@ -191,6 +191,7 @@ func build(enable_fields: bool = false, seed: int = 64012, enable_streaming: boo
 			archipelago = ARCHIPELAGO.new()
 			if restoration and is_instance_valid(get_parent()) and get_parent().get("island_recovery_areas") is Array:
 				archipelago.recovery_areas.assign(get_parent().get("island_recovery_areas"))
+				archipelago.owned_areas.assign(get_parent().get("island_recovery_areas"))
 			add_child(archipelago)
 			_boot_stage("archipelago setup begin")
 			archipelago.setup(world_seed)

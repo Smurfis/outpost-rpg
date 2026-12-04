@@ -50,7 +50,15 @@ func _run() -> void:
 	var area := Rect2i(144,48,48,48)
 	if (area in island.recovery_areas) != reserved:
 		_fail("Reservation did not match saved checkpoint"); return
+	if (area in island.owned_areas) != reserved:
+		_fail("Persistent owner did not match saved checkpoint"); return
 	if reserved:
+		# No frame or scene mutation occurs while checking separation: no real
+		# barrier is released by this test or by the implementation.
+		island.recovery_areas.clear()
+		if not island._recovery_blocks_chunk(Vector2i(144,48)):
+			_fail("Clearing pending admission would regenerate owned terrain"); return
+		island.recovery_areas.append(area)
 		island._queue_near(Vector3(160,0,64))
 		for key: Vector2i in island._pending:
 			if area.intersects(Rect2i(key,Vector2i(12,12))):
