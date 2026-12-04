@@ -1068,7 +1068,7 @@ func _queue_near(point: Vector3) -> void:
 	for dx in range(-_active_radius(), _active_radius() + 1):
 		for dz in range(-_active_radius(), _active_radius() + 1):
 			var cell: Vector2i = center + Vector2i(dx, dz) * CHUNK
-			if _recovery_blocks_chunk(cell): continue
+			if _area_blocks_chunk(recovery_areas, cell): continue
 			if not terrain.chunk_near_land(cell.x, cell.y, CHUNK):
 				continue
 			wanted[cell] = true
@@ -1152,12 +1152,18 @@ func _emit_face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
 	GREEDY.tiled_quad(st, a, b, c, d, tile, axes)
 
 func _build_chunk(key: Vector2i) -> void:
-	if _recovery_blocks_chunk(key): return
+	if _recovery_blocks_chunk(key):
+		if not _area_blocks_chunk(recovery_areas, key) and not _loaded.has(key):
+			_install_chunk_population(key, [])
+		return
 	_install_chunk(key, _build_chunk_geometry(key, terrain))
 
 func _recovery_blocks_chunk(key: Vector2i) -> bool:
+	return _area_blocks_chunk(owned_areas, key)
+
+func _area_blocks_chunk(areas: Array[Rect2i], key: Vector2i) -> bool:
 	var chunk := Rect2i(key,Vector2i(CHUNK,CHUNK))
-	for area: Rect2i in owned_areas:
+	for area: Rect2i in areas:
 		if area.intersects(chunk): return true
 	return false
 
@@ -1372,6 +1378,9 @@ func _install_chunk(key: Vector2i, members: Array) -> void:
 		if member.name.begins_with("CaveCutaway_"):
 			_roof_nodes.append(member)
 		add_child(member)
+	_install_chunk_population(key, members)
+
+func _install_chunk_population(key: Vector2i, members: Array) -> void:
 	# The cavern chest uses the existing persistent loot contract.
 	var game: Node = get_parent().get_parent()
 	for index in range(terrain.caves.chests.size()):

@@ -717,8 +717,31 @@ func _collect(at: Vector3,to: Vector3,radius: float=0.40,headroom: float=2.9) ->
 				sections[_key(p)] = p
 	return sections
 
+## Population residency is independent of native collision. Check every
+## covered column crossed by the swept footprint, including long moves.
+func _island_motion_ready(at: Vector3, to: Vector3, radius: float) -> bool:
+	var island = terrain.archipelago
+	if island == null:
+		return true
+	var reservations = preload("res://scripts/world/island_ownership_reservations.gd")
+	if reservations.blocks_motion(island.recovery_areas, at, to, radius):
+		return false
+	if not reservations.blocks_motion(island.owned_areas, at, to, radius):
+		return true
+	if island_recovery_coverage.is_empty() or not stream.island_topology_current():
+		return false
+	for area: Rect2i in island.owned_areas:
+		if area != island_recovery_area and reservations.blocks_motion([area], at, to, radius):
+			return false
+	for key: String in island_recovery_coverage:
+		var section: Vector3i = island_recovery_coverage[key]
+		var column := Rect2i(section.x * 16, section.z * 16, 16, 16)
+		if reservations.blocks_motion([column], at, to, radius) and not stream.is_physics_ready(section):
+			return false
+	return true
+
 func _home_ready(at: Vector3,to: Vector3) -> bool:
-	if terrain.archipelago != null and preload("res://scripts/world/island_ownership_reservations.gd").blocks_motion(terrain.archipelago.recovery_areas,at,to): return false
+	if not _island_motion_ready(at, to, 0.4): return false
 	for p: Vector3 in [at,to]:
 		for d: Vector2 in [Vector2(-0.40,-0.40),Vector2(0.40,-0.40),Vector2(-0.40,0.40),Vector2(0.40,0.40)]:
 			var x := p.x+d.x
@@ -797,7 +820,7 @@ func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
 	if not at.is_finite(): return false
 	var radius_value: Variant = body.get("body_radius")
 	var recovery_radius := maxf(0.4,float(radius_value)) if typeof(radius_value) in [TYPE_INT,TYPE_FLOAT] else 0.4
-	if terrain.archipelago != null and preload("res://scripts/world/island_ownership_reservations.gd").blocks_motion(terrain.archipelago.recovery_areas,at,at+motion,recovery_radius): return false
+	if not _island_motion_ready(at, at + motion, recovery_radius): return false
 	var required:=_collect(at,at+motion,maxf(0.40,float(body.get("body_radius"))),maxf(2.9,float(body.get("body_height"))+1.0))
 	if required.is_empty(): return false
 	# NPCs may not expand the physical window or claim unready terrain.
@@ -814,7 +837,35 @@ func release_npc(body: CharacterBody3D) -> void:
 	npc_sections.erase(body.get_instance_id())
 	if initialized and is_instance_valid(stream): _reserve_union(player_sections,npc_sections)
 
+## Drive the single-area residency transition from the ordinary stream tick.
+## A saved reservation always boots closed, including after an interrupted
+## release. Only its runtime barrier changes; the save record is untouched.
+func _tick_island_recovery(at: Vector3) -> void:
+	if island_recovery_area.size == Vector2i.ZERO or OS.get_environment("OUTPOST_RECOVERY_RELEASE") != "1":
+		return
+	var point := Vector2i(floori(at.x), floori(at.z))
+	var nearby := island_recovery_area.grow(48).has_point(point)
+	var island = terrain.archipelago
+	if island_recovery_native_ready:
+		if island_recovery_area.grow(80).has_point(point) or not island_handoff_actor_safe(island_recovery_area):
+			return
+		island.recovery_areas.append(island_recovery_area)
+		island._install_recovery_barrier()
+		island._center = Vector2i.MAX
+		island_recovery_native_ready = false
+		stream.recovery_pins.clear()
+		island_recovery_coverage.clear()
+	elif nearby:
+		if island_recovery_coverage.is_empty():
+			begin_island_recovery(island_recovery_area)
+		elif island_handoff_actor_safe(island_recovery_area) and island_recovery_coverage_current():
+			island.recovery_areas.erase(island_recovery_area)
+			island._install_recovery_barrier()
+			island._center = Vector2i.MAX
+			island_recovery_native_ready = true
+
 func _plan_window(at: Vector3) -> void:
+	_tick_island_recovery(at)
 	var next_center := _column_at(at)
 	var immediate := _collect(at,at)
 	var desired: Dictionary = immediate.duplicate()

@@ -58,6 +58,23 @@ func _run() -> void:
 		island.recovery_areas.clear()
 		if not island._recovery_blocks_chunk(Vector2i(144,48)):
 			_fail("Clearing pending admission would regenerate owned terrain"); return
+		var population_key := Vector2i(144,48)
+		island._build_chunk(population_key)
+		if not island._loaded.has(population_key) or not island._build_chunk_geometry(population_key,island.terrain).is_empty():
+			_fail("Owned chunk failed to stream population independently of legacy terrain"); return
+		if mainland._home_ready(Vector3(150,2,60),Vector3(152,2,60)):
+			_fail("Population was mistaken for recovered collision"); return
+		var first_members: Array = island._loaded[population_key].duplicate()
+		island._build_chunk(population_key)
+		if island._loaded[population_key] != first_members:
+			_fail("Repeated owned chunk publication duplicated its members"); return
+		island._unload(population_key)
+		if island._loaded.has(population_key):
+			_fail("Owned population stayed registered after stream-out"); return
+		island._build_chunk(population_key)
+		if not island._loaded.has(population_key):
+			_fail("Owned population did not stream back in"); return
+		island._unload(population_key)
 		island.recovery_areas.append(area)
 		island._queue_near(Vector3(160,0,64))
 		for key: Vector2i in island._pending:

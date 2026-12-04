@@ -41,15 +41,23 @@ func _run() -> void:
 		return
 	var island = game.terrain_surface.archipelago
 	var mainland = game.terrain_surface.continental_world
+	var surface := "surface" in OS.get_cmdline_user_args()
+	if surface: OS.set_environment("OUTPOST_RECOVERY_RELEASE","1")
+	var area := Rect2i(144,48,48,48)
+	if surface:
+		area.position = Vector2i(288,-192)
+	var edit_cell := Vector3i(area.position.x+16,5,area.position.y+12)
+	var edit_section := Vector3i(edit_cell.x >> 4,edit_cell.y >> 4,edit_cell.z >> 4)
+	var edit_key: String = mainland._key(edit_section)
 	if resume:
-		if not game.island_recovery_validated or island.recovery_areas != [Rect2i(144,48,48,48)] or not is_instance_valid(island.recovery_barrier):
+		if not game.island_recovery_validated or island.recovery_areas != [area] or not is_instance_valid(island.recovery_barrier):
 			_fail("Restart did not validate and retain reservation"); return
 		if mainland.stream.region_cache == null or mainland.stream.island_topology_binding.is_empty() or not mainland.stream.island_topology_current():
 			_fail("Regional edit source and topology were not attached"); return
-		if not mainland.island_recovery_pages_ready.has(Vector2i(144,48)) or not mainland.stream.streamer.world.voxels.edits.has("10:0:3"):
+		if not mainland.island_recovery_pages_ready.has(area.position) or not mainland.stream.streamer.world.voxels.edits.has(edit_key):
 			_fail("Required regional edit page was not admitted at startup"); return
-		var coverage: Array[Vector3i] = mainland.island_recovery_sections(Rect2i(144,48,48,48))
-		if coverage.size() < 18 or coverage.size() > mainland.stream.MAX_VISIBLE or Vector3i(10,0,3) not in coverage:
+		var coverage: Array[Vector3i] = mainland.island_recovery_sections(area)
+		if coverage.size() < 18 or coverage.size() > mainland.stream.MAX_VISIBLE or edit_section not in coverage:
 			_fail("Recovery footprint omitted saved edit or surface sections"); return
 		if interrupt:
 			var count := 0
@@ -87,6 +95,28 @@ func _run() -> void:
 				_fail("Restored recovery footprint did not validate"); return
 			if mainland.stream.hide_section(coverage[0]):
 				_fail("Ordinary streaming evicted a pinned recovery section"); return
+			if surface:
+				var approach := Vector3(area.position.x-8,5,area.position.y+12)
+				mainland._plan_window(approach)
+				if not mainland.island_recovery_native_ready or is_instance_valid(island.recovery_barrier) or not island._recovery_blocks_chunk(area.position):
+					print("release safety=",mainland.island_handoff_actor_safe(area)," coverage=",mainland.island_recovery_coverage_current()," pending=",mainland.pending_teleport," cave_count=",island.terrain.caves.floors.keys().filter(func(p): return area.grow(3).has_point(p)).size()," navigating=",game.controls.navigating," velocity=",game.hero.velocity); _fail("Eligible surface footprint did not release safely"); return
+				mainland._plan_window(Vector3.ZERO)
+				if mainland.island_recovery_native_ready or not is_instance_valid(island.recovery_barrier) or not mainland.stream.recovery_pins.is_empty():
+					_fail("Departed footprint did not close before eviction"); return
+				for section: Vector3i in coverage:
+					if mainland.stream.publisher.residents.has(mainland._key(section)):
+						_fail("Stream-out retained an owned resident"); return
+				mainland._plan_window(approach)
+				for tick in 1800:
+					if mainland.island_recovery_collision_complete(): break
+					await physics_frame
+				mainland._plan_window(approach)
+				if not mainland.island_recovery_native_ready or mainland.stream.streamer.world.voxels.voxel_at(edit_cell) != 3:
+					_fail("Stream-in lost the saved edit or failed to reopen"); return
+				if "walk" in OS.get_cmdline_user_args():
+					var crossed: bool = await _walk_boundary(game, island, area)
+					if not crossed:
+						_fail("Player did not cross recovered land boundary"); return
 			print("RECOVERY FULL SECTION COUNT ",coverage.size())
 			print("OUTPOST RECOVERY V2 PASS full")
 			game.queue_free()
@@ -113,11 +143,11 @@ func _run() -> void:
 	else:
 		var binding: Dictionary = island.capture_section_topology(game.get_node("Dungeons"))
 		if binding.is_empty(): _fail("No validated site binding"); return
-		game.island_recovery_record={"version":2,"world_seed":binding.world_seed,"site_id":binding.site_id,"cycle":binding.cycle,"layout_seed":binding.layout_seed,"generator_version":REG.GENERATOR_VERSION,"topology_digest":RES.topology_digest(binding.caves),"roads_digest":RES.roads_digest(island.terrain.planned_roads),"areas":[[144,48]]}
+		game.island_recovery_record={"version":2,"world_seed":binding.world_seed,"site_id":binding.site_id,"cycle":binding.cycle,"layout_seed":binding.layout_seed,"generator_version":REG.GENERATOR_VERSION,"topology_digest":RES.topology_digest(binding.caves),"roads_digest":RES.roads_digest(island.terrain.planned_roads),"areas":[[area.position.x,area.position.y]]}
 		var cache = mainland.stream.region_cache
-		if cache == null or not cache.ensure_sections([[10,0,3]]): _fail("Could not admit edit region"); return
-		if not mainland.stream.streamer.world.voxels.set_edit(Vector3i(160,5,60),3): _fail("Could not prepare saved edit"); return
-		cache.mark_cell(160,60)
+		if cache == null or not cache.ensure_sections([[edit_section.x,edit_section.y,edit_section.z]]): _fail("Could not admit edit region"); return
+		if not mainland.stream.streamer.world.voxels.set_edit(edit_cell,3): _fail("Could not prepare saved edit"); return
+		cache.mark_cell(edit_cell.x,edit_cell.z)
 		mainland.pending_teleport=Vector3.INF
 		var wrote: bool = game._save(false)
 		var saved: Dictionary = PROGRESS.load_progress(path,false)
@@ -128,6 +158,36 @@ func _run() -> void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+func _walk_boundary(game, island, area: Rect2i) -> bool:
+	var x := area.position.x
+	for z in range(area.position.y+2,area.end.y-2):
+		var h: int = island.terrain.height_at(x,z)
+		if h < 1: continue
+		var level := true
+		for dx in range(-3,4):
+			if island.terrain.height_at(x+dx,z) != h: level = false
+		if not level: continue
+		var start := Vector3(x-2.5,h+0.05,z+0.5)
+		var end := Vector3(x+2.5,h+0.05,z+0.5)
+		island.prepare_arrival(start)
+		for tick in 180:
+			island._build_pending()
+			if island.has_chunk_at(start.x,start.z) and island.has_chunk_at(end.x,end.z): break
+			await physics_frame
+		game.hero.global_position=start
+		for tick in 5: await physics_frame
+		if not game.controls.move_to(end):
+			print("Route rejected ",game.hero.global_position," -> ",end)
+			return false
+		for tick in 240:
+			await physics_frame
+			if game.hero.global_position.x>x+1.5 and absf(game.hero.global_position.y-h)<0.6:
+				print("RECOVERY CROSSING ",start," -> ",game.hero.global_position)
+				return true
+		print("Route stopped ", game.hero.global_position," destination ",end," navigating ",game.controls.navigating," ready ",game.terrain_surface.continental_world._home_ready(start,end))
+		return false
+	return false
 
 func _fail(reason: String) -> void:
 	push_error("OUTPOST RECOVERY V2 FAIL: "+reason)
