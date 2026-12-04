@@ -16,7 +16,7 @@ static func remaining(ledger:Dictionary,tool:String)->int:
 	var raw:Variant=ledger.get(tool,limit)
 	if typeof(raw) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(raw)) or float(raw)!=floorf(float(raw)):
 		return 0
-	return clampi(int(raw),0,limit)
+	return int(clampf(float(raw),0.0,float(limit)))
 
 static func decode(raw:Variant)->Dictionary:
 	var result:Dictionary={}
