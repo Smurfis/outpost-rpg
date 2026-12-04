@@ -978,6 +978,12 @@ func has_chunk_at(x:float,z:float)->bool:
 ## Enumerate an entire common 12/16-grid footprint. This is only coverage
 ## preflight: actor, site, water, save and collision-readiness checks remain
 ## the live owner's responsibility. Never retire props or mine occupants.
+func _empty_handoff_chunk(key:Vector2i) -> bool:
+	for z in range(key.y,key.y+CHUNK):
+		for x in range(key.x,key.x+CHUNK):
+			if terrain.solid_column(x,z) != 0: return false
+	return true
+
 func section_handoff_coverage(area: Rect2i, stream) -> Dictionary:
 	if terrain == null or not is_instance_valid(stream) or not stream.initialized or not stream.island_topology_current(): return {}
 	if area.size != Vector2i(48,48) or posmod(area.position.x,48) != 0 or posmod(area.position.y,48) != 0: return {}
@@ -987,7 +993,9 @@ func section_handoff_coverage(area: Rect2i, stream) -> Dictionary:
 	for dz in range(0,48,CHUNK):
 		for dx in range(0,48,CHUNK):
 			var key := area.position + Vector2i(dx,dz)
-			if not _loaded.has(key): return {}
+			if not _loaded.has(key):
+				if _empty_handoff_chunk(key): continue
+				return {}
 			var ground := false
 			var collision := false
 			var shadow := false
@@ -1005,6 +1013,7 @@ func section_handoff_coverage(area: Rect2i, stream) -> Dictionary:
 				if name.begins_with("IslandRock_") or name.begins_with("IslandShadow_") or name.begins_with("IslandCollision_"):
 					if node.get_parent() != self: return {}
 					selected.append(node)
+			if selected.is_empty() and _empty_handoff_chunk(key): continue
 			if not ground or not shadow or not collision: return {}
 			members_by_chunk[key] = selected
 			retire.append_array(selected)

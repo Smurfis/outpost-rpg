@@ -7,7 +7,7 @@ func _initialize() -> void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	root.set_meta("outpost_classic_restoration",true)
-	root.set_meta("outpost_new_adventure",not ("resume" in OS.get_cmdline_user_args() or "full" in OS.get_cmdline_user_args() or "interrupt" in OS.get_cmdline_user_args() or "corrupt" in OS.get_cmdline_user_args()))
+	root.set_meta("outpost_new_adventure",not ("exchange_reload" in OS.get_cmdline_user_args() or "resume" in OS.get_cmdline_user_args() or "full" in OS.get_cmdline_user_args() or "interrupt" in OS.get_cmdline_user_args() or "corrupt" in OS.get_cmdline_user_args()))
 	call_deferred("_run")
 
 func _run() -> void:
@@ -41,6 +41,46 @@ func _run() -> void:
 		return
 	var island = game.terrain_surface.archipelago
 	var mainland = game.terrain_surface.continental_world
+	if "exchange" in OS.get_cmdline_user_args() or "exchange_reload" in OS.get_cmdline_user_args():
+		for tick in 1200:
+			if not mainland.pending_teleport.is_finite(): break
+			await physics_frame
+		var trial := Rect2i(288,-192,48,48)
+		var start := Vector3(284.5,island.terrain.height_at(284,-186)+0.1,-185.5)
+		game.hero.global_position=start
+		island.prepare_arrival(start)
+		var retained := []
+		for key: Vector2i in island._loaded:
+			if not trial.has_point(key): continue
+			for node: Node in island._loaded[key]:
+				if not (str(node.name).begins_with("IslandRock_") or str(node.name).begins_with("IslandShadow_") or str(node.name).begins_with("IslandCollision_")): retained.append(node)
+		for tick in 1000:
+			if retained.is_empty() and not mainland.island_handoff_plan.is_empty():
+				for key: Vector2i in mainland.island_handoff_plan.members_by_chunk:
+					for member: Node in island._loaded[key]:
+						if member not in mainland.island_handoff_plan.retire: retained.append(member)
+			if mainland.island_recovery_native_ready: break
+			await physics_frame
+		if not mainland.island_recovery_native_ready:
+			print("HANDOFF DIAG safe=",mainland.island_handoff_actor_safe(trial)," plan=",mainland.island_handoff_plan.keys()," owned=",island.owned_areas," ready=",mainland.stream.owner_handoff_ready()," coverage=",island.section_handoff_coverage(trial,mainland.stream).keys()," position=",game.hero.global_position)
+			_fail("Live exchange did not reopen"); return
+		if "kill_after_release" in OS.get_cmdline_user_args():
+			print("INJECTED TERMINATION AFTER RELEASE")
+			OS.kill(OS.get_process_id())
+			return
+		for node in retained:
+			if not is_instance_valid(node) or not node.is_inside_tree(): _fail("Live exchange lost a prop"); return
+		for key: Vector2i in island._loaded:
+			if not trial.has_point(key): continue
+			for node: Node in island._loaded[key]:
+				if str(node.name).begins_with("IslandCollision_"): _fail("Duplicate legacy collider"); return
+		if not await _walk_boundary(game,island,trial): _fail("Live exchange crossing failed"); return
+		if not game._save(false): _fail("Post-exchange save failed"); return
+		print("LIVE EXCHANGE PASS retained=",retained.size())
+		game.queue_free()
+		await process_frame
+		quit()
+		return
 	var surface := "surface" in OS.get_cmdline_user_args()
 	if surface: OS.set_environment("OUTPOST_RECOVERY_RELEASE","1")
 	var area := Rect2i(144,48,48,48)

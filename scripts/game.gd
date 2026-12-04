@@ -186,7 +186,8 @@ func _enter_tree() -> void:
 				# A corrupt regional manifest can make the generic loader select an
 				# older backup. Never silently drop a readable primary reservation.
 				if FileAccess.file_exists(save_path):
-					var primary: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+					var parser := JSON.new()
+					var primary: Variant = parser.data if parser.parse(FileAccess.get_file_as_string(save_path)) == OK else null
 					if primary is Dictionary and primary.has("island_ownership"):
 						var decoder = preload("res://scripts/world/island_ownership_reservations.gd")
 						var primary_record: Dictionary = decoder.decode(primary.island_ownership)
@@ -323,6 +324,10 @@ func _ready() -> void:
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_TEST_NATURAL_CAVES") == "1" or bool(get_tree().root.get_meta("outpost_classic_restoration",false))):
 		terrain_surface.archipelago.install_natural(self)
 		_restore_mark("natural cave planning complete")
+	# Bind the same deterministic island trails before either staging or
+	# replaying the development footprint, including launches without flags.
+	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_SURFACE_EXCHANGE") == "1" or island_recovery_record.get("surface_trial") == 1):
+		terrain_surface.archipelago._plan_nearby_trails(Vector3(288,0,-192))
 	if not island_recovery_record.is_empty() and int(island_recovery_record.get("version",0)) == 2 and terrain_surface != null and terrain_surface.get("archipelago") != null:
 		var island = terrain_surface.archipelago
 		var binding: Dictionary = island.capture_section_topology(get_node_or_null("Dungeons"))

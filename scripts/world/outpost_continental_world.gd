@@ -225,6 +225,55 @@ func island_handoff_ready_to_commit() -> bool:
 	if island_handoff_plan.is_empty() or not stream.owner_handoff_ready(): return false
 	return island_handoff_actor_safe(island_handoff_plan.area) and terrain.archipelago.section_handoff_coverage_current(island_handoff_plan,stream)
 
+## Opt-in acquisition of one already resident footprint. The persistent
+## decision precedes legacy retirement. A failure after that decision keeps
+## admission closed and restart reconstructs from the regional checkpoint.
+func publish_live_island_handoff() -> bool:
+	if OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") != "1" or not island_handoff_ready_to_commit():
+		return false
+	var island = terrain.archipelago
+	if stream.region_cache == null or not game.island_recovery_record.is_empty() or not island.owned_areas.is_empty():
+		return false
+	var plan := island_handoff_plan
+	var area: Rect2i = plan.area
+	var binding: Dictionary = stream.island_topology_binding
+	var reservations = preload("res://scripts/world/island_ownership_reservations.gd")
+	var record := {"surface_trial":1,"version":2,"world_seed":binding.world_seed,"site_id":binding.site_id,"cycle":binding.cycle,"layout_seed":binding.layout_seed,"generator_version":reservations.REGISTRY.GENERATOR_VERSION,"topology_digest":reservations.topology_digest(binding.caves),"roads_digest":reservations.roads_digest(island.terrain.planned_roads),"areas":[[area.position.x,area.position.y]]}
+	if area != Rect2i(288,-192,48,48) or not reservations.decode(record).ok: return false
+	for section: Vector3i in plan.sections:
+		var key := _key(section)
+		var item: Dictionary = stream.owner_handoff.prepared.get(key,{})
+		if item.is_empty(): return false
+		var bodies: Array = item.node.find_children("*","StaticBody3D",true,false)
+		var visual = item.node.get_node_or_null("PhysicalVisual")
+		if visual == null and bodies.is_empty(): continue
+		if visual == null or visual.mesh == null or bodies.size() != 1 or not bodies[0].get_meta("voxel_tools_collision",false): return false
+		if bodies[0].get_child_count()!=1 or bodies[0].get_child(0).shape == null: return false
+	# Install reservations before the durable write, with no intervening
+	# frame. Remove only an unpublished reservation on I/O failure.
+	game.island_recovery_record = record
+	game.island_recovery_areas.append(area)
+	island.owned_areas.append(area)
+	island.recovery_areas.append(area)
+	island._install_recovery_barrier()
+	game.island_recovery_validated = true
+	var complete := island_recovery_sections(area)
+	if complete != plan.sections or not game._save(true,true):
+		if not preload("res://scripts/world/continental_progress.gd").ownership_pending_or_committed(game.save_path):
+			game.island_recovery_record = {}
+			game.island_recovery_areas.erase(area)
+			island.owned_areas.erase(area)
+			island.recovery_areas.erase(area)
+			island._install_recovery_barrier()
+			game.island_recovery_validated = false
+		return false
+	if not stream.commit_owner_handoff(plan.retire,island_handoff_ready_to_commit): return false
+	for chunk: Vector2i in plan.members_by_chunk:
+		for member in plan.members_by_chunk[chunk]:
+			island._loaded[chunk].erase(member)
+	island_handoff_plan.clear()
+	return begin_island_recovery(area)
+
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
 	game = terrain.get_parent()
@@ -865,6 +914,13 @@ func _tick_island_recovery(at: Vector3) -> void:
 			island_recovery_native_ready = true
 
 func _plan_window(at: Vector3) -> void:
+	if OS.get_environment("OUTPOST_SURFACE_EXCHANGE") == "1" and OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" and game.island_recovery_record.is_empty():
+		var area := Rect2i(288,-192,48,48)
+		if area.grow(48).has_point(Vector2i(floori(at.x),floori(at.z))):
+			if island_handoff_plan.is_empty():
+				begin_island_handoff(area)
+			elif stream.owner_handoff_ready():
+				publish_live_island_handoff()
 	_tick_island_recovery(at)
 	var next_center := _column_at(at)
 	var immediate := _collect(at,at)
