@@ -768,7 +768,7 @@ func _collect(at: Vector3,to: Vector3,radius: float=0.40,headroom: float=2.9) ->
 
 ## Population residency is independent of native collision. Check every
 ## covered column crossed by the swept footprint, including long moves.
-func _island_motion_ready(at: Vector3, to: Vector3, radius: float) -> bool:
+func _island_motion_ready(at: Vector3, to: Vector3, radius: float, allow_jump_motion:bool=false) -> bool:
 	var island = terrain.archipelago
 	if island == null:
 		return true
@@ -785,12 +785,12 @@ func _island_motion_ready(at: Vector3, to: Vector3, radius: float) -> bool:
 	for key: String in island_recovery_coverage:
 		var section: Vector3i = island_recovery_coverage[key]
 		var column := Rect2i(section.x * 16, section.z * 16, 16, 16)
-		if reservations.blocks_motion([column], at, to, radius) and not stream.is_physics_ready(section):
+		if reservations.blocks_motion([column], at, to, radius) and not (stream.is_jump_motion_ready(section) if allow_jump_motion else stream.is_physics_ready(section)):
 			return false
 	return true
 
-func _home_ready(at: Vector3,to: Vector3) -> bool:
-	if not _island_motion_ready(at, to, 0.4): return false
+func _home_ready(at: Vector3,to: Vector3,allow_jump_motion:bool=false) -> bool:
+	if not _island_motion_ready(at, to, 0.4,allow_jump_motion): return false
 	for p: Vector3 in [at,to]:
 		for d: Vector2 in [Vector2(-0.40,-0.40),Vector2(0.40,-0.40),Vector2(-0.40,0.40),Vector2(0.40,0.40)]:
 			var x := p.x+d.x
@@ -801,7 +801,7 @@ func _home_ready(at: Vector3,to: Vector3) -> bool:
 				return false
 	return true
 
-func _request_sections(required: Dictionary) -> bool:
+func _request_sections(required: Dictionary,allow_jump_motion:bool=false) -> bool:
 	# Collision-critical movement has priority over speculative scenery.
 	# Never evict an occupied floor or a staged edit to make room.
 	var missing:int=0
@@ -819,7 +819,7 @@ func _request_sections(required: Dictionary) -> bool:
 	for key: String in required:
 		var section: Vector3i = required[key]
 		if not stream.show_section(section,1000): ready = false
-		elif not stream.is_physics_ready(section): ready = false
+		elif not (stream.is_jump_motion_ready(section) if allow_jump_motion else stream.is_physics_ready(section)): ready = false
 	return ready
 
 # Preserve the last successful reservation if any proposed section is absent.
@@ -828,7 +828,11 @@ func admit_motion(at: Vector3,to: Vector3,exact_required:Variant=null) -> bool:
 	if not active_overworld(): return true
 	if not initialized or pending_teleport.is_finite(): return false
 	if absf(to.x)>=half_extent-1 or absf(to.z)>=half_extent-1: return false
-	if not _home_ready(at,to):
+	# CODEX REVIEW: only the player's deliberate jump can move against the
+	# captured old collider during staged placement. Teleport, NPC, recovery
+	# and ordinary edit admission retain their original strict readiness.
+	var allow_jump_motion:bool=is_instance_valid(game.hero) and game.hero.build_jump_active
+	if not _home_ready(at,to,allow_jump_motion):
 		movement_wait_frame=Engine.get_physics_frames()
 		return false
 	var required:Dictionary=exact_required if exact_required is Dictionary else _collect(at,to)
@@ -843,23 +847,23 @@ func admit_motion(at: Vector3,to: Vector3,exact_required:Variant=null) -> bool:
 	else:
 		motion_heading=Vector2.ZERO
 		motion_lookahead.clear()
-	if not _request_sections(required):
+	if not _request_sections(required,allow_jump_motion):
 		movement_wait_frame=Engine.get_physics_frames()
 		return false
-	return _reserve_player(required)
+	return _reserve_player(required,allow_jump_motion)
 
 # Only this owner calls set_actor_sections for the entire live population.
-func _reserve_union(player: Dictionary,npcs: Dictionary) -> bool:
+func _reserve_union(player: Dictionary,npcs: Dictionary,allow_jump_motion:bool=false) -> bool:
 	var union:=player.duplicate()
 	for row: Dictionary in npcs.values(): union.merge(row)
 	if union.size()>stream.MAX_VISIBLE: return false
 	var held: Array[Vector3i]=[]
 	for section: Vector3i in union.values(): held.append(section)
-	return stream.set_actor_sections(held)
+	return stream.set_actor_sections(held,allow_jump_motion)
 
-func _reserve_player(required: Dictionary) -> bool:
+func _reserve_player(required: Dictionary,allow_jump_motion:bool=false) -> bool:
 	if required==player_sections: return true
-	if not _reserve_union(required,npc_sections): return false
+	if not _reserve_union(required,npc_sections,allow_jump_motion): return false
 	player_sections=required
 	return true
 
