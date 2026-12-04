@@ -100,6 +100,8 @@ func _run() -> void:
 			if not await _build_controls(game): _fail("Build mode / wheel input failed"); return
 		if "build_jump" in OS.get_cmdline_user_args():
 			if not await _build_jump(game): _fail("Construction-only jump failed"); return
+		if "placed_mining" in OS.get_cmdline_user_args():
+			if not await _placed_mining(game,island,mainland): _fail("Placed block hardness / cancellation failed"); return
 		if "pointer" in OS.get_cmdline_user_args():
 			if not await _pointer_edit(game,island): _fail("Desktop pointer edit failed"); return
 		if "edit" in OS.get_cmdline_user_args():
@@ -385,6 +387,57 @@ func _build_jump(game) -> bool:
 	game.building.set_enabled(false)
 	print("BUILD JUMP rise=",rise," landed=",landed)
 	return landed and rise>1.05 and not game.hero.request_build_jump()
+
+# Seed a single legacy placed block outside the transferred reservation.
+# The input and drop/reward path are real; this is not an ownership test.
+func _placed_mining(game,island,mainland) -> bool:
+	game.controls.set_desktop(true)
+	game.building.set_enabled(true)
+	game.building.selected_item="stone"
+	game.inventory.stone=3
+	game.active_quick_tool="training_blade"
+	var hero:Vector3=game.hero.global_position
+	for x in range(284,288):
+		for z in range(floori(hero.z)-2,floori(hero.z)+3):
+			var cell:=Vector3i(x,island.terrain.height_at(x,z),z)
+			if mainland.contains(x,z) or game.building._reserved_island_cell(cell) or not game.building.can_place(cell): continue
+			# Fixture setup: the baseline includes one pre-existing placed block.
+			game.building._spawn(cell,"stone")
+			await physics_frame
+			await physics_frame
+			var world_point:=Vector3(cell)+Vector3(0.5,1,0.5)
+			var screen:Vector2=game.camera.unproject_position(world_point)
+			var target:Dictionary=game.building.break_target_at(screen)
+			if target.get("kind")!="placed" or target.get("cell")!=cell:
+				var body:StaticBody3D=game.building.blocks[cell]
+				game.building.blocks.erase(cell)
+				body.collision_layer=0
+				body.queue_free()
+				continue
+			var before:=_material_total(game,"stone")
+			var press:=InputEventMouseButton.new()
+			press.button_index=MOUSE_BUTTON_LEFT
+			press.position=screen
+			press.global_position=screen
+			press.pressed=true
+			root.push_input(press,true)
+			if game.building.mining_target!=target: return false
+			for tick in 8:
+				await physics_frame
+				if not game.building.blocks.has(cell): return false
+			press.pressed=false
+			root.push_input(press,true)
+			if not game.building.mining_target.is_empty() or game.building.mining_cracks.visible: return false
+			if _material_total(game,"stone")!=before or not game.building.blocks.has(cell): return false
+			var progress:float=game.building.mining.progress_at(cell,game.building.CATALOG.STONE)
+			if progress<=0.0 or progress>=1.0: return false
+			if not await _hold_mine(game,world_point,125,155): return false
+			if game.building.blocks.has(cell) or _material_total(game,"stone")!=before+1: return false
+			if game.building.mining.progress_at(cell,game.building.CATALOG.STONE)!=0.0: return false
+			print("PLACED MINING PASS: short hold retained damage, release hid cracks, full hold rewarded once")
+			return true
+	print("PLACED MINING: no visible eligible legacy fixture cell near ",hero)
+	return false
 
 func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 	for pressed in [true,false]:
