@@ -372,7 +372,12 @@ func cancel_pending_generation() -> void:
 func request_edit(position: Vector3i, material_id: int) -> bool:
 	return request_edits([{"position":position,"material":material_id}])
 
-func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
+# CODEX REVIEW: optional admission-only guard and bounded publication gate
+# allow one explicitly requested construction-jump placement to prepare
+# while the hero clears the cell. The original commit guard is mandatory
+# and unchanged at publication. Gate: -1 abort, 0 wait, 1 proceed.
+func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Callable=Callable(), publication_gate:Callable=Callable()) -> bool:
+	if admission_guard.is_valid()!=publication_gate.is_valid() or (admission_guard.is_valid() and not guard.is_valid()): return false
 	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	# Permanent edits cannot race temporary support or regeneration.
 	if not streamer.world.voxels.temporary_air.is_empty(): return false
@@ -389,7 +394,9 @@ func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 		var section := STORE.section_of(position)
 		if not streamer.world.voxels.generated.has(STORE.section_key(section.x,section.y,section.z)) or not is_physics_ready(section): return false
 		if streamer.world.voxels.voxel_at(position)==material_id: return false
-		if guard.is_valid() and not guard.call(position,material_id): return false
+		if admission_guard.is_valid():
+			if not admission_guard.call(position,material_id): return false
+		elif guard.is_valid() and not guard.call(position,material_id): return false
 		seen[position] = true
 		rows.append({"position":position,"material":material_id})
 		keys_set[STORE.section_key(section.x,section.y,section.z)] = section
@@ -402,7 +409,7 @@ func request_edits(changes: Array, guard:Callable=Callable()) -> bool:
 			if not is_physics_ready(keys_set[key]): return false
 		elif actor_sections.has(key) or not is_published(keys_set[key]): return false
 	edit_generation += 1
-	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid()}
+	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate}
 	for key: String in keys_set: _mark_pending(key)
 	return true
 
@@ -451,6 +458,13 @@ func _abort_player_edit()->void:
 
 func _try_commit_edit() -> void:
 	if staged_edit.is_empty(): return
+	var gate:Callable=staged_edit.get("publication_gate",Callable())
+	var gate_state:=1
+	if gate.is_valid():
+		gate_state=int(gate.call())
+		if gate_state<0:
+			_abort_player_edit()
+			return
 	var prepared: Dictionary = staged_edit.prepared
 	var entries: Array = []
 	for key: String in staged_edit.keys_set:
@@ -459,6 +473,7 @@ func _try_commit_edit() -> void:
 			prepared.erase(key)
 			return
 		entries.append(prepared[key])
+	if gate_state==0: return
 	var temporary: bool=staged_edit.get("temporary",false)
 	if temporary:
 		for row: Dictionary in staged_edit.rows:
