@@ -1,3 +1,28 @@
+## Phase 4A — native jump placement, smart mining and tool condition (CODEX REVIEW; unverified)
+
+Working branch feature/voxel-construction-jump-placement extends feature/voxel-mining-consistency at a1ac84da. The earlier fa2f9866 and df4dd93e checkpoints and a1ac84da remain unchanged. Implementation through 0b5f1dd8 includes:
+- Explicit construction jump receipt (logical launch cell, serial, mode/lifecycle cancellation), only for actual physics jumps. A native top-face placement at the launch column may prepare asynchronously while the hero clears the destination. The existing authoritative commit guard still checks complete occupancy, reach, inventory, ownership and protected terrain. No extra block on Space, fake collider, forced hover or player teleport.
+- Optional admission-only guard plus publication gate in voxel_physical_stream.gd. A bounded 1500 ms receipt cancels on target/column change, landing, mode/focus loss, travel or unsafe clearance. Only the exact old synchronized resident captured at admission is eligible for hero motion while the replacement prepares; this is not new edit, recovery, NPC or teleport readiness. All ordinary guard paths remain strict. CODEX REVIEW: profile worker latency, cancellation/rebuild and movement synchronization, especially at section seams; redesign or prewarm preparation if the genuine jump window is too short. The current ordinary abort path can briefly pause movement during the old-mesh rebuild. Never relax the final overlap guard or add fake floors to make the fixture pass.
+- Optional smart_mining build preference (default OFF to preserve manual controls). Existing equipped and owned usable axe/pickaxe provide the existing 2x power. Smart selection uses a temporary held model and does not change the adventure quick slot.
+- Construction tool condition ledger per existing unique tool ID, provisional maximum 100 uses. One use charged only by the final successful assisted block break callback, before the same terrain/drop/inventory save. Cancelled, rejected or hand-mined edits do not spend. A worn tool loses construction bonus rather than being destroyed; paid crafting/reforging restores condition. Original adventure harvesting is unchanged. CODEX REVIEW: this is a type-wide player ledger across storage/graves, not per-item instance durability; future inventory architecture should resolve copies/transfers, item tooltip and balance. Tool used on the final work tick pays wear; review mixed-tool damage accounting if desired.
+- Protected castle cells rejected at both edit admission and commit. Exact face targeting and original optional legacy auto-pillar preference preserved. Side-face bridge remains one explicit cardinal block, never automatically generating stairs/supports.
+
+### Required Codex acceptance (all new work uncompiled/unrun)
+
+Fetch latest HEAD and use a fresh worktree with isolated APPDATA for each scenario. Preserve local changes and the earlier checkpoints. Import/parse with Windows Godot 4.7.2 and run the existing focused tests plus:
+- tests/construction_tool_condition_test.gd
+- tests/voxel_build_target_test.gd
+- tests/voxel_block_mining_test.gd
+- tests/outpost_recovery_v2.gd -- exchange_reload jump_place
+- same -- exchange_reload jump_place_cancel (mode exit, no voxel/item change)
+- same -- exchange_reload bridge_side (real desktop RMB from native pillar, one debit, no auto-support or stair)
+- same -- exchange_reload placed_tool_mining then separate process -- exchange_reload tool_wear_reload (same isolated save; cancellation no wear, successful wear once, quick slot unchanged, persisted value)
+- same -- exchange_reload pointer capture, placed_mining, build_controls, build_jump (fresh isolated fixtures as appropriate)
+- all six original sand edit_crash interruption pairs, and additional stone_tool variants for staged/published/after placement and break, each followed by matching verify arguments; seed the stone before break cases. The fixture checks the condition ledger on reload with the same oracle as terrain and inventory.
+- manual PC face targeting while jumping, actual mobile joystick/jump/place multi-touch, repeated same-height bridging, collision checks on all supported materials, no save mid-publication. Inspect terrain shadows/atlas and measure mesh latency on OpenGL/Vulkan. The jump fixtures use direct explicit transaction input, not a complete graphical pointer walkthrough.
+
+Do not mark Phase 4A complete or merge until runtime gates pass. Independent neighbouring ownership areas, cross-owner editing, cave/water integration and Android device verification remain open. No enlargement of the single-area journal/reservation contract in this branch. The native jump path intentionally stays within already editable terrain. CODEX REVIEW tags are source-code review anchors, not verified conclusions.
+
 ## Phase 4A — consistent construction mining (WIP, not runtime accepted)
 
 Branch feature/voxel-mining-consistency extends df4dd93e without changing either source branch. Code 2c537e21, fixture 12f1018c. Previously break_at bypassed hardness for legacy placed blocks and native cells outside the island reservation. Now all already-editable construction targets use the existing catalog, damage memory, tool power and cached crack overlay; completion dispatches to the existing break_cell or native staged request as appropriate. Placed targets carry their body ID and material; protected castle targets and pending edits reject mining input. Committed replacement and removal clear remembered damage. No new ownership, excavation depth, material balance, save algorithm, tool durability or underfoot placement behavior.
