@@ -4016,7 +4016,7 @@ func _stop_sticky_movement() -> void:
 func _reset_touch() -> void:
 	build_touch_finger = -1
 	build_jump_finger = -1
-	if game != null and is_instance_valid(game.hero): game.hero.build_jump_requested=false
+	if game != null and is_instance_valid(game.hero): game.hero.cancel_build_jump()
 	if game != null and is_instance_valid(game.building): game.building.stop_mining()
 	shield_block_finger = -1
 	if game != null and game.hero != null:
