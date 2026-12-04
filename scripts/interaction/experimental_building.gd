@@ -716,6 +716,7 @@ func _jump_publication_gate()->int:
 	return 1
 
 func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
+	if _castle_protected(cell): return false
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized or mainland.edit_checkpoint_rejected or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
 		return false
@@ -742,6 +743,7 @@ func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell,jump_preflight)
 
 func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool=false,mining_tool:String="")->bool:
+	if _castle_protected(cell): return false
 	if jump_placement and (material<=0 or not _native_jump_candidate(cell)): return false
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if not pending_terrain.is_empty(): return false
