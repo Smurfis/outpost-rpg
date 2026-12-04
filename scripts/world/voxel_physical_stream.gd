@@ -318,10 +318,10 @@ func _hide_coords(section:Array)->bool:
 
 ## The actor controller must declare occupied sections before streaming moves.
 ## This does not infer occupancy from the scene tree or move actors to safety.
-func set_actor_sections(sections: Array[Vector3i]) -> bool:
+func set_actor_sections(sections: Array[Vector3i], allow_jump_motion:bool=false) -> bool:
 	for section in sections:
 		var key := STORE.section_key(section.x,section.y,section.z)
-		if not visible_sections.has(key) or not is_published(section): return false
+		if not visible_sections.has(key) or (not is_published(section) and not (allow_jump_motion and is_jump_motion_ready(section))): return false
 	var next: Dictionary={}
 	for section in sections:
 		next[STORE.section_key(section.x,section.y,section.z)] = true
@@ -357,6 +357,18 @@ func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D])->bool:
 	for key:String in publisher.residents:
 		published_frames[key]=Engine.get_physics_frames()
 	return true
+
+# CODEX REVIEW: movement during a jump edit may use only the exact old
+# synchronized resident captured at admission. This is NOT publication
+# readiness for picking, new edits, recovery, teleport or ownership.
+func is_jump_motion_ready(section:Vector3i)->bool:
+	if is_physics_ready(section): return true
+	if staged_edit.is_empty() or not island_topology_current(): return false
+	var key:=STORE.section_key(section.x,section.y,section.z)
+	var retained:Dictionary=staged_edit.get("jump_motion_receipts",{}).get(key,{})
+	if retained.is_empty() or not visible_sections.has(key) or not pending_meshes.has(key): return false
+	var resident:Node=publisher.residents.get(key)
+	return is_instance_valid(resident) and resident.is_inside_tree() and not resident.is_queued_for_deletion() and resident.get_instance_id()==int(retained.id) and int(published_frames.get(key,-1))==int(retained.frame)
 
 ## After a teleport or major priority change, discard queued generation.
 ## Still-visible sections are requested again on subsequent physics ticks;
@@ -408,8 +420,14 @@ func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Ca
 		if guard.is_valid():
 			if not is_physics_ready(keys_set[key]): return false
 		elif actor_sections.has(key) or not is_published(keys_set[key]): return false
+	var jump_motion_receipts:Dictionary={}
+	if publication_gate.is_valid():
+		for key:String in keys_set:
+			var resident:Node=publisher.residents.get(key)
+			if not is_instance_valid(resident) or not resident.is_inside_tree() or resident.is_queued_for_deletion(): return false
+			jump_motion_receipts[key]={"id":resident.get_instance_id(),"frame":published_frames[key]}
 	edit_generation += 1
-	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate}
+	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate,"jump_motion_receipts":jump_motion_receipts}
 	for key: String in keys_set: _mark_pending(key)
 	return true
 
