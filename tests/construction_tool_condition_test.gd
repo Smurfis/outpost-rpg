@@ -1,0 +1,26 @@
+extends SceneTree
+const CONDITION=preload("res://scripts/world/construction_tool_condition.gd")
+const CATALOG=preload("res://scripts/world/voxel_block_catalog.gd")
+
+func _initialize()->void:
+	var ledger:=CONDITION.decode({})
+	assert(CONDITION.remaining(ledger,"pickaxe")==100)
+	assert(CONDITION.remaining(ledger,"not_a_tool")==0)
+	assert(not CONDITION.spend(ledger,"not_a_tool"))
+	ledger.pickaxe=1
+	assert(CONDITION.spend(ledger,"pickaxe"))
+	assert(not CONDITION.spend(ledger,"pickaxe"))
+	assert(CONDITION.remaining(CONDITION.decode(ledger),"pickaxe")==0)
+	assert(CONDITION.remaining(CONDITION.decode({"axe":-1,"pickaxe":"bad"}),"axe")==0)
+	assert(CONDITION.remaining(CONDITION.decode({"axe":-1,"pickaxe":"bad"}),"pickaxe")==0)
+	assert(CONDITION.remaining(CONDITION.decode({"axe":500.0}),"axe")==100)
+	assert(CONDITION.remaining(CONDITION.decode({"axe":4.5}),"axe")==0)
+	CONDITION.restore(ledger,"pickaxe")
+	assert(CONDITION.remaining(ledger,"pickaxe")==100)
+	var tools:=CATALOG.available_tools({"tool_mining":"pickaxe"},{"pickaxe":1},{"pickaxe":2.0})
+	assert(CATALOG.choose_tool(CATALOG.STONE,true,tools)=="pickaxe")
+	assert(CATALOG.choose_tool(CATALOG.STONE,true,{})=="")
+	assert(CATALOG.power(CATALOG.STONE,"pickaxe",{})==1.0)
+	assert(CATALOG.power(CATALOG.STONE,"pickaxe",tools)==2.0)
+	print("CONSTRUCTION TOOL CONDITION PASS")
+	quit(0)
