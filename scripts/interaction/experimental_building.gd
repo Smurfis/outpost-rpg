@@ -10,11 +10,16 @@ var selected_item:="wood"
 var pending_terrain:Dictionary={}
 const MINING = preload("res://scripts/world/voxel_block_mining.gd")
 const CATALOG = MINING.CATALOG
+const FACE_TARGET = preload("res://scripts/world/voxel_build_target.gd")
+const CRACK_MESH = preload("res://scripts/world/voxel_crack_mesh.gd")
 # RPG section IDs and the older mining catalog have different encodings.
 const MINING_IDS = {"stone":CATALOG.STONE,"wood":CATALOG.WOOD,"grass":CATALOG.GRASS,"dirt":CATALOG.DIRT,"sand":CATALOG.SAND,"snow":CATALOG.SAND,"leaves":CATALOG.LEAVES}
 var mining := MINING.new()
 var mining_target:Dictionary={}
 var mining_screen := Vector2.ZERO
+var mining_cracks: MeshInstance3D
+var mining_crack_meshes: Array[ArrayMesh] = []
+var mining_crack_stage := 0
 const MATERIAL_ORDER=["wood","stone","dirt","grass","sand","snow","leaves"]
 var game: Node3D
 var enabled := false
@@ -100,6 +105,19 @@ func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	add_child(selection_outline)
 	selection_outline.hide()
 	preview.hide()
+	mining_cracks = MeshInstance3D.new()
+	mining_cracks.name = "ActiveMiningCracks"
+	mining_cracks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var crack_material := StandardMaterial3D.new()
+	crack_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	crack_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	crack_material.albedo_color = Color("#302923")
+	mining_cracks.material_override = crack_material
+	add_child(mining_cracks)
+	mining_cracks.hide()
+	# Restored RPG terrain currently uses full cubes. Cache only four meshes;
+	# no allocations, colliders or terrain publication on held damage ticks.
+	for stage in range(1,5): mining_crack_meshes.append(CRACK_MESH.make_mesh(CATALOG.STONE,stage))
 	for entry in saved.slice(0, MAX_BLOCKS):
 		if entry is Array and entry.size() in [3,4] and (entry[0] is int or entry[0] is float) and (entry[1] is int or entry[1] is float) and (entry[2] is int or entry[2] is float):
 			var cell := Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
@@ -296,20 +314,29 @@ func update_preview(screen: Vector2) -> void:
 	if normal.length_squared() < 0.5:
 		preview.hide()
 		return
-	# A point just beyond the face selects the adjacent world-grid cell.
-	var adjacent: Vector3 = point + normal.normalized() * 0.05
-	preview_cell = Vector3i(floori(adjacent.x), floori(adjacent.y), floori(adjacent.z))
-	if normal.y > 0.7 and not support.get_meta("physical_voxel_section",false) and not support.has_meta("placed_cell"):
-		# Starter ground is slightly below zero rather than exactly on grid.
-		preview_cell.y = ceili(point.y - 0.01)
 	if support.get_meta("physical_voxel_section",false) or support.has_meta("placed_cell"):
-		var selected := Vector3i((point-normal.normalized()*0.05).floor())
-		if _scene_at(Vector3(selected)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)<=MAX_REACH:
-			selection_outline.global_position = _scene_at(Vector3(selected)+Vector3.ONE*0.5)
+		var face := FACE_TARGET.from_face(point,normal)
+		if face.is_empty():
+			preview.hide()
+			return
+		var selected: Vector3i = support.get_meta("placed_cell",face.cell)
+		preview_cell = selected + Vector3i(face.offset)
+		var selected_center := _scene_at(Vector3(selected)+Vector3.ONE*0.5)
+		if selected_center.is_finite() and selected_center.distance_to(game.hero.global_position+Vector3.UP*0.8)<=MAX_REACH:
+			selection_outline.global_position = selected_center
 			selection_outline.show()
+	else:
+		# Legacy non-grid starter ground keeps its original top-plane handling.
+		var adjacent: Vector3 = point + normal.normalized() * 0.05
+		preview_cell = Vector3i(adjacent.floor())
+		if normal.y > 0.7: preview_cell.y = ceili(point.y - 0.01)
 	var center := Vector3(preview_cell) + Vector3.ONE * 0.5
+	var scene_center := _scene_at(center)
+	if not scene_center.is_finite():
+		preview.hide()
+		return
 	preview_valid = can_place(preview_cell)
-	preview.global_position = _scene_at(center)
+	preview.global_position = scene_center
 	preview.material_override = valid_material if preview_valid else invalid_material
 	preview.visible=preview_valid or (selection_outline.visible and _scene_at(center).distance_to(game.hero.global_position+Vector3.UP*0.8)<=MAX_REACH) or not get_tree().root.has_meta("outpost_classic_restoration")
 
@@ -555,9 +582,9 @@ func break_target_at(screen:Vector2)->Dictionary:
 		if not blocks.has(placed) or _scene_at(Vector3(placed)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
 		return {"kind":"placed","cell":placed,"body_id":body.get_instance_id()}
 	if not body.get_meta("physical_voxel_section",false): return {}
-	var world_hit:Vector3=_world_at(Vector3(hit.position)-Vector3(hit.normal)*0.05)
-	if not world_hit.is_finite(): return {}
-	var cell:=Vector3i(world_hit.floor())
+	var face := FACE_TARGET.from_face(_world_at(Vector3(hit.position)),Vector3(hit.normal))
+	if face.is_empty(): return {}
+	var cell: Vector3i = face.cell
 	if _scene_at(Vector3(cell)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
@@ -588,6 +615,20 @@ func break_at(screen:Vector2,expected:Dictionary={})->bool:
 func stop_mining() -> void:
 	mining_target={}
 	mining.reset()
+	mining_crack_stage=0
+	if is_instance_valid(mining_cracks): mining_cracks.hide()
+
+func _show_mining_damage(cell: Vector3i, progress: float) -> void:
+	var stage := MINING.stage(progress)
+	var at := _scene_at(Vector3(cell))
+	if stage<=0 or not at.is_finite() or not is_instance_valid(mining_cracks):
+		if is_instance_valid(mining_cracks): mining_cracks.hide()
+		return
+	if stage!=mining_crack_stage:
+		mining_cracks.mesh=mining_crack_meshes[stage-1]
+		mining_crack_stage=stage
+	mining_cracks.global_position=at
+	mining_cracks.show()
 
 func _mine_step(target:Dictionary,delta:float) -> void:
 	var item:String=DROPS.MATERIALS.find_key(int(target.material))
@@ -595,7 +636,9 @@ func _mine_step(target:Dictionary,delta:float) -> void:
 	var tools:=CATALOG.available_tools(game.equipment,game.inventory,{"axe":2.0,"pickaxe":2.0})
 	var power:=CATALOG.power(id,game.active_quick_tool,tools)
 	if mining.progress_at(target.cell,id)==0: game.hero.gather_swing(item)
-	if mining.advance(target.cell,id,power,delta)<1.0: return
+	var progress := mining.advance(target.cell,id,power,delta)
+	_show_mining_damage(target.cell,progress)
+	if progress<1.0: return
 	if _request_terrain(target.cell,0,item): mining.clear(target.cell)
 	stop_mining()
 

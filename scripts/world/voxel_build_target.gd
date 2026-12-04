@@ -32,3 +32,21 @@ static func forward_cell(support:Vector3i,direction:Vector3)->Dictionary:
 	else:
 		offset.z=1 if direction.z>0.0 else -1
 	return {"cell":support+offset,"offset":offset}
+
+
+## A physical face selects exactly one cell and its cardinal neighbour.
+## This also handles a lowered top surface (e.g. a 0.9-high path).
+## The caller remains responsible for occupancy, reach and ownership.
+static func from_face(point: Vector3, normal: Vector3) -> Dictionary:
+	if not point.is_finite() or not normal.is_finite() or normal.length_squared()<0.5:
+		return {}
+	var n := normal.abs()
+	var offset := Vector3i.ZERO
+	if n.y>=n.x and n.y>=n.z:
+		offset=Vector3i.UP if normal.y>0.0 else Vector3i.DOWN
+	elif n.x>=n.z:
+		offset=Vector3i.RIGHT if normal.x>0.0 else Vector3i.LEFT
+	else:
+		offset=Vector3i.BACK if normal.z>0.0 else Vector3i.FORWARD
+	var cell := Vector3i((point-Vector3(offset)*0.05).floor())
+	return {"cell":cell,"adjacent":cell+offset,"offset":offset}

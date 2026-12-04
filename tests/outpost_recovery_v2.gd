@@ -375,17 +375,25 @@ func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 		root.push_input(button,true)
 		return false
 	var frames:=0
+	var saw_damage := false
+	var last_stage := 0
+	var stages_monotonic := true
 	while not game.building.mining_target.is_empty() and frames<240:
 		await physics_frame
 		frames+=1
+		if game.building.mining_cracks.visible:
+			saw_damage=true
+			var stage:int=game.building.mining_crack_stage
+			stages_monotonic=stages_monotonic and stage>=last_stage and stage<=4
+			last_stage=stage
 		var move:=InputEventMouseMotion.new()
 		move.position=game.camera.unproject_position(world_point)
 		move.global_position=move.position
 		root.push_input(move,true)
 	button.pressed=false
 	root.push_input(button,true)
-	print("MINING HOLD frames ",frames)
-	return frames>=min_frames and frames<=max_frames
+	print("MINING HOLD frames ",frames," damage=",saw_damage," last_stage=",last_stage)
+	return frames>=min_frames and frames<=max_frames and saw_damage and stages_monotonic and not game.building.mining_cracks.visible
 
 func _capture(game,label:String) -> void:
 	if "capture" not in OS.get_cmdline_user_args(): return

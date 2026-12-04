@@ -24,5 +24,17 @@ func _initialize() -> void:
 		assert(next.cell.y==support.y)
 	assert(TARGET.forward_cell(support,Vector3.UP).is_empty())
 	assert(TARGET.forward_cell(support,Vector3.ZERO).is_empty())
+	# Face-based placement is exactly one cardinal step, even on negative
+	# world coordinates and a lowered path. No hidden staircase or support.
+	var cell := Vector3i(-8,15,-20)
+	for offset: Vector3i in [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]:
+		var point := Vector3(cell)+Vector3.ONE*0.5+Vector3(offset)*0.5
+		var face := TARGET.from_face(point,Vector3(offset))
+		assert(face.cell==cell and face.adjacent==cell+offset)
+		if offset.y==0: assert(face.adjacent.y==cell.y)
+	var lowered := TARGET.from_face(Vector3(cell)+Vector3(0.5,0.9,0.5),Vector3.UP)
+	assert(lowered.cell==cell and lowered.adjacent==cell+Vector3i.UP)
+	assert(TARGET.from_face(Vector3.ZERO,Vector3.ZERO).is_empty())
+	assert(TARGET.from_face(Vector3.INF,Vector3.UP).is_empty())
 	print("VOXEL BUILD TARGET TEST PASS")
 	quit(0)

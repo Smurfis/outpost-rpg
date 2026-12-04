@@ -1,3 +1,9 @@
+## Phase 4A — face targeting and mining feedback (WIP)
+
+The native and placed-block preview now shares voxel_build_target.from_face with native break picking: snap the face to one cardinal direction, identify the occupied cell, then add exactly that offset. Top placement on lowered paths no longer targets the occupied cell. The legacy starter-ground fallback is unchanged. Extended voxel_build_target_test.gd covers all six faces, negative coordinates, lowered top and invalid rays. All ownership/occupancy checks remain unchanged.
+
+The restored RPG reuses voxel_crack_mesh.gd for one active damage overlay with four cached meshes. No per-tick mesh generation, collision, shadows or saves; stop_mining hides it. The existing material hardness, tool power and terrain transaction remain authoritative. Pointer fixture checks monotonic damage stages and cleanup. This only covers the existing progressive native island mining path; full mainland/legacy mining policy, tool wear, passive damage visuals, lowered-surface visual parity and graphical inspection remain open. No Godot binary or Radeon access here; no new runtime pass claimed.
+
 ## Phase 4A input follow-up — NOT runtime accepted
 
 New branch feature/voxel-building-input-feedback descends from the preserved fa2f9866 WIP; see the newest entry in NEXT_SESSION_HANDOFF.md. Input changes do not establish further world ownership acceptance. Run isolated tests/outpost_recovery_v2.gd -- exchange_reload build_controls for B tap/hold/radial selection and toggle-off, then -- exchange_reload pointer capture for the graphical placement and stone hardness failure. Re-run six sand interruption pairs. No Godot executable available in this assistant session; all new runtime verification remains open. Existing save/ownership guards remain in place. Do not merge until these checks pass.
