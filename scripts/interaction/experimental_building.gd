@@ -16,6 +16,8 @@ const CRACK_MESH = preload("res://scripts/world/voxel_crack_mesh.gd")
 const MINING_IDS = {"stone":CATALOG.STONE,"wood":CATALOG.WOOD,"grass":CATALOG.GRASS,"dirt":CATALOG.DIRT,"sand":CATALOG.SAND,"snow":CATALOG.SAND,"leaves":CATALOG.LEAVES}
 var mining := MINING.new()
 var mining_target:Dictionary={}
+var smart_mining:=false
+var mining_visual_tool:=""
 var mining_screen := Vector2.ZERO
 var mining_cracks: MeshInstance3D
 var mining_crack_meshes: Array[ArrayMesh] = []
@@ -80,6 +82,9 @@ static func save_preference(key:String,value:bool)->bool:
 func set_preference(key:String,value:bool)->bool:
 	if key=="single_tap": single_tap=value
 	elif key=="auto_pillar": auto_pillar=value
+	elif key=="smart_mining":
+		smart_mining=value
+		stop_mining()
 	else: return false
 	clear_selection()
 	return save_preference(key,value)
@@ -89,6 +94,7 @@ func setup(owner_game: Node3D, saved: Array, saved_drops:Array=[]) -> void:
 	name = "ExperimentalBuilding"
 	single_tap=preference("single_tap",false)
 	auto_pillar=preference("auto_pillar",true)
+	smart_mining=preference("smart_mining",false)
 	range_visual=MeshInstance3D.new()
 	range_visual.name="BuildReachTiles"
 	range_visual.material_override=_preview_material(Color(0.37,0.85,0.91,0.23))
@@ -628,6 +634,9 @@ func break_at(screen:Vector2,expected:Dictionary={})->bool:
 	return true
 
 func stop_mining() -> void:
+	if not mining_visual_tool.is_empty() and is_instance_valid(game) and is_instance_valid(game.hero):
+		game.hero.set_held_tool(game.active_quick_tool)
+	mining_visual_tool=""
 	mining_target={}
 	mining.reset()
 	mining_crack_stage=0
@@ -648,17 +657,25 @@ func _show_mining_damage(cell: Vector3i, progress: float) -> void:
 func _mine_step(target:Dictionary,delta:float) -> void:
 	var item:String=DROPS.MATERIALS.find_key(int(target.material))
 	var id:int=MINING_IDS[item]
-	var tools:=CATALOG.available_tools(game.equipment,game.inventory,{"axe":2.0,"pickaxe":2.0})
-	var power:=CATALOG.power(id,game.active_quick_tool,tools)
+	# CODEX REVIEW: optional smart selection uses owned, equipped and usable
+	# tools without rewriting the adventure quick slot or saving mid-swing.
+	# The tool delivering the final work tick pays one use on actual commit.
+	var tools:=CATALOG.available_tools(game.equipment,game.inventory,game.construction_tool_powers())
+	var chosen:String=CATALOG.choose_tool(id,true,tools) if smart_mining else game.active_quick_tool
+	var power:=CATALOG.power(id,chosen,tools)
+	var used_tool:String=chosen if power>1.0 else ""
+	if smart_mining and not used_tool.is_empty() and mining_visual_tool!=used_tool:
+		mining_visual_tool=used_tool
+		game.hero.set_held_tool(used_tool)
 	if mining.progress_at(target.cell,id)==0: game.hero.gather_swing(item)
 	var progress := mining.advance(target.cell,id,power,delta)
 	_show_mining_damage(target.cell,progress)
 	if progress<1.0: return
 	var accepted:bool=false
 	if target.kind=="placed":
-		accepted=break_cell(target.cell)
+		accepted=break_cell(target.cell,used_tool)
 	else:
-		accepted=_request_terrain(target.cell,0,item)
+		accepted=_request_terrain(target.cell,0,item,false,used_tool)
 	if accepted: mining.clear(target.cell)
 	stop_mining()
 
@@ -724,7 +741,7 @@ func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 		return current==int(DROPS.MATERIALS.get(pending_terrain.get("item",""),-1)) and drops.stacks.size()<DROPS.MAX_STACKS
 	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell,jump_preflight)
 
-func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool=false)->bool:
+func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool=false,mining_tool:String="")->bool:
 	if jump_placement and (material<=0 or not _native_jump_candidate(cell)): return false
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if not pending_terrain.is_empty(): return false
@@ -740,7 +757,13 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 	if not mainland._request_sections(needed):
 		game.hud.toast("Terrain is preparing. Try this block again.")
 		return false
-	pending_terrain={"cell":cell,"material":material,"item":item}
+	# CODEX REVIEW: wear is part of the same checkpoint as the edit/drop.
+	# Never debit on admission, worker preparation, cancellation or failure.
+	var tool_receipt: String=""
+	if material==0 and MINING_IDS.has(item):
+		var usable:=CATALOG.available_tools(game.equipment,game.inventory,game.construction_tool_powers())
+		if CATALOG.power(MINING_IDS[item],mining_tool,usable)>1.0: tool_receipt=mining_tool
+	pending_terrain={"cell":cell,"material":material,"item":item,"mining_tool":tool_receipt}
 	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
 		mainland.stream.player_edit_finished.connect(_terrain_finished)
 	var accepted:bool=false
@@ -776,13 +799,14 @@ func _terrain_finished(committed:bool)->void:
 		if not drops.add_drop(item,at):
 			# Capacity was checked again at commit; preserve reward defensively.
 			game.grant_item(item,1,true)
+		game.spend_construction_tool(str(row.get("mining_tool","")))
 	else:
 		game.inventory[item]=int(game.inventory.get(item,0))-1
 	game._save()
 	range_dirty=true
 	game._refresh_menu()
 
-func break_cell(cell:Vector3i)->bool:
+func break_cell(cell:Vector3i,mining_tool:String="")->bool:
 	if _castle_protected(cell): return false
 	if not enabled or not pending_terrain.is_empty() or not blocks.has(cell): return false
 	var body:StaticBody3D=blocks[cell]
@@ -801,6 +825,8 @@ func break_cell(cell:Vector3i)->bool:
 	body.queue_free()
 	_room_block_count=-1
 	VISUAL.fragments(self,cell,DROPS.MATERIALS[item])
+	var usable:=CATALOG.available_tools(game.equipment,game.inventory,game.construction_tool_powers())
+	if CATALOG.power(MINING_IDS[item],mining_tool,usable)>1.0: game.spend_construction_tool(mining_tool)
 	game._save()
 	return true
 
