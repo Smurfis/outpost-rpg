@@ -1773,11 +1773,11 @@ func _build_control_settings() -> void:
 			settings_touch_buttons.append(distance_preset_button)
 	if game!=null and game.experimental_building_enabled and get_tree().root.has_meta("outpost_classic_restoration"):
 		var build_script=preload("res://scripts/interaction/experimental_building.gd")
-		for option:String in ["single_tap","auto_pillar"]:
+		for option:String in ["single_tap","auto_pillar","smart_mining"]:
 			var button:=Button.new()
 			button.name="BuildPreference_"+option
 			button.custom_minimum_size.y=44
-			var title:String="Single-tap building" if option=="single_tap" else "Auto pillar jump"
+			var title:String={"single_tap":"Single-tap building","auto_pillar":"Auto pillar jump","smart_mining":"Smart mining tools"}[option]
 			var current:bool=build_script.preference(option,option=="auto_pillar")
 			button.text=title+": "+("ON" if current else "OFF")
 			SKIN.apply_translucent_button(button,"wood")
@@ -3110,6 +3110,10 @@ func _open_smart_tray() -> void:
 		var row := Button.new()
 		row.name = "Quick_" + tool
 		row.text = "      " + tool.replace("_", " ").capitalize()
+		# CODEX REVIEW: provisional condition readout; move to the eventual
+		# equipment tooltip/bar without changing the persisted ledger.
+		if game.CONSTRUCTION_CONDITION.maximum(tool)>0:
+			row.text += "  %d/%d" % [game.construction_tool_remaining(tool),game.CONSTRUCTION_CONDITION.maximum(tool)]
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.custom_minimum_size = Vector2(0, 40)
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
