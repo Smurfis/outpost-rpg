@@ -602,7 +602,7 @@ func _notification(what: int) -> void:
 		build_pressed_ms = -1
 		if game != null and is_instance_valid(game.building): game.building.stop_mining()
 		if game != null and game.hero != null:
-			game.hero.build_jump_requested = false
+			game.hero.cancel_build_jump()
 			game.hero.blocking = false
 		if trace_movement and navigating:
 			trace_route("application notification %d" % what)
