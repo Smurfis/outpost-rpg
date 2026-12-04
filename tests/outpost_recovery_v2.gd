@@ -93,6 +93,41 @@ func _run() -> void:
 		var visible_count: int = mainland.stream.visible_sections.size()
 		if not game.building._reserved_island_cell(border) or game.building._reserved_island_cell(border+Vector3i.LEFT) or game.building.can_place(border) or game.building._request_terrain(border,0,"stone") or mainland.stream.visible_sections.size()!=visible_count:
 			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
+		if "edit" in OS.get_cmdline_user_args():
+			var cell := Vector3i(290,island.terrain.height_at(290,-187),-187)
+			var store = mainland.stream.streamer.world.voxels
+			game.building.selected_item="stone"
+			if "load_block" not in OS.get_cmdline_user_args():
+				game.inventory.stone=3
+				if not game.building._request_terrain(cell,3,"stone"): _fail("Owned placement rejected"); return
+				for tick in 300:
+					if game.building.pending_terrain.is_empty(): break
+					await physics_frame
+			if store.voxel_at(cell)!=3 or game.inventory.stone!=2: _fail("Placement did not commit inventory and voxel"); return
+			await physics_frame
+			await physics_frame
+			var center := Vector3(cell)+Vector3(0.5,0,0.5)
+			var ray := PhysicsRayQueryParameters3D.create(center+Vector3.UP*3,center-Vector3.UP*2,1)
+			var hit := root.world_3d.direct_space_state.intersect_ray(ray)
+			if hit.is_empty() or not hit.collider.get_meta("physical_voxel_section",false) or absf(hit.position.y-cell.y-1)>0.01: _fail("Placed block missing native pick surface"); return
+			if "save_block" in OS.get_cmdline_user_args():
+				if not game._save(false): _fail("Block checkpoint failed"); return
+				print("OWNED BLOCK CHECKPOINT PASS ",cell)
+				game.queue_free()
+				await process_frame
+				quit()
+				return
+			var before_break := _stone_total(game)
+			if not game.building._request_terrain(cell,0,"stone"): _fail("Owned break rejected"); return
+			for tick in 300:
+				if game.building.pending_terrain.is_empty(): break
+				await physics_frame
+			if store.voxel_at(cell)!=0 or _stone_total(game)!=before_break+1: _fail("Break did not remove voxel and drop stone"); return
+			await physics_frame
+			await physics_frame
+			hit = root.world_3d.direct_space_state.intersect_ray(ray)
+			if hit.is_empty() or absf(hit.position.y-cell.y)>0.01: _fail("Broken block retained a collider"); return
+			print("OWNED BUILD BREAK PASS ",cell)
 		print("LIVE EXCHANGE PASS retained=",retained.size())
 		game.queue_free()
 		await process_frame
@@ -220,6 +255,12 @@ func _run() -> void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+func _stone_total(game) -> int:
+	var total := int(game.inventory.get("stone",0))
+	for row in game.building.drops.stacks:
+		if row.item == "stone": total += int(row.amount)
+	return total
 
 func _walk_boundary(game, island, area: Rect2i) -> bool:
 	var x := area.position.x

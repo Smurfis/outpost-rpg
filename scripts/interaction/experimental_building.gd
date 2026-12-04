@@ -347,6 +347,7 @@ func _standing_cell()->Vector3i:
 func _pillar_allowed(cell:Vector3i)->bool:
 	if _castle_protected(cell): return false
 	if not auto_pillar or not enabled or game.hero.swimming or not game.hero.is_on_floor() or game.hero.in_combat: return false
+	if _reserved_island_cell(cell): return false
 	if cell!=_standing_cell() or blocks.has(cell) or blocks.size()>=MAX_BLOCKS or int(game.inventory.get(selected_item,0))<1: return false
 	if not pending_terrain.is_empty() or game.controls.modal_open(): return false
 	# The legacy placement path commits immediately. Mainland publication
@@ -421,8 +422,23 @@ func _reserved_island_cell(cell:Vector3i) -> bool:
 		if area.has_point(Vector2i(cell.x,cell.z)): return true
 	return false
 
+# Only edit where all six face neighbours belong to this recovered owner.
+# The stream itself checks collider readiness before staging the edit.
+func _editable_island_cell(cell:Vector3i) -> bool:
+	var world = _mainland()
+	if not _reserved_island_cell(cell) or not world.island_recovery_native_ready or not game.island_recovery_record.get("surface_trial",false): return false
+	if not world.island_recovery_area.grow(-1).has_point(Vector2i(cell.x,cell.z)) or not world.stream.island_topology_current(): return false
+	var island = world.terrain.archipelago
+	if cell.y <= island.terrain.SEA_LEVEL + 1 or island.terrain.height_at(cell.x,cell.z) <= island.terrain.SEA_LEVEL + 1: return false
+	if blocks.has(cell+Vector3i.UP): return false
+	if island.terrain.caves.has_cave(cell.x,cell.z) or not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return false
+	for offset in [Vector3i.ZERO,Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+		var section := preload("res://scripts/world/voxel_section_store.gd").section_of(cell+offset)
+		if not world.island_recovery_coverage.has(world._key(section)): return false
+	return true
+
 func can_place(cell: Vector3i) -> bool:
-	if _reserved_island_cell(cell): return false
+	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if _castle_protected(cell): return false
 	if get_tree().root.has_meta("outpost_classic_restoration"):
 		if game.hero.swimming: return false
@@ -467,7 +483,7 @@ func place_preview() -> bool:
 	if not enabled or not pending_terrain.is_empty() or not preview_valid or not is_instance_valid(support) or support.is_queued_for_deletion() or not can_place(preview_cell):
 		return false
 	var mainland:Variant=_mainland()
-	if is_instance_valid(mainland) and mainland.contains(preview_cell.x,preview_cell.z):
+	if is_instance_valid(mainland) and (mainland.contains(preview_cell.x,preview_cell.z) or _editable_island_cell(preview_cell)):
 		return _request_terrain(preview_cell,int(DROPS.MATERIALS[selected_item]),selected_item)
 	game.inventory[selected_item] = int(game.inventory.get(selected_item, 0)) - 1
 	_spawn(preview_cell,selected_item)
@@ -494,7 +510,7 @@ func break_target_at(screen:Vector2)->Dictionary:
 	var cell:=Vector3i(world_hit.floor())
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
-	if _reserved_island_cell(cell): return {}
+	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return {}
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
 	if item==null: return {}
@@ -519,14 +535,14 @@ func _terrain_guard(cell:Vector3i,material:int)->bool:
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized or mainland.edit_checkpoint_rejected or not mainland.active_overworld() or mainland.pending_teleport.is_finite():
 		return false
-	if not mainland.contains(cell.x,cell.z) or mainland.underground_region(Vector3(cell)) or blocks.has(cell):
+	if (not mainland.contains(cell.x,cell.z) and not _editable_island_cell(cell)) or mainland.underground_region(Vector3(cell)) or blocks.has(cell):
 		return false
 	var center:=Vector3(cell)+Vector3.ONE*0.5
 	if _scene_at(center).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH:
 		return false
 	# First excavation pass is deliberately shallow; authored cities and
 	# the original starter island are not destructive terrain.
-	var surface:float=mainland.surface_y_at(center.x,center.z)
+	var surface:float=mainland.terrain.archipelago.terrain.height_at(cell.x,cell.z) if _reserved_island_cell(cell) else mainland.surface_y_at(center.x,center.z)
 	if cell.y<floori(surface)-6 or cell.y>floori(surface)+16:
 		return false
 	# Excavation keeps the conservative support/actor protection used by
@@ -542,7 +558,7 @@ func _terrain_guard(cell:Vector3i,material:int)->bool:
 	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell)
 
 func _request_terrain(cell:Vector3i,material:int,item:String)->bool:
-	if _reserved_island_cell(cell): return false
+	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if not pending_terrain.is_empty(): return false
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized: return false
