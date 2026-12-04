@@ -102,8 +102,10 @@ func _run() -> void:
 			if not await _build_jump(game): _fail("Construction-only jump failed"); return
 		if "jump_place" in OS.get_cmdline_user_args() or "jump_place_cancel" in OS.get_cmdline_user_args():
 			if not await _jump_place(game,island,mainland,"jump_place_cancel" in OS.get_cmdline_user_args()): _fail("Native underfoot jump placement failed"); return
-		if "placed_mining" in OS.get_cmdline_user_args():
-			if not await _placed_mining(game,island,mainland): _fail("Placed block hardness / cancellation failed"); return
+		if "tool_wear_reload" in OS.get_cmdline_user_args():
+			if game.construction_tool_remaining("pickaxe")!=2: _fail("Construction tool condition failed reload"); return
+		if "placed_mining" in OS.get_cmdline_user_args() or "placed_tool_mining" in OS.get_cmdline_user_args():
+			if not await _placed_mining(game,island,mainland,"placed_tool_mining" in OS.get_cmdline_user_args()): _fail("Placed block hardness / cancellation failed"); return
 		if "pointer" in OS.get_cmdline_user_args():
 			if not await _pointer_edit(game,island): _fail("Desktop pointer edit failed"); return
 		if "edit" in OS.get_cmdline_user_args():
@@ -392,12 +394,17 @@ func _build_jump(game) -> bool:
 
 # Seed a single legacy placed block outside the transferred reservation.
 # The input and drop/reward path are real; this is not an ownership test.
-func _placed_mining(game,island,mainland) -> bool:
+func _placed_mining(game,island,mainland,smart_tool:bool=false) -> bool:
 	game.controls.set_desktop(true)
 	game.building.set_enabled(true)
 	game.building.selected_item="stone"
 	game.inventory.stone=3
 	game.active_quick_tool="training_blade"
+	game.building.smart_mining=smart_tool
+	if smart_tool:
+		game.equipment.tool_mining="pickaxe"
+		game.inventory.pickaxe=1
+		game.construction_tool_condition["pickaxe"]=3
 	var hero:Vector3=game.hero.global_position
 	for x in range(284,288):
 		for z in range(floori(hero.z)-2,floori(hero.z)+3):
@@ -433,8 +440,10 @@ func _placed_mining(game,island,mainland) -> bool:
 			if _material_total(game,"stone")!=before or not game.building.blocks.has(cell): return false
 			var progress:float=game.building.mining.progress_at(cell,game.building.CATALOG.STONE)
 			if progress<=0.0 or progress>=1.0: return false
-			if not await _hold_mine(game,world_point,125,155): return false
+			if smart_tool and game.construction_tool_remaining("pickaxe")!=3: return false
+			if not await _hold_mine(game,world_point,55 if smart_tool else 125,80 if smart_tool else 155): return false
 			if game.building.blocks.has(cell) or _material_total(game,"stone")!=before+1: return false
+			if smart_tool and (game.construction_tool_remaining("pickaxe")!=2 or game.active_quick_tool!="training_blade" or not game._save(false)): return false
 			if game.building.mining.progress_at(cell,game.building.CATALOG.STONE)!=0.0: return false
 			print("PLACED MINING PASS: short hold retained damage, release hid cracks, full hold rewarded once")
 			return true
@@ -542,6 +551,8 @@ func _capture(game,label:String) -> void:
 
 func _pointer_edit(game,island) -> bool:
 	game.building.set_enabled(true)
+	game.building.smart_mining=false
+	game.construction_tool_condition["pickaxe"]=3
 	game.controls.set_desktop(true)
 	game.building.selected_item="stone"
 	game.inventory.stone=3
@@ -609,7 +620,7 @@ func _pointer_edit(game,island) -> bool:
 			var ray:=PhysicsRayQueryParameters3D.create(Vector3(cell)+Vector3(0.5,3,0.5),Vector3(cell)+Vector3(0.5,-2,0.5),1,[game.hero.get_rid()])
 			var floor_hit:=root.world_3d.direct_space_state.intersect_ray(ray)
 			await _capture(game,"broken")
-			return after==before+1 and store.voxel_at(cell)==0 and not floor_hit.is_empty() and absf(floor_hit.position.y-cell.y)<0.01
+			return after==before+1 and game.construction_tool_remaining("pickaxe")==2 and store.voxel_at(cell)==0 and not floor_hit.is_empty() and absf(floor_hit.position.y-cell.y)<0.01
 	return false
 
 func _material_total(game,item) -> int:
