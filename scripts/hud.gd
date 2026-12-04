@@ -3519,7 +3519,7 @@ func _handle_build_touch(event: InputEvent) -> bool:
 			return true
 		if not event.pressed and event.index == build_touch_finger:
 			var held := Time.get_ticks_msec() - build_touch_started >= 350
-			var activate := not event.canceled and not build_touch_cancelled and mobile_build_button.get_global_rect().has_point(event.position)
+			var activate: bool = not event.canceled and not build_touch_cancelled and mobile_build_button.get_global_rect().has_point(event.position)
 			build_touch_finger = -1
 			if activate and not game.controls.modal_open():
 				if held: open_build_material_wheel()
