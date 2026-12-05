@@ -1,3 +1,24 @@
+## Phase 4A regression recovery — 5 December 2026 (latest)
+
+Resume from the HEAD of fix/phase4a-regression-recovery-dec05, directly based on the recovered Windows acceptance implementation 50a87786. Master inventory preserved from e5976c4b in docs/CODEX_FEATURE_INVENTORY.md; earlier audit documentation 3199d1b3 is preserved below. Never revert the WIP or merge its ancestors separately.
+
+Historical evidence: all 12 sand/stone forced-exit/restart pairs passed across evolving working-copy revisions, as did Windows-message OpenGL and Vulkan desktop pointer runs, simulated touch-hold/cancel and jump-two-finger. The GL surface fixture nevertheless lost its mining target at 25 ticks, and the mainland restoration suite stopped at the removed foliage peer_hides_point API before reaching its edit assertion. These are not exact-commit acceptance results.
+
+Changes through de8945a0 (CODEX REVIEW; uncompiled/unrun):
+- 2f6a154c: replace obsolete point-aperture calls in _check_connected_room with actual mesh-backed leaf-cuboid classification through peer_hides_leaf_hit. Check four camera directions, complete foreground cuboid, bark, rear/side/support, head depth and disabled state. No production foliage behavior altered.
+- 80ce6dc0 / aa3cd5d2: route held desktop mining motion/release only after compatibility mouse/input-mode filtering. Record bounded last-stop cause, original/observed target, screen position, crack stage and physics frame. OUTPOST_TRACE_MINING=1 emits stop receipts. Actual target change, modal, release and ordinary edit guards still cancel/reject; no fallback mining through other blocks.
+- de8945a0: align synthetic graphical hold with the window cursor, assert rejected emulated motion/release cannot steal mining, and require edit_accepted in addition to original duration/crack checks. Keep Windows-message path independent. Input filter ordering is a real defect; its relationship to the intermittent GL failure is a hypothesis, not a verified diagnosis.
+
+Acceptance order:
+- Import/compile exact new HEAD using Godot 4.7.2 and isolated saves. Run tests/foliage_occlusion.gd and tests/outpost_classic_restoration_test.gd with the original native/mainland settings; make sure the latter reaches actual mainland edit, native collider and resume assertions.
+- Run tests/outpost_recovery_v2.gd -- exchange_reload pointer capture on OpenGL and Vulkan Mobile (separate fresh transferred saves), plus windows_mouse variants with the recovered driver. Enable OUTPOST_TRACE_MINING=1. Retain original timeout/range/material/crack assertions; if loss remains inspect last-stop receipt, input source, camera projection and section readiness. Repeat affected cases to check intermittency.
+- Verify simulated mobile input, real PC mouse, final visual captures and actual Android device; record exact SHA/runtime/renderer and test flags in evidence. Rerun the 12-case crash runner against the final accepted tree. No Godot executable available in this assistant environment; nothing new has been runtime-tested.
+- Phase 4A remains open. Do not expand ownership/caves/water or merge into consolidation until the relevant exact-commit gates pass. No ownership, journal, inventory or durability semantics changed by this fix lane.
+
+## 5 December 2026 — construction acceptance audit
+
+Read [the consolidated feature inventory](CODEX_FEATURE_INVENTORY.md) first. Resume fixtures and radial input from **wip/phase4a-windows-acceptance-dec05 at 50a87786**, based on the HUD compile correction 76017689. Consolidation remains at 2dd87dc9. The recovered matrix passed 12/12 independent crash/restart pairs. Windows-message OpenGL and Vulkan desktop pointer runs passed; the separate GL hover/mining failure, missing mainland connected-room test API, final visual review and actual Android device verification keep Phase 4A open. The logs span working-copy revisions. Obtain a clean exact-commit acceptance pass before consolidation or expanding ownership. See the inventory for evidence locations, replay command, branch dependencies and recovery refs.
+
 ## Phase 4A — native jump placement, smart mining and tool condition (CODEX REVIEW; unverified)
 
 Working branch feature/voxel-construction-jump-placement extends feature/voxel-mining-consistency at a1ac84da. The earlier fa2f9866 and df4dd93e checkpoints and a1ac84da remain unchanged. Implementation through 0b5f1dd8 includes:
