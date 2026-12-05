@@ -11,12 +11,22 @@ var _tick: float = 0.0
 var interior_blend: float = 0.0
 var continental_interior:=false
 var outdoor_background:=Environment.BG_COLOR
+var diagnostic_freeze_sun:=false
+var diagnostic_sun_rotation:=Vector3.ZERO
 
 func configure(env: Environment, light: DirectionalLight3D, sky: ProceduralSkyMaterial) -> void:
 	environment = env
 	outdoor_background=env.background_mode
 	sunlight = light
 	sky_material = sky
+	_apply_light()
+
+## Freeze only the outdoor light direction for shadow A/B captures.
+## The clock, ambient light, night event and cave override still advance.
+func set_sun_diagnostic(frozen:bool)->void:
+	if frozen and not diagnostic_freeze_sun:
+		diagnostic_sun_rotation=Vector3(-18.0-phase*320.0,-30.0,0.0)
+	diagnostic_freeze_sun=frozen
 	_apply_light()
 
 func is_night() -> bool:
@@ -71,7 +81,7 @@ func _apply_light() -> void:
 	environment.ambient_light_energy = lerpf(lerpf(0.20, 0.94, daylight), 0.12, interior_blend)
 	sunlight.light_energy = lerpf(lerpf(0.04, 1.45, daylight), 0.03, interior_blend)
 	sunlight.light_color = Color("aab9e7").lerp(Color("ffdfa9"), daylight)
-	sunlight.rotation_degrees = Vector3(-18.0 - phase * 320.0, -30.0, 0.0)
+	sunlight.rotation_degrees = diagnostic_sun_rotation if diagnostic_freeze_sun else Vector3(-18.0 - phase * 320.0, -30.0, 0.0)
 	if continental_interior:
 		environment.background_mode=Environment.BG_COLOR
 		environment.background_color=Color("#242129")
