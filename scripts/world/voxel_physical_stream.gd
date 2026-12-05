@@ -11,6 +11,10 @@ const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
 const REGION_CACHE=preload("res://scripts/world/voxel_region_cache.gd")
 const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
+const GARDEN_SHAPES=preload("res://scripts/world/gardening_stream_shapes.gd")
+# Explicit development opt-in. Old journal-only worlds cannot persist
+# these shapes; enable only with a coordinated full RPG checkpoint.
+var garden_shapes_enabled:=false
 const MAX_VISIBLE := 32
 const MAX_EDIT_CELLS := 16
 const MAX_EDIT_SECTIONS := 4
@@ -381,6 +385,76 @@ func cancel_pending_generation() -> void:
 ## Conservative transaction: all affected sections must be published and
 ## unoccupied, including face neighbours touched by boundary edits. The
 ## old occupancy/colliders remain authoritative until the group commits.
+func export_surface_shapes()->Array:
+	return GARDEN_SHAPES.encode(streamer.world.voxels.surface_shapes) if initialized else []
+
+func import_surface_shapes(raw:Variant)->bool:
+	if not initialized or not visible_sections.is_empty() or not staged_edit.is_empty() or not owner_handoff.is_empty(): return false
+	var decoded:=GARDEN_SHAPES.decode(raw)
+	if decoded.is_empty() or (not garden_shapes_enabled and not decoded.shapes.is_empty()): return false
+	streamer.world.voxels.surface_shapes=decoded.shapes
+	return true
+
+func surface_shape(p:Vector3i)->String:
+	return str(streamer.world.voxels.surface_shapes.get(STORE.section_key_at(p.x,p.y,p.z),{}).get(STORE.local_index(p),""))
+
+func _set_surface_shape(store:STORE,p:Vector3i,kind:String)->void:
+	var key:=STORE.section_key_at(p.x,p.y,p.z)
+	var index:=STORE.local_index(p)
+	var row:Dictionary=store.surface_shapes.get(key,{})
+	if kind=="": row.erase(index)
+	else: row[index]=kind
+	if row.is_empty(): store.surface_shapes.erase(key)
+	else: store.surface_shapes[key]=row
+
+## No independent material write may erase a garden floor, undermine its
+## support or stack over it. CODEX REVIEW: combine the ordinary placement
+## and full-grass restoration in one material+shape transaction next.
+## Until then, refuse such edits rather than leave stale shape metadata.
+func _garden_conflicts(p:Vector3i)->bool:
+	return surface_shape(p)!="" or surface_shape(p+Vector3i.UP)!="" or surface_shape(p+Vector3i.DOWN)!=""
+
+func _surface_shape_valid(p:Vector3i,kind:String)->bool:
+	if not GARDEN_SHAPES.valid_cell(p) or (kind!="" and kind not in GARDEN_SHAPES.KINDS): return false
+	var store:STORE=streamer.world.voxels
+	var key:=STORE.section_key_at(p.x,p.y,p.z)
+	if not store.generated.has(key) or store.generated[key].has("island_top_tiles") or store.city_floors.has(key): return false
+	if store.voxel_at(p) not in [1,2] or not store.generated.has(STORE.section_key_at(p.x,p.y+1,p.z)) or not store.generated.has(STORE.section_key_at(p.x,p.y-1,p.z)): return false
+	return store.voxel_at(p+Vector3i.UP)==STORE.AIR and store.voxel_at(p+Vector3i.DOWN)!=STORE.AIR
+
+## Same revisioned worker, pin set and atomic publisher as construction.
+## The scene coordinator must supply the actual actor/permission guard at
+## admission AND publication, then checkpoint inventory + plots together.
+## First slice: mainland surface only, no city or original island swap.
+func request_surface_edits(changes:Array,guard:Callable)->bool:
+	if not garden_shapes_enabled or not initialized or not island_topology_current() or not guard.is_valid() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
+	if not streamer.world.voxels.temporary_air.is_empty(): return false
+	var keys:Dictionary={}
+	var seen:Dictionary={}
+	var rows:Array[Dictionary]=[]
+	var count:=export_surface_shapes().size()
+	for raw:Variant in changes:
+		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("shape") is String: return false
+		var p:Vector3i=raw.position
+		var kind:String=raw.shape
+		if seen.has(p) or not _surface_shape_valid(p,kind) or not guard.call(p,kind): return false
+		var previous:=surface_shape(p)
+		if previous==kind: return false
+		count+=int(previous=="")-int(kind=="")
+		seen[p]=true
+		rows.append({"position":p,"shape":kind,"previous":previous})
+		for d:Vector3i in [Vector3i.ZERO,Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+			var section:=STORE.section_of(p+d)
+			keys[STORE.section_key(section.x,section.y,section.z)]=section
+	if count>GARDEN_SHAPES.MAX_SHAPES or keys.size()>MAX_EDIT_SECTIONS: return false
+	for key:String in keys:
+		if not is_physics_ready(keys[key]): return false
+		if streamer.world.voxels.generated[key].has("island_top_tiles") or streamer.world.voxels.city_floors.has(key): return false
+	edit_generation+=1
+	staged_edit={"id":edit_generation,"keys_set":keys,"rows":rows,"prepared":{},"surface":true,"surface_guard":guard,"player":true}
+	for key:String in keys: _mark_pending(key)
+	return true
+
 func request_edit(position: Vector3i, material_id: int) -> bool:
 	return request_edits([{"position":position,"material":material_id}])
 
@@ -400,7 +474,7 @@ func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Ca
 		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("material") is int: return false
 		var position: Vector3i = raw.position
 		var material_id: int = raw.material
-		if material_id<0 or material_id>7 or seen.has(position): return false
+		if material_id<0 or material_id>7 or seen.has(position) or _garden_conflicts(position): return false
 		# An absent generated snapshot is unknown, not empty terrain. Check
 		# publication before either occupancy or caller-supplied guards read it.
 		var section := STORE.section_of(position)
@@ -443,7 +517,7 @@ func request_temporary(changes: Array) -> int:
 		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("remove") is bool: return 0
 		var p: Vector3i=raw.position
 		var remove: bool=raw.remove
-		if seen.has(p) or store.has_temporary(p)==remove: return 0
+		if seen.has(p) or store.has_temporary(p)==remove or _garden_conflicts(p): return 0
 		var section:=STORE.section_of(p)
 		if not store.generated.has(STORE.section_key(section.x,section.y,section.z)) or not is_physics_ready(section): return 0
 		if store.base_at_xyz(p.x,p.y,p.z)==STORE.AIR or not temporary_guard.call(p,remove): return 0
@@ -472,7 +546,10 @@ func _abort_player_edit()->void:
 	var aborted:Dictionary=staged_edit
 	staged_edit={}
 	for key:String in aborted.keys_set: _mark_pending(key)
-	player_edit_finished.emit(false)
+	if aborted.get("surface",false): surface_edit_finished.emit(false)
+	else: player_edit_finished.emit(false)
+
+signal surface_edit_finished(committed:bool)
 
 func _try_commit_edit() -> void:
 	if staged_edit.is_empty(): return
@@ -498,7 +575,14 @@ func _try_commit_edit() -> void:
 			if not temporary_guard.is_valid() or not temporary_guard.call(row.position,row.remove):
 				_abort_temporary()
 				return
-	if staged_edit.get("player",false):
+	var surface:bool=staged_edit.get("surface",false)
+	if surface:
+		var shape_guard:Callable=staged_edit.surface_guard
+		for row:Dictionary in staged_edit.rows:
+			if not _surface_shape_valid(row.position,row.shape) or surface_shape(row.position)!=row.previous or not shape_guard.is_valid() or not shape_guard.call(row.position,row.shape):
+				_abort_player_edit()
+				return
+	elif staged_edit.get("player",false):
 		var guard:Callable=staged_edit.guard
 		for row:Dictionary in staged_edit.rows:
 			if not guard.is_valid() or not guard.call(row.position,int(row.material)):
@@ -515,6 +599,7 @@ func _try_commit_edit() -> void:
 	var committed: Dictionary = staged_edit
 	for row: Dictionary in committed.rows:
 		if temporary: streamer.world.voxels.set_temporary(row.position,row.remove)
+		elif surface: _set_surface_shape(streamer.world.voxels,row.position,row.shape)
 		else:
 			var applied: bool = streamer.world.voxels.set_edit(row.position,int(row.material))
 			assert(applied)
@@ -527,6 +612,7 @@ func _try_commit_edit() -> void:
 	staged_edit = {}
 	max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	if temporary: temporary_finished.emit(int(committed.id),true)
+	elif surface: surface_edit_finished.emit(true)
 	else:
 		for row: Dictionary in committed.rows: edit_published.emit(row.position,int(row.material))
 		if committed.get("player",false): player_edit_finished.emit(true)
@@ -628,6 +714,7 @@ func _physics_process(_delta: float) -> void:
 			var neighbour:String=_section_key(q)
 			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
 			if streamer.world.voxels.city_floors.has(neighbour): snapshot.city_floors[neighbour]=streamer.world.voxels.city_floors[neighbour]
+			if streamer.world.voxels.surface_shapes.has(neighbour): snapshot.surface_shapes[neighbour]=streamer.world.voxels.surface_shapes[neighbour].duplicate(true)
 			if streamer.world.voxels.edits.has(neighbour):
 				snapshot.edits[neighbour] = streamer.world.voxels.edits[neighbour].duplicate(true)
 			if streamer.world.voxels.temporary_air.has(neighbour):
@@ -640,6 +727,7 @@ func _physics_process(_delta: float) -> void:
 				var section := STORE.section_of(position)
 				if snapshot.generated.has(STORE.section_key(section.x,section.y,section.z)):
 					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
+					elif staged_edit.get("surface",false): _set_surface_shape(snapshot,position,row.shape)
 					else: snapshot.set_edit(position,int(row.material))
 		if not mesh_thread.is_started() and mesh_thread.start(_mesh_work)!=OK:
 			push_error("Voxel mesh worker could not start")
@@ -667,6 +755,8 @@ func _mesh_work() -> void:
 		var section:Array=job.section
 		var direct: bool=job.get("packed",false)
 		var data := mesher.build_data_xyz(job.store,section[0],section[1],section[2],false,direct,str(job.architecture))
+		if not job.store.surface_shapes.is_empty():
+			data["garden_geometry"]=GARDEN_SHAPES.prepare(job.store,Vector3i(section[0],section[1],section[2]),data.quads)
 		var island_key := _section_key(section)
 		var island_snapshot:Dictionary=job.store.generated.get(island_key,{})
 		if island_snapshot.has("island_top_tiles"):
