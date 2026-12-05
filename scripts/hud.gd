@@ -3487,6 +3487,7 @@ func open_build_material_wheel() -> void:
 	game.building.stop_mining()
 	game.building.clear_selection()
 	_reset_touch()
+	build_material_wheel.prepare_open()
 	build_material_wheel.move_to_front()
 	build_material_wheel.show()
 	build_material_wheel.queue_redraw()
