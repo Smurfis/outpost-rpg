@@ -1,3 +1,11 @@
+## Gardening — recovered original archipelago parity (5 December 2026)
+
+Active independent gardening lane: feature/gardening-owned-island-parity, based on 25fddb15. Read [GARDENING_OWNED_ISLAND_PARITY.md](GARDENING_OWNED_ISLAND_PARITY.md). Terrain lineage 9304f622 unchanged.
+
+Implemented original atlas-aware fractional geometry, single-collider publication and exact expected-shape recovery receipt, guarded gardening in the existing committed single-owner island interior, saved garden import after topology binding and before publication, existing PC/mobile picker integration, full-grass ordinary support restoration and original resource-population footprint checks. Original roads/coastal sand/caves/castle/props/unowned legacy surfaces remain protected. No new material IDs, automatic ownership, new generator or independent save. Original legacy starter island cultivation still outstanding, not implicitly enabled. Controlled atlas seam/reload fixture and actual isolated first-owner plant/reload fixture written.
+
+Uncompiled/unrun. CODEX REVIEW: verify actual eligible island ground, saved geometry recovery and old native collision, original path restoration, real PC/Android input, process-kill/checkpoint cases and atlas/renderer performance. Next: persistent sapling promotion and legacy starter gardening shape integration as independent tasks. No protected branch merge or release.
+
 ## Gardening — pointer and radial controls (5 December 2026)
 
 Active independent gardening lane: feature/gardening-pointer-controls, based on eed8c662. Read [GARDENING_POINTER_CONTROLS.md](GARDENING_POINTER_CONTROLS.md). The previous terrain integration lineage at 9304f622 remains unchanged.
