@@ -83,6 +83,7 @@ const COLUMN_BRIDGE=preload("res://scripts/world/island_live_column_bridge.gd")
 var column_recovery:COLUMN_BRIDGE
 var extension_plan:Dictionary={}
 var extension_restart_required:=false
+var extension_command:Dictionary={}
 
 func begin_column_recovery()->bool:
 	if OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1" or column_recovery!=null or not island_recovery_coverage.is_empty() or island_recovery_native_ready: return false
@@ -379,6 +380,50 @@ func publish_additional_owner()->bool:
 			extension_plan.clear()
 	game.call_deferred("_return_after_owner_extension")
 	return saved and retired
+
+# Explicit GM requests are consumed at the same world physics boundary as
+# the original handoff. The read-only status does not trigger generation.
+func owner_extension_command(words:PackedStringArray)->String:
+	if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": return "Experimental ownership disabled."
+	var usage:="Usage: .owner status | stage X Z | commit | cancel"
+	if words.size()<2: return usage
+	match words[1]:
+		"status":
+			if words.size()!=2: return usage
+			var stats:Dictionary=column_recovery.adapter.stats() if column_recovery!=null else {}
+			return "Owned areas %d; staged %s; ready %s; restart %s; %s" % [game.island_recovery_areas.size(),str(not extension_plan.is_empty()),str(not extension_plan.is_empty() and island_handoff_ready_to_commit()),str(extension_restart_required),str(stats)]
+		"stage":
+			if words.size()!=4 or not words[2].is_valid_int() or not words[3].is_valid_int(): return usage
+			var x:=words[2].to_int()
+			var z:=words[3].to_int()
+			if x< -384 or x>336 or z< -384 or z>336 or posmod(x,48)!=0 or posmod(z,48)!=0: return "Use a bounded 48-block aligned footprint."
+			if extension_restart_required or not extension_command.is_empty(): return "Another ownership decision is pending."
+			extension_command={"op":"stage","area":Rect2i(x,z,48,48)}
+			return "Checking original island coverage and preparing the candidate."
+		"commit","cancel":
+			if words.size()!=2: return usage
+			if extension_restart_required or not extension_command.is_empty() or extension_plan.is_empty(): return "No available staged extension."
+			extension_command={"op":words[1]}
+			return "Checking durable ownership and returning to title if committed." if words[1]=="commit" else "Cancelling staged extension."
+	return usage
+
+func _consume_owner_extension_command()->void:
+	if extension_command.is_empty(): return
+	var request:=extension_command
+	extension_command={}
+	var message:="Owner extension unavailable; prior save preserved."
+	match request.op:
+		"stage":
+			if stage_additional_owner(request.area): message="Preparing native replacement. Check .owner status."
+		"commit":
+			if publish_additional_owner(): message="Ownership committed. Continue from title to recover both regions."
+			elif extension_restart_required: message="Ownership recovery required. Continue from title."
+			else: message="Not ready or rejected. Check .owner status; existing committed ownership preserved."
+		"cancel":
+			if not extension_plan.is_empty():
+				cancel_island_handoff()
+				message="Staged ownership cancelled."
+	if is_instance_valid(game.hud): game.hud.toast(message)
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
@@ -1363,6 +1408,7 @@ func _physics_process(delta: float) -> void:
 			_recover_arrival("Destination unavailable. Returning to Outpost.")
 	if not _tick_scene_origin(): return
 	var at: Vector3 = focus_for_stream(hero_world_position())
+	_consume_owner_extension_command()
 	if extension_restart_required: return
 	if column_recovery!=null and extension_plan.is_empty():
 		column_recovery.tick(at,_collect(at,at),motion_heading,hero_world_position())
