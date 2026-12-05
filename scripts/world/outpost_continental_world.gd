@@ -79,6 +79,15 @@ var island_recovery_pages_ready: Dictionary = {}
 var island_recovery_coverage: Dictionary = {}
 var island_recovery_area := Rect2i()
 var island_recovery_native_ready := false
+const COLUMN_BRIDGE=preload("res://scripts/world/island_live_column_bridge.gd")
+var column_recovery:COLUMN_BRIDGE
+
+func begin_column_recovery()->bool:
+	if OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1" or column_recovery!=null or not island_recovery_coverage.is_empty() or island_recovery_native_ready: return false
+	var candidate:=COLUMN_BRIDGE.new()
+	if not candidate.start(self): return false
+	column_recovery=candidate
+	return true
 
 ## Preparation only: legacy island meshes and collision remain authoritative
 ## until a complete actor-safe exchange has been implemented and accepted.
@@ -655,7 +664,7 @@ func _refresh_safe_mainland_cell()->void:
 	if not restoration_checkpoint or not initialized or not active_overworld() or not is_instance_valid(game.hero) or pending_teleport.is_finite(): return
 	var at:Vector3=hero_world_position()
 	if not at.is_finite(): return
-	if not contains(at.x,at.z):
+	if not contains(at.x,at.z) and (column_recovery==null or not column_recovery.touches(at,at,0.0)):
 		last_safe_mainland_cell.clear()
 		last_safe_mainland_position.clear()
 		return
@@ -699,7 +708,7 @@ func queue_saved_logical_position(raw:Variant)->bool:
 func queue_saved_surface_cell(raw:Variant)->bool:
 	var cell:Array=LOGICAL.decode_cell(raw)
 	if cell.is_empty() or absi(cell[0])>=half_extent-2 or absi(cell[2])>=half_extent-2 or absi(cell[1])>128: return false
-	if not contains(cell[0],cell[2]): return false
+	if not contains(cell[0],cell[2]) and (column_recovery==null or not column_recovery.touches(Vector3(cell[0]+0.5,cell[1],cell[2]+0.5),Vector3(cell[0]+0.5,cell[1],cell[2]+0.5),0.0)): return false
 	# Terrain may be edited or underground: validate its permanent floor
 	# only AFTER saved pages and collision have been admitted.
 	if not queue_teleport(Vector3(cell[0]+0.5,cell[1]+0.05,cell[2]+0.5)): return false
@@ -709,6 +718,10 @@ func queue_saved_surface_cell(raw:Variant)->bool:
 
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=half_extent-2 or absf(at.z)>=half_extent-2: return false
+	# CODEX REVIEW: cross-origin teleport while a native island window is
+	# pinned needs a coordinated relocation transaction. Until verified,
+	# reject before any old reservations are released; walking is unchanged.
+	if column_recovery!=null and floating_origin_preview and _target_origin(at)!=current_origin() and not column_recovery.adapter.last_pins.is_empty(): return false
 	queued_site_command=""
 	resume_cell.clear()
 	resume_seconds=0.0
@@ -764,6 +777,9 @@ func _collect(at: Vector3,to: Vector3,radius: float=0.40,headroom: float=2.9) ->
 			for y in range(floori(lo.y)>>4,(floori(hi.y)>>4)+1):
 				var p := Vector3i(x,y,z)
 				sections[_key(p)] = p
+	if column_recovery!=null:
+		var sweep:=column_recovery.owned_sweep(at,to,radius,headroom)
+		if not sweep.is_empty(): sections.merge(sweep.sections)
 	return sections
 
 ## Population residency is independent of native collision. Check every
@@ -773,6 +789,8 @@ func _island_motion_ready(at: Vector3, to: Vector3, radius: float, allow_jump_mo
 	if island == null:
 		return true
 	var reservations = preload("res://scripts/world/island_ownership_reservations.gd")
+	if column_recovery!=null and column_recovery.touches(at,to,radius):
+		return column_recovery.motion_ready(at,to,radius,allow_jump_motion)
 	if reservations.blocks_motion(island.recovery_areas, at, to, radius):
 		return false
 	if not reservations.blocks_motion(island.owned_areas, at, to, radius):
@@ -832,10 +850,15 @@ func admit_motion(at: Vector3,to: Vector3,exact_required:Variant=null) -> bool:
 	# captured old collider during staged placement. Teleport, NPC, recovery
 	# and ordinary edit admission retain their original strict readiness.
 	var allow_jump_motion:bool=is_instance_valid(game.hero) and game.hero.build_jump_active
+	if column_recovery!=null: column_recovery.note_motion(at,to,0.4)
 	if not _home_ready(at,to,allow_jump_motion):
 		movement_wait_frame=Engine.get_physics_frames()
 		return false
-	var required:Dictionary=exact_required if exact_required is Dictionary else _collect(at,to)
+	var required:Dictionary=exact_required.duplicate() if exact_required is Dictionary else _collect(at,to)
+	if column_recovery!=null:
+		var sweep:=column_recovery.owned_sweep(at,to,0.4)
+		if sweep.is_empty(): return false
+		required.merge(sweep.sections)
 	motion_required = required
 	# Predict the next few blocks from the requested movement, even if
 	# this tick is held for a collider. No extra collision reservations.
@@ -873,6 +896,10 @@ func admit_npc(body: CharacterBody3D,motion: Vector3) -> bool:
 	if not at.is_finite(): return false
 	var radius_value: Variant = body.get("body_radius")
 	var recovery_radius := maxf(0.4,float(radius_value)) if typeof(radius_value) in [TYPE_INT,TYPE_FLOAT] else 0.4
+	if column_recovery!=null and column_recovery.touches(at,at+motion,recovery_radius):
+		var headroom:float=maxf(2.9,float(body.get("body_height"))+1.0)
+		column_recovery.note_motion(at,at+motion,recovery_radius,headroom)
+		if not column_recovery.motion_ready(at,at+motion,recovery_radius,false,headroom): return false
 	if not _island_motion_ready(at, at + motion, recovery_radius): return false
 	var required:=_collect(at,at+motion,maxf(0.40,float(body.get("body_radius"))),maxf(2.9,float(body.get("body_height"))+1.0))
 	if required.is_empty(): return false
@@ -925,7 +952,7 @@ func _plan_window(at: Vector3) -> void:
 				begin_island_handoff(area)
 			elif stream.owner_handoff_ready():
 				publish_live_island_handoff()
-	_tick_island_recovery(at)
+	if column_recovery==null: _tick_island_recovery(at)
 	var next_center := _column_at(at)
 	var immediate := _collect(at,at)
 	var desired: Dictionary = immediate.duplicate()
@@ -974,6 +1001,13 @@ func _plan_window(at: Vector3) -> void:
 	for entry: Dictionary in candidates:
 		if desired.size() >= 22: break
 		desired[entry.key] = entry.section
+	# Column recovery owns its pins and its request ordering. The ordinary
+	# window must not publish a closed owned column independently.
+	if column_recovery!=null:
+		for key:String in desired.keys():
+			var section:Vector3i=desired[key]
+			if column_recovery.adapter.model.columns.has(Vector2i(section.x,section.z)) and not column_recovery.adapter.last_pins.has(key): desired.erase(key)
+		desired.merge(column_recovery.adapter.last_pins)
 	wanted = desired
 	center = next_center
 	for key: String in stream.visible_sections.keys():
@@ -1232,6 +1266,8 @@ func _physics_process(delta: float) -> void:
 			_recover_arrival("Destination unavailable. Returning to Outpost.")
 	if not _tick_scene_origin(): return
 	var at: Vector3 = focus_for_stream(hero_world_position())
+	if column_recovery!=null:
+		column_recovery.tick(at,_collect(at,at),motion_heading,hero_world_position())
 	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
 		_start_site_plan()
 	clock += delta
