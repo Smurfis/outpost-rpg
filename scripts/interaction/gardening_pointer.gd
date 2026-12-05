@@ -19,6 +19,8 @@ var refresh_pending:=false
 var submitted:=false
 var confirm_requested:=false
 var pending_samples:Array=[]
+var release_queued:=false
+var preview_elapsed:=0.0
 var preview_nodes:Array[MeshInstance3D]=[]
 var green:StandardMaterial3D
 var red:StandardMaterial3D
@@ -70,7 +72,10 @@ func exit_mode()->void:
 	cancel()
 
 func cancel(keep_pointer:bool=true)->void:
-	selection.cancel(keep_pointer)
+	# Release may already have arrived but not yet been sampled by physics.
+	# Never retain a pointer whose real release was consumed.
+	selection.cancel(keep_pointer and not release_queued)
+	release_queued=false
 	pending_samples.clear()
 	refresh_pending=false
 	confirm_requested=false
@@ -88,7 +93,7 @@ func owns(id:int)->bool:
 ## Only accepted world starts are routed here. The owning pointer is
 ## reserved immediately, while actual raycasts run on the physics tick.
 func begin(id:int,screen:Vector2)->bool:
-	if not active() or controls.modal_open() or moving() or selection.pointer!=SELECT.NONE: return false
+	if not active() or controls.modal_open() or moving() or selection.pointer!=SELECT.NONE or submitted or garden().busy() or not garden().queued.is_empty(): return false
 	if not selection.begin(id,null): return false
 	# begin(null) deliberately reserves an unresolved pointer, not a
 	# valid cell. The first sample may unblock it once, on physics.
@@ -103,6 +108,7 @@ func begin(id:int,screen:Vector2)->bool:
 
 func drag(id:int,screen:Vector2,over_ui:bool)->bool:
 	if not owns(id): return false
+	if release_queued: return true
 	if over_ui or not active() or controls.modal_open():
 		cancel()
 		return true
@@ -114,10 +120,12 @@ func drag(id:int,screen:Vector2,over_ui:bool)->bool:
 
 func release(id:int,screen:Vector2,cancelled:bool)->bool:
 	if not owns(id): return false
+	if release_queued: return true
 	if cancelled or selection.blocked or not active() or controls.modal_open():
 		cancel()
 		selection.release(id,true)
 		return true
+	release_queued=true
 	pending_samples.append({"kind":"release","id":id,"screen":screen})
 	return true
 
@@ -137,7 +145,7 @@ func _pick(screen:Vector2)->Variant:
 	if not g.world.stream.is_physics_ready(STORE.section_of(p)): return null
 	var expected:float=float(p.y)+(0.9 if g.world.stream.surface_shape(p)!="" else 1.0)
 	if absf(at.y-expected)>0.025: return null
-	return p
+	return p if _column(Vector2i(p.x,p.z))==p else null
 
 ## Intermediate cells are resolved against a real floor, not a guessed
 ## constant Y rectangle. Reject cliffs, intervening props, and a floor
@@ -153,7 +161,7 @@ func _column(q:Vector2i)->Variant:
 	if not top.is_finite(): return null
 	var ray:=PhysicsRayQueryParameters3D.create(top+Vector3.UP*0.8,top-Vector3.UP*0.2,1|2|8,[game.hero.get_rid()])
 	ray.collide_with_areas=true
-	var hit:=game.get_world_3d().direct_space_state.intersect_ray(ray)
+	var hit:Dictionary=game.get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty() or Vector3(hit.normal).y<0.9 or absf(float(hit.position.y)-top.y)>0.025: return null
 	var body:Variant=hit.get("collider")
 	if not is_instance_valid(body) or not body.get_meta("physical_voxel_section",false): return null
@@ -163,8 +171,11 @@ func _column(q:Vector2i)->Variant:
 	return p
 
 func _sample(job:Dictionary)->void:
-	if not owns(job.id) or selection.blocked: 
-		if job.kind=="release": selection.release(job.id,true)
+	if not owns(job.id) or selection.blocked:
+		if job.kind=="release":
+			release_queued=false
+			selection.release(job.id,true)
+			refresh_pending=true
 		return
 	var picked:Variant=_pick(job.screen)
 	if job.kind=="start":
@@ -175,7 +186,10 @@ func _sample(job:Dictionary)->void:
 		selection.last=picked
 	if selection.first==null: return
 	selection.update(job.id,picked,_column)
-	if job.kind=="release": selection.release(job.id,picked==null)
+	if job.kind=="release":
+		release_queued=false
+		selection.release(job.id,picked==null)
+		if selection.cells.is_empty(): game.hud.toast("Choose a complete reachable garden plot.")
 	refresh_pending=true
 
 func _plan()->Dictionary:
@@ -246,7 +260,7 @@ func _confirm_physics()->void:
 	preview_receipts.clear()
 	_hide_preview()
 
-func _physics_process(_delta:float)->void:
+func _physics_process(delta:float)->void:
 	if not is_instance_valid(game) or not is_instance_valid(controls): return
 	if enabled and not active():
 		exit_mode()
@@ -259,7 +273,18 @@ func _physics_process(_delta:float)->void:
 		_sample(job)
 	pending_samples.clear()
 	if refresh_pending: _refresh_preview()
+	# Recheck after changes in loaded terrain or inventory, but do not
+	# silently replace a confirmed receipt. An explicit stale confirmation
+	# must ask the player to review the selection again.
 	if confirm_requested: _confirm_physics()
+	preview_elapsed+=delta
+	if preview_elapsed>=0.25 and not selection.cells.is_empty() and selection.pointer==SELECT.NONE:
+		preview_elapsed=0.0
+		var current:=_plan()
+		if current.is_empty() or current.get("receipts",{})!=preview_receipts:
+			valid=false
+			for visual:MeshInstance3D in preview_nodes:
+				if visual.visible: visual.material_override=red
 	if submitted:
 		var g:Variant=garden()
 		if not g.busy() and g.queued.is_empty(): submitted=false
