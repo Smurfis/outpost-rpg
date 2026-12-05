@@ -2451,7 +2451,20 @@ func save_and_return_to_title() -> void:
 	else:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
+## The additional-owner intent already includes all RPG state. Never
+## perform another save against an expanded record before restart.
+func _return_after_owner_extension()->void:
+	var mainland:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	if not is_instance_valid(mainland) or not mainland.extension_restart_required: return
+	process_mode=Node.PROCESS_MODE_DISABLED
+	if coop!=null: coop.disconnect_session()
+	get_tree().root.remove_meta("outpost_classic_restoration")
+	var result:=get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
+	if result!=OK: push_error("Owner extension committed or pending; restart manually. No further saves allowed.")
+
 func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
+	var owner_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	if is_instance_valid(owner_world) and owner_world.extension_restart_required: return false
 	# Mesh publication signals precede the inventory/drop callback in the same tick.
 	if island_recovery_invalid: return false
 	if island_recovery_areas.size()>1 and not island_recovery_validated: return false
