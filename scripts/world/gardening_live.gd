@@ -154,6 +154,15 @@ func _finished(committed:bool)->void:
 
 ## Existing block placement performs one material+shape transaction.
 ## Refuse crops instead of silently deleting seeds or producing loot.
+func conflicts(at:Vector3,radius:float)->bool:
+	# CODEX REVIEW: index by section if the bounded 4096-row scan becomes
+	# measurable. Use logical coordinates and the original prop margin.
+	for p:Vector3i in state.rows:
+		if state.rows[p].kind=="grass": continue
+		var distance:=Vector2(at.x-p.x-0.5,at.z-p.z-0.5).length()
+		if distance<radius+0.71+0.3: return true
+	return false
+
 func can_cover(p:Vector3i)->bool:
 	if busy() or not state.rows.has(p) or state.rows[p].crop!="" or state.surface(p,"") not in SHAPES.KINDS: return false
 	return not _probe(p,"cover").is_empty()
