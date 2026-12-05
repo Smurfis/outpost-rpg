@@ -155,7 +155,7 @@ func plan(cells:Array,action:String,item:String,inventory:Dictionary,equipped:St
 				if row.kind!="soil" or row.crop=="" or row.crop=="oak": return {}
 				var info:=crop_info(row.crop)
 				if int(row.growth)<int(info.seconds): return {}
-				var reward:String=info.yield
+				var reward:String=info["yield"]
 				delta[reward]=int(delta.get(reward,0))+int(info.count)
 				next.growth=0
 				# Berries regrow from the existing bush; herbs are replanted.
