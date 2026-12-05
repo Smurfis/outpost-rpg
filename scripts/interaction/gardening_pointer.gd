@@ -230,7 +230,10 @@ func context()->Dictionary:
 	return {"kind":"garden","label":label,"icon":"hand"}
 
 func confirm()->bool:
-	if not active(): return false
+	if not enabled: return false
+	if not active():
+		exit_mode()
+		return true
 	if selection.pointer!=SELECT.NONE or submitted or confirm_requested or controls.modal_open(): return true
 	if not valid:
 		game.hud.toast("Select a valid garden plot first.")
