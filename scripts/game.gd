@@ -204,6 +204,9 @@ func _enter_tree() -> void:
 					else:
 						island_recovery_areas.assign(decoded.areas)
 						island_recovery_record=restoration_boot_progress.island_ownership.duplicate(true)
+						# Extended slots cannot boot into an older single-owner
+						# runtime. Leave their save untouched unless explicitly enabled.
+						if island_recovery_areas.size()>1 and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": island_recovery_invalid=true
 				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
 				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
 			else:
@@ -340,6 +343,10 @@ func _ready() -> void:
 		var mainland: Variant = terrain_surface.get("continental_world")
 		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):
 			push_warning("Mixed island preparation unavailable; original terrain remains authoritative.")
+		elif island_recovery_validated and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")=="1" and island_recovery_record.get("surface_trial",false):
+			if not mainland.begin_column_recovery():
+				mainland.edit_checkpoint_rejected=true
+				push_warning("Column recovery unavailable; original area barriers and save preserved.")
 		elif island_recovery_validated:
 			var pages_ready := true
 			for area: Rect2i in island_recovery_areas:
@@ -2446,6 +2453,8 @@ func save_and_return_to_title() -> void:
 
 func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	# Mesh publication signals precede the inventory/drop callback in the same tick.
+	if island_recovery_invalid: return false
+	if island_recovery_areas.size()>1 and not island_recovery_validated: return false
 	if is_instance_valid(building) and not building.pending_terrain.is_empty(): return false
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
