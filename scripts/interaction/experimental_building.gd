@@ -632,6 +632,9 @@ func break_target_at(screen:Vector2)->Dictionary:
 	mining_pick_reason="protected_or_unowned"
 	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)): return {}
 	mining_pick_reason="unsupported_material"
+	if mainland.stream.surface_shape(cell)!="" or mainland.stream.surface_shape(cell+Vector3i.UP)!="":
+		mining_pick_reason="garden_support_protected"
+		return {}
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
 	if item==null: return {}
@@ -723,6 +726,9 @@ func _native_jump_candidate(cell:Vector3i)->bool:
 	if not is_instance_valid(world) or not world.initialized or world.pending_teleport.is_finite(): return false
 	if not world.contains(cell.x,cell.z) and not _editable_island_cell(cell): return false
 	var support:=cell+Vector3i.DOWN
+	# Partial-height support needs the compound restore transaction; the
+	# current jump path cannot safely combine that extra footprint.
+	if world.stream.surface_shape(support)!="": return false
 	var section:=preload("res://scripts/world/voxel_section_store.gd").section_of(support)
 	return world.stream.is_jump_motion_ready(section) and world.stream.streamer.world.voxels.voxel_at(support)>0
 
