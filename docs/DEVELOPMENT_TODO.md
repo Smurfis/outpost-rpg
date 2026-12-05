@@ -1,3 +1,11 @@
+## Phase 4B — isolated regional ownership foundation (5 December 2026)
+
+New development lane: feature/phase4b-regional-ownership-foundation, directly descended from 44a8ac70. Phase 4A verification remains on fix/phase4a-regression-recovery-dec05; do not conflate these lanes. Read [PHASE4B_REGIONAL_OWNERSHIP.md](PHASE4B_REGIONAL_OWNERSHIP.md) for implementation files, acceptance and CODEX REVIEW decisions.
+
+Implemented in isolation: canonical monotonic multi-owner ledger, append-only durable v6 checkpoint transition and restart replay, matching-owner ordinary checkpoint adapter, budgeted independent recovery scheduler and two-sided native edit halo readiness. Two regression fixtures cover the contract and simulated filesystem interruption boundaries. All new scripts/fixtures uncompiled and unrun.
+
+Outstanding: wire the single authoritative live checkpoint and owner exchange only after Phase 4A acceptance; actual multi-region native collision and barrier integration; resolve 32-section cap (two 18-section footprints already exceed it); real cross-region edit/travel/eviction/restart and process-kill tests. No live gameplay path or persistence semantics changed. No release, merger or APK.
+
 ## Phase 4A regression recovery — 5 December 2026 (latest)
 
 Resume from the HEAD of fix/phase4a-regression-recovery-dec05, directly based on the recovered Windows acceptance implementation 50a87786. Master inventory preserved from e5976c4b in docs/CODEX_FEATURE_INVENTORY.md; earlier audit documentation 3199d1b3 is preserved below. Never revert the WIP or merge its ancestors separately.
