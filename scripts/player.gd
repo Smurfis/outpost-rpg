@@ -235,7 +235,7 @@ func set_weapon(id: String) -> void:
 func set_held_tool(tool_id: String) -> void:
 	if sword_mesh == null or weapon_grip == null:
 		return
-	var is_gather_tool: bool = tool_id == "axe" or tool_id == "pickaxe"
+	var is_gather_tool: bool = tool_id in ["axe","pickaxe","hoe"]
 	if is_gather_tool:
 		# Point the head down/forward from the right wrist, clear of the torso.
 		weapon_grip.rotation = Vector3(PI + 0.52, -0.08, 0.19)
@@ -254,7 +254,9 @@ func set_held_tool(tool_id: String) -> void:
 		return
 	var pixel_mode: bool = game != null and bool(game.get("voxel_art_enabled"))
 	var replacement: MeshInstance3D = null
-	if pixel_mode:
+	if tool_id=="hoe":
+		replacement=preload("res://scripts/world/gardening_plant_geometry.gd").hoe()
+	elif pixel_mode:
 		replacement = VOXEL_CHARACTER.create_part("hand_" + tool_id)
 	else:
 		# Real original OBJ models also work in the non-voxel fallback mode.
