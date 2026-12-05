@@ -4,6 +4,7 @@ extends Node3D
 const CAMERA_LOD=preload("res://scripts/world/renderer_camera_lod.gd")
 const DATA = preload("res://scripts/world/expansion_terrain_data.gd")
 const BUILDER = preload("res://scripts/world/distant_terrain_lod_mesh.gd")
+const VOXEL_PROXY = preload("res://scripts/world/distant_terrain_voxel_proxy.gd")
 const TREES = preload("res://scripts/world/distant_terrain_lod_trees.gd")
 const HALF := 1024
 var half_extent:int=HALF
@@ -46,6 +47,8 @@ var _region_peak_usec := 0
 var _source: DATA
 var _vegetation := false
 var _skirts := false
+var _stepped := false
+var _proxy_edges:Dictionary={}
 var _cache: Dictionary = {}
 var _cache_hits := 0
 var _hidden: Dictionary = {}
@@ -63,13 +66,14 @@ var _pending: Array[Vector2i] = []
 var _excluded: Dictionary = {}
 var _center := Vector2i(99999, 99999)
 
-func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false, async_build: bool = false, ocean_half:int=DATA.HOME_HALF) -> bool:
+func configure(seed_value: int, terrain_profile: String = DATA.OUTPOST_PROFILE, vegetation: bool = false, skirts: bool = false, region_batching: bool = false, async_build: bool = false, ocean_half:int=DATA.HOME_HALF, stepped:bool=false) -> bool:
 	_stop_worker()
 	clear()
 	_source = null
 	_async_enabled=false
 	_vegetation = false
 	_skirts = skirts
+	_stepped=stepped
 	_radius = RADIUS
 	_region_enabled = region_batching
 	_region_builds = 0
@@ -181,6 +185,7 @@ func clear() -> void:
 	_excluded.clear()
 	_hidden.clear()
 	_masks.clear()
+	_proxy_edges.clear()
 	_cache.clear()
 	_center = Vector2i(99999, 99999)
 	_planned_radius=-1
@@ -205,7 +210,7 @@ static func _hidden_for(cell: Vector2i, supplied: Dictionary) -> PackedStringArr
 
 func _variant(cell: Vector2i) -> String:
 	var ids: PackedStringArray = _hidden.get(cell,PackedStringArray())
-	return "%d:%s" % [int(_masks.get(cell,0)),",".join(ids)]
+	return "%d:%d:%d:%s" % [int(_stepped),int(_proxy_edges.get(cell,0)),int(_masks.get(cell,0)),",".join(ids)]
 
 func _cache_key(cell: Vector2i,step: int) -> String:
 	return "%d:%d:%d:%s" % [cell.x,cell.y,step,_variant(cell)]
@@ -262,6 +267,13 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	_camera_filtered=unfiltered_count-desired.size()
 	var hidden := {}
 	var masks := {}
+	var proxy_edges:Dictionary={}
+	if _stepped:
+		for cell:Vector2i in desired:
+			var edge_mask:=0
+			for side in range(SIDES.size()):
+				if desired.has(cell+SIDES[side]): edge_mask|=1<<side
+			if edge_mask!=0: proxy_edges[cell]=edge_mask
 	# Ready columns are a subset of excluded columns, supplied by caller
 	# only for confirmed natural unedited physical surface neighbours.
 	var ready := {}
@@ -278,9 +290,10 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 				for side in range(SIDES.size()):
 					if ready.has(cell+SIDES[side]): mask |= 1 << side
 				if mask!=0: masks[cell]=mask
-	if _planned_radius!=_radius or center != _center or excluded != _excluded or hidden != _hidden or masks != _masks or desired != _wanted:
+	if _planned_radius!=_radius or center != _center or excluded != _excluded or hidden != _hidden or masks != _masks or proxy_edges!=_proxy_edges or desired != _wanted:
 		_hidden = hidden
 		_masks = masks
+		_proxy_edges=proxy_edges
 		_replan(center, excluded,desired)
 	if not build_tile: return
 	if _async_enabled:
@@ -306,16 +319,16 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		_cache_hits += 1
 	else:
 		if _async_enabled:
-			if not _thread.is_started() and _thread.start(_worker.bind(_source.geography.world_seed,_source.profile,_vegetation,_source.legacy_ocean_half))!=OK:
+			if not _thread.is_started() and _thread.start(_worker.bind(_source.geography.world_seed,_source.profile,_vegetation,_source.legacy_ocean_half,_stepped))!=OK:
 				_async_enabled=false
 			else:
 				_dispatch(cell,step,key)
 				return
-		var arrays := BUILDER.build(_source, cell, step)
+		var arrays := VOXEL_PROXY.build(_source,cell,step,int(_proxy_edges.get(cell,0)),int(_masks.get(cell,0))) if _stepped else BUILDER.build(_source, cell, step)
 		if arrays.is_empty(): return
 		var ids: PackedStringArray = _hidden.get(cell,PackedStringArray())
 		trees = TREES.append_trees(_source,cell,arrays,ids) if _vegetation else 0
-		BUILDER.append_skirts(_source,cell,arrays,int(_masks.get(cell,0)))
+		if not _stepped: BUILDER.append_skirts(_source,cell,arrays,int(_masks.get(cell,0)))
 		mesh = ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		if _region_enabled: region_arrays=arrays
@@ -329,7 +342,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 
 # Worker owns its own deterministic source, never a shared world, mesh,
 # material or node. Single in-flight result bounds memory and upload work.
-func _worker(seed_value: int,profile: String,vegetation: bool,ocean_half:int) -> void:
+func _worker(seed_value: int,profile: String,vegetation: bool,ocean_half:int,stepped:bool) -> void:
 	var source:=DATA.new(seed_value,profile)
 	source.legacy_ocean_half=ocean_half
 	while true:
@@ -342,9 +355,9 @@ func _worker(seed_value: int,profile: String,vegetation: bool,ocean_half:int) ->
 		_job={}
 		_mutex.unlock()
 		var started:=Time.get_ticks_usec()
-		var arrays:=BUILDER.build(source,job.cell,job.step)
+		var arrays:=VOXEL_PROXY.build(source,job.cell,job.step,job.proxy_edges,job.mask) if stepped else BUILDER.build(source,job.cell,job.step)
 		var trees:=TREES.append_trees(source,job.cell,arrays,job.ids) if vegetation else 0
-		BUILDER.append_skirts(source,job.cell,arrays,job.mask)
+		if not stepped: BUILDER.append_skirts(source,job.cell,arrays,job.mask)
 		job["arrays"]=arrays
 		job["trees"]=trees
 		job["usec"]=Time.get_ticks_usec()-started
@@ -373,7 +386,7 @@ func _dispatch(cell: Vector2i,step: int,key: String) -> void:
 	_busy=true
 	_mutex.lock()
 	var ids: PackedStringArray=_hidden.get(cell,PackedStringArray())
-	_job={"cell":cell,"step":step,"key":key,"epoch":_epoch,"ids":ids.duplicate(),"mask":int(_masks.get(cell,0))}
+	_job={"cell":cell,"step":step,"key":key,"epoch":_epoch,"ids":ids.duplicate(),"mask":int(_masks.get(cell,0)),"proxy_edges":int(_proxy_edges.get(cell,0))}
 	_mutex.unlock()
 	_wake.post()
 
@@ -436,7 +449,7 @@ func stats() -> Dictionary:
 	for entry: Dictionary in _regions.values(): batched_tiles+=entry.cells.size()
 	var tree_count := 0
 	for count: int in _tree_counts.values(): tree_count += count
-	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"camera_filtered":_camera_filtered,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":pending_count(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
+	return {"async_enabled":_async_enabled,"async_busy":_busy,"async_completed":_async_completed,"async_discarded":_async_discarded,"worker_peak_usec":_worker_peak_usec,"publish_peak_usec":_publish_peak_usec,"camera_filtered":_camera_filtered,"visual_radius":_radius,"visible_tiles":_nodes.size(),"region_enabled":_region_enabled,"region_batches":_regions.size(),"region_batched_tiles":batched_tiles,"render_instances":_nodes.size()-batched_tiles+_regions.size(),"region_pending":_region_dirty.size(),"region_builds":_region_builds,"region_peak_usec":_region_peak_usec,"pending_tiles":pending_count(),"visible_trees":tree_count,"builds":_builds,"peak_build_usec":_peak_build_usec,"mean_build_usec":float(_total_build_usec)/maxi(1,_builds),"vegetation_enabled":_vegetation,"skirts_enabled":_skirts,"stepped_voxel_proxy":_stepped,"cache_entries":_cache.size(),"cache_hits":_cache_hits}
 
 func visible_cells() -> Dictionary:
 	return _steps.duplicate()
