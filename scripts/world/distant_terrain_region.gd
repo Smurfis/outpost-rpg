@@ -2,7 +2,9 @@ extends RefCounted
 ## Visual-only 2x2 LOD grouping; originals remain available for immediate fallback.
 const WIDTH := 2
 const TILE := 16
-const MAX_VERTICES := 4*1008 # four fine tiles with eight trees and full curtains
+# CODEX REVIEW: four stepped tiles, up to 112 terrain/curtain triangles
+# plus eight 30-triangle trees per tile. Still a strict bounded batch.
+const MAX_VERTICES := 4*(112+8*30)*3
 
 static func region_of(cell: Vector2i) -> Vector2i:
 	return Vector2i(cell.x>>1,cell.y>>1)
