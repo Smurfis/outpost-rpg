@@ -71,7 +71,7 @@ func _actor_clear(col:Vector2i)->bool:
 	for node:Node in world.game.find_children("*","CharacterBody3D",true,false):
 		if not node is CharacterBody3D or node.is_queued_for_deletion(): continue
 		var pos:Vector3=island.to_local(node.global_position)
-		var end:=pos+node.velocity*0.25
+		var end:Vector3=pos+(node as CharacterBody3D).velocity*0.25
 		if RES.blocks_motion([Rect2i(col*16,Vector2i(16,16))],pos,end,3.0): return false
 		if padded.has_point(Vector2(pos.x,pos.z)): return false
 	return true
@@ -135,7 +135,7 @@ func motion_ready(at:Vector3,to:Vector3,radius:float,allow_jump:bool=false,headr
 ## existing members during an ordinary pending edit, rather than respawn.
 func population_ready(chunk:Vector2i)->bool:
 	if not active or not _owner_current(): return false
-	var footprint:=Rect2i(chunk,Vector2i(island.CHUNK,island.CHUNK))
+	var footprint:=Rect2i(chunk,Vector2i(12,12))
 	for col:Vector2i in adapter.model.columns:
 		if not footprint.intersects(Rect2i(col*16,Vector2i(16,16))): continue
 		if adapter.model.state(col)!=ADAPTER.RESIDENCY.OPEN: return false
