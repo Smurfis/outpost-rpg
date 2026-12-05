@@ -79,18 +79,19 @@ func _initialize()->void:
 	var blocked:=func(_area:Rect2i)->bool: return false
 	var ready:=func(_section:Vector3i)->bool: return true
 	var not_ready:=func(_section:Vector3i)->bool: return false
-	check(not scheduler.mark_released(BASE,ticket_a,topology,blocked,safe,ready),"Missing edit pages released barrier")
-	check(not scheduler.mark_released(BASE,ticket_a,topology,safe,blocked,ready),"Actor clearance bypassed")
-	check(not scheduler.mark_released(BASE,ticket_a,topology,safe,safe,not_ready),"Missing native collider released barrier")
+	check(not scheduler.mark_released(BASE,ticket_a,topology,blocked,safe,ready,safe),"Missing edit pages released barrier")
+	check(not scheduler.mark_released(BASE,ticket_a,topology,safe,blocked,ready,safe),"Actor clearance bypassed")
+	check(not scheduler.mark_released(BASE,ticket_a,topology,safe,safe,not_ready,safe),"Missing native collider released barrier")
 	check(scheduler.cancel_preparation(BASE,ticket_a),"Interrupted preparation could not be cancelled")
 	check(scheduler.reserved_sections().is_empty() and LEDGER.owns(scheduler.ledger,288,-192),"Cancellation erased ownership or retained pins")
 	var retry:=scheduler.begin(BASE,a,{})
-	check(retry>ticket_a and not scheduler.mark_released(BASE,ticket_a,topology,safe,safe,ready),"Stale release ticket accepted")
-	check(scheduler.mark_released(BASE,retry,topology,safe,safe,ready),"Full region release rejected")
+	check(retry>ticket_a and not scheduler.mark_released(BASE,ticket_a,topology,safe,safe,ready,safe),"Stale release ticket accepted")
+	check(not scheduler.mark_released(BASE,retry,topology,safe,safe,ready,blocked),"Failed barrier removal admitted region")
+	check(scheduler.mark_released(BASE,retry,topology,safe,safe,ready,safe),"Full region release rejected")
 	var seam:=Vector3i(335,5,-180)
 	check(not scheduler.edit_halo_ready(seam,ready),"One-sided seam edit admitted")
 	var ticket_b:=scheduler.begin(EAST,b,{})
-	check(ticket_b>0 and scheduler.mark_released(EAST,ticket_b,topology,safe,safe,ready),"Second independent region could not become ready")
+	check(ticket_b>0 and scheduler.mark_released(EAST,ticket_b,topology,safe,safe,ready,safe),"Second independent region could not become ready")
 	check(scheduler.edit_halo_ready(seam,ready) and scheduler.edit_halo_ready(seam+Vector3i.RIGHT,ready),"Ready cross-owner seam rejected")
 	check(not scheduler.edit_halo_ready(Vector3i(335,15,-180),ready),"Unready vertical neighbour admitted")
 	var missing_section:=func(section:Vector3i)->bool: return section.x!=21
