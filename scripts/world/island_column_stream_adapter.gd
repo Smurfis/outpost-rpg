@@ -8,6 +8,7 @@ extends RefCounted
 const RESIDENCY=preload("res://scripts/world/island_column_residency.gd")
 const BARRIERS=preload("res://scripts/world/island_column_barriers.gd")
 const STREAM=preload("res://scripts/world/voxel_physical_stream.gd")
+const COVERAGE=preload("res://scripts/world/island_column_coverage.gd")
 const PAGES=preload("res://scripts/world/voxel_region_pages.gd")
 const LEDGER=RESIDENCY.LEDGER
 var model:=RESIDENCY.new()
@@ -19,12 +20,13 @@ var last_pins:Dictionary={}
 var last_plan:Dictionary={}
 var configured:=false
 
-func configure(physical:STREAM,walls:BARRIERS,record:Variant,coverage_by_area:Dictionary,clearance:Callable,ownership_current:Callable)->bool:
+func configure(physical:STREAM,walls:BARRIERS,record:Variant,clearance:Callable,ownership_current:Callable)->bool:
 	if configured or not is_instance_valid(physical) or not physical.initialized or not is_instance_valid(walls) or not walls.is_inside_tree(): return false
 	if not clearance.is_valid() or not ownership_current.is_valid() or not ownership_current.call(): return false
 	if physical.region_cache==null or physical.island_topology_binding.is_empty() or not physical.island_topology_current() or not physical.native_section_collision_enabled: return false
 	if not physical.recovery_pins.is_empty() or not physical.owner_handoff.is_empty() or not physical.staged_edit.is_empty(): return false
-	if not model.configure(record,coverage_by_area,physical.MAX_VISIBLE): return false
+	var coverage:=COVERAGE.from_stream(physical,record)
+	if coverage.is_empty() or not model.configure(record,coverage,physical.MAX_VISIBLE): return false
 	# Initial closed columns may not contain actors. Also require the
 	# durable owner callback to verify exact retired legacy scene identity.
 	for col:Vector2i in model.columns:
@@ -38,7 +40,7 @@ func configure(physical:STREAM,walls:BARRIERS,record:Variant,coverage_by_area:Di
 	return true
 
 func _current()->bool:
-	return configured and is_instance_valid(stream) and is_instance_valid(barriers) and stream.initialized and stream.island_topology_current() and stream.recovery_pins==last_pins and owner_current.is_valid() and bool(owner_current.call())
+	return configured and is_instance_valid(stream) and stream.is_inside_tree() and is_instance_valid(barriers) and barriers.is_inside_tree() and stream.initialized and stream.island_topology_current() and stream.recovery_pins==last_pins and owner_current.is_valid() and bool(owner_current.call())
 
 ## Check actual page residency for this column and all horizontal face
 ## neighbours. Stream.show_section admits these pages and retains them.
