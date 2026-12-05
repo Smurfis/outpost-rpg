@@ -1,3 +1,11 @@
+## Gardening — pointer and radial controls (5 December 2026)
+
+Active independent gardening lane: feature/gardening-pointer-controls, based on eed8c662. Read [GARDENING_POINTER_CONTROLS.md](GARDENING_POINTER_CONTROLS.md). The previous terrain integration lineage at 9304f622 remains unchanged.
+
+Implemented explicit hoe-gated GARDEN page within the existing radial wheel, real exposed top-face PC/touch rectangle picking, pooled green/red previews, separate existing Interact confirmation, actual receipt revalidation and guarded physics queue. Mouse/touch ownership and cancellation remain distinct from ordinary construction, movement and combat. Existing HUD and world assets unchanged apart from contextual labels and the opt-in wheel page. New isolated gesture fixture and restored-adventure viewport pointer fixture (desktop/touch) are written, uncompiled/unrun.
+
+CODEX REVIEW: verify actual native Windows events, physical Android touch, modal/focus/release cancellation, stale preview, eight-sector readability, crop/checkpoint accounting and performance. Next independent task: original island shape compatibility and original path restoration without changing ownership, cave/prop/castle protection or enabling the unverified multi-owner route. Full tree promotion and PC/Android acceptance remain open.
+
 ## Gardening — physical section integration (5 December 2026)
 
 Active independent gardening lane: feature/gardening-native-shape-publication, based on 68a23b88. Read [GARDENING_NATIVE_SHAPE_PUBLICATION.md](GARDENING_NATIVE_SHAPE_PUBLICATION.md). Previous terrain lineage feature/phase4b-guarded-regional-relocation at 9304f622 is unchanged.
