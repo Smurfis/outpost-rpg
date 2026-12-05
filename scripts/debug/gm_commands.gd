@@ -31,6 +31,10 @@ static func execute(game: Node, raw: String) -> String:
 				return island.mine_auto.status(island, game)
 			island.call_deferred("run_mine_command", words[1])
 			return "Checking mine."
+		".owner":
+			var world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+			if not is_instance_valid(world) or not world.has_method("owner_extension_command"): return "Ownership development mode unavailable."
+			return world.owner_extension_command(words)
 		".bench":
 			return _bench(game,words)
 		".camera", ".cam":
