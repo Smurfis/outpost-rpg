@@ -2465,6 +2465,9 @@ func _return_after_owner_extension()->void:
 func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	var owner_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 	if is_instance_valid(owner_world) and owner_world.extension_restart_required: return false
+	# Existing extended slots must not advance from an unbound recovery scene.
+	# The explicit acquisition call is the only permitted transition snapshot.
+	if island_recovery_areas.size()>1 and not acquire_owner and (not is_instance_valid(owner_world) or owner_world.column_recovery==null or not owner_world.column_recovery.active or not owner_world.column_recovery._owner_current()): return false
 	# Mesh publication signals precede the inventory/drop callback in the same tick.
 	if island_recovery_invalid: return false
 	if island_recovery_areas.size()>1 and not island_recovery_validated: return false
