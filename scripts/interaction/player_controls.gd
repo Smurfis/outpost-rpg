@@ -103,11 +103,6 @@ func _input(event: InputEvent) -> void:
 			else: game.building.toggle_mode()
 		get_viewport().set_input_as_handled()
 		return
-	if game.building!=null:
-		if desktop and event is InputEventMouseMotion and not game.building.mining_target.is_empty():
-			game.building.mining_screen=event.position
-		elif desktop and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
-			game.building.stop_mining()
 	if event is InputEventKey and event.is_action("outpost_block"):
 		if not event.pressed:
 			game.hero.blocking = false
@@ -145,6 +140,15 @@ func _input(event: InputEvent) -> void:
 			close_interface()
 			get_viewport().set_input_as_handled()
 			return
+	# CODEX REVIEW: apply mining motion/release ONLY after the input-mode
+	# and emulation filters above. Previously a rejected compatibility
+	# mouse event could retarget or cancel a genuine desktop mining hold.
+	# Accepted release still cancels even if the cursor is over the HUD.
+	if desktop and is_instance_valid(game.building) and not game.building.mining_target.is_empty():
+		if event is InputEventMouseMotion:
+			game.building.mining_screen=event.position
+		elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+			game.building.stop_mining("desktop_release")
 	# Right click acts only on release; crossing the drag threshold makes it
 	# an orbit gesture instead. Middle drag remains an alternative orbit.
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE] and desktop and not OS.has_feature("mobile"):
