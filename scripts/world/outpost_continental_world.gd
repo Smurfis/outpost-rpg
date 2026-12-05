@@ -378,6 +378,7 @@ func publish_additional_owner()->bool:
 				for member:Node in plan.members_by_chunk[chunk]: island._loaded[chunk].erase(member)
 			island_handoff_plan.clear()
 			extension_plan.clear()
+	game.process_mode=Node.PROCESS_MODE_DISABLED
 	game.call_deferred("_return_after_owner_extension")
 	return saved and retired
 
