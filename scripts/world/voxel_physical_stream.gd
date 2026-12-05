@@ -380,6 +380,9 @@ func is_jump_motion_ready(section:Vector3i)->bool:
 func cancel_pending_generation() -> void:
 	if initialized:
 		cancel_owner_handoff()
+		if not _garden_prepare.is_empty():
+			_garden_prepare={}
+			garden_prepare_status="stale"
 		streamer.cancel_generation()
 
 ## Conservative transaction: all affected sections must be published and
@@ -820,13 +823,20 @@ func _mesh_work() -> void:
 			var candidate:=GARDEN_SHAPES.build(job.store,section,job.shape_pages,int(job.revision))
 			if candidate.get("mode","")=="greedy":
 				var normal:=mesher.build_data_xyz(job.store,section[0],section[1],section[2],false,direct,str(job.architecture))
+				if native_section_collision_enabled and not normal.quads.is_empty():
+					normal["native_collision_snapshot"]=mesher._padded(job.store,section[0],section[1],section[2],false)
 				if direct: mesher.prepare_render_arrays(normal,str(job.architecture))
 				candidate["greedy_data"]=normal
-			var island_snapshot:Dictionary=job.store.generated.get(_section_key(section),{})
-			if not candidate.is_empty() and island_snapshot.has("island_top_tiles"):
-				candidate["island_top_tiles"]=island_snapshot.island_top_tiles
-				candidate["island_heights"]=island_snapshot.island_heights
-				candidate["island_edits"]=job.store.edits.get(_section_key(section),{})
+			var garden_island:Dictionary=job.store.generated.get(_section_key(section),{})
+			if not candidate.is_empty():
+				candidate["architecture"]=job.architecture
+				if garden_island.has("island_top_tiles"):
+					candidate["island_top_tiles"]=garden_island.island_top_tiles
+					candidate["island_heights"]=garden_island.island_heights
+					candidate["island_edits"]=job.store.edits.get(_section_key(section),{})
+					if candidate.has("greedy_data"):
+						for field:String in ["island_top_tiles","island_heights","island_edits"]:
+							candidate.greedy_data[field]=candidate[field]
 			mesh_mutex.lock()
 			mesh_result={"garden_ticket":job.garden_ticket,"key":job.key,"revision":job.revision,"shape_revision":job.shape_revision,"data":candidate}
 			mesh_mutex.unlock()
