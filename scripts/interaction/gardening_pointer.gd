@@ -141,7 +141,7 @@ func _pick(screen:Vector2)->Variant:
 	var at:Vector3=g.world.world_position(hit.position)
 	if not at.is_finite(): return null
 	var p:=Vector3i(floori(at.x),floori(at.y-0.015),floori(at.z))
-	if not STATE.valid_cell(p) or not g.world.contains(p.x,p.z): return null
+	if not STATE.valid_cell(p) or g.ground_cell(Vector2i(p.x,p.z))!=p: return null
 	if not g.world.stream.is_physics_ready(STORE.section_of(p)): return null
 	var expected:float=float(p.y)+(0.9 if g.world.stream.surface_shape(p)!="" else 1.0)
 	if absf(at.y-expected)>0.025: return null
@@ -152,10 +152,11 @@ func _pick(screen:Vector2)->Variant:
 ## whose owning resident is not synchronized.
 func _column(q:Vector2i)->Variant:
 	var g:Variant=garden()
-	if not g.world.contains(q.x,q.y): return null
-	var y:int=floori(g.world.surface_cell_y_at(q.x,q.y))-1
-	var p:=Vector3i(q.x,y,q.y)
-	if not STATE.valid_cell(p) or not g.world.stream.is_physics_ready(STORE.section_of(p)): return null
+	var resolved:Variant=g.ground_cell(q)
+	if not STATE.valid_cell(resolved): return null
+	var p:Vector3i=resolved
+	var y:int=p.y
+	if not g.world.stream.is_physics_ready(STORE.section_of(p)): return null
 	var expected:float=float(y)+(0.9 if g.world.stream.surface_shape(p)!="" else 1.0)
 	var top:Vector3=g.world.scene_position(Vector3(q.x+0.5,expected,q.y+0.5))
 	if not top.is_finite(): return null
