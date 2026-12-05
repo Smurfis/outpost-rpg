@@ -14,6 +14,7 @@ var recovery: float = 18.0
 var initial_scale: Vector3 = Vector3.ONE
 var target_label: Label3D
 var target_ring: MeshInstance3D
+var solid_body: StaticBody3D
 
 func setup(resource_type: String, count: int = 1) -> void:
 	kind = resource_type
@@ -55,9 +56,28 @@ func setup(resource_type: String, count: int = 1) -> void:
 	hits_left = max_hits
 	recovery = 28.0 if kind in ["iron", "coal", "herbs"] else 18.0
 	initial_scale = scale
+	_build_solid_collision()
 	PICKER.attach(self, "resource")
 	_setup_target_marker()
 	add_to_group("resources")
+
+func _build_solid_collision() -> void:
+	if kind not in ["wood", "stone", "iron", "coal", "clay"]:
+		return
+	solid_body = StaticBody3D.new()
+	solid_body.name = "ResourceSolid"
+	solid_body.collision_layer = 1
+	solid_body.collision_mask = 0
+	solid_body.set_meta("world_target", self)
+	add_child(solid_body)
+	for i in range(bundle_count):
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.48 if kind == "wood" else 0.68
+		shape.height = 2.0 if kind == "wood" else 1.15
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position = Vector3(0.0 if i == 0 else -0.8 if i == 1 else 0.8, shape.height * 0.5, 0.0 if i == 0 else 0.65)
+		solid_body.add_child(collider)
 
 func _is_voxel_skin() -> bool:
 	var node: Node = get_parent()
@@ -225,6 +245,8 @@ func _process(delta: float) -> void:
 		cooldown -= delta
 		if cooldown <= 0.0:
 			active = true
+			if solid_body != null:
+				solid_body.set_deferred("collision_layer", 1)
 			hits_left = max_hits
 			visible = true
 			scale = initial_scale
@@ -245,6 +267,8 @@ func harvest() -> String:
 	bump.tween_property(self, "scale", initial_scale, 0.10)
 	if hits_left <= 0:
 		active = false
+		if solid_body != null:
+			solid_body.set_deferred("collision_layer", 0)
 		visible = false
 		cooldown = recovery
 	return kind

@@ -16,9 +16,11 @@ const COOP = preload("res://scripts/network/coop_session.gd")
 const CARRY = preload("res://scripts/inventory/carry_capacity.gd")
 const LEVELS = preload("res://scripts/progression/character_levels.gd")
 const CONTROLS = preload("res://scripts/interaction/player_controls.gd")
+const WORLD_MAP = preload("res://scripts/ui/world_map.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const WORLD_OBJECT = preload("res://scripts/interaction/world_object.gd")
 var controls
+var world_map
 var prop_placement = PLACEMENT.new()
 var focus_target: Node3D
 var opened_world_objects: Dictionary = {}
@@ -139,10 +141,13 @@ func _ready() -> void:
 	controls = CONTROLS.new()
 	add_child(controls)
 	controls.setup(self)
+	world_map = WORLD_MAP.new()
+	add_child(world_map)
+	world_map.setup(self)
 	hud.toast("Welcome to OUTPOST! Find resources and visit a crafting station.")
 
 func _register_keys() -> void:
-	var binds := {"left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT], "up": [KEY_W, KEY_UP], "down": [KEY_S, KEY_DOWN], "ability_1": [KEY_1], "ability_2": [KEY_2], "ability_3": [KEY_3], "potion": [KEY_Q], "food": [KEY_E], "tool_cycle": [KEY_T], "jump": [KEY_SPACE], "bag": [KEY_I], "character": [KEY_C], "skills": [KEY_K], "cancel": [KEY_ESCAPE], "focus": [KEY_TAB], "gather": [], "interact": [], "attack": [], "craft": [], "heal": [], "camera_left": [], "camera_right": []}
+	var binds := {"left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT], "up": [KEY_W, KEY_UP], "down": [KEY_S, KEY_DOWN], "ability_1": [KEY_1], "ability_2": [KEY_2], "ability_3": [KEY_3], "potion": [KEY_Q], "food": [KEY_E], "tool_cycle": [KEY_T], "jump": [KEY_SPACE], "bag": [KEY_I], "character": [KEY_C], "skills": [KEY_K], "map": [KEY_M], "cancel": [KEY_ESCAPE], "focus": [KEY_TAB], "gather": [], "interact": [], "attack": [], "craft": [], "heal": [], "camera_left": [], "camera_right": []}
 	for action in binds:
 		var key_name: String = "outpost_" + str(action)
 		if not InputMap.has_action(key_name):
@@ -152,6 +157,18 @@ func _register_keys() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = int(code)
 			InputMap.action_add_event(key_name, event)
+
+func toggle_world_map() -> void:
+	if world_map.is_open():
+		world_map.close_map()
+		return
+	var dungeon = get_node_or_null("Dungeons")
+	if dungeon != null and dungeon.active_instance != null:
+		hud.toast("Use the dungeon map while inside a dungeon.")
+		return
+	controls.cancel()
+	hud._reset_touch()
+	world_map.open_map()
 
 func _unhandled_input(event: InputEvent) -> void:
 	pass # Shared controller routes InputMap actions after GUI consumption.
@@ -537,7 +554,7 @@ func visit_crafting_station(station_id: String) -> bool:
 		station_walk_target = ""
 		show_crafting()
 		return true
-	var path: PackedVector3Array = STATION_PATH.plan(hero.global_position, station_id, station_positions, terrain_surface)
+	var path: PackedVector3Array = STATION_PATH.plan(hero.global_position, station_id, station_positions, terrain_surface, get_tree().get_nodes_in_group("resources"))
 	if path.is_empty():
 		hud.toast("No safe route to this Crafting Station.")
 		return false
@@ -677,6 +694,8 @@ func target_available(target: Node3D) -> bool:
 	return target.has_meta("world_kind") or target.is_in_group("stations")
 
 func target_range(target: Node3D) -> float:
+	if str(target.get_meta("world_kind", "")) == "portal":
+		return 3.25
 	if target.is_in_group("enemies"):
 		return 3.4
 	if target.is_in_group("resources"):
@@ -688,6 +707,8 @@ func target_range(target: Node3D) -> float:
 func target_in_range(target: Node3D) -> bool:
 	if not target_available(target) or hero == null:
 		return false
+	if str(target.get_meta("world_kind", "")) == "portal":
+		return Vector2(hero.global_position.x - target.global_position.x, hero.global_position.z - target.global_position.z).length() <= target_range(target)
 	return hero.global_position.distance_to(target.global_position) < target_range(target)
 
 func target_on_cooldown(target: Node3D) -> bool:
@@ -957,7 +978,7 @@ func grant_item(item_id: String, amount: int, store_excess: bool = false) -> int
 	if fitting > 0:
 		inventory[item_id] = int(inventory.get(item_id, 0)) + fitting
 		if hud != null:
-			hud.record_loot(item_id, fitting)
+			hud.record_loot("copper" if item_id == "coins" else item_id, fitting)
 	var excess: int = amount - fitting
 	if excess > 0 and store_excess:
 		overflow_loot[item_id] = int(overflow_loot.get(item_id, 0)) + excess
@@ -1448,7 +1469,7 @@ func receive_coop_reward(receipt: String, reward: Dictionary) -> bool:
 	_save()
 	_refresh_menu()
 	if hud != null:
-		hud.toast("Party dungeon cleared! +%d coins • +%d XP" % [int(reward.get("coins", 0)), int(reward.get("xp", 0))])
+		hud.toast("Party dungeon cleared! +%d copper • +%d XP" % [int(reward.get("coins", 0)), int(reward.get("xp", 0))])
 	return true
 
 func toggle_torch() -> void:

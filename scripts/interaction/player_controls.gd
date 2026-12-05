@@ -27,9 +27,21 @@ var highlight: MeshInstance3D
 func setup(ref: Node) -> void:
 	game = ref
 	var preferred: String = str(get_tree().root.get_meta("outpost_input_mode", OS.get_environment("OUTPOST_INPUT_MODE")))
-	desktop = preferred != "touch" if preferred != "" else OS.get_name() != "Android"
+	if preferred not in ["desktop", "touch"]:
+		preferred = game.hud.control_layout
+	desktop = resolve_desktop(preferred, OS.has_feature("mobile"))
 	_build_inspection()
 	game.hud.set_desktop_mode(desktop)
+
+static func resolve_desktop(preferred: String, mobile_platform: bool) -> bool:
+	if preferred == "desktop":
+		return true
+	if preferred == "touch":
+		return false
+	return not mobile_platform
+
+func apply_control_layout(preferred: String) -> void:
+	set_desktop(resolve_desktop(preferred, OS.has_feature("mobile")))
 
 func set_desktop(value: bool) -> void:
 	if desktop == value:
@@ -44,7 +56,7 @@ func set_desktop(value: bool) -> void:
 func modal_open() -> bool:
 	var hud = game.hud
 	var dungeon = game.get_node_or_null("Dungeons")
-	return (game.menu != null and game.menu.visible) or (game.coop != null and game.coop.ui != null and game.coop.ui.visible) or hud.top_menu_open or hud.control_settings_panel.visible or hud.skill_detail_panel.visible or hud.leave_menu_panel.visible or (dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible) or game.hero.interaction_locked
+	return (game.world_map != null and game.world_map.is_open()) or (game.menu != null and game.menu.visible) or (game.coop != null and game.coop.ui != null and game.coop.ui.visible) or hud.top_menu_open or hud.control_settings_panel.visible or hud.skill_detail_panel.visible or hud.leave_menu_panel.visible or (dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible) or game.hero.interaction_locked
 
 func point_over_ui(point: Vector2) -> bool:
 	return modal_open() or _ui_at(get_tree().root, point)
@@ -73,20 +85,19 @@ func _input(event: InputEvent) -> void:
 		if event.device == -1:
 			return # Godot's mouse-to-touch emulation must not enable mobile HUD.
 		ignore_mouse_until = Time.get_ticks_msec() + 650
-		set_desktop(false)
 	elif event is InputEventMouse:
 		# Android emits synthetic mouse input for some real screen taps. A
 		# delayed compatibility event must never flip the phone back to PC UI.
-		if OS.has_feature("mobile"):
+		if OS.has_feature("mobile") and not desktop:
 			return
 		if event.device == -1 or Time.get_ticks_msec() < ignore_mouse_until:
 			get_viewport().set_input_as_handled()
 			return
-		if event is InputEventMouseButton or (event is InputEventMouseMotion and event.relative.length_squared() > 0):
-			set_desktop(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if not OS.has_feature("mobile"):
-			set_desktop(true)
+		if event.is_action_pressed("outpost_map") and game.world_map != null and game.world_map.is_open():
+			game.toggle_world_map()
+			get_viewport().set_input_as_handled()
+			return
 		if event.is_action_pressed("outpost_cancel"):
 			close_interface()
 			get_viewport().set_input_as_handled()
@@ -107,6 +118,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if modal_open():
+			return
+		if desktop and event.is_action_pressed("outpost_map"):
+			game.toggle_world_map()
+			get_viewport().set_input_as_handled()
 			return
 		var actions: Array[String] = ["ability_1", "ability_2", "ability_3", "potion", "food", "tool_cycle", "bag", "character", "skills", "focus"]
 		for action in actions:
@@ -270,7 +285,9 @@ func close_interface() -> void:
 	hide_inspection()
 	var hud = game.hud
 	var dungeon = game.get_node_or_null("Dungeons")
-	if dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible:
+	if game.world_map != null and game.world_map.is_open():
+		game.world_map.close_map()
+	elif dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible:
 		dungeon._cancel_dialog()
 	elif game.menu.visible:
 		game.menu.close_page()

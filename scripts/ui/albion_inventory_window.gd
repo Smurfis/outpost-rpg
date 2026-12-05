@@ -3,6 +3,7 @@ extends Control
 ## reads the existing inventory/equipment/carry data and invokes game APIs.
 const SKIN = preload("res://scripts/ui/outpost_skin.gd")
 const CARRY = preload("res://scripts/inventory/carry_capacity.gd")
+const CURRENCY = preload("res://scripts/inventory/currency.gd")
 const TOUCH_SCROLL = preload("res://scripts/ui/touch_scroll_container.gd")
 const EQUIP_DRAG = preload("res://scripts/ui/equipment_drag_button.gd")
 const EQUIPMENT_SLOTS: Array[String] = ["weapon", "offhand", "back", "bag", "tool_wood", "tool_mining", "tool_forage", "tool_fishing"]
@@ -42,6 +43,7 @@ var selected_id: String = ""
 var selected_slot: String = ""
 var equipment_expanded: bool = true
 var preview_rig: Node3D
+var currency_labels: Dictionary = {}
 
 func setup(game_ref: Node, menu_ref: Node) -> void:
 	game = game_ref
@@ -206,6 +208,19 @@ func _ready() -> void:
 	)
 	overflow_button.visible = false
 	layout.add_child(overflow_button)
+	var money_row := HBoxContainer.new()
+	money_row.name = "BagCurrencyFooter"
+	money_row.alignment = BoxContainer.ALIGNMENT_END
+	money_row.add_theme_constant_override("separation", 8)
+	layout.add_child(money_row)
+	for denomination in ["gold", "silver", "copper"]:
+		var icon := _icon(denomination, 23)
+		money_row.add_child(icon)
+		var amount := _text("0", 16, SKIN.CREAM)
+		amount.name = "BagCurrency_" + denomination
+		amount.autowrap_mode = TextServer.AUTOWRAP_OFF
+		money_row.add_child(amount)
+		currency_labels[denomination] = amount
 	# Controls already communicate tap-to-inspect; the redundant footer was
 	# pushing the panel beyond the safe area on short landscape screens.
 
@@ -230,8 +245,8 @@ func open_page(page: String) -> void:
 		filter_kind = "character"
 		selected_slot = "weapon"
 	elif page == "bag":
-		equipment_expanded = true
-		filter_kind = "character"
+		equipment_expanded = false
+		filter_kind = "resource"
 		selected_slot = ""
 	elif storage_mode:
 		filter_kind = "all"
@@ -324,6 +339,8 @@ func _toggle_equipment() -> void:
 
 func _change_filter(kind: String) -> void:
 	filter_kind = kind
+	if kind == "character":
+		equipment_expanded = true
 	selected_id = ""
 	item_card.visible = false
 	refresh()
@@ -354,6 +371,8 @@ func _ordered_items() -> Array[String]:
 	var ids: Array[String] = []
 	for raw_id in game.inventory:
 		var id: String = str(raw_id)
+		if id in ["coins", "copper", "silver", "gold"]:
+			continue
 		if int(game.inventory.get(id, 0)) > 0 and _matches_filter(id):
 			ids.append(id)
 	ids.sort_custom(_item_before)
@@ -373,6 +392,11 @@ func _item_before(a: String, b: String) -> bool:
 func refresh() -> void:
 	if not visible or window == null:
 		return
+	for denomination in currency_labels:
+		var amount: Label = currency_labels[denomination]
+		var value: int = CURRENCY.balance(game.inventory, denomination)
+		amount.text = str(value)
+		amount.tooltip_text = "%s: %d" % [denomination.capitalize(), value]
 	header_label.text = "◈  " + ("STORAGE" if storage_mode else "RESOURCES" if filter_kind in ["resource", "material"] else "CHARACTER")
 	equipment_toggle.visible = not storage_mode and filter_kind not in ["resource", "material"]
 	equipment_section.visible = equipment_toggle.visible and equipment_expanded

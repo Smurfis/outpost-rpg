@@ -32,10 +32,20 @@ func _run() -> void:
 	verify(not game.menu.shell.visible, "Old crafting modal does not cover inventory")
 	verify(panel.window.position.x > game.get_viewport().get_visible_rect().size.x * 0.45, "Inventory docks to right of the world")
 	verify(panel.inventory_grid.columns >= 4 and panel.inventory_grid.columns <= 6, "Mobile grid uses 4-6 columns")
+	verify(panel.inventory_grid.get_node_or_null("Item_wood") != null and panel.inventory_grid.get_node_or_null("Item_spear") == null, "Bag opens independently with resources")
+	verify(not panel.equipment_section.visible, "Bag opens without the character equipment section")
+	game.inventory["coins"] = 12
+	game.inventory["silver"] = 3
+	game.inventory["gold"] = 2
+	game.inventory["copper"] = 7
+	panel.refresh()
+	verify((panel.currency_labels["silver"] as Label).text == "3" and (panel.currency_labels["gold"] as Label).text == "2" and (panel.currency_labels["copper"] as Label).text == "19", "Bag footer preserves old coins as copper and shows all three denominations")
+	verify(panel.inventory_grid.get_node_or_null("Item_coins") == null and panel.inventory_grid.get_node_or_null("Item_silver") == null, "Currency is in the footer rather than item slots")
+	game.show_equipment()
 	verify(panel.inventory_grid.get_node_or_null("Item_wood") == null, "Character tab keeps materials out of equipment")
 	verify(panel.inventory_grid.get_node_or_null("Item_spear") != null, "Real gear tile appears in Character")
 	var spear_tile: Button = panel.inventory_grid.get_node_or_null("Item_spear") as Button
-	verify(spear_tile != null and spear_tile.tooltip_text.contains("Weight") and spear_tile.tooltip_text.contains("Tap to inspect"), "Weapons expose concise tooltip on mouse hover; touch still opens details")
+	verify(spear_tile != null and spear_tile.tooltip_text.contains("Weight") and spear_tile.tooltip_text.contains("inspect"), "Weapons expose concise tooltip on mouse hover; touch still opens details")
 	await process_frame
 	verify(not game.menu.emergency_close.visible, "Stray left-side emergency X is hidden while Inventory owns its own close")
 	var inventory_x: Button = panel.find_child("InventoryCloseButton", true, false) as Button
@@ -88,6 +98,7 @@ func _run() -> void:
 	panel._cycle_sort()
 	verify(panel.sort_kind == "count", "Sort mode changes without modifying inventory data")
 	verify(int(game.inventory["wood"]) == 12 and int(game.inventory["spear"]) == 1, "Sorting never mutates item quantities")
+	game.menu.close_page()
 	game.show_equipment()
 	verify(game.menu.current_page == "equipment" and panel.visible and panel.equipment_expanded, "Gear entry shares the same inventory window")
 	game.menu.close_page()

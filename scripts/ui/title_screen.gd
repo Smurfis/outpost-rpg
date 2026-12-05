@@ -133,9 +133,9 @@ func _exit_tree() -> void:
 		get_window().content_scale_aspect = _previous_window_aspect
 
 func _layout() -> void:
-	_layout_for_size(get_viewport_rect().size)
+	_layout_for_size(get_viewport_rect().size, OS.has_feature("mobile"))
 
-func _layout_for_size(available: Vector2) -> void:
+func _layout_for_size(available: Vector2, fill_wide_screen: bool = true) -> void:
 	# Public-sized seam for headless 16:9 and ultrawide layout regression tests.
 	if _canvas == null or available.x <= 0.0 or available.y <= 0.0:
 		return
@@ -145,7 +145,9 @@ func _layout_for_size(available: Vector2) -> void:
 	if _wide_backdrop == null or _approved_backdrop == null:
 		return
 	# Convert physical spare width back into 1280x720 design-space units.
-	var half_extra: float = maxf(0.0, (available.x / fit - DESIGN.x) * 0.5)
+	# The extended scenery is intended for phone aspect ratios. On PC keep
+	# the original artwork proportional, with the curtain filling spare space.
+	var half_extra: float = maxf(0.0, (available.x / fit - DESIGN.x) * 0.5) if fill_wide_screen else 0.0
 	var is_wide: bool = half_extra > 0.5
 	# The Android screenshot's lower-right grey area was the expanded edge
 	# of the painted background. Anchor the actual version plaque to the
@@ -164,8 +166,8 @@ func _layout_for_size(available: Vector2) -> void:
 		_changelog_button.position.x = 1164.0 + half_extra
 	if _changelog_panel != null:
 		# Nearly full viewport in either 16:9 or 20:9 Android landscape.
-		_changelog_panel.position = Vector2(54.0 - half_extra, 47.0)
-		_changelog_panel.size = Vector2(DESIGN.x + 2.0 * half_extra - 108.0, 626.0)
+		_changelog_panel.position = Vector2(160.0, 85.0)
+		_changelog_panel.size = Vector2(960.0, 550.0)
 	if _changelog_dim != null:
 		_changelog_dim.position = Vector2(-half_extra, 0.0)
 		_changelog_dim.size = Vector2(DESIGN.x + 2.0 * half_extra, DESIGN.y)
@@ -702,8 +704,8 @@ func _build_changelog_scroll() -> void:
 	_canvas.add_child(_changelog_dim)
 	_changelog_panel = PanelContainer.new()
 	_changelog_panel.name = "ChangelogPanel"
-	_changelog_panel.position = Vector2(54, 47)
-	_changelog_panel.size = Vector2(1172, 626)
+	_changelog_panel.position = Vector2(160, 85)
+	_changelog_panel.size = Vector2(960, 550)
 	_changelog_panel.custom_minimum_size = Vector2.ZERO
 	var reading_panel := SKIN.modal_panel()
 	reading_panel.bg_color = Color(0.15, 0.09, 0.09, 0.97)
@@ -724,6 +726,7 @@ func _build_changelog_scroll() -> void:
 	header.add_theme_constant_override("separation", 14)
 	stack.add_child(header)
 	var heading := _menu_label("OUTPOST  ◆  WHAT'S NEW", 30)
+	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	header.add_child(heading)
@@ -733,15 +736,21 @@ func _build_changelog_scroll() -> void:
 	close.tooltip_text = "Close changelog"
 	close.pressed.connect(_toggle_changelog)
 	header.add_child(close)
-	var scroll := ScrollContainer.new()
+	var scroll_holder := Control.new()
+	scroll_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll_holder.custom_minimum_size = Vector2(0, 80)
+	stack.add_child(scroll_holder)
+	var scroll: ScrollContainer = preload("res://scripts/ui/touch_scroll_container.gd").new()
 	scroll.name = "ChangelogScrollList"
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	scroll.clip_contents = true
 	scroll.follow_focus = true
-	stack.add_child(scroll)
+	scroll_holder.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var details := _menu_label("ALPHA TEST NOTES\\n\\nCRAFTING  •  Interact beside a campfire, forge, loom, woodwork bench or enchanting table. Only that station's items appear, with its icon. Tap a recipe and craft directly when materials are ready.\\n\\nITEMS  •  Tap weapon, armour and inventory icons to inspect details. Hover with a mouse for a quick tooltip.\\n\\nCONTROLS  •  Try fixed or dynamic thumbstick, sticky movement STOP, and second-finger camera rotation.\\n\\nWORLD  •  Cube World-inspired voxel scenery, circular minimap and Albion-style equipment.\\n\\nTESTING  •  Please report stuck menus, overlapping text, incorrect hitboxes or missing crafting options.\\n\\nANDROID BUILDS  •  Check GitHub releases and copy a verified Alpha APK link into your browser. Android controls installation. Never disable Play Protect.", 22)
 	details.name = "ChangelogBody"
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT

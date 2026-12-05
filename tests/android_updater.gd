@@ -68,8 +68,35 @@ func _run() -> void:
 		check(scroll_button != null and scroll_button.icon != null, "Small independent parchment changelog scroll exists")
 		check(scroll_panel != null and not scroll_panel.visible, "Changelog scroll starts collapsed")
 		screen._toggle_changelog()
+		var changelog_scroll: ScrollContainer = scroll_panel.find_child("ChangelogScrollList", true, false) as ScrollContainer
+		var changelog_body: Label = scroll_panel.find_child("ChangelogBody", true, false) as Label
+		changelog_body.text = changelog_body.text.repeat(4)
+		for i in range(4):
+			await process_frame
 		check(scroll_panel != null and scroll_panel.visible and scroll_panel.find_child("ChangelogBody", true, false) != null, "Changelog opens a scrollable reading panel")
-		check(scroll_panel.position.x < 90.0 and scroll_panel.position.y < 80.0 and scroll_panel.size.x > 1100.0 and scroll_panel.size.y > 600.0, "Changelog is a near-full-screen readable central modal")
+		check(scroll_panel.position.x >= 0.0 and scroll_panel.position.y >= 0.0 and scroll_panel.position.x + scroll_panel.size.x <= 1280.0 and scroll_panel.position.y + scroll_panel.size.y <= 720.0, "Changelog fits inside the title screen")
+		check(changelog_scroll.get_v_scroll_bar().max_value > changelog_scroll.get_v_scroll_bar().page, "Long changelog has a scrollable range")
+		var scroll_point: Vector2 = changelog_scroll.get_global_rect().get_center()
+		var touch := InputEventScreenTouch.new()
+		touch.index = 4
+		touch.position = scroll_point
+		touch.pressed = true
+		changelog_scroll._input(touch)
+		var swipe := InputEventScreenDrag.new()
+		swipe.index = 4
+		swipe.position = scroll_point - Vector2(0, 80)
+		changelog_scroll._input(swipe)
+		check(changelog_scroll.scroll_vertical > 0, "Touch swipe scrolls changelog")
+		touch.pressed = false
+		changelog_scroll._input(touch)
+		var before_wheel: int = changelog_scroll.scroll_vertical
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.position = scroll_point
+		wheel.pressed = true
+		root.push_input(wheel, true)
+		await process_frame
+		check(changelog_scroll.scroll_vertical > before_wheel, "Mouse wheel scrolls changelog")
 		var dim: ColorRect = screen.get("_changelog_dim") as ColorRect
 		check(dim != null and dim.visible and dim.size.x >= 1280, "Changelog dims the full backdrop behind the reading panel")
 		check(scroll_button.position.y < 200.0, "Changelog trigger remains at the top of the artwork")

@@ -387,7 +387,7 @@ func _claim_bonus(id: int) -> void:
 		return
 	_apply_reward(reward)
 	if game.hud != null:
-		game.hud.toast("Bonus cache: +%d coins and crafting supplies" % int(reward.get("coins", 0)))
+		game.hud.toast("Bonus cache: +%d copper and crafting supplies" % int(reward.get("coins", 0)))
 
 func _on_dungeon_completed(instance: Node3D, reward: Dictionary) -> void:
 	if instance != active_instance or game == null:
@@ -396,7 +396,7 @@ func _on_dungeon_completed(instance: Node3D, reward: Dictionary) -> void:
 	_apply_reward(reward)
 	_exit_current(true, false)
 	if game.hud != null:
-		game.hud.toast("%s cleared! +%d coins • %d XP • new crafting loot" % [RARITY.quality_name(tier), int(reward.get("coins", 0)), int(reward.get("xp", 0))])
+		game.hud.toast("%s cleared! +%d copper • %d XP • new crafting loot" % [RARITY.quality_name(tier), int(reward.get("coins", 0)), int(reward.get("xp", 0))])
 
 func _apply_reward(reward: Dictionary) -> void:
 	if game == null:

@@ -8,6 +8,7 @@ const ACTION_SKILL_LEVELS = preload("res://scripts/progression/character_levels.
 const HUD_V2 = preload("res://scripts/ui/hud_v2_components.gd")
 const ITEM_VIEW = preload("res://scripts/ui/outpost_item_view.gd")
 const LIVE_MINIMAP = preload("res://scripts/ui/live_world_minimap.gd")
+const CURRENCY = preload("res://scripts/inventory/currency.gd")
 const ZONE_NAMES = preload("res://scripts/world/outpost_zone_names.gd")
 const RADIAL_LEVEL = preload("res://scripts/ui/radial_level_frame.gd")
 const XP_DIVISIONS = preload("res://scripts/ui/xp_bar_divisions.gd")
@@ -197,6 +198,8 @@ var settings_close_finger: int = -1
 var settings_ignore_mouse_until: int = 0
 var status_text_modes: Dictionary = {"health": "text", "mana": "text", "xp": "text"}
 var status_mode_buttons: Dictionary = {}
+var control_layout: String = "auto"
+var control_layout_buttons: Dictionary = {}
 var settings_touch_buttons: Array[BaseButton] = []
 var settings_touch_finger: int = -1
 var settings_touch_candidate: BaseButton
@@ -240,6 +243,8 @@ var desktop_mode: bool = false
 var focus_button: Button
 var focus_label: Label
 var world_touch_dragged: bool = false
+var map_touch_finger: int = -1
+var map_touch_origin := Vector2.ZERO
 var world_touch_inspected: bool = false
 const INSPECTION = preload("res://scripts/interaction/inspection.gd")
 
@@ -1215,13 +1220,13 @@ func _apply_wallet_layout() -> void:
 	wallet_popup_title.visible = false
 	wallet_collapse.visible = false
 	wallet_collapse.disabled = true
-	wallet_coin.visible = true
+	wallet_coin.visible = false
 	wallet_resource_icon.visible = false
 	wallet_resource_count.visible = false
 	for key in wallet_currency_rows:
-		(wallet_currency_rows[key] as Label).visible = true
+		(wallet_currency_rows[key] as Label).visible = key in ["gold", "silver", "copper"]
 	for key in wallet_currency_icons:
-		(wallet_currency_icons[key] as TextureRect).visible = true
+		(wallet_currency_icons[key] as TextureRect).visible = key in ["gold", "silver", "copper"]
 	_layout_player_chrome()
 
 func _short_currency(value: int) -> String:
@@ -1242,10 +1247,9 @@ func _refresh_wallet(inventory: Dictionary) -> void:
 	wallet_coin.tooltip_text = "Coins: %d" % coins
 	for key in wallet_currency_rows:
 		var label: Label = wallet_currency_rows[key] as Label
-		var actual: bool = inventory.has(key)
-		var balance: int = maxi(0, int(inventory.get(key, 0)))
-		label.text = _short_currency(balance) if actual else "—"
-		label.tooltip_text = "%s: %d" % [str(key).capitalize(), balance] if actual else "%s not yet in wallet" % str(key).capitalize()
+		var balance: int = CURRENCY.balance(inventory, str(key))
+		label.text = _short_currency(balance)
+		label.tooltip_text = "%s: %d" % [str(key).capitalize(), balance]
 	for key in inventory:
 		var id: String = str(key)
 		if id in ["coins", "copper", "silver", "gold", "gems", "torch", "spear", "axe", "pickaxe", "shield", "meal", "tonic", "stew", "cloak", "satchel", "iron_blade"]:
@@ -1527,6 +1531,23 @@ func _build_control_settings() -> void:
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.add_theme_constant_override("separation", 8)
 	scroll.add_child(stack)
+	var layout_title := Label.new()
+	layout_title.text = "CONTROL LAYOUT"
+	layout_title.add_theme_color_override("font_color", SKIN.GOLD)
+	stack.add_child(layout_title)
+	var layout_choices := HBoxContainer.new()
+	layout_choices.name = "ControlLayoutChoices"
+	layout_choices.add_theme_constant_override("separation", 7)
+	stack.add_child(layout_choices)
+	for mode in ["auto", "desktop", "touch"]:
+		var button := Button.new()
+		button.name = "ControlLayout" + mode.capitalize()
+		button.custom_minimum_size.y = 42
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(_set_control_layout.bind(mode))
+		layout_choices.add_child(button)
+		settings_touch_buttons.append(button)
+		control_layout_buttons[mode] = button
 	var explanation := Label.new()
 	explanation.text = "Movement & touch controls"
 	explanation.add_theme_color_override("font_color", SKIN.GOLD)
@@ -1910,6 +1931,24 @@ func _preview_swimming_fx() -> void:
 		_close_control_settings()
 
 
+func _set_control_layout(mode: String) -> void:
+	if mode not in ["auto", "desktop", "touch"]:
+		return
+	control_layout = mode
+	_refresh_control_layout_buttons()
+	if game != null and game.controls != null:
+		game.controls.apply_control_layout(mode)
+	_save_control_prefs()
+
+func _refresh_control_layout_buttons() -> void:
+	for mode in ["auto", "desktop", "touch"]:
+		var button: Button = control_layout_buttons.get(mode) as Button
+		if button == null:
+			continue
+		button.text = ("✓  " if mode == control_layout else "") + ("PC" if mode == "desktop" else "MOBILE" if mode == "touch" else "AUTO")
+		SKIN.apply_translucent_button(button, "wood_selected" if mode == control_layout else "wood")
+		button.add_theme_font_size_override("font_size", 14)
+
 func _set_status_text_mode(stat: String, mode: String) -> void:
 	if stat not in ["health", "mana", "xp"] or mode not in ["text", "percent", "off"]:
 		return
@@ -2118,6 +2157,8 @@ func _save_character_name() -> void:
 func _load_control_prefs() -> void:
 	var config := ConfigFile.new()
 	if config.load(CONTROL_PREFS) == OK:
+		var saved_layout: String = str(config.get_value("controls", "layout", "auto"))
+		control_layout = saved_layout if saved_layout in ["auto", "desktop", "touch"] else "auto"
 		for stat in ["health", "mana", "xp"]:
 			var saved: String = str(config.get_value("status_text", stat, "text"))
 			status_text_modes[stat] = saved if saved in ["text", "percent", "off"] else "text"
@@ -2145,10 +2186,12 @@ func _load_control_prefs() -> void:
 	sticky_movement_toggle.set_pressed_no_signal(sticky_movement_enabled)
 	name_edit.text = player_display_name
 	_refresh_status_mode_buttons()
+	_refresh_control_layout_buttons()
 
 func _save_control_prefs() -> void:
 	var config := ConfigFile.new()
 	config.set_value("controls", "stick_default_enlarged_v2", true)
+	config.set_value("controls", "layout", control_layout)
 	config.set_value("controls", "floating_joystick", floating_joystick_enabled)
 	config.set_value("controls", "movement_stick_scale", movement_stick_scale)
 	config.set_value("controls", "adaptive_joystick", adaptive_joystick_enabled)
@@ -2373,7 +2416,7 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 	var currency_right: float = map_left_base - 172.0
 	var wallet_width: float = minf(545.0, maxf(0.0, currency_right - 354.0))
 	var currency_start: float = currency_right - wallet_width
-	var currency_cell: float = wallet_width / 5.0
+	var currency_cell: float = wallet_width / 3.0
 	var rects: Dictionary = {
 		"status": Rect2(16, 15, 326, 108),
 		"portrait_frame": Rect2(22, 20, 88, 88),
@@ -2437,16 +2480,15 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 		if control != null:
 			var bounds: Rect2 = rects[key]
 			_place_px(control, screen, Rect2(bounds.position * unit, bounds.size * unit))
-	for i in range(5):
-		var key: String = ["coins", "copper", "silver", "gold", "gems"][i]
+	for i in range(3):
+		var key: String = ["gold", "silver", "copper"][i]
 		var x: float = currency_start + currency_cell * float(i)
 		var icon: TextureRect = wallet_currency_icons[key] as TextureRect
 		_place_px(icon, screen, Rect2(Vector2(x + 2.0, 24.0) * unit,
 				Vector2(27.0, 27.0) * unit))
-		if i > 0:
-			var line: Label = wallet_currency_rows[key] as Label
-			_place_px(line, screen, Rect2(Vector2(x + 31.0, 17.0) * unit,
-					Vector2(maxf(22.0, currency_cell - 34.0), 43.0) * unit))
+		var line: Label = wallet_currency_rows[key] as Label
+		_place_px(line, screen, Rect2(Vector2(x + 31.0, 17.0) * unit,
+				Vector2(maxf(22.0, currency_cell - 34.0), 43.0) * unit))
 
 func _meter(left: float, top: float, right: float, bottom: float, front: Color) -> ProgressBar:
 	var meter := ProgressBar.new()
@@ -3452,8 +3494,8 @@ func _handle_game_menu_input(event: InputEvent) -> void:
 				# Ignore outside mouse release; close using X, Back or an action.
  
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and desktop_mode and game.controls != null:
-		game.controls.set_desktop(false)
+	if game != null and game.world_map != null and game.world_map.is_open():
+		return
 	if skill_detail_panel != null and skill_detail_panel.visible:
 		_handle_skill_details_input(event)
 		return
@@ -3509,6 +3551,18 @@ func _input(event: InputEvent) -> void:
 	if game != null and ((game.menu != null and game.menu.visible) or (game.coop != null and game.coop.ui != null and game.coop.ui.visible)):
 		_reset_touch()
 		return
+	if not desktop_mode and game != null and game.world_map != null and event is InputEventScreenTouch and event.device != -1:
+		if event.pressed and map_touch_finger < 0 and minimap.visible and minimap.get_global_rect().has_point(event.position):
+			map_touch_finger = event.index
+			map_touch_origin = event.position
+			get_viewport().set_input_as_handled()
+			return
+		if not event.pressed and event.index == map_touch_finger:
+			map_touch_finger = -1
+			if minimap.get_global_rect().has_point(event.position) and event.position.distance_to(map_touch_origin) < 24.0:
+				game.toggle_world_map()
+			get_viewport().set_input_as_handled()
+			return
 	if _handle_quick_input(event):
 		return
 	if desktop_mode:

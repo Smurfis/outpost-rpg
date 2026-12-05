@@ -72,9 +72,9 @@ func _run() -> void:
 	verify(hud.top_menu_open, "Synthetic Android mouse echo press+release cannot close the freshly opened modal")
 	hud._set_top_menu(false)
 	verify(not wallet_button.visible and not hud.wallet_frame.visible, "Wallet is no longer a clickable dropdown or opaque popup")
-	verify(hud.wallet_coin.visible and (hud.wallet_currency_rows["gold"] as Label).visible, "Horizontal currency strip is always present")
+	verify(not hud.wallet_coin.visible and (hud.wallet_currency_rows["gold"] as Label).visible, "Horizontal currency strip is always present")
 	hud._toggle_wallet()
-	verify(not hud.wallet_open and hud.wallet_coin.visible, "Compatibility wallet toggle cannot hide currency totals")
+	verify(not hud.wallet_open and (hud.wallet_currency_rows["gold"] as Label).visible, "Compatibility wallet toggle cannot hide currency totals")
 
 	_tap(hud, bag_button, 19)
 	verify(game.menu.visible and game.menu.current_page == "bag", "One BAG tap opens real inventory")
@@ -99,14 +99,8 @@ func _run() -> void:
 	verify(MAP.terrain_colour("inland") == Color("719a51"), "Inland grass is one deterministic colour")
 	verify(MAP.terrain_colour("water") != MAP.terrain_colour("dry_sand"), "Distinct biomes remain distinguishable")
 	if minimap != null:
-		minimap._process(0.5)
-		var map_image: Image = minimap.get("_image") as Image
-		verify(map_image != null and map_image.get_pixel(31, 31) == map_image.get_pixel(32, 31), "Adjacent grass cells do not alternate shades")
-		var previous: Color = map_image.get_pixel(31, 31)
-		game.hero.global_position += Vector3(5.0, 0.0, 0.0)
-		minimap._process(0.5)
-		verify(map_image.get_pixel(31, 31) == previous, "Walking through the same biome does not recolour map pixels")
-		verify(int(minimap.get("_relief_samples")) == 0, "Map does not add unstable per-voxel elevation tints")
+		verify(game.world_map.map_viewport.world_3d == game.get_world_3d(), "Minimap renders actual world geometry")
+		verify(game.world_map.map_camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "Minimap uses the isometric camera")
 	verify(ZONES.resolve(Vector3.ZERO, game.get_node_or_null("VoxelAtmosphere")) == "OUTPOST CLEARING", "Real starter clearing is the initial named zone")
 	verify(ZONES.resolve(Vector3(120.0, 0.0, 0.0), game.get_node_or_null("VoxelAtmosphere")) == "OPEN WATER", "Beyond island uses real coastal-water zone")
 	hud._show_zone_name("OUTPOST CLEARING")

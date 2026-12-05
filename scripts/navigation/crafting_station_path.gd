@@ -12,7 +12,7 @@ static func _ground(surface: Node, x: float, z: float) -> float:
 		return float(surface.call("surface_y_at", x, z))
 	return -0.055
 
-static func plan(start: Vector3, station_id: String, stations: Dictionary, surface: Node = null) -> PackedVector3Array:
+static func plan(start: Vector3, station_id: String, stations: Dictionary, surface: Node = null, resources: Array = []) -> PackedVector3Array:
 	var output := PackedVector3Array()
 	if not stations.has(station_id):
 		return output
@@ -40,6 +40,18 @@ static func plan(start: Vector3, station_id: String, stations: Dictionary, surfa
 				if horizontal.distance_to(Vector2(position.x, position.z)) < STATION_SOLID_RADIUS:
 					graph.set_point_solid(cell)
 					break
+			if not graph.is_point_solid(cell):
+				for resource in resources:
+					if not is_instance_valid(resource) or not resource.active or resource.solid_body == null:
+						continue
+					for shape in resource.solid_body.get_children():
+						var center: Vector3 = shape.global_position
+						var clearance: float = float(shape.shape.radius) + 0.45
+						if horizontal.distance_to(Vector2(center.x, center.z)) < clearance:
+							graph.set_point_solid(cell)
+							break
+					if graph.is_point_solid(cell):
+						break
 			# Avoid steep terraces which the character's auto-step cannot climb.
 			if not graph.is_point_solid(cell) and surface != null:
 				var height: float = _ground(surface, float(x), float(z))
@@ -96,11 +108,12 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 			var hit: Dictionary = space.intersect_ray(query)
 			if hit.is_empty() or (hit.normal as Vector3).y < 0.7:
 				continue
+			var collider: Object = hit.get("collider")
+			if collider != null and collider.has_meta("world_target") and collider.get_meta("world_target").is_in_group("resources"):
+				continue
 			var point: Vector3 = hit.position
 			# Click routes stay on dry loaded ground. Manual swimming is retained.
 			if absf(point.x) < 100.0 and absf(point.z) < 100.0 and point.y < -2.7:
-				continue
-			if cell != first and not game.prop_placement.available(point, 0.35):
 				continue
 			var id: int = graph.get_available_point_id()
 			graph.add_point(id, point + Vector3.UP * 0.08)

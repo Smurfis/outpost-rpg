@@ -13,12 +13,14 @@ func check(condition: bool, description: String) -> void:
 		push_error("FAIL: " + description)
 
 func _test_game() -> void:
+	root.set_meta("outpost_new_adventure", true)
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	check(scene != null, "Main scene loads")
 	if scene == null:
 		quit(1)
 		return
 	var game = scene.instantiate()
+	game.save_path = "user://smoke-test-isolated.json"
 	root.add_child(game)
 	await process_frame
 	check(game.hero != null and game.menu != null and game.hud != null, "Player and visual interface exist")

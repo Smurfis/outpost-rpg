@@ -30,34 +30,24 @@ func _run() -> void:
 	var mini: Control = game.hud.root.get_node_or_null("LiveWorldMinimap") as Control
 	_check(mini != null, "Minimap attached to existing upper-right HUD")
 	if mini != null:
-		mini._process(0.6)
-		var texture: ImageTexture = mini.get("_texture") as ImageTexture
-		_check(texture != null and texture.get_size() == Vector2(64, 64), "Minimap builds higher-detail cached terrain texture")
+		var view: SubViewport = game.world_map.map_viewport
+		var camera: Camera3D = game.world_map.map_camera
+		_check(view.world_3d == game.get_world_3d(), "Map viewport shares the real 3D world")
+		_check(camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "Map camera renders orthographically")
+		_check(game.world_map.map_art.texture == view.get_texture(), "Full map displays the shared viewport")
 		_check(mini.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Minimap never blocks touch controls")
-		# Camera orbit should rotate the map, markers and compass together.
-		# The minimap always samples the player's actual current world position.
 		var player_position: Vector3 = game.hero.global_position
 		game.hero.global_position = player_position + Vector3(5.0, 0.0, -4.0)
 		game.set("camera_angle", PI * 0.5)
-		mini._process(0.02)
-		_check((Vector3(mini.get("_center"))).distance_to(game.hero.global_position) < 0.01, "Minimap is centred on player immediately after moving")
-		_check(is_equal_approx(float(mini.get("_sample_angle")), PI * 0.5), "Minimap uses current smoothed camera angle")
-		var north_pixel: Vector2 = mini.call("_world_to_map", Vector2(0.0, -1.0))
-		_check(north_pixel.distance_to(Vector2(1.0, 0.0)) < 0.01, "Camera quarter-turn rotates world north to the right")
-		var upper_world: Vector2 = mini.call("_map_to_world", Vector2(0.0, -1.0))
-		_check(upper_world.distance_to(Vector2(-1.0, 0.0)) < 0.01, "Top of minimap aligns with camera-forward world direction")
-		var cached_renders: int = int(mini.get("_refresh_count"))
-		game.set("camera_angle", PI)
-		mini._process(0.02)
-		_check(mini._world_to_map(Vector2(0.0, -1.0)).distance_to(Vector2(0.0, 1.0)) < 0.01, "Second camera rotation also updates compass and map")
-		_check(int(mini.get("_refresh_count")) == cached_renders, "Camera-only orbit never re-samples terrain pixels")
-		game.set("camera_angle", TAU + 0.3)
-		mini._process(0.02)
-		_check(int(mini.get("_refresh_count")) == cached_renders, "Even full camera orbit reuses cached map art")
-		game.hero.global_position += Vector3(5.0, 0.0, 0.0)
-		mini._process(0.02)
-		_check(int(mini.get("_refresh_count")) > cached_renders, "Significant movement refreshes actual terrain data")
-		_check(mini.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Map never claims touch input")
+		game.world_map._process(0.2)
+		var offset: Vector3 = camera.global_position - game.hero.global_position
+		_check(absf(offset.x - 55.0) < 0.01 and absf(offset.z) < 0.01, "Map camera follows player and gameplay camera direction")
+		_check(absf(offset.y - 55.6) < 0.01, "Map camera looks down at a 45 degree angle")
+		game.world_map.set_zoom(2.0)
+		var zoomed_size: float = camera.size
+		game.world_map.open_map()
+		game.world_map.close_map()
+		_check(is_equal_approx(camera.size, zoomed_size), "Minimap retains the full map zoom")
 
 	var player = game.hero
 	_check(player.visual.scale.x < 1.0, "Voxel character uses smaller proportions")

@@ -123,6 +123,9 @@ func _run() -> void:
 		if version_plaque != null and version != null:
 			_check(version_plaque.position == Vector2(1088, 645) and version.position == Vector2(1095, 650), "16:9 version uses original badge coordinates")
 		_check(not wide.visible and backdrop.visible and artboard.position.is_equal_approx(Vector2.ZERO), "16:9 remains pixel-identical to approved composition")
+		title.call("_layout_for_size", Vector2(2400.0, 1080.0), false)
+		_check(not wide.visible and backdrop.visible, "PC widescreen keeps the original proportional artwork")
+		_check(artboard.scale.is_equal_approx(Vector2(1.5, 1.5)) and artboard.position.is_equal_approx(Vector2(240, 0)), "PC title is centred without horizontal distortion")
 	title.queue_free()
 	await process_frame
 	print("APPROVED TITLE RESULT: %d failures" % failures)

@@ -54,12 +54,74 @@ func run() -> void:
 	for enemy in get_nodes_in_group("enemies"):
 		enemy.set_physics_process(false)
 	verify(game.controls.desktop and not game.hud.joystick.visible, "PC hides joystick")
+	verify(game.controls.resolve_desktop("auto", false) and not game.controls.resolve_desktop("auto", true), "Auto chooses the native platform layout")
+	verify(game.controls.resolve_desktop("desktop", true) and not game.controls.resolve_desktop("touch", false), "Explicit layout overrides the platform")
+	var emulated_touch := InputEventScreenTouch.new()
+	emulated_touch.device = -1
+	game.hud._input(emulated_touch)
+	game.controls._input(emulated_touch)
+	verify(game.controls.desktop and game.hud.desktop_mode, "Emulated touch does not switch PC layout")
+	game.controls.apply_control_layout("touch")
+	var desktop_mouse := InputEventMouseMotion.new()
+	desktop_mouse.relative = Vector2(4, 0)
+	game.controls._input(desktop_mouse)
+	verify(not game.controls.desktop, "Mouse movement does not override chosen mobile layout")
+	game.controls.apply_control_layout("desktop")
 	verify(game.hud.quick_buttons.size() == 5, "Exactly three abilities and two consumable slots")
 	var a: Rect2 = game.hud.quick_buttons.skill_3.get_global_rect()
 	var b: Rect2 = game.hud.smart_button.get_global_rect()
 	verify(a.end.x < b.position.x and a.get_center().x < root.get_visible_rect().size.x * 0.5, "Ability row precedes centred Interact")
 	verify(InputMap.action_get_events("outpost_interact").is_empty(), "E never binds general interaction")
 	verify(InputMap.action_get_events("outpost_jump")[0].physical_keycode == KEY_SPACE, "Space jumps")
+	await key(KEY_M)
+	verify(game.world_map.is_open() and game.world_map.map_viewport != null and game.controls.modal_open(), "M opens the 3D map as a modal")
+	verify(game.world_map.screen.size.x > 500 and game.world_map.map_art.size.y > 300, "Map fills the game viewport")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(500, 300)
+	root.push_input(wheel, true)
+	await process_frame
+	verify(game.world_map.zoom > game.world_map.MIN_ZOOM, "Mouse wheel zooms the map")
+	game.world_map.set_zoom(0.01)
+	verify(is_equal_approx(game.world_map.zoom, game.world_map.MIN_ZOOM), "Map zoom has a lower bound")
+	await key(KEY_M)
+	verify(not game.world_map.is_open(), "M closes the map")
+	game.controls.apply_control_layout("touch")
+	var map_tap := InputEventScreenTouch.new()
+	map_tap.index = 7
+	map_tap.position = game.hud.minimap.get_global_rect().get_center()
+	map_tap.pressed = true
+	game.hud._input(map_tap)
+	map_tap.pressed = false
+	game.hud._input(map_tap)
+	verify(game.world_map.is_open(), "Touching the minimap opens the world map")
+	var finger_a := InputEventScreenTouch.new()
+	finger_a.index = 1
+	finger_a.position = Vector2(400, 300)
+	finger_a.pressed = true
+	game.world_map._input(finger_a)
+	var finger_b := InputEventScreenTouch.new()
+	finger_b.index = 2
+	finger_b.position = Vector2(500, 300)
+	finger_b.pressed = true
+	game.world_map._input(finger_b)
+	var pinch := InputEventScreenDrag.new()
+	pinch.index = 2
+	pinch.position = Vector2(550, 300)
+	game.world_map._input(pinch)
+	verify(game.world_map.zoom > game.world_map.MIN_ZOOM, "Two-finger pinch zooms the map")
+	finger_b.pressed = false
+	game.world_map._input(finger_b)
+	var old_yaw: float = game.world_map.map_yaw
+	var drag_map := InputEventScreenDrag.new()
+	drag_map.index = 1
+	drag_map.position = Vector2(440, 330)
+	game.world_map._input(drag_map)
+	verify(game.world_map.map_yaw != old_yaw, "Single-finger drag rotates the map")
+	await key(KEY_ESCAPE)
+	verify(not game.world_map.is_open(), "Escape closes the map")
+	game.controls.apply_control_layout("desktop")
 	await key(KEY_I)
 	verify(game.menu.visible and game.menu.current_page == "bag", "I opens inventory through real input")
 	await key(KEY_ESCAPE)
