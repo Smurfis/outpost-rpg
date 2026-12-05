@@ -212,7 +212,7 @@ func configure(seed_value: int, save_path: String = "", generator_version: int =
 ## Explicit checkpoint. An in-flight edit is never saved halfway through its
 ## publication. A failed write leaves the running edit dirty and retriable.
 func save_edits() -> bool:
-	if not initialized or journal_path.is_empty() or not staged_edit.is_empty(): return false
+	if not initialized or journal_path.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.surface_shapes.is_empty(): return false
 	if not JOURNAL.save(journal_path,streamer.world.voxels,journal_seed,journal_generator_version): return false
 	journal_dirty = false
 	return true
@@ -462,7 +462,7 @@ func request_edit(position: Vector3i, material_id: int) -> bool:
 # allow one explicitly requested construction-jump placement to prepare
 # while the hero clears the cell. The original commit guard is mandatory
 # and unchanged at publication. Gate: -1 abort, 0 wait, 1 proceed.
-func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Callable=Callable(), publication_gate:Callable=Callable()) -> bool:
+func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Callable=Callable(), publication_gate:Callable=Callable(), garden_support_guard:Callable=Callable()) -> bool:
 	if admission_guard.is_valid()!=publication_gate.is_valid() or (admission_guard.is_valid() and not guard.is_valid()): return false
 	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	# Permanent edits cannot race temporary support or regeneration.
@@ -470,11 +470,22 @@ func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Ca
 	var keys_set: Dictionary = {}
 	var seen: Dictionary = {}
 	var rows: Array[Dictionary] = []
+	var restore_support:Dictionary={}
 	for raw in changes:
 		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("material") is int: return false
 		var position: Vector3i = raw.position
 		var material_id: int = raw.material
-		if material_id<0 or material_id>7 or seen.has(position) or _garden_conflicts(position): return false
+		if material_id<0 or material_id>7 or seen.has(position): return false
+		if _garden_conflicts(position):
+			# A single explicit placement may restore the lowered support.
+			# Never treat the support conversion as a second inventory edit.
+			var support:=position+Vector3i.DOWN
+			if changes.size()!=1 or material_id==0 or not garden_shapes_enabled or not garden_support_guard.is_valid() or not guard.is_valid() or admission_guard.is_valid(): return false
+			if surface_shape(position)!="" or surface_shape(position+Vector3i.UP)!="" or surface_shape(support)=="" or not _surface_shape_valid(support,"") or not garden_support_guard.call(support): return false
+			restore_support={"position":support,"previous":surface_shape(support)}
+			for d:Vector3i in [Vector3i.ZERO,Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+				var q:=STORE.section_of(support+d)
+				keys_set[STORE.section_key(q.x,q.y,q.z)]=q
 		# An absent generated snapshot is unknown, not empty terrain. Check
 		# publication before either occupancy or caller-supplied guards read it.
 		var section := STORE.section_of(position)
@@ -501,7 +512,7 @@ func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Ca
 			if not is_instance_valid(resident) or not resident.is_inside_tree() or resident.is_queued_for_deletion(): return false
 			jump_motion_receipts[key]={"id":resident.get_instance_id(),"frame":published_frames[key]}
 	edit_generation += 1
-	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate,"jump_motion_receipts":jump_motion_receipts}
+	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate,"jump_motion_receipts":jump_motion_receipts,"restore_support":restore_support,"garden_support_guard":garden_support_guard}
 	for key: String in keys_set: _mark_pending(key)
 	return true
 
@@ -588,6 +599,12 @@ func _try_commit_edit() -> void:
 			if not guard.is_valid() or not guard.call(row.position,int(row.material)):
 				_abort_player_edit()
 				return
+	var support:Dictionary=staged_edit.get("restore_support",{})
+	if not support.is_empty():
+		var support_guard:Callable=staged_edit.garden_support_guard
+		if not _surface_shape_valid(support.position,"") or surface_shape(support.position)!=support.previous or not support_guard.is_valid() or not support_guard.call(support.position):
+			_abort_player_edit()
+			return
 	var started := Time.get_ticks_usec()
 	if not publisher.publish_batch(entries):
 		# No partial swap on failure; release reservations and rebuild old
@@ -599,11 +616,19 @@ func _try_commit_edit() -> void:
 	var committed: Dictionary = staged_edit
 	for row: Dictionary in committed.rows:
 		if temporary: streamer.world.voxels.set_temporary(row.position,row.remove)
-		elif surface: _set_surface_shape(streamer.world.voxels,row.position,row.shape)
+		elif surface:
+			_set_surface_shape(streamer.world.voxels,row.position,row.shape)
+			if row.shape=="":
+				streamer.world.voxels.set_edit(row.position,1)
+				if region_cache!=null: region_cache.mark_cell(row.position.x,row.position.z)
 		else:
 			var applied: bool = streamer.world.voxels.set_edit(row.position,int(row.material))
 			assert(applied)
 			if region_cache!=null: region_cache.mark_cell(row.position.x,row.position.z)
+	if not support.is_empty():
+		_set_surface_shape(streamer.world.voxels,support.position,"")
+		streamer.world.voxels.set_edit(support.position,1)
+		if region_cache!=null: region_cache.mark_cell(support.position.x,support.position.z)
 	for key: String in committed.keys_set:
 		streamer.world.voxels.dirty.erase(key)
 		pending_meshes.erase(key)
@@ -612,8 +637,12 @@ func _try_commit_edit() -> void:
 	staged_edit = {}
 	max_publication_usec = maxi(max_publication_usec,Time.get_ticks_usec()-started)
 	if temporary: temporary_finished.emit(int(committed.id),true)
-	elif surface: surface_edit_finished.emit(true)
+	elif surface:
+		for row:Dictionary in committed.rows:
+			if row.shape=="": edit_published.emit(row.position,1)
+		surface_edit_finished.emit(true)
 	else:
+		if not support.is_empty(): edit_published.emit(support.position,1)
 		for row: Dictionary in committed.rows: edit_published.emit(row.position,int(row.material))
 		if committed.get("player",false): player_edit_finished.emit(true)
 
@@ -727,8 +756,16 @@ func _physics_process(_delta: float) -> void:
 				var section := STORE.section_of(position)
 				if snapshot.generated.has(STORE.section_key(section.x,section.y,section.z)):
 					if staged_edit.get("temporary",false): snapshot.set_temporary(position,row.remove)
-					elif staged_edit.get("surface",false): _set_surface_shape(snapshot,position,row.shape)
+					elif staged_edit.get("surface",false):
+						_set_surface_shape(snapshot,position,row.shape)
+						if row.shape=="": snapshot.set_edit(position,1)
 					else: snapshot.set_edit(position,int(row.material))
+			var support:Dictionary=staged_edit.get("restore_support",{})
+			if not support.is_empty():
+				var p_support:Vector3i=support.position
+				if snapshot.generated.has(STORE.section_key_at(p_support.x,p_support.y,p_support.z)):
+					_set_surface_shape(snapshot,p_support,"")
+					snapshot.set_edit(p_support,1)
 		if not mesh_thread.is_started() and mesh_thread.start(_mesh_work)!=OK:
 			push_error("Voxel mesh worker could not start")
 			return
