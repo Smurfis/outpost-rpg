@@ -604,6 +604,8 @@ func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=fal
 	var previous:Array=current_origin()
 	if next==previous: return true
 	if not floating_origin_preview or not active_overworld() or not stream.staged_edit.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
+	var root:Node3D=game as Node3D
+	if root==null or not root.global_basis.is_equal_approx(Basis.IDENTITY) or not LOGICAL.valid_cell(next) or next!=LOGICAL.region_origin(next): return false
 	# A live encounter owns cached local attack routes and projectile aims.
 	# Do not move them mid-combat; a quiet population can be safely retired.
 	if encounters!=null and is_instance_valid(encounters.population):
@@ -623,8 +625,6 @@ func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=fal
 		center=Vector2i(99999,99999)
 		wanted.clear()
 		motion_required.clear()
-	var root:Node3D=game as Node3D
-	if root==null or not root.global_basis.is_equal_approx(Basis.IDENTITY): return false
 	var shift:=Vector3(next[0]-previous[0],0,next[2]-previous[2])
 	var anchors:Array[Node3D]=[]
 	if not stream.rebase_publication(previous,next,anchors): return false
@@ -884,13 +884,13 @@ func queue_teleport(at: Vector3) -> bool:
 	var next_origin:=_target_origin(at) if floating_origin_preview else current_origin()
 	var mode:=RELOCATION.classify(source_at,next_origin,source_sections,near_owner)
 	if mode==RELOCATION.REJECT: return false
+	if near_owner and not column_recovery.motion_ready(source_at,source_at,0.4): return false
 	# Source floor pins must be real current physics receipts. No jump
 	# exception, no speculative reserve, no source deletion on rejection.
 	if not source_sections.is_empty():
 		for section:Vector3i in source_sections.values():
 			if not stream.is_physics_ready(section): return false
 		if not _reserve_player(source_sections): return false
-	if near_owner and not column_recovery.motion_ready(source_at,source_at,0.4): return false
 	var hold:=source_sections.duplicate()
 	hold.merge(column_recovery.arrival_population_sections(source_at))
 	relocation={"source":source_at,"source_origin":current_origin().duplicate(),"source_sections":source_sections,"hold":hold,
@@ -1052,7 +1052,10 @@ func _complete_guarded_arrival(target:Vector3,required:Dictionary)->bool:
 	# Keep the source and destination actor reservations together until
 	# the actual move. Same-boundary transfer, no await or pin-free gap.
 	var both:=required.duplicate()
-	if relocation.retain: both.merge(relocation.source_sections)
+	if relocation.retain:
+		for section:Vector3i in relocation.source_sections.values():
+			if not stream.is_physics_ready(section): return false
+		both.merge(relocation.source_sections)
 	if not _reserve_player(both): return false
 	ecology.clear()
 	game.hero.global_position=scene_position(target)
@@ -1601,6 +1604,7 @@ func _physics_process(delta: float) -> void:
 			_recover_arrival("Destination unavailable. Returning to Outpost.")
 			if not relocation.is_empty() and relocation.abort: return
 	if not _tick_scene_origin(): return
+	if not relocation.is_empty() and Engine.get_physics_frames()==origin_shift_frame: return
 	var at: Vector3 = focus_for_stream(hero_world_position())
 	_consume_owner_extension_command()
 	if extension_restart_required: return
@@ -1642,8 +1646,8 @@ func _physics_process(delta: float) -> void:
 					return
 			if not relocation.is_empty():
 				var landing:=target
-				if relocation.staging or column_recovery.touches(target,target,0.4):
-					landing=_verified_landing(target,relocation.staging)
+				if relocation.staging or arrival_recovering or column_recovery.touches(target,target,0.4):
+					landing=_verified_landing(target,relocation.staging or arrival_recovering)
 					if not landing.is_finite(): return
 				_complete_guarded_arrival(landing,required)
 				return
