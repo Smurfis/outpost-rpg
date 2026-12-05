@@ -180,19 +180,41 @@ func edit_halo_ready(cell:Vector3i,ready:Callable)->bool:
 		if not cell_ready(cell+offset,ready): return false
 	return true
 
-## Exact horizontal swept footprint, including the capsule radius. Check
-## every intersected owner column, not just endpoints or the current owner.
-## Legacy/non-owned motion is left to the original world admission path.
-func motion_ready(at:Vector3,to:Vector3,radius:float,ready:Callable)->bool:
-	if ledger.is_empty() or not at.is_finite() or not to.is_finite() or not is_finite(radius) or radius<0.0 or radius>4.0 or not ready.is_valid(): return false
-	if at.distance_to(to)>64.0: return false # use guarded arrival for teleports
-	var lo:=Vector2i(floori(minf(at.x,to.x)-radius)>>4,floori(minf(at.z,to.z)-radius)>>4)
-	var hi:=Vector2i(floori(maxf(at.x,to.x)+radius)>>4,floori(maxf(at.z,to.z)+radius)>>4)
-	for z in range(lo.y,hi.y+1):
-		for x in range(lo.x,hi.x+1):
-			var col:=Vector2i(x,z)
-			if not columns.has(col): continue
-			if state(col)!=OPEN: return false
-			for section:Vector3i in columns[col].sections.values():
-				if not ready.call(section): return false
+## Conservative swept capsule AABB, including headroom and the floor.
+## Every crossed owned column is considered, not just the endpoints.
+## Return the mandatory logical sections for use by the streaming planner.
+## Unowned travel remains the existing world's responsibility.
+func swept_sections(at:Vector3,to:Vector3,radius:float,headroom:float=2.9)->Dictionary:
+	if ledger.is_empty() or not at.is_finite() or not to.is_finite() or not is_finite(radius) or not is_finite(headroom) or radius<0.0 or radius>4.0 or headroom<0.0 or headroom>8.0: return {}
+	if at.distance_to(to)>64.0: return {} # teleports use guarded arrival
+	var low:=Vector3(minf(at.x,to.x)-radius,minf(at.y,to.y)-1.1,minf(at.z,to.z)-radius)
+	var high:=Vector3(maxf(at.x,to.x)+radius,maxf(at.y,to.y)+headroom,maxf(at.z,to.z)+radius)
+	var required:Dictionary={}
+	# Avoid narrowing far-world coordinates into the bounded island grid.
+	for col:Vector2i in columns:
+		var x:=float(col.x*SIZE)
+		var z:=float(col.y*SIZE)
+		if high.x<x or low.x>=x+SIZE or high.z<z or low.z>=z+SIZE: continue
+		# The original archipelago barriers are +/-128 high. Reject
+		# movements outside this verified local envelope.
+		if low.y< -128.0 or high.y>=128.0: return {}
+		for sy:int in range(STORE.section_coord(floori(low.y)),STORE.section_coord(floori(high.y))+1):
+			var section:=Vector3i(col.x,sy,col.y)
+			var k:=key(section)
+			if not columns[col].sections.has(k): return {}
+			required[k]=section
+	return {"sections":required}
+
+func motion_ready(at:Vector3,to:Vector3,radius:float,ready:Callable,headroom:float=2.9)->bool:
+	if not ready.is_valid(): return false
+	var sweep:=swept_sections(at,to,radius,headroom)
+	if sweep.is_empty(): return false
+	var visited:Dictionary={}
+	for section:Vector3i in sweep.sections.values():
+		var col:=column_of(section)
+		if visited.has(col): continue
+		visited[col]=true
+		if state(col)!=OPEN: return false
+		for covered:Vector3i in columns[col].sections.values():
+			if not ready.call(covered): return false
 	return true
