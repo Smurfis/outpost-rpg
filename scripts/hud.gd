@@ -3169,7 +3169,10 @@ func _finish_smart_hold() -> void:
 	else:
 		game.smart_interact()
 
+var smart_hold_garden:=false
+
 func _cancel_smart_hold() -> void:
+	smart_hold_garden=false
 	smart_hold_finger = -1
 	smart_hold_mouse = false
 	smart_hold_seconds = 0.0
@@ -3261,6 +3264,7 @@ func _handle_smart_input(event: InputEvent) -> bool:
 			smart_hold_origin = event.position
 			smart_hold_seconds = 0.0
 			smart_hold_focus=weakref(game.interaction_focus) if game.valid_interaction_focus() else null
+			smart_hold_garden=str(game.smart_context().get("kind",""))=="garden"
 			game.smart_interact()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3281,6 +3285,7 @@ func _handle_smart_input(event: InputEvent) -> bool:
 			smart_hold_origin = event.position
 			smart_hold_seconds = 0.0
 			smart_hold_focus=weakref(game.interaction_focus) if game.valid_interaction_focus() else null
+			smart_hold_garden=str(game.smart_context().get("kind",""))=="garden"
 			game.smart_interact()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3569,7 +3574,7 @@ func _process(delta: float) -> void:
 				camera_gesture_hint.visible = false
 	# Holding Interact repeats real attacks/gathers through cooldown checks.
 	# It no longer opens the Training Blade selector after 0.34 seconds.
-	if (smart_hold_finger >= 0 or smart_hold_mouse) and game != null:
+	if (smart_hold_finger >= 0 or smart_hold_mouse) and game != null and not smart_hold_garden:
 		smart_hold_seconds += delta
 		if smart_hold_seconds >= 0.38:
 			smart_hold_seconds = 0.16
