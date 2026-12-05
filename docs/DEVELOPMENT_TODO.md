@@ -1,3 +1,9 @@
+## Phase 4B — bounded neighbouring-region seam residency (5 December 2026)
+
+Active streaming lane: feature/phase4b-bounded-seam-residency, based on visual recovery 846ab748. Read [PHASE4B_BOUNDED_SEAM_RESIDENCY.md](PHASE4B_BOUNDED_SEAM_RESIDENCY.md). Existing world generation, art, original RPG, save format, 32-section physical cap and earlier checkpoints remain unchanged.
+
+Implemented complete per-column natural/saved-edit coverage, mandatory-first residency planner, shared physical collision walls with synchronized close/open transitions, and adapter to the existing real native stream/page cache/actor and edit pins. Two neighbouring owners can plan a local seam window without retaining both full 48x48 footprints. Added synthetic/shared-wall and real native-stream fixture (including edit eviction/reentry). All new code uncompiled/unrun. Native fixture uses isolated owner/actor callbacks, not actual live durable ownership. Next: integrate exclusive checkpoint writer and live ownership/legacy-retirement adapter, batch actor movement and population readiness, preserve staged-edit/jump transaction guards. Verify all preceding Phase 4A/4B/rendering acceptance gates before enabling production. See CODEX REVIEW notes; no release or APK.
+
 ## Restored-world rendering candidate — 5 December 2026
 
 Active visual lane: fix/outpost-classic-voxel-lod-shadow-dec05, based on Phase 4B foundation 0849de70. Read [CLASSIC_MOUNTAIN_RENDER_RECOVERY.md](CLASSIC_MOUNTAIN_RENDER_RECOVERY.md). Owner authorized continuing integrations while preserving current Outpost identity and far travel. Do not replace terrain generation, original archipelago, RPG content or save format.
