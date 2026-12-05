@@ -29,7 +29,11 @@ func configure(owner,seed_value: int,profile: String) -> bool:
 	lod.name="DistantTerrainLOD"
 	lod.half_extent=world.half_extent
 	if world.restoration_checkpoint: lod.radius_limit=LOD.EXTENDED_RADIUS
-	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1",world.source.legacy_ocean_half):
+	# CODEX REVIEW: keep the restored adventure's silhouette blocky without
+	# modifying its generator or collision. Smooth is an A/B diagnostic,
+	# not a different world or an alternative save format.
+	var stepped:bool=world.restoration_checkpoint and OS.get_environment("OUTPOST_SMOOTH_DISTANT_LOD")!="1"
+	if not lod.configure(seed_value,profile,vegetation,skirts,OS.get_environment("OUTPOST_LOD_REGIONS")=="1",world.restoration_checkpoint or OS.get_environment("OUTPOST_ASYNC_LOD")=="1",world.source.legacy_ocean_half,stepped):
 		lod.free()
 		lod=null
 		return false
