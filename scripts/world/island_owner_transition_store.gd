@@ -58,6 +58,8 @@ static func inspect(path:String)->Dictionary:
 static func recover(path:String)->Dictionary:
 	var state:=inspect(path)
 	if state.is_empty(): return {}
+	# Check readable newer owner metadata BEFORE replay can overwrite it.
+	if _conflicts_with_chain(path,state.ledger) or _conflicts_with_chain(path+".bak",state.ledger): return {}
 	var pending:Dictionary=state.pending
 	if pending.is_empty(): return state.ledger
 	var payload:String=pending.checkpoint
