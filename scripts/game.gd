@@ -703,6 +703,12 @@ func _lighting() -> void:
 		sun.light_color = Color("ffe0a9")
 		sun.light_energy = 1.45
 	CAMERA_BUDGET.apply_sun(sun,compact_sun_shadows)
+	# CODEX REVIEW: candidate restored-world shadow acne fix. Preserve
+	# original shadow budgets; default profile is an exact A/B escape hatch.
+	var bias_profile:String=OS.get_environment("OUTPOST_SHADOW_BIAS_PROFILE")
+	if bias_profile.is_empty() and get_tree().root.has_meta("outpost_classic_restoration") and not OS.has_feature("mobile"):
+		bias_profile="balanced"
+	if not bias_profile.is_empty(): CAMERA_BUDGET.apply_shadow_bias(sun,bias_profile)
 	sun.shadow_enabled = not OS.has_feature("mobile") # Android retains the lower-cost shadow mode.
 	add_child(sun)
 	day_night = NIGHTFALL.new()
