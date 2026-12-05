@@ -1,0 +1,154 @@
+Continue on renderer development
+I’ll check the live camera-aware LOD results, then use the measurements to choose the next rendering optimisation. I’ll keep physical terrain and NPC floor support independent of the visual changes.
+
+Investigated live benchmark workflows and implemented voxel terrain shadow proxies
+
+
+Searched the web
+Implemented runtime scaling and shadow atlas diagnostics options
+
+The live tests point away from distant tile count as the main frame-rate bottleneck. I’m adding adjustable 3D resolution and shadow-map resolution next, with runtime commands so you can compare quality and frame time on your laptop without restarting. The HUD and chat will remain at full resolution.
+
+Implemented and tested renderer quality budgets with shadow atlas controls
+
+
+Searched the web
+Checked CI status and reviewed renderer optimizations, shadow atlas changes, and test logs
+
+The new quality commands are committed. I’m adding separate viewport counters for visible geometry and shadow-pass draw calls, so the next benchmark can distinguish shadow overhead from ordinary scene rendering instead of relying on total draw calls alone.
+
+
+Searching the web
+Searching the web
+Camera-aware terrain — live benchmark passed
+The real mountain gateway now requires 68 distant terrain tiles instead of 112, and 24 terrain render instances instead of 35.
+
+However, the settled frame times barely changed on either graphics backend. This confirms that reducing off-screen terrain primarily saves generation work and memory; Godot was already culling much of that geometry during rendering.
+
+The next substantial opportunity is reducing the cost of objects that actually contribute to each rendered frame, especially shadow casters and vegetation.
+
+3D resolution scaling — implemented
+Outpost can now reduce its internal 3D rendering resolution independently of the HUD, chat and camera controls.
+
+
+100% resolution
+
+100% of original pixels
+
+75% resolution
+
+56.25% of original pixels
+
+50% resolution
+
+25% of original pixels
+Latest measured improvements
+Settled mountain gateway · OpenGL software rendering
+Full resolution
+
+63.92 ms
+
+75% resolution
+
+57.73 ms
+
+50% resolution
+
+47.64 ms
+
+1024 shadow atlas
+
+52.57 ms
+
+Each setting tested independently. Lower frame time is better.
+Reducing the shadow-map resolution alone improved median frame time by 17.8%, without reducing the main scene resolution.
+
+New GM commands
+These also support our new Tab autocomplete.
+
+Command
+
+Effect
+
+.render scale 100
+
+Full resolution
+
+.render scale 85
+
+Slight performance reduction in pixel workload
+
+.render scale 75
+
+Balanced resolution
+
+.render scale 50
+
+Low-resolution performance testing
+
+.render shadows 1024
+
+Lower-resolution shadows
+
+.render shadows 2048
+
+Higher-resolution shadows
+
+.render shadows default
+
+Restore original shadows
+
+.render status
+
+Current settings
+
+I've also expanded .perf to report visible geometry, shadow-pass and UI draw calls separately.
+
+Development status
+Feature
+
+Status
+
+Camera-aware LOD
+
+Live benchmark passed
+
+Resolution scaling
+
+Implemented
+
+Shadow resolution controls
+
+Implemented
+
+Vulkan scaling raster test
+
+Passed
+
+OpenGL live quality benchmark
+
+Passed
+
+OpenGL UI pixel regression
+
+Corrected test, rerun pending
+
+Separate render-pass telemetry
+
+CI pending
+
+Adaptive resolution scaling
+
+Next candidate
+
+Vegetation and shadow-caster batching
+
+Pending
+
+Three additional commits pushed.
+
+Latest commit — 40c846e · Draft PR #164
+
+These settings remain optional. I haven't reduced Outpost's default visual quality, modified physical terrain ownership or merged into release branches. Physical hardware FPS and the corrected OpenGL raster test remain unverified.
+
+I am going to ask codex to finish off what you was doing most likely. And take a look at the latest commit for outpost myself for a playtest so i can see the renderer would you like to finish anything first?
