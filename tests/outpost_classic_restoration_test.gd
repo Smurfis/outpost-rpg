@@ -153,22 +153,66 @@ func _check_connected_room()->bool:
 	if peer.get_shader_parameter("peer_enabled")!=true or peer.get_shader_parameter("foliage_atlas")!=foliage.material().albedo_texture:
 		_fail("Foliage aperture lost original atlas or camera state")
 		return false
-	var ray:=Vector3(0,20,26).normalized()
-	if not foliage.peer_hides_point(ray*5.0) or foliage.peer_hides_point(-ray*5.0) or foliage.peer_hides_point(ray*5.0+Vector3.RIGHT*3.0):
-		_fail("Foliage pick aperture must reveal foreground avatar and preserve rear/side foliage")
+	# CODEX REVIEW: the former peer_hides_point API belonged to per-point
+	# clipping. Exercise the real whole-leaf-cuboid metadata used by both
+	# the shader and picker; do not restore the obsolete point approximation.
+	var picker=preload("res://scripts/interaction/world_picker.gd")
+	var tree:=Node3D.new()
+	root.add_child(tree)
+	var model:MeshInstance3D=foliage.tree(foliage.OAK)
+	tree.add_child(model)
+	picker.attach(tree,"resource")
+	var area:Area3D=tree.get_node("WorldPickGeometry") as Area3D
+	var arrays:=model.mesh.surface_get_arrays(0)
+	var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
+	var centers:PackedFloat32Array=arrays[Mesh.ARRAY_CUSTOM0]
+	var extents:PackedFloat32Array=arrays[Mesh.ARRAY_CUSTOM1]
+	var first_leaf:=-1
+	var bark:=-1
+	for face in int(model.mesh.get_faces().size()/3):
+		if foliage.is_leaf_pick(area,{"shape":0,"face_index":face}):
+			if first_leaf<0: first_leaf=face
+		elif bark<0: bark=face
+	if first_leaf<0 or bark<0:
+		tree.free()
+		_fail("Foliage mesh lacks classified leaf or bark faces")
 		return false
-	# Orbit all four quarters; a point in front of the head clips, a
-	# point behind the head (but ahead of feet) must remain visible.
+	var vertex:int=indices[first_leaf*3] if not indices.is_empty() else first_leaf*3
+	var i:=vertex*3
+	if i+2>=centers.size() or i+2>=extents.size():
+		tree.free()
+		_fail("Foliage mesh lacks whole-block metadata")
+		return false
+	var center:=Vector3(centers[i],centers[i+1],centers[i+2])
+	var half:=Vector3(extents[i],extents[i+1],extents[i+2])
+	var leaf_hit:Dictionary={"shape":0,"face_index":first_leaf}
+	var bark_hit:Dictionary={"shape":0,"face_index":bark}
+	var foliage_ok:=true
 	for direction:Vector3 in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT]:
 		var view:Vector3=(direction*26.0+Vector3.UP*20.0).normalized()
 		foliage.update_peer(Vector3.ZERO,view*32.0,view,true)
-		var head:Vector3=Vector3.UP*1.75
-		if not foliage.peer_hides_point(head+view*2.0) or foliage.peer_hides_point(head-view*0.5):
-			_fail("Tree aperture disagrees with avatar depth during orbit")
-			return false
+		tree.position=view*4.0-center
+		for face in range(first_leaf,first_leaf+12):
+			foliage_ok=foliage_ok and foliage.peer_hides_leaf_hit(area,{"shape":0,"face_index":face})
+		foliage_ok=foliage_ok and not foliage.peer_hides_leaf_hit(area,bark_hit)
+		var head:=Vector3.UP*1.75
+		tree.position=head+view*2.0-center
+		foliage_ok=foliage_ok and foliage.peer_hides_leaf_hit(area,leaf_hit)
+		tree.position=head-view*0.5-center
+		foliage_ok=foliage_ok and not foliage.peer_hides_leaf_hit(area,leaf_hit)
+		tree.position=-view*4.0-center
+		foliage_ok=foliage_ok and not foliage.peer_hides_leaf_hit(area,leaf_hit)
+		tree.position=Vector3(20,0,20)-center
+		foliage_ok=foliage_ok and not foliage.peer_hides_leaf_hit(area,leaf_hit)
+		tree.position=-center+Vector3(0,-half.y,0)
+		foliage_ok=foliage_ok and not foliage.peer_hides_leaf_hit(area,leaf_hit)
+		tree.position=view*4.0-center
+		foliage.update_peer(Vector3.ZERO,view*32.0,view,false)
+		foliage_ok=foliage_ok and not foliage.peer_hides_leaf_hit(area,leaf_hit)
 	foliage.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
-	if foliage.peer_hides_point(ray*5.0):
-		_fail("Disabled foliage aperture clipped picking")
+	tree.free()
+	if not foliage_ok:
+		_fail("Whole-leaf aperture disagrees with visible foreground, support, bark or orbit contract")
 		return false
 	print("CLASSIC CONNECTED ROOM AND FOLIAGE CONTRACT PASS")
 	return true
