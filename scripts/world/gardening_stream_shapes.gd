@@ -68,7 +68,6 @@ static func relevant(store:STORE,section:Vector3i)->bool:
 static func prepare(store:STORE,section:Vector3i,quads:Variant)->Dictionary:
 	if not relevant(store,section): return {"active":false}
 	var key:=STORE.section_key(section.x,section.y,section.z)
-	if store.generated.get(key,{}).has("island_top_tiles") or store.city_floors.has(key): return {}
 	var origin:=section*STORE.SIZE
 	var patch:Dictionary={}
 	var halo:Dictionary={}
@@ -97,6 +96,7 @@ static func prepare(store:STORE,section:Vector3i,quads:Variant)->Dictionary:
 				if kind!="air" and kind not in KINDS:
 					lips.append({"cell":higher-origin,"side":side,"kind":kind})
 	if patch.is_empty() and lips.is_empty(): return {"active":false}
+	if store.generated.get(key,{}).has("island_top_tiles") or store.city_floors.has(key): return {}
 	var filtered:Array=[]
 	var original:Array=MESHER.unpack_quads(quads) if quads is PackedInt32Array else quads
 	for quad:Array in original:
