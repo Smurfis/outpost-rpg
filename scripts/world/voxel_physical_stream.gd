@@ -15,6 +15,9 @@ const GARDEN_SHAPES=preload("res://scripts/world/gardening_stream_shapes.gd")
 # Explicit development opt-in. Old journal-only worlds cannot persist
 # these shapes; enable only with a coordinated full RPG checkpoint.
 var garden_shapes_enabled:=false
+# This callback is owned by the restored island coordinator, not a flag
+# that can grant terrain ownership. Saved shapes are separately checked.
+var garden_island_guard:Callable
 const MAX_VISIBLE := 32
 const MAX_EDIT_CELLS := 16
 const MAX_EDIT_SECTIONS := 4
@@ -411,6 +414,25 @@ func _set_surface_shape(store:STORE,p:Vector3i,kind:String)->void:
 ## support or stack over it. CODEX REVIEW: combine the ordinary placement
 ## and full-grass restoration in one material+shape transaction next.
 ## Until then, refuse such edits rather than leave stale shape metadata.
+## CODEX REVIEW: explicit fractional fallback acceptance only for the
+## exact expected shape receipt. No generic relaxation of native
+## collision coverage. Revisit once native custom models support this.
+func island_garden_collision_current(section:Vector3i)->bool:
+	if not garden_shapes_enabled or not garden_island_guard.is_valid() or not island_topology_current(): return false
+	var store:STORE=streamer.world.voxels
+	var key:=STORE.section_key(section.x,section.y,section.z)
+	if not recovery_pins.has(key) or not is_physics_ready(section) or not store.generated.get(key,{}).has("island_top_tiles"): return false
+	var expected:=GARDEN_SHAPES.prepare(store,section,[])
+	if not expected.get("active",false): return false
+	var node:Node=publisher.residents.get(key)
+	if not is_instance_valid(node): return false
+	var receipt:Dictionary=node.get_meta("island_garden_geometry",{})
+	if receipt.is_empty() or receipt.get("patch")!=expected.patch or receipt.get("halo")!=expected.halo or receipt.get("lips")!=expected.lips: return false
+	var bodies:=node.find_children("*","StaticBody3D",true,false)
+	if bodies.size()!=1 or not bodies[0].get_meta("shape_aware_collision",false) or bodies[0].get_meta("voxel_tools_collision",false) or bodies[0].get_child_count()!=1: return false
+	var collider:Variant=bodies[0].get_child(0)
+	return collider is CollisionShape3D and collider.shape is ConcavePolygonShape3D and receipt.get("faces")==hash(collider.shape.get_faces())
+
 func _garden_conflicts(p:Vector3i)->bool:
 	return surface_shape(p)!="" or surface_shape(p+Vector3i.UP)!="" or surface_shape(p+Vector3i.DOWN)!=""
 
@@ -418,14 +440,16 @@ func _surface_shape_valid(p:Vector3i,kind:String)->bool:
 	if not GARDEN_SHAPES.valid_cell(p) or (kind!="" and kind not in GARDEN_SHAPES.KINDS): return false
 	var store:STORE=streamer.world.voxels
 	var key:=STORE.section_key_at(p.x,p.y,p.z)
-	if not store.generated.has(key) or store.generated[key].has("island_top_tiles") or store.city_floors.has(key): return false
+	if not store.generated.has(key) or store.city_floors.has(key): return false
+	if store.generated[key].has("island_top_tiles") and (not garden_island_guard.is_valid() or not garden_island_guard.call(p)): return false
 	if store.voxel_at(p) not in [1,2] or not store.generated.has(STORE.section_key_at(p.x,p.y+1,p.z)) or not store.generated.has(STORE.section_key_at(p.x,p.y-1,p.z)): return false
 	return store.voxel_at(p+Vector3i.UP)==STORE.AIR and store.voxel_at(p+Vector3i.DOWN)!=STORE.AIR
 
 ## Same revisioned worker, pin set and atomic publisher as construction.
 ## The scene coordinator must supply the actual actor/permission guard at
 ## admission AND publication, then checkpoint inventory + plots together.
-## First slice: mainland surface only, no city or original island swap.
+## Island edits require the same recovered owner and complete pinned halo.
+## City sections and ownership exchanges remain excluded.
 func request_surface_edits(changes:Array,guard:Callable)->bool:
 	if not garden_shapes_enabled or not initialized or not island_topology_current() or not guard.is_valid() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	if not streamer.world.voxels.temporary_air.is_empty(): return false
@@ -449,7 +473,8 @@ func request_surface_edits(changes:Array,guard:Callable)->bool:
 	if count>GARDEN_SHAPES.MAX_SHAPES or keys.size()>MAX_EDIT_SECTIONS: return false
 	for key:String in keys:
 		if not is_physics_ready(keys[key]): return false
-		if streamer.world.voxels.generated[key].has("island_top_tiles") or streamer.world.voxels.city_floors.has(key): return false
+		if streamer.world.voxels.city_floors.has(key): return false
+		if streamer.world.voxels.generated[key].has("island_top_tiles") and not recovery_pins.has(key): return false
 	edit_generation+=1
 	staged_edit={"id":edit_generation,"keys_set":keys,"rows":rows,"prepared":{},"surface":true,"surface_guard":guard,"player":true}
 	for key:String in keys: _mark_pending(key)
