@@ -62,7 +62,7 @@ func _initialize()->void:
 	check(FileAccess.get_file_as_string(path)==original,"Intent unexpectedly mutated current checkpoint")
 	var pending:=TRANSITIONS.inspect(path)
 	check(not pending.is_empty() and not pending.get("pending",{}).is_empty(),"Pending intent was not recognized")
-	var loaded:=TRANSITIONS.load_matching(path)
+	var loaded:=PROGRESS.load_progress(path)
 	check(loaded.get("inventory",{}).get("stone")==5 and loaded.get("construction_tool_condition",{}).get("pickaxe")==98,"Replay mixed inventory or condition revisions")
 	check(loaded.get("player_voxel_edits",[])==voxels.serialise_edits(),"Replay lost native seam edits")
 	check(FileAccess.get_file_as_string(path+".bak")==next_bytes and FileAccess.get_file_as_string(path)==next_bytes,"Replay did not replace both checkpoint files")
@@ -72,12 +72,12 @@ func _initialize()->void:
 	# acquisition bytes or accept an old-owner backup on corruption.
 	var later:=next.duplicate(true)
 	later.inventory.stone=9
-	check(TRANSITIONS.save_matching(path,JSON.stringify(later)),"Ordinary later checkpoint failed")
+	check(PROGRESS.save_progress(path,later,true),"Ordinary later checkpoint through public API failed")
 	check(TRANSITIONS.load_matching(path).get("inventory",{}).get("stone")==9,"Committed intent rewound later progress")
-	check(not TRANSITIONS.save_matching(path,original),"Ordinary save downgraded committed ownership")
+	check(not PROGRESS.save_progress(path,baseline,true),"Ordinary save downgraded committed ownership")
 	check(FileAccess.get_file_as_string(path+".bak")==next_bytes,"Ordinary save did not retain prior exact checkpoint")
 	check(PROGRESS._publish_bytes(path+".bak",original) and PROGRESS._publish_bytes(path,"corrupt"),"Could not inject mismatched fallback")
-	check(TRANSITIONS.load_matching(path).is_empty(),"Fallback silently removed committed ownership")
+	check(PROGRESS.load_progress(path).is_empty(),"Fallback silently removed committed ownership")
 	check(PROGRESS._publish_bytes(path,JSON.stringify(later)) and PROGRESS._publish_bytes(path+".bak",next_bytes),"Could not restore matching checkpoints")
 
 	# Second acquisition through the actual adapter, not just a staged file.
@@ -85,8 +85,13 @@ func _initialize()->void:
 	final.island_ownership=LEDGER.to_record(third)
 	final.inventory.stone=10
 	var final_bytes:=JSON.stringify(final)
-	var result:=TRANSITIONS.acquire(path,second,final_bytes)
-	check(result.ok and LEDGER.digest(result.get("ledger",{}))==LEDGER.digest(third),"Third owner acquisition failed")
+	OS.set_environment("OUTPOST_MULTI_OWNER_ACQUIRE","0")
+	check(not PROGRESS.save_progress(path,final,true,true),"Ungated acquisition succeeded")
+	check(not PROGRESS.save_progress(path,final,true,false),"Ordinary save acquired a region")
+	OS.set_environment("OUTPOST_MULTI_OWNER_ACQUIRE","1")
+	check(PROGRESS.save_progress(path,final,true,true),"Third owner acquisition through public API failed")
+	OS.unset_environment("OUTPOST_MULTI_OWNER_ACQUIRE")
+	check(LEDGER.digest(TRANSITIONS.recover(path))==LEDGER.digest(third),"Third owner digest mismatch")
 	check(TRANSITIONS.load_matching(path).get("inventory",{}).get("stone")==10,"Third owner progress not readable")
 	check(FileAccess.get_file_as_string(path+".owner.intent")==original_intent and FileAccess.get_file_as_string(path+".owner.commit")==original_marker,"Original owner anchor was overwritten")
 	check(not TRANSITIONS.acquire(path,second,final_bytes).ok,"Stale writer repeated acquisition")
@@ -104,6 +109,17 @@ func _initialize()->void:
 	check(TRANSITIONS.load_matching(path).is_empty(),"Broken ownership chain accepted")
 	check(PROGRESS._publish_bytes(second_intent,intent_bytes),"Could not restore predecessor")
 	check(PROGRESS._publish_bytes(TRANSITIONS._marker(path,5),"orphan"),"Could not simulate orphan marker")
-	check(TRANSITIONS.load_matching(path).is_empty(),"Orphan later marker accepted")
+	check(PROGRESS.load_progress(path).is_empty(),"Orphan later marker accepted")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(TRANSITIONS._marker(path,5)))==OK,"Could not remove fixture orphan")
+	check(PROGRESS._publish_bytes(path+".owner.add.999.commit","unknown"),"Could not inject out-of-range sidecar")
+	check(PROGRESS.load_progress(path).is_empty(),"Unknown owner sidecar ignored")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+".owner.add.999.commit"))==OK,"Could not remove unknown sidecar")
+	# Simulate loss of every extension sidecar while newer raw checkpoints
+	# remain readable. The one-area anchor must not permit a rollback.
+	for count:int in [2,3]:
+		for sidecar:String in [TRANSITIONS._intent(path,count),TRANSITIONS._marker(path,count)]:
+			check(DirAccess.remove_absolute(ProjectSettings.globalize_path(sidecar))==OK,"Could not remove extension sidecar")
+	check(PROGRESS.load_progress(path).is_empty(),"Lost extension chain silently selected first owner")
+	check(not PROGRESS.save_progress(path,baseline,true),"Lost extension chain allowed old-owner save")
 	print("OWNER TRANSITION STORE: ",failures," failures; isolated evidence ",path)
 	quit(0 if failures==0 else 1)
