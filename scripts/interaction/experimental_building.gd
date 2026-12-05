@@ -776,6 +776,11 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 	if not pending_terrain.is_empty(): return false
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.initialized: return false
+	var garden:Variant=game.get("gardening")
+	if is_instance_valid(garden) and garden.busy(): return false
+	var support:=cell+Vector3i.DOWN
+	var restore_ground:bool=material>0 and mainland.stream.surface_shape(support)!=""
+	if restore_ground and (jump_placement or not is_instance_valid(garden) or not garden.can_cover(support)): return false
 	# At chunk seams an edit needs the neighbouring face colliders too.
 	# Ask the same gameplay streamer for them before consuming materials.
 	var store=preload("res://scripts/world/voxel_section_store.gd")
@@ -783,6 +788,8 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 	for offset:Vector3i in [Vector3i.ZERO,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]:
 		var section:Vector3i=store.section_of(cell+offset)
 		needed[store.section_key(section.x,section.y,section.z)]=section
+	if restore_ground:
+		needed.merge(preload("res://scripts/world/gardening_state.gd").halo([support]))
 	if not mainland._request_sections(needed):
 		game.hud.toast("Terrain is preparing. Try this block again.")
 		return false
@@ -801,6 +808,9 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 		pending_terrain["jump_serial"]=game.hero.build_jump_serial
 		pending_terrain["jump_deadline"]=Time.get_ticks_msec()+JUMP_EDIT_TIMEOUT_MS
 		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard,_jump_prepare_guard,_jump_publication_gate)
+	elif restore_ground:
+		pending_terrain["garden_support"]=support
+		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard,Callable(),Callable(),garden.can_cover)
 	else:
 		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard)
 	if not accepted:
@@ -819,6 +829,11 @@ func _terrain_finished(committed:bool)->void:
 		return
 	var cell:Vector3i=row.cell
 	var item:String=row.item
+	if row.has("garden_support"):
+		var garden:Variant=game.get("gardening")
+		if not is_instance_valid(garden) or not garden.cover_committed(row.garden_support):
+			game.gardening_invalid=true
+			push_error("Garden support checkpoint receipt invalid; existing save preserved.")
 	# A committed replacement must never inherit damage from the old voxel.
 	mining.clear(cell)
 	if int(row.material)==0:
