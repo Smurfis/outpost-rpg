@@ -161,12 +161,12 @@ func island_recovery_collision_complete() -> bool:
 		if not is_instance_valid(resident): return false
 		var visual := resident.get_node_or_null("PhysicalVisual") as MeshInstance3D
 		var bodies := resident.find_children("*","StaticBody3D",true,false)
-		if visual == null:
-			if not bodies.is_empty(): return false
-			continue # A fully empty/interior section has no exposed mesh.
-		if visual.mesh == null or visual.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or bodies.size() != 1: return false
 		var expected:Dictionary=stream.island_garden_expected(section)
 		if expected.is_empty(): return false
+		if visual == null:
+			if not bodies.is_empty() or expected.get("active",false): return false
+			continue # Only a genuinely empty/interior section needs no mesh.
+		if visual.mesh == null or visual.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or bodies.size() != 1: return false
 		if expected.get("active",false):
 			if not stream.island_garden_collision_current(section): return false
 		elif not bodies[0].get_meta("voxel_tools_collision",false): return false
