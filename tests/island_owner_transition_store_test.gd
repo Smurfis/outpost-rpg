@@ -72,8 +72,10 @@ func _initialize()->void:
 	# acquisition bytes or accept an old-owner backup on corruption.
 	var later:=next.duplicate(true)
 	later.inventory.stone=9
-	check(PROGRESS._publish_bytes(path,JSON.stringify(later)),"Could not inject ordinary later checkpoint")
+	check(TRANSITIONS.save_matching(path,JSON.stringify(later)),"Ordinary later checkpoint failed")
 	check(TRANSITIONS.load_matching(path).get("inventory",{}).get("stone")==9,"Committed intent rewound later progress")
+	check(not TRANSITIONS.save_matching(path,original),"Ordinary save downgraded committed ownership")
+	check(FileAccess.get_file_as_string(path+".bak")==next_bytes,"Ordinary save did not retain prior exact checkpoint")
 	check(PROGRESS._publish_bytes(path+".bak",original) and PROGRESS._publish_bytes(path,"corrupt"),"Could not inject mismatched fallback")
 	check(TRANSITIONS.load_matching(path).is_empty(),"Fallback silently removed committed ownership")
 	check(PROGRESS._publish_bytes(path,JSON.stringify(later)) and PROGRESS._publish_bytes(path+".bak",next_bytes),"Could not restore matching checkpoints")
