@@ -105,8 +105,13 @@ static func _unanchored_multi_owner(raw:Dictionary)->bool:
 
 # Dynamic load avoids a static preload cycle: transition store uses our
 # existing byte publication and page-validation helpers.
-static func _transition_store()->GDScript:
-	return load("res://scripts/world/island_owner_transition_store.gd") as GDScript
+static func _transition_store()->Variant:
+	return load("res://scripts/world/island_owner_transition_store.gd")
+
+static func _disk_has_multi_owner(path:String)->bool:
+	if not FileAccess.file_exists(path): return false
+	var raw:Variant=JSON.parse_string(FileAccess.get_file_as_string(path))
+	return raw is Dictionary and _unanchored_multi_owner(raw)
 
 static func _recover_owner(path:String) -> Dictionary:
 	var intent := path+".owner.intent"
@@ -137,8 +142,10 @@ static func load_progress(path:String,expand:bool=true)->Dictionary:
 	# Extended slots must ALWAYS recover via their chain, even when
 	# the development activation flag is absent. Never downgrade a save.
 	if not extension_files(path).is_empty():
-		var transitions:=_transition_store()
+		var transitions:Variant=_transition_store()
 		return transitions.load_matching(path,expand) if transitions!=null else {}
+	# A readable reservation must not be discarded even when its pages fail.
+	if _disk_has_multi_owner(path) or _disk_has_multi_owner(path+".bak"): return {}
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,expand)
 	if ownership_pending_or_committed(path):
@@ -175,7 +182,7 @@ static func _regional_payload(path:String,data:Dictionary)->Dictionary:
 ## committed owner set. No environment gate may prevent existing slots
 ## from saving/recovering their already committed identity.
 static func _save_extended(path:String,data:Dictionary,acquire_owner:bool)->bool:
-	var transitions:=_transition_store()
+	var transitions:Variant=_transition_store()
 	if transitions==null: return false
 	var ledger:Dictionary=transitions.recover(path)
 	if ledger.is_empty(): return false
@@ -197,7 +204,7 @@ static func save_progress(path:String,data:Dictionary,regional:bool=false, acqui
 	if not path.begins_with("user://"): return false
 	if not extension_files(path).is_empty() or (acquire_owner and ownership_pending_or_committed(path)):
 		return _save_extended(path,data,acquire_owner)
-	if _unanchored_multi_owner(data): return false
+	if _unanchored_multi_owner(data) or _disk_has_multi_owner(path) or _disk_has_multi_owner(path+".bak"): return false
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,false)
 	var backup:=_read(path+".bak",directory,false)
