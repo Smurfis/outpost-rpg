@@ -26,7 +26,7 @@ func update(id:int,cell:Variant,resolve:Callable)->bool:
 	if pointer!=id: return false
 	cells.clear()
 	last=null
-	if blocked or not STATE.valid_cell(cell): return true
+	if blocked or not STATE.valid_cell(first) or not STATE.valid_cell(cell): return true
 	last=cell
 	cells=STATE.drag(Vector2i(first.x,first.z),Vector2i(last.x,last.z),resolve)
 	return true
