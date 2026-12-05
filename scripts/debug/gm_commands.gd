@@ -31,6 +31,10 @@ static func execute(game: Node, raw: String) -> String:
 				return island.mine_auto.status(island, game)
 			island.call_deferred("run_mine_command", words[1])
 			return "Checking mine."
+		".garden":
+			var garden:Variant=game.get("gardening")
+			if not is_instance_valid(garden): return "Gardening unavailable. Use an isolated restored world with OUTPOST_GARDENING=1."
+			return garden.command(words)
 		".bench":
 			return _bench(game,words)
 		".camera", ".cam":
