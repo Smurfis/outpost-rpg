@@ -1,3 +1,11 @@
+## Phase 4B — live ownership integration candidate (5 December 2026)
+
+Active integration lane: feature/phase4b-live-ownership-integration, based on bounded seam residency 638eae57. Read [PHASE4B_LIVE_OWNERSHIP_INTEGRATION.md](PHASE4B_LIVE_OWNERSHIP_INTEGRATION.md).
+
+Implemented public checkpoint routing for additional ownership, opt-in synchronized native column startup, RPG player/NPC movement reservations, original island population gate, native construction halo checks, explicit additional adjacent owner preparation/commit and restart workflow. Added public checkpoint and live restored-adventure regression fixtures. Default world and old single-owner recovery remain intact by design; new activation requires development flags. The additional-owner catalogue activates on restart, not seamlessly in the same session. Cross-origin teleport is provisionally refused when experimental column pins remain. Existing 32-section budget unchanged.
+
+All new code uncompiled/unrun. CODEX REVIEW: compile, validate actual candidate acquisition/retirement, shared collision, player/prop/population behavior, exact-commit crash recovery, visual and device acceptance. Do not describe this as verified live two-region traversal. No protected-branch changes or APK. Next: verify/integrate relocation and full live ownership acceptance; independent gardening work may proceed without replacing original world.
+
 ## Phase 4B — bounded neighbouring-region seam residency (5 December 2026)
 
 Active streaming lane: feature/phase4b-bounded-seam-residency, based on visual recovery 846ab748. Read [PHASE4B_BOUNDED_SEAM_RESIDENCY.md](PHASE4B_BOUNDED_SEAM_RESIDENCY.md). Existing world generation, art, original RPG, save format, 32-section physical cap and earlier checkpoints remain unchanged.
