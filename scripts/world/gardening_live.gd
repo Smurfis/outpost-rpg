@@ -12,6 +12,7 @@ var game:Node3D
 var world:Node3D
 var pending:Dictionary={}
 var queued:Dictionary={}
+var pointer_guard:Callable
 var checkpoint_pending:=false
 var invalid:=false
 var clock_fraction:=0.0
@@ -104,15 +105,25 @@ func _equipped()->String:
 	return str(game.equipment.get("tool_gardening","")) if game.active_quick_tool=="hoe" else ""
 
 func _validate()->bool:
-	return not pending.is_empty() and state.validate_plan(pending,game.inventory,_equipped(),_probe,game.equipped_bag_id(),game.equipped_bag_stars())
+	return not pending.is_empty() and (not pointer_guard.is_valid() or pointer_guard.call()) and state.validate_plan(pending,game.inventory,_equipped(),_probe,game.equipped_bag_id(),game.equipped_bag_stars())
 
 func _guard(_p:Vector3i,_kind:String)->bool:
 	return _validate()
 
-func request(cells:Array,action:String,item:String)->bool:
+func enqueue_pointer(cells:Array,action:String,item:String,receipts:Dictionary,guard:Callable)->bool:
+	if busy() or not queued.is_empty() or not guard.is_valid() or not guard.call(): return false
+	queued={"cells":cells.duplicate(),"action":action,"item":item,"receipts":receipts.duplicate(true),"guard":guard}
+	return true
+
+func request(cells:Array,action:String,item:String,expected_receipts:Dictionary={},session:Callable=Callable())->bool:
 	if busy() or not _active() or not world.stream.staged_edit.is_empty() or not world.stream.owner_handoff.is_empty() or not game.building.pending_terrain.is_empty(): return false
+	if session.is_valid() and not session.call(): return false
 	pending=state.plan(cells,action,item,game.inventory,_equipped(),_probe,game.equipped_bag_id(),game.equipped_bag_stars())
 	if pending.is_empty(): return false
+	if session.is_valid() and pending.receipts!=expected_receipts:
+		pending={}
+		return false
+	pointer_guard=session
 	var changes:Array=[]
 	for p:Vector3i in pending.changes:
 		var row:Dictionary=pending.changes[p]
@@ -123,11 +134,13 @@ func request(cells:Array,action:String,item:String)->bool:
 	if changes.is_empty():
 		if not _validate():
 			pending={}
+			pointer_guard=Callable()
 			return false
 		_finished(true)
 		return true
 	if not world.stream.request_surface_edits(changes,_guard):
 		pending={}
+		pointer_guard=Callable()
 		return false
 	return true
 
@@ -138,6 +151,7 @@ func _finished(committed:bool)->void:
 	if pending.is_empty(): return
 	var receipt:=pending
 	pending={}
+	pointer_guard=Callable()
 	if not committed:
 		game.hud.toast("Garden edit cancelled; no items spent.")
 		return
@@ -243,7 +257,7 @@ func _physics_process(delta:float)->void:
 	if not queued.is_empty() and not busy():
 		var job:=queued
 		queued={}
-		if not request(job.cells,job.action,job.item): game.hud.toast("Garden request refused: check ground, reach, tools and materials.")
+		if not request(job.cells,job.action,job.item,job.get("receipts",{}),job.get("guard",Callable())): game.hud.toast("Garden request refused: check ground, reach, tools and materials.")
 	if not busy() and _active():
 		clock_fraction+=delta
 		if clock_fraction>=1.0:
