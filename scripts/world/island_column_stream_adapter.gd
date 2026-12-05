@@ -147,7 +147,7 @@ func tick(focus:Vector2i,heading:Vector2,required:Dictionary,other_pins:Dictiona
 			if not barriers.closed.has(col) and not closing_started:
 				closing_started=true
 				model.begin_close(col,frame,keep,actor_clear,barriers.install)
-			if model.finish_close(col,frame,keep,actor_clear,barriers.ready):
+			if model.finish_close(col,frame,keep,actor_clear,barriers.barrier_ready):
 				retired.merge(model.columns[col].sections)
 		elif state!=RESIDENCY.CLOSED and not plan.columns.has(col) and not closing_started:
 			closing_started=true
@@ -170,7 +170,7 @@ func tick(focus:Vector2i,heading:Vector2,required:Dictionary,other_pins:Dictiona
 	# Never start a new column while a close has not yet released its
 	# capacity. Plan is a priority target, not permission to overcommit.
 	for col:Vector2i in plan.columns:
-		if model.state(col)==RESIDENCY.CLOSED and model.begin_load(col,keep,barriers.ready):
+		if model.state(col)==RESIDENCY.CLOSED and model.begin_load(col,keep,barriers.barrier_ready):
 			break
 	if not _publish_pins(): return false
 	if not _request_pins(keep): return false
