@@ -1,3 +1,11 @@
+## Phase 4B — guarded regional relocation candidate (5 December 2026)
+
+Active relocation lane: feature/phase4b-guarded-regional-relocation, based on live ownership 774920d5. Read [PHASE4B_GUARDED_REGIONAL_RELOCATION.md](PHASE4B_GUARDED_REGIONAL_RELOCATION.md).
+
+Implemented compatible-frame source retention during guarded arrivals, synchronized origin rebase, source+destination reservation transfer, original archipelago source population retention, exact destination population requirements, verified Outpost staging for incompatible owned-island departures, and timeout rollback. Added pure policy and extended live adventure fixtures. No intermediate arrival checkpoint; 32-section cap unchanged. Only opt-in column recovery path uses the new coordinator. Incompatible far-mainland departures still use the existing frozen-hero route; fully general two-frame publication remains unimplemented.
+
+Uncompiled/unrun. CODEX REVIEW: verify actual source/target collision, safe staging, rollback, ownership, frame and actor synchronization, far round-trip and prior Phase 4A/4B/visual/Android acceptance. Preserve original RPG and procedural world. Next independent development: gardening bench, soil/path 0.9-height mechanics and procedural plants/saplings; keep those features separate from unverified multi-owner activation.
+
 ## Phase 4B — live ownership integration candidate (5 December 2026)
 
 Active integration lane: feature/phase4b-live-ownership-integration, based on bounded seam residency 638eae57. Read [PHASE4B_LIVE_OWNERSHIP_INTEGRATION.md](PHASE4B_LIVE_OWNERSHIP_INTEGRATION.md).
