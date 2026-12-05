@@ -1,6 +1,8 @@
 extends Node
 ## Mouse and touch are adapters for the same range-checked gameplay actions.
 const PICKER = preload("res://scripts/interaction/world_picker.gd")
+const GARDEN_POINTER=preload("res://scripts/interaction/gardening_pointer.gd")
+var garden_input:GARDEN_POINTER
 const INSPECT = preload("res://scripts/interaction/inspection.gd")
 const PATH = preload("res://scripts/navigation/crafting_station_path.gd")
 const MARKER = preload("res://scripts/vfx/move_marker.gd")
@@ -48,6 +50,10 @@ func setup(ref: Node) -> void:
 	var preferred: String = str(get_tree().root.get_meta("outpost_input_mode", OS.get_environment("OUTPOST_INPUT_MODE")))
 	desktop = not OS.has_feature("mobile") and OS.get_name()!="Android" and preferred!="touch"
 	_build_inspection()
+	garden_input=GARDEN_POINTER.new()
+	garden_input.name="GardenPointer"
+	game.add_child(garden_input)
+	garden_input.setup(game,self)
 	game.hud.set_desktop_mode(desktop)
 
 func set_desktop(value: bool) -> void:
@@ -55,6 +61,7 @@ func set_desktop(value: bool) -> void:
 	if desktop == value:
 		return
 	desktop = value
+	if is_instance_valid(garden_input): garden_input.cancel(false)
 	hold_ground = false
 	rotating = false
 	gesture_button = 0
@@ -100,6 +107,7 @@ func _input(event: InputEvent) -> void:
 		build_pressed_ms = -1
 		if not modal_open() and is_instance_valid(game.building):
 			if held: game.hud.open_build_material_wheel()
+			elif is_instance_valid(garden_input) and garden_input.enabled: garden_input.exit_mode()
 			else: game.building.toggle_mode()
 		get_viewport().set_input_as_handled()
 		return
@@ -140,6 +148,17 @@ func _input(event: InputEvent) -> void:
 			close_interface()
 			get_viewport().set_input_as_handled()
 			return
+	# Only the original accepted desktop pointer owns this gesture.
+	# Release over HUD or during a modal is consumed, never reinterpreted.
+	if desktop and is_instance_valid(garden_input) and garden_input.owns(garden_input.SELECT.MOUSE):
+		if event is InputEventMouseMotion:
+			garden_input.drag(garden_input.SELECT.MOUSE,event.position,point_over_ui(event.position))
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+			garden_input.release(garden_input.SELECT.MOUSE,event.position,event.canceled or point_over_ui(event.position))
+			get_viewport().set_input_as_handled()
+			return
 	# CODEX REVIEW: apply mining motion/release ONLY after the input-mode
 	# and emulation filters above. Previously a rejected compatibility
 	# mouse event could retarget or cancel a genuine desktop mining hold.
@@ -153,6 +172,7 @@ func _input(event: InputEvent) -> void:
 	# an orbit gesture instead. Middle drag remains an alternative orbit.
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE] and desktop and not OS.has_feature("mobile"):
 		if event.pressed and not modal_open() and gesture_button == 0:
+			if is_instance_valid(garden_input) and garden_input.enabled: garden_input.cancel()
 			gesture_button = event.button_index
 			gesture_start = event.position
 			gesture_started_over_ui = point_over_ui(event.position)
@@ -167,7 +187,7 @@ func _input(event: InputEvent) -> void:
 			if click_context and game.experimental_building_enabled and game.building!=null and game.building.enabled and get_tree().root.has_meta("outpost_classic_restoration"):
 				game.building.update_preview(event.position)
 				if not game.building.place_preview(): game.hud.toast("Cannot place: check materials, reach and space")
-			elif click_context:
+			elif click_context and not (is_instance_valid(garden_input) and garden_input.enabled):
 				var hit: Dictionary = PICKER.resolve(game, event.position)
 				var clicked: Node3D = hit.get("target")
 				if is_instance_valid(clicked):
@@ -223,6 +243,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				if gesture_button != 0 or rotating:
+					return
+				if is_instance_valid(garden_input) and garden_input.active():
+					garden_input.begin(garden_input.SELECT.MOUSE,event.position)
+					get_viewport().set_input_as_handled()
 					return
 				if game.building != null and game.building.enabled:
 					if get_tree().root.has_meta("outpost_classic_restoration"):
@@ -460,6 +484,9 @@ func close_interface() -> void:
 	if game.hud.build_wheel_open():
 		game.hud.build_material_wheel.hide()
 		return
+	if is_instance_valid(garden_input) and garden_input.enabled and not modal_open():
+		garden_input.exit_mode()
+		return
 	if is_instance_valid(game.building) and game.building.enabled and not modal_open():
 		game.building.set_enabled(false)
 		return
@@ -591,7 +618,9 @@ func _process(delta: float) -> void:
 		hide_inspection()
 	elif desktop and hover_elapsed >= 0.10:
 		hover_elapsed = 0.0
-		if game.building != null and game.building.enabled:
+		if is_instance_valid(garden_input) and garden_input.active():
+			hide_inspection()
+		elif game.building != null and game.building.enabled:
 			hide_inspection()
 			game.building.update_preview(get_viewport().get_mouse_position())
 		else:
@@ -604,6 +633,7 @@ func _notification(what: int) -> void:
 		rotating = false
 		gesture_button = 0
 		build_pressed_ms = -1
+		if is_instance_valid(garden_input): garden_input.cancel(false)
 		if game != null and is_instance_valid(game.building): game.building.stop_mining()
 		if game != null and game.hero != null:
 			game.hero.cancel_build_jump()
