@@ -55,6 +55,21 @@ var recovery_barrier: StaticBody3D
 # Optional native-column owner. Legacy terrain is still excluded by
 # owned_areas; this only gates original population and portal streaming.
 var column_population_gate:Callable
+# Runtime-only source chunk retention during a guarded arrival. Never
+# use these claims to regenerate reserved legacy terrain.
+var arrival_keep_chunks:Dictionary={}
+
+func retain_arrival_source(at:Vector3)->void:
+	arrival_keep_chunks.clear()
+	if not at.is_finite(): return
+	for offset:Vector2 in [Vector2(-0.4,-0.4),Vector2(0.4,-0.4),Vector2(-0.4,0.4),Vector2(0.4,0.4)]:
+		var key:=_cell_at(at+Vector3(offset.x,0,offset.y))
+		if _loaded.has(key): arrival_keep_chunks[key]=true
+	_center=Vector2i.MAX
+
+func release_arrival_source()->void:
+	arrival_keep_chunks.clear()
+	_center=Vector2i.MAX
 ## Incremented only when authoritative cave occupancy is replaced/extended.
 var cave_topology_revision := 0
 var natural_population
@@ -764,7 +779,10 @@ func _process(delta: float) -> void:
 			_cutaway_material.set_shader_parameter("island_cutaway_enabled", false)
 		_set_hero_outline(hero, false)
 		if not _loaded.is_empty():
-			_clear_stream()
+			if arrival_keep_chunks.is_empty(): _clear_stream()
+			else:
+				for key:Vector2i in _loaded.keys():
+					if not arrival_keep_chunks.has(key): _unload(key)
 		return
 	var started := Time.get_ticks_usec() if profile_stream else 0
 	_plan_nearby_trails(position)
@@ -1091,7 +1109,7 @@ func _queue_near(point: Vector3) -> void:
 		return a.distance_squared_to(center) < b.distance_squared_to(center))
 	_pending = candidates
 	for key in _loaded.keys():
-		if not wanted.has(key):
+		if not wanted.has(key) and not arrival_keep_chunks.has(key):
 			_unload(key)
 
 func _build_pending() -> void:
