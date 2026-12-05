@@ -10,6 +10,7 @@ var city_floors: Dictionary = {} # Immutable city presentation metadata; not sav
 var generated: Dictionary = {} # Exact "sx:sy:sz" -> uniform or PackedByteArray.
 var temporary_air: Dictionary = {} # Section -> sparse removed indices; never serialized.
 var edits: Dictionary = {} # Exact section key -> sparse linear-index palette IDs.
+var surface_shapes:Dictionary={} # Sparse logical shape metadata; serialized with the RPG checkpoint, not the material journal.
 var dirty: Dictionary = {} # Exact section keys needing mesh/collision refresh.
 
 static func section_coord(value: int) -> int:
