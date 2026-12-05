@@ -307,7 +307,6 @@ func _ready() -> void:
 		get_tree().root.remove_meta("outpost_new_adventure")
 	if not fresh_start:
 		_load()
-	_setup_gardening()
 	if continuous_world_enabled and _regional_saves_requested():
 		var region_world:Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(region_world) and region_world.restoration_checkpoint and not region_world.edit_checkpoint_rejected and region_world.stream.region_cache==null:
@@ -360,18 +359,26 @@ func _ready() -> void:
 		island_recovery_validated = not binding.is_empty() and preload("res://scripts/world/island_ownership_reservations.gd").matches_binding(island_recovery_record,binding,island.terrain.planned_roads)
 		if not island_recovery_validated:
 			push_warning("Island recovery identity or topology mismatch; reservation remains closed.")
+	var live_island_prepared:=false
 	if (OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" or island_recovery_validated) and terrain_surface != null and terrain_surface.get("archipelago") != null:
 		var mainland: Variant = terrain_surface.get("continental_world")
 		if not is_instance_valid(mainland) or not mainland.prepare_live_island_source(terrain_surface.archipelago,get_node_or_null("Dungeons")):
 			push_warning("Mixed island preparation unavailable; original terrain remains authoritative.")
-		elif island_recovery_validated:
-			var pages_ready := true
-			for area: Rect2i in island_recovery_areas:
-				if not mainland.prepare_island_recovery_pages(area):
-					pages_ready = false
-					push_warning("Island recovery pages unavailable; reservation remains closed.")
-			if pages_ready and island_recovery_areas.size() == 1 and not mainland.begin_island_recovery(island_recovery_areas[0]):
-				push_warning("Island recovery coverage or native collision unavailable; reservation remains closed.")
+		else:
+			live_island_prepared=true
+	# Import garden state only after mine/cave/road identity is bound and
+	# before any recovered section is requested. A malformed plot must
+	# leave the original owner barriers closed rather than flatten soil.
+	_setup_gardening()
+	if live_island_prepared and island_recovery_validated and not gardening_invalid:
+		var mainland:Variant=terrain_surface.get("continental_world")
+		var pages_ready := true
+		for area: Rect2i in island_recovery_areas:
+			if not mainland.prepare_island_recovery_pages(area):
+				pages_ready = false
+				push_warning("Island recovery pages unavailable; reservation remains closed.")
+		if pages_ready and island_recovery_areas.size() == 1 and not mainland.begin_island_recovery(island_recovery_areas[0]):
+			push_warning("Island recovery coverage or native collision unavailable; reservation remains closed.")
 	world_map = WORLD_MAP.new()
 	add_child(world_map)
 	world_map.setup(self, map_service)
