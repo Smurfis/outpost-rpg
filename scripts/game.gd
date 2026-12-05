@@ -113,7 +113,7 @@ var tombstone_nodes: Dictionary = {}
 const CONSTRUCTION_CONDITION=preload("res://scripts/world/construction_tool_condition.gd")
 var construction_tool_condition:Dictionary={}
 var active_quick_tool: String = "training_blade"
-const QUICK_TOOL_IDS: Array[String] = ["training_blade", "spear", "iron_blade", "axe", "pickaxe", "satchel", "torch", "shield"]
+const QUICK_TOOL_IDS: Array[String] = ["training_blade", "spear", "iron_blade", "axe", "pickaxe", "satchel", "torch", "shield", "hoe"]
 var inventory: Dictionary = {"wood": 0, "stone": 0, "hide": 0, "coins": 0, "copper": 0, "silver": 0, "gold": 0, "gems": 0, "fiber": 0, "berries": 0, "meal": 0, "axe": 0, "pickaxe": 0, "shield": 0, "torch": 0, "spear": 0, "satchel": 0, "iron": 0, "coal": 0, "clay": 0, "herbs": 0, "mushrooms": 0, "reeds": 0, "iron_ingot": 0, "iron_blade": 0, "bricks": 0, "linen": 0, "cloak": 0, "tonic": 0, "stew": 0, "backpack_t1": 0, "backpack_t2": 0, "wood_satchel_t1": 0, "wood_satchel_t2": 0, "ore_satchel_t1": 0, "ore_satchel_t2": 0}
 var menu
 var coop
@@ -124,7 +124,7 @@ var stations: Dictionary = {}
 var station_walk_target: String = ""
 var station_walk_timeout: float = 0.0
 var terrain_surface: Node3D
-var station_positions: Dictionary = {"workbench": Vector3(3.5, 0.0, 0.6), "forge": Vector3(-12, 0.0, -1.0), "loom": Vector3(8.5, 0.0, 3.0), "campfire": Vector3(-2.8, 0.0, 2.8), "enchanting": Vector3(12.0, 0.0, -12.0)}
+var station_positions: Dictionary = {"workbench": Vector3(3.5, 0.0, 0.6), "forge": Vector3(-12, 0.0, -1.0), "loom": Vector3(8.5, 0.0, 3.0), "campfire": Vector3(-2.8, 0.0, 2.8), "enchanting": Vector3(12.0, 0.0, -12.0), "gardening": Vector3(-4,0,-5.5)}
 var experience: int = 0
 var weapon_mastery_xp: Dictionary = {} # Stored per weapon, independent of character level.
 var gathering_skill_xp: Dictionary = {"woodcutting": 0, "mining": 0, "foraging": 0}
@@ -229,8 +229,9 @@ func _ready() -> void:
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	QUALITY_BUDGET.configure(get_viewport())
 	_register_keys()
-	inventory.merge({"shrimp": 0, "cooked_shrimp": 0, "shrimp_net": 0})
+	inventory.merge({"shrimp": 0, "cooked_shrimp": 0, "shrimp_net": 0, "hoe":0, "berry_seeds":0, "herb_seeds":0})
 	equipment["tool_fishing"] = ""
+	equipment["tool_gardening"] = ""
 	gathering_skill_xp["fishing"] = 0
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 		station_positions=STARTER_CASTLE.STATIONS.duplicate(true)
@@ -1481,6 +1482,7 @@ func _recipe_by_id(id: String) -> Dictionary:
 	return {}
 
 func equipment_slot(item_id: String) -> String:
+	if item_id == "hoe": return "tool_gardening"
 	if item_id == "shrimp_net":
 		return "tool_fishing"
 	if item_id in ["spear", "iron_blade"]:
@@ -1769,7 +1771,7 @@ func equip_item(item_id: String) -> bool:
 		equipment[slot] = item_id
 	# Equipping an axe/pickaxe from Gear should actually put it in the hand.
 	# Removing it should put away the model, without deleting inventory.
-	if item_id in ["axe", "pickaxe"]:
+	if item_id in ["axe", "pickaxe", "hoe"]:
 		if removing and active_quick_tool == item_id:
 			active_quick_tool = str(equipment.get("weapon", "training_blade"))
 		elif not removing:
