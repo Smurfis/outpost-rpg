@@ -1561,6 +1561,7 @@ func select_quick_tool(item_id: String) -> bool:
 		_apply_equipment()
 	elif not is_equipped(item_id) and not equip_item(item_id):
 		return false
+	if item_id!="hoe" and is_instance_valid(controls) and is_instance_valid(controls.garden_input): controls.garden_input.exit_mode()
 	active_quick_tool = item_id
 	if hero != null:
 		hero.set_held_tool(active_quick_tool)
@@ -1570,6 +1571,9 @@ func select_quick_tool(item_id: String) -> bool:
 
 func smart_context() -> Dictionary:
 	if travel_pending(): return {"kind":"none","label":"TRAVELLING","icon":"hand"}
+	if is_instance_valid(controls) and is_instance_valid(controls.garden_input):
+		var garden_context:Dictionary=controls.garden_input.context()
+		if not garden_context.is_empty(): return garden_context
 	if valid_interaction_focus():
 		if interaction_focus.is_in_group("resources"):
 			var kind:String=str(interaction_focus.kind)
@@ -1602,6 +1606,7 @@ func smart_context() -> Dictionary:
 
 func smart_interact() -> void:
 	if travel_pending(): return
+	if is_instance_valid(controls) and is_instance_valid(controls.garden_input) and controls.garden_input.confirm(): return
 	if menu != null and menu.visible:
 		return
 	if valid_interaction_focus():
