@@ -3804,6 +3804,9 @@ func _input(event: InputEvent) -> void:
 	# Finish the owning real finger before any modal/GUI handler. A
 	# cancelled drag must not fall through as a tap, mine or move.
 	var garden:Variant=game.controls.garden_input if game!=null and is_instance_valid(game.controls) else null
+	if is_instance_valid(garden) and garden.enabled and event.device==InputEvent.DEVICE_ID_EMULATION and (event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag):
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(garden) and (event is InputEventScreenTouch or event is InputEventScreenDrag) and garden.owns(event.index):
 		if event is InputEventScreenDrag:
 			garden.drag(event.index,event.position,game.controls.point_over_ui(event.position))
