@@ -78,13 +78,35 @@ static func load_matching(path:String,expand:bool=true)->Dictionary:
 	if _matches(backup,ledger): return backup
 	return {}
 
+## Ordinary saves advance the same main/backup checkpoint after an
+## acquisition. Only the latest committed ownership set is admissible.
+## CODEX REVIEW: factor this and ContinentalProgress.save_progress into
+## one common checkpoint writer when integrating. Until then this is an
+## isolated adapter; never let both writers operate on the same slot.
+static func save_matching(path:String,checkpoint_bytes:String)->bool:
+	if not has_extensions(path): return false
+	var ledger:=recover(path)
+	if ledger.is_empty(): return false
+	var raw:Variant=JSON.parse_string(checkpoint_bytes)
+	if not raw is Dictionary or raw.get("version")!=6 or not raw.get("inventory") is Dictionary or raw.has("player_voxel_edits"): return false
+	if not _matches(raw,ledger) or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return false
+	var main:=PROGRESS._read(path,path+".regions",false)
+	var backup:=PROGRESS._read(path+".bak",path+".regions",false)
+	if not _matches(main,ledger) and not _matches(backup,ledger): return false
+	if _matches(main,ledger):
+		# Preserve exact old bytes, never an older ownership generation.
+		if not PROGRESS._publish_bytes(path+".bak",FileAccess.get_file_as_string(path)): return false
+	return PROGRESS._publish_bytes(path,checkpoint_bytes)
+
 ## Caller supplies the complete *current* checkpoint snapshot, not a
 ## stale copy of the original intent. All referenced pages must already
 ## be immutable and valid. This is the point of no return, before live
 ## publication. On an ambiguous failure, keep barriers installed.
 static func acquire(path:String,previous:Variant,checkpoint_bytes:String)->Dictionary:
 	var current:=recover(path)
-	if current.is_empty() or LEDGER.digest(current)!=LEDGER.digest(previous): return {"ok":false,"durable_pending":false}
+	# A caller with a stale predecessor must reload, never roll back a
+	# newer or ambiguous durable decision.
+	if current.is_empty() or LEDGER.digest(current)!=LEDGER.digest(previous): return {"ok":false,"durable_pending":has_extensions(path)}
 	if load_matching(path,false).is_empty(): return {"ok":false,"durable_pending":false}
 	var raw:Variant=JSON.parse_string(checkpoint_bytes)
 	if not raw is Dictionary: return {"ok":false,"durable_pending":false}
