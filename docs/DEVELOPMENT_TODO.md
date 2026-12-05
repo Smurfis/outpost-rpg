@@ -1,3 +1,9 @@
+## Independent gardening implementation — 5 December 2026
+
+Active gardening lane: feature/gardening-soil-and-growth-foundation, based on Phase 4A regression recovery 44a8ac70, deliberately independent of unverified multi-owner activation. The previous parallel gardening scope at 2fd61333 is preserved; the latest terrain integration lane remains feature/phase4b-guarded-regional-relocation at 9304f622. Read [GARDENING_SOIL_AND_GROWTH.md](GARDENING_SOIL_AND_GROWTH.md).
+
+Implemented existing bench/recipe registration, inventory/gear/quick-tool support and held hoe model, bounded all-or-nothing drag rules, versioned deterministic garden plot state, dry/moist soil, seed/harvest/regrowth, one-shot publication/checkpoint adapter, 0.9-height reference surface mesh and collider, and deterministic four-stage crop/sapling art. Three fixtures written. Existing legacy path recess/restore and original world assets remain unchanged. No live soil edit or crop state activation yet; real native shape publication, authoritative probes, input, shared checkpoint wiring and full tree promotion remain next. All new scripts uncompiled/unrun. CODEX REVIEW notes explain provisional timing, explicit fill vs ordinary building support restoration, native ID separation, batching and required acceptance. Do not merge incompatible game.gd snapshots or replace existing terrain, HUD or paths.
+
 ## Phase 4A regression recovery — 5 December 2026 (latest)
 
 Resume from the HEAD of fix/phase4a-regression-recovery-dec05, directly based on the recovered Windows acceptance implementation 50a87786. Master inventory preserved from e5976c4b in docs/CODEX_FEATURE_INVENTORY.md; earlier audit documentation 3199d1b3 is preserved below. Never revert the WIP or merge its ancestors separately.
