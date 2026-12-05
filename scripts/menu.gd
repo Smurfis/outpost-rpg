@@ -574,8 +574,6 @@ func _render_bag() -> void:
 		SKIN.apply_button(use_button, "green")
 		use_button.pressed.connect(_use_food.bind(focused))
 		detail.add_child(use_button)
-	elif focused == "hoe":
-		detail.add_child(_label("Soil preparation is not available yet.", 17, SKIN.CREAM))
 	elif _bag_type(focused) == "EQUIPMENT":
 		var equip_button := Button.new()
 		equip_button.text = "UNEQUIP" if game.is_equipped(focused) else "EQUIP"
@@ -621,7 +619,8 @@ func _render_equipment() -> void:
 		"bag": "BACKPACK / SPECIALIST SATCHEL",
 		"tool_wood": "WOODCUTTING",
 		"tool_mining": "MINING",
-		"tool_forage": "FORAGING"
+		"tool_forage": "FORAGING",
+		"tool_gardening": "GARDENING"
 	}
 	var possible: Dictionary = {
 		"weapon": ["spear", "iron_blade"],
@@ -630,7 +629,8 @@ func _render_equipment() -> void:
 		"bag": ["backpack_t1", "backpack_t2", "wood_satchel_t1", "wood_satchel_t2", "ore_satchel_t1", "ore_satchel_t2"],
 		"tool_wood": ["axe"],
 		"tool_mining": ["pickaxe"],
-		"tool_forage": ["satchel"]
+		"tool_forage": ["satchel"],
+		"tool_gardening": ["hoe"]
 	}
 	for slot in slot_names:
 		var holder := _column_panel(recipes_list, Color("23383c"))
