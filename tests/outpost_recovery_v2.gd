@@ -98,6 +98,8 @@ func _run() -> void:
 			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
 		if "build_controls" in OS.get_cmdline_user_args():
 			if not await _build_controls(game): _fail("Build mode / wheel input failed"); return
+		if "build_touch" in OS.get_cmdline_user_args():
+			if not await _build_touch_controls(game): _fail("Touch construction controls failed"); return
 		if "build_jump" in OS.get_cmdline_user_args():
 			if not await _build_jump(game): _fail("Construction-only jump failed"); return
 		if "bridge_side" in OS.get_cmdline_user_args():
@@ -304,6 +306,9 @@ func _edit_crash(game,island,mainland) -> void:
 		await process_frame
 		quit()
 		return
+	var initial_id:int = store.voxel_at(cell)
+	if initial_id != (0 if placing else int(game.building.DROPS.MATERIALS[item])):
+		_fail("Crash fixture requires an empty placement cell or the matching saved material"); return
 	if placing: game.inventory[item]=3
 	if with_tool:
 		game.inventory.pickaxe=1
@@ -321,7 +326,10 @@ func _edit_crash(game,island,mainland) -> void:
 			if game._save(false): _fail("Partial transaction could save"); return
 			_interrupt_edit("published"),CONNECT_ONE_SHOT)
 	if not game.building._request_terrain(cell,material,item,false,"pickaxe" if with_tool and not placing else ""): _fail("Crash edit rejected"); return
-	if "staged" in args: _interrupt_edit("staged"); return
+	if "staged" in args:
+		if game._save(false): _fail("Staged edit allowed a partial save"); return
+		_interrupt_edit("staged")
+		return
 	if after:
 		for tick in 300:
 			await physics_frame
@@ -337,6 +345,67 @@ func _interrupt_edit(stage:String) -> void:
 
 # Isolated restored-RPG test using the real keyboard router and material wheel.
 # Separate from pointer/terrain assertions: does not edit terrain.
+func _touch_button(index:int, point:Vector2, down:bool, cancelled:bool=false) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = point
+	event.pressed = down
+	event.canceled = cancelled
+	root.push_input(event,true)
+
+func _build_touch_controls(game) -> bool:
+	game.controls.set_desktop(false)
+	game.building.set_enabled(false)
+	await process_frame
+	await process_frame
+	var button:Button = game.hud.mobile_build_button
+	if not button.is_visible_in_tree(): return false
+	var point := button.get_global_rect().get_center()
+	_touch_button(1,point,true)
+	_touch_button(1,point,false,true)
+	if game.building.enabled or game.hud.build_touch_finger != -1: return false
+	_touch_button(1,point,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = point + Vector2(32,0)
+	root.push_input(drag,true)
+	_touch_button(1,point,false)
+	if game.building.enabled: return false
+	_touch_button(1,point,true)
+	_touch_button(2,point,true)
+	_touch_button(2,point,false)
+	if game.hud.build_touch_finger != 1 or game.building.enabled: return false
+	_touch_button(1,point,false)
+	if not game.building.enabled: return false
+	_touch_button(1,point,true)
+	if game.hud.build_touch_finger!=1:
+		print("TOUCH hold missed press rect=",button.get_global_rect()," point=",point," modal=",game.controls.modal_open()); return false
+	var pressed_at:=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-pressed_at < 450: await process_frame
+	print("TOUCH hold finger=",game.hud.build_touch_finger," rect=",button.get_global_rect()," point=",point," cancelled=",game.hud.build_touch_cancelled," modal=",game.controls.modal_open())
+	_touch_button(1,point,false)
+	if not game.hud.build_wheel_open() or not game.controls.modal_open(): return false
+	var wheel:Control=game.hud.build_material_wheel
+	var stone_index:int=wheel.ITEMS.find("stone")
+	var angle:float=-PI*0.5+TAU*stone_index/wheel.ITEMS.size()
+	var choice:=wheel.size*0.5+Vector2.from_angle(angle)*float(wheel._radius())*0.69
+	var mouse_release:=InputEventMouseButton.new()
+	mouse_release.button_index=MOUSE_BUTTON_LEFT
+	mouse_release.position=choice
+	root.push_input(mouse_release,true)
+	if not wheel.visible: return false
+	_touch_button(3,choice,true)
+	_touch_button(4,choice,true)
+	_touch_button(4,choice,false)
+	if not wheel.visible or wheel.pointer!=3: return false
+	_touch_button(3,choice,false,true)
+	if not wheel.visible or wheel.pointer!=-1: return false
+	_touch_button(3,choice,true)
+	_touch_button(3,choice,false)
+	if wheel.visible or game.building.selected_item!="stone": return false
+	print("BUILD TOUCH PASS: cancel, drag, independent finger, tap and hold")
+	return true
+
 func _build_controls(game) -> bool:
 	game.controls.set_desktop(true)
 	game.building.set_enabled(false)
@@ -483,14 +552,49 @@ func _jump_place(game,island,mainland,cancel:bool) -> bool:
 	if not game.hero.can_build_jump() or game.building.can_place(cell): return false
 	var id:int=game.building.DROPS.MATERIALS.stone
 	if game.building._request_terrain(cell,id,"stone",true): return false
-	if not game.hero.request_build_jump(): return false
+	var via_pointer := "jump_pointer" in OS.get_cmdline_user_args()
+	var via_touch := "jump_touch" in OS.get_cmdline_user_args()
+	var jump_point:=Vector2.ZERO
+	if via_touch:
+		game.controls.set_desktop(false)
+		game.building.single_tap=true
+		await process_frame
+		await process_frame
+		jump_point=game.hud.mobile_build_jump_button.get_global_rect().get_center()
+	if via_pointer:
+		var key:=InputEventKey.new()
+		key.keycode=KEY_SPACE
+		key.physical_keycode=KEY_SPACE
+		key.pressed=true
+		root.push_input(key,true)
+		key.pressed=false
+		root.push_input(key,true)
+	elif via_touch:
+		_touch_button(1,jump_point,true)
+		if game.hud.build_jump_finger!=1: return false
+	elif not game.hero.request_build_jump(): return false
 	for tick in 30:
 		await physics_frame
 		if game.hero.build_jump_active: break
 	if not game.hero.build_jump_active or game.hero.build_jump_origin!=cell: return false
 	if store.voxel_at(cell)!=0 or int(game.inventory.stone)!=3: return false
-	if not game.building._request_terrain(cell,id,"stone",true): return false
+	if via_pointer:
+		var screen:Vector2=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,0,0.5))
+		_mouse_click(MOUSE_BUTTON_RIGHT,screen)
+	elif via_touch:
+		var screen:Vector2=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,0,0.5))
+		_touch_button(2,screen,true)
+		_touch_button(2,screen,false)
+		if game.hud.build_jump_finger!=1: return false
+		_touch_button(1,jump_point,false)
+	else:
+		if not game.building._request_terrain(cell,id,"stone",true): return false
 	if game.building.pending_terrain.is_empty() or game._save(false): return false
+	var start_usec := Time.get_ticks_usec()
+	var publication := {}
+	mainland.stream.player_edit_finished.connect(func(ok:bool):
+		publication.success=ok
+		publication.elapsed_ms=(Time.get_ticks_usec()-start_usec)/1000.0,CONNECT_ONE_SHOT)
 	var initial_y:float=game.hero.global_position.y
 	var rise:float=initial_y
 	if cancel: game.building.set_enabled(false)
@@ -498,6 +602,8 @@ func _jump_place(game,island,mainland,cancel:bool) -> bool:
 		await physics_frame
 		rise=maxf(rise,game.hero.global_position.y)
 		if game.building.pending_terrain.is_empty() and game.hero.is_on_floor(): break
+	print("JUMP EDIT publication ",publication)
+	if publication.get("success") != (not cancel): return false
 	if not game.building.pending_terrain.is_empty() or not mainland.stream.staged_edit.is_empty(): return false
 	if not game.hero.is_on_floor(): return false
 	if cancel:
@@ -576,13 +682,25 @@ func _mouse_click(button:MouseButton, screen:Vector2) -> void:
 		event.pressed=pressed
 		root.push_input(event,true)
 
+# Optional desktop acceptance mode. Deliver button events to the game window
+# from Windows (or click manually). Always verify the ordinary gameplay result.
+func _window_pointer(action:String,screen:Vector2) -> void:
+	var client:=Vector2i(root.get_final_transform()*screen)
+	print("WINDOW POINTER ",action," ",OS.get_process_id()," ",client.x," ",client.y)
+
 func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 	var button:=InputEventMouseButton.new()
 	button.button_index=MOUSE_BUTTON_LEFT
 	button.position=game.camera.unproject_position(world_point)
 	button.global_position=button.position
 	button.pressed=true
-	root.push_input(button,true)
+	var native_input := "windows_mouse" in OS.get_cmdline_user_args()
+	if native_input:
+		_window_pointer("hold",button.position)
+		for frame in 360:
+			await physics_frame
+			if not game.building.mining_target.is_empty(): break
+	else: root.push_input(button,true)
 	if game.building.mining_target.is_empty():
 		print("MINING HOLD did not acquire target ",game.building.break_target_at(button.position)," world ",world_point," screen ",button.position)
 		button.pressed=false
@@ -603,11 +721,20 @@ func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 		var move:=InputEventMouseMotion.new()
 		move.position=game.camera.unproject_position(world_point)
 		move.global_position=move.position
-		root.push_input(move,true)
+		if not native_input: root.push_input(move,true)
 	button.pressed=false
-	root.push_input(button,true)
+	if native_input: _window_pointer("release",button.position)
+	else: root.push_input(button,true)
 	print("MINING HOLD frames ",frames," damage=",saw_damage," last_stage=",last_stage)
 	return frames>=min_frames and frames<=max_frames and saw_damage and stages_monotonic and not game.building.mining_cracks.visible
+
+func _native_floor_matches(game,cell:Vector3i) -> bool:
+	var top:=Vector3(cell)+Vector3(0.5,1,0.5)
+	var ray:=PhysicsRayQueryParameters3D.create(top+Vector3.UP*0.4,top-Vector3.UP*0.4,1,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or absf(hit.position.y-top.y)>0.01 or not hit.collider.get_meta("voxel_tools_collision",false): return false
+	var visual:=hit.collider.get_parent().get_node_or_null("PhysicalVisual") as MeshInstance3D
+	return visual!=null and visual.is_visible_in_tree() and visual.mesh!=null and visual.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON and visual.material_override==preload("res://scripts/voxel/greedy_mesher.gd").material()
 
 func _capture(game,label:String) -> void:
 	if "capture" not in OS.get_cmdline_user_args(): return
@@ -634,14 +761,34 @@ func _pointer_edit(game,island) -> bool:
 			if not game.building.preview_valid or game.building.preview_cell!=cell+Vector3i.UP or not game.building.selection_outline.visible: continue
 			if cell.y%16!=15 or store.voxel_at(cell)!=3: continue
 			var material:int=store.voxel_at(cell)
-			root.warp_mouse(screen)
+			if "capture" in OS.get_cmdline_user_args():
+				# Let camera follow and the desktop hover router settle on the same
+				# face that will receive the click before recording visual evidence.
+				var aligned:=false
+				for frame in 90:
+					screen=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1,0.5))
+					root.warp_mouse(screen)
+					var hover:=InputEventMouseMotion.new()
+					hover.position=screen
+					hover.global_position=screen
+					root.push_input(hover,true)
+					await RenderingServer.frame_post_draw
+					var outline=game.building.selection_outline
+					aligned=game.building.preview_valid and game.building.preview_cell==cell+Vector3i.UP and outline.visible and outline.global_position.distance_to(Vector3(cell)+Vector3.ONE*0.5)<0.01 and root.get_mouse_position().distance_to(screen)<3
+					if aligned and frame>=3: break
+				if not aligned:
+					print("PREVIEW ALIGNMENT failed screen=",screen," cursor=",root.get_mouse_position()," target=",cell," preview=",game.building.preview_cell)
+					return false
+				var error:=root.get_texture().get_image().save_png("user://phase4-preview.png")
+				if error!=OK: return false
 			await physics_frame
 			screen=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1,0.5))
-			game.building.update_preview(screen)
-			await _capture(game,"preview")
-			await physics_frame
-			screen=game.camera.unproject_position(Vector3(cell)+Vector3(0.5,1,0.5))
-			_mouse_click(MOUSE_BUTTON_RIGHT,screen)
+			if "windows_mouse" in OS.get_cmdline_user_args():
+				_window_pointer("place",screen)
+				for frame in 360:
+					await physics_frame
+					if not game.building.pending_terrain.is_empty() or game.inventory.stone!=3: break
+			else: _mouse_click(MOUSE_BUTTON_RIGHT,screen)
 			for tick in 300:
 				await physics_frame
 				if game.building.pending_terrain.is_empty(): break
@@ -649,6 +796,8 @@ func _pointer_edit(game,island) -> bool:
 				print("POINTER PLACE FAIL cell=",cell+Vector3i.UP," voxel=",store.voxel_at(cell+Vector3i.UP)," count=",game.inventory.stone," preview=",game.building.preview_cell," valid=",game.building.preview_valid," over_ui=",game.controls.point_over_ui(screen)," pending=",game.building.pending_terrain)
 				return false
 			await physics_frame
+			await physics_frame
+			if not _native_floor_matches(game,cell+Vector3i.UP): return false
 			await _capture(game,"placed")
 			await physics_frame
 			game.active_quick_tool="training_blade"
@@ -686,6 +835,8 @@ func _pointer_edit(game,island) -> bool:
 			await physics_frame
 			var ray:=PhysicsRayQueryParameters3D.create(Vector3(cell)+Vector3(0.5,3,0.5),Vector3(cell)+Vector3(0.5,-2,0.5),1,[game.hero.get_rid()])
 			var floor_hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+			await physics_frame
+			if not _native_floor_matches(game,cell+Vector3i.DOWN): return false
 			await _capture(game,"broken")
 			return after==before+1 and game.construction_tool_remaining("pickaxe")==2 and store.voxel_at(cell)==0 and not floor_hit.is_empty() and absf(floor_hit.position.y-cell.y)<0.01
 	return false

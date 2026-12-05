@@ -5,13 +5,16 @@ const CATALOG=preload("res://scripts/world/voxel_block_catalog.gd")
 const ITEMS=["wood","stone","dirt","grass","sand","snow","leaves"]
 const IDS=[CATALOG.WOOD,CATALOG.STONE,CATALOG.DIRT,CATALOG.GRASS,CATALOG.SAND,CATALOG.SAND,CATALOG.LEAVES]
 var game
-var pointer:=-1
+const NO_POINTER := -1
+const MOUSE_POINTER := -2
+var pointer := NO_POINTER
 func setup(world)->void:
 	game=world
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	hide()
 func _ready()->void:
 	resized.connect(queue_redraw)
+	visibility_changed.connect(func(): pointer = NO_POINTER)
 func _radius()->float:
 	return minf(170.0,minf(size.x,size.y)*0.44)
 func _choice(at:Vector2)->int:
@@ -22,15 +25,19 @@ func _choice(at:Vector2)->int:
 func _gui_input(event:InputEvent)->void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			pointer=event.index
-		elif event.index==pointer:
-			pointer=-1
-			if not event.canceled:
-				_pick(event.position)
+			if pointer == NO_POINTER: pointer = event.index
+		elif event.index == pointer:
+			pointer = NO_POINTER
+			if not event.canceled: _pick(event.position)
 		accept_event()
-	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-		if not event.pressed:
-			_pick(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		# Touch owns its own gesture, including platforms that also emit a mouse release.
+		if event.device != InputEvent.DEVICE_ID_EMULATION:
+			if event.pressed:
+				if pointer == NO_POINTER: pointer = MOUSE_POINTER
+			elif pointer == MOUSE_POINTER:
+				pointer = NO_POINTER
+				if not event.canceled: _pick(event.position)
 		accept_event()
 func _pick(at:Vector2)->void:
 	var index:=_choice(at)
