@@ -11,6 +11,7 @@ func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","1")
+	if "relocate" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_FLOATING_ORIGIN","1")
 	root.set_meta("outpost_classic_restoration",true)
 	root.set_meta("outpost_new_adventure",false)
 	call_deferred("_run")
@@ -114,6 +115,9 @@ func _run()->void:
 	if not await _wait(func()->bool: return world.hero_world_position().distance_to(start)<0.75,30.0):
 		_fail("Return crossing failed"); return
 	game.controls.cancel()
+	if "relocate" in OS.get_cmdline_user_args():
+		if not await _exercise_relocation(game,world,finish):
+			_fail("Guarded relocation contract failed"); return
 	if not game._save(false):
 		_fail("Ordinary checkpoint rejected after live recovery"); return
 	var saved:=PROGRESS.load_progress(PATH,false)
@@ -123,3 +127,68 @@ func _run()->void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+func _exercise_relocation(game,world,owned:Vector3)->bool:
+	if not world.floating_origin_preview or not world.queue_teleport(owned): return false
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
+	if world.hero_world_position().distance_to(owned)>0.75: return false
+	await physics_frame
+	await physics_frame
+	var source:Vector3=world.hero_world_position()
+	var pins:Dictionary=world._collect(source,source)
+	if pins.is_empty(): return false
+	# A deliberately invalid vertical owned destination must not remove
+	# the occupied floor or advance the shared save. Force elapsed time
+	# only after observing the pending source reservation.
+	if not world.queue_teleport(Vector3(source.x,100.0,source.z)): return false
+	if game._save(false): return false
+	for key:String in pins:
+		if not world.stream.actor_sections.has(key): return false
+		if world.stream.hide_section(pins[key]): return false
+	world.resume_seconds=world.ARRIVAL_TIMEOUT+1.0
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),30.0): return false
+	if world.hero_world_position().distance_to(source)>0.1 or not world.relocation.is_empty(): return false
+	for section:Vector3i in pins.values():
+		if not world.stream.is_physics_ready(section): return false
+	# Use original mountain gateway from the verified seed's GM route;
+	# its origin differs but both windows fit the same precision envelope.
+	var target:=Vector3(728.5,42.45,720.5)
+	if "distant" in OS.get_cmdline_user_args():
+		# Find a natural dry mainland floor beyond the shared frame.
+		# This exercises the real Outpost staging leg; no fake floor.
+		target=Vector3.INF
+		for z:int in range(16384,16640,8):
+			if target.is_finite(): break
+			for x:int in range(16384,16640,8):
+				var h:float=world.surface_y_at(x+0.5,z+0.5)
+				if h>1.0 and h<100.0 and absf(world.surface_y_at(x+1.5,z+0.5)-h)<0.01:
+					target=Vector3(x+0.5,h+0.05,z+0.5)
+					break
+		if not target.is_finite(): return false
+	if not world.queue_teleport(target): return false
+	var staged:bool=world.relocation.staging
+	if staged!=("distant" in OS.get_cmdline_user_args()): return false
+	var deadline:=Time.get_ticks_msec()+180000
+	var saw_stage:=false
+	while world.pending_teleport.is_finite() and Time.get_ticks_msec()<deadline:
+		if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		if world.hero_world_position().distance_to(source)<0.1:
+			for key:String in pins:
+				if not world.stream.visible_sections.has(key) or not world.stream.actor_sections.has(key): return false
+		if staged and not world.relocation.get("staging",true):
+			saw_stage=true
+		await physics_frame
+	if world.pending_teleport.is_finite() or world.hero_world_position().distance_to(target)>1.0: return false
+	if staged and not saw_stage: return false
+	if world.current_origin()==[0,0,0]: return false
+	await physics_frame
+	await physics_frame
+	var at:Vector3=world.hero_world_position()
+	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*2),world.scene_position(at-Vector3.UP*2),1,[game.hero.get_rid()])
+	if root.world_3d.direct_space_state.intersect_ray(ray).is_empty(): return false
+	if not world.queue_teleport(owned): return false
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
+	if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]: return false
+	if not world.column_recovery._owner_current() or not world.relocation.is_empty(): return false
+	print("GUARDED REGIONAL RELOCATION PASS staged=",staged)
+	return true
