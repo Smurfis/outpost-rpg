@@ -1,0 +1,102 @@
+extends RefCounted
+## Experimental Phase 4B durable transition adapter.
+## CODEX REVIEW: this is NOT called by the live game yet. Integrate with the
+## existing ContinentalProgress load/save entry points only after Phase 4A
+## acceptance. Never create a separate inventory or terrain authority.
+## The first one-area intent/marker remains the immutable anchor. Subsequent
+## append-only intents contain the same complete v6 checkpoint bytes.
+const PROGRESS=preload("res://scripts/world/continental_progress.gd")
+const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
+
+static func _intent(path:String,count:int)->String:
+	return "%s.owner.add.%d.intent" % [path,count]
+
+static func _marker(path:String,count:int)->String:
+	return "%s.owner.add.%d.commit" % [path,count]
+
+static func has_extensions(path:String)->bool:
+	for count in range(2,LEDGER.RESERVATIONS.MAX_AREAS+1):
+		if FileAccess.file_exists(_intent(path,count)) or FileAccess.file_exists(_marker(path,count)): return true
+	return false
+
+## Scan and validate the complete contiguous chain before writing anything.
+## A missing link, corrupt intent/marker, or second pending intent fails
+## closed. A historical committed intent need not retain old edit pages.
+static func inspect(path:String)->Dictionary:
+	if not path.begins_with("user://") or not FileAccess.file_exists(path+".owner.commit"): return {}
+	var ledger:=LEDGER.from_record(PROGRESS._recover_owner(path))
+	if ledger.is_empty() or ledger.areas.size()!=1: return {}
+	var pending:Dictionary={}
+	var gap:=false
+	for count in range(2,LEDGER.RESERVATIONS.MAX_AREAS+1):
+		var intent_path:=_intent(path,count)
+		var marker_path:=_marker(path,count)
+		var has_intent:=FileAccess.file_exists(intent_path)
+		var has_marker:=FileAccess.file_exists(marker_path)
+		if not has_intent and not has_marker:
+			gap=true
+			continue
+		if gap or not pending.is_empty() or not has_intent: return {}
+		var bytes:=FileAccess.get_file_as_string(intent_path)
+		var envelope:Variant=JSON.parse_string(bytes)
+		var transition:=LEDGER.validate_intent(envelope,ledger)
+		if transition.is_empty() or transition.ledger.areas.size()!=count: return {}
+		if has_marker:
+			if FileAccess.get_file_as_string(marker_path)!=bytes.sha256_text(): return {}
+		else:
+			# Do not interpret an uncommitted intent as a rollback permission.
+			pending={"count":count,"intent_hash":bytes.sha256_text(),"checkpoint":envelope.checkpoint}
+		ledger=transition.ledger
+	return {"ledger":ledger,"pending":pending}
+
+## Replay only the newest unmarked intent. An already marked transition
+## must NEVER overwrite a later ordinary gameplay checkpoint on restart.
+static func recover(path:String)->Dictionary:
+	var state:=inspect(path)
+	if state.is_empty(): return {}
+	var pending:Dictionary=state.pending
+	if pending.is_empty(): return state.ledger
+	var payload:String=pending.checkpoint
+	var raw:Variant=JSON.parse_string(payload)
+	if not raw is Dictionary or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
+	for destination:String in [path+".bak",path]:
+		if not PROGRESS._publish_bytes(destination,payload): return {}
+	if not PROGRESS._publish_bytes(_marker(path,int(pending.count)),str(pending.intent_hash)): return {}
+	return state.ledger
+
+static func _matches(raw:Dictionary,ledger:Dictionary)->bool:
+	return not raw.is_empty() and LEDGER.digest(LEDGER.from_record(raw.get("island_ownership")))==LEDGER.digest(ledger)
+
+## Once an addition is durable, a checkpoint from a smaller ownership set
+## is no longer an admissible fallback even if the file itself parses.
+static func load_matching(path:String,expand:bool=true)->Dictionary:
+	var ledger:=recover(path)
+	if ledger.is_empty(): return {}
+	var main:=PROGRESS._read(path,path+".regions",expand)
+	if _matches(main,ledger): return main
+	var backup:=PROGRESS._read(path+".bak",path+".regions",expand)
+	if _matches(backup,ledger): return backup
+	return {}
+
+## Caller supplies the complete *current* checkpoint snapshot, not a
+## stale copy of the original intent. All referenced pages must already
+## be immutable and valid. This is the point of no return, before live
+## publication. On an ambiguous failure, keep barriers installed.
+static func acquire(path:String,previous:Variant,checkpoint_bytes:String)->Dictionary:
+	var current:=recover(path)
+	if current.is_empty() or LEDGER.digest(current)!=LEDGER.digest(previous): return {"ok":false,"durable_pending":false}
+	if load_matching(path,false).is_empty(): return {"ok":false,"durable_pending":false}
+	var raw:Variant=JSON.parse_string(checkpoint_bytes)
+	if not raw is Dictionary: return {"ok":false,"durable_pending":false}
+	var next:=LEDGER.from_record(raw.get("island_ownership"))
+	var envelope:=LEDGER.make_intent(current,next,checkpoint_bytes)
+	if envelope.is_empty() or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty():
+		return {"ok":false,"durable_pending":false}
+	var count:int=next.areas.size()
+	var target:=_intent(path,count)
+	if FileAccess.file_exists(target) or FileAccess.file_exists(_marker(path,count)): return {"ok":false,"durable_pending":true}
+	if not PROGRESS._publish_bytes(target,JSON.stringify(envelope)):
+		return {"ok":false,"durable_pending":FileAccess.file_exists(target)}
+	var recovered:=recover(path)
+	if recovered.is_empty() or LEDGER.digest(recovered)!=LEDGER.digest(next): return {"ok":false,"durable_pending":true}
+	return {"ok":true,"durable_pending":false,"ledger":recovered}
