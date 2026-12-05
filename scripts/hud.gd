@@ -3199,7 +3199,7 @@ func _refresh_tool_swap_button() -> void:
 	var item: String = str(game.active_quick_tool)
 	var icon: String = "axe" if item == "axe" else "pickaxe" if item == "pickaxe" else "sword" if item in ["training_blade", "iron_blade", "spear"] else "hand"
 	var art: TextureRect = tool_swap_button.get_node_or_null("ActionIcon") as TextureRect
-	var filename: String = ACTION_FRAME_ROOT + icon + ".svg"
+	var filename: String = "res://assets/icons/hoe.svg" if item=="hoe" and ResourceLoader.exists("res://assets/icons/hoe.svg") else ACTION_FRAME_ROOT + icon + ".svg"
 	if art != null and (art.texture == null or art.texture.resource_path != filename):
 		art.texture = load(filename) as Texture2D
 	tool_swap_button.tooltip_text = "Swap tools (current: " + item.replace("_", " ").capitalize() + ")"
@@ -3345,7 +3345,7 @@ func _refresh_smart_button() -> void:
 		icon.texture = load(ACTION_FRAME_ROOT + requested + ".svg") as Texture2D
 	var title: Label = smart_button.get_node_or_null("ActionLabel") as Label
 	if title != null:
-		title.text = str(context.get("label","")) if game.valid_interaction_focus() else ""
+		title.text = str(context.get("label","")) if game.valid_interaction_focus() or context.get("kind","")=="garden" else ""
 	var kind: String = str(context.get("kind", "none"))
 	# When no action is in range, dim the Interact art but keep it receptive
 	# to a tap as context changes. Tool selection uses its own button.
@@ -3483,6 +3483,7 @@ func build_wheel_open() -> bool:
 
 func open_build_material_wheel() -> void:
 	if not is_instance_valid(build_material_wheel) or not is_instance_valid(game.building) or not game.experimental_building_enabled: return
+	if is_instance_valid(game.controls) and is_instance_valid(game.controls.garden_input): game.controls.garden_input.cancel()
 	game.building.stop_mining()
 	game.building.clear_selection()
 	_reset_touch()
@@ -3523,6 +3524,7 @@ func _handle_build_touch(event: InputEvent) -> bool:
 			build_touch_finger = -1
 			if activate and not game.controls.modal_open():
 				if held: open_build_material_wheel()
+				elif is_instance_valid(game.controls.garden_input) and game.controls.garden_input.enabled: game.controls.garden_input.exit_mode()
 				else: game.building.toggle_mode()
 			get_viewport().set_input_as_handled()
 			return true
@@ -3536,6 +3538,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(mobile_build_button) and is_instance_valid(game.building) and is_instance_valid(game.controls):
 		mobile_build_button.visible = game.experimental_building_enabled and not desktop_mode and not game.controls.modal_open()
 		var caption := "%s ×%d" % [game.building.selected_item.capitalize(),int(game.inventory.get(game.building.selected_item,0))] if game.building.enabled else "BUILD"
+		if is_instance_valid(game.controls.garden_input) and game.controls.garden_input.active(): caption="GARDEN"
 		if mobile_build_button.text != caption: mobile_build_button.text = caption
 		if is_instance_valid(mobile_build_jump_button):
 			mobile_build_jump_button.visible = mobile_build_button.visible and game.building.enabled
@@ -3797,6 +3800,16 @@ func _handle_game_menu_input(event: InputEvent) -> void:
 				# Ignore outside mouse release; close using X, Back or an action.
  
 func _input(event: InputEvent) -> void:
+	# Finish the owning real finger before any modal/GUI handler. A
+	# cancelled drag must not fall through as a tap, mine or move.
+	var garden:Variant=game.controls.garden_input if game!=null and is_instance_valid(game.controls) else null
+	if is_instance_valid(garden) and (event is InputEventScreenTouch or event is InputEventScreenDrag) and garden.owns(event.index):
+		if event is InputEventScreenDrag:
+			garden.drag(event.index,event.position,game.controls.point_over_ui(event.position))
+		elif not event.pressed:
+			garden.release(event.index,event.position,event.canceled or game.controls.point_over_ui(event.position))
+		get_viewport().set_input_as_handled()
+		return
 	if not key_rebind_waiting.is_empty() and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode != KEY_ESCAPE:
 			var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
@@ -3883,6 +3896,13 @@ func _input(event: InputEvent) -> void:
 		return
 	if desktop_mode:
 		return # Shared controller receives only world events left after GUI.
+	if is_instance_valid(garden) and garden.active() and event is InputEventScreenTouch and event.pressed and event.device!=InputEvent.DEVICE_ID_EMULATION and _can_start_camera_drag(event.position) and not game.controls.point_over_ui(event.position):
+		# A second world finger never confirms the first. Exit selection
+		# mode for movement/orbit with the existing BUILD tap.
+		if camera_drag_finger<0 and finger<0 and not mouse_stick:
+			garden.begin(event.index,event.position)
+		get_viewport().set_input_as_handled()
+		return
 	# Detect a short tap on a projected Crafting Station; long drags still
 	# orbit the camera. Never steal the fixed/dynamic thumbstick or UI taps.
 	if event is InputEventScreenTouch and game != null and game.controls == null:
@@ -4018,6 +4038,7 @@ func _stop_sticky_movement() -> void:
 	_position_stick()
 
 func _reset_touch() -> void:
+	if game!=null and is_instance_valid(game.controls) and is_instance_valid(game.controls.garden_input): game.controls.garden_input.cancel()
 	build_touch_finger = -1
 	build_jump_finger = -1
 	if game != null and is_instance_valid(game.hero): game.hero.cancel_build_jump()
