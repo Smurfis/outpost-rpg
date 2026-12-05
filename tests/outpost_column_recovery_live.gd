@@ -1,0 +1,125 @@
+extends SceneTree
+## Run only in the isolated recovery-v2 APPDATA after its actual first-owner
+## exchange. For a two-owner test, use the explicit staged GM acquisition
+## on that same isolated slot and continue after the committed restart.
+const PROGRESS=preload("res://scripts/world/continental_progress.gd")
+const RES=preload("res://scripts/world/island_ownership_reservations.gd")
+const GM=preload("res://scripts/debug/gm_commands.gd")
+const PATH:="user://recovery-v2-player.json"
+
+func _initialize()->void:
+	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
+	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
+	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","1")
+	root.set_meta("outpost_classic_restoration",true)
+	root.set_meta("outpost_new_adventure",false)
+	call_deferred("_run")
+
+func _wait(predicate:Callable,seconds:float=180.0)->bool:
+	var deadline:=Time.get_ticks_msec()+int(seconds*1000.0)
+	while Time.get_ticks_msec()<deadline:
+		if predicate.call(): return true
+		await physics_frame
+	return false
+
+func _fail(reason:String)->void:
+	push_error("LIVE COLUMN RECOVERY: "+reason)
+	quit(1)
+
+func _run()->void:
+	var checkpoint:=PROGRESS.load_progress(PATH,false)
+	var owner:=RES.decode(checkpoint.get("island_ownership"))
+	if not owner.ok or owner.areas.is_empty() or not PROGRESS.ownership_pending_or_committed(PATH):
+		_fail("Prepare the actual isolated exchange checkpoint first"); return
+	var multi:bool="multi" in OS.get_cmdline_user_args()
+	if multi and owner.areas.size()<2:
+		_fail("Prepare a second committed owner using the staged handoff"); return
+	var game=load("res://scenes/main.tscn").instantiate()
+	game.save_path=PATH
+	game.get_node("Dungeons").save_path="user://recovery-v2-dungeons.json"
+	root.add_child(game)
+	if game.island_recovery_invalid or not game.island_recovery_validated:
+		_fail("Startup did not validate durable ownership"); return
+	var island=game.terrain_surface.archipelago
+	var world=game.terrain_surface.continental_world
+	var bridge=world.column_recovery
+	if bridge==null or bridge.active or not is_instance_valid(island.recovery_barrier):
+		_fail("Column startup released original barriers prematurely"); return
+	if not await _wait(func()->bool: return bridge.active):
+		_fail("Column barrier synchronization failed"); return
+	if is_instance_valid(island.recovery_barrier) or not island.recovery_areas.is_empty() or island.owned_areas.size()!=owner.areas.size():
+		_fail("Activation removed durable ownership or left stale area barriers"); return
+	if not await _wait(func()->bool: return game.terrain_surface.initial_generation_complete() and not world.pending_teleport.is_finite()):
+		_fail("Initial adventure arrival failed"); return
+	# Find a dry level seam on the real archipelago, never alter generator
+	# heights to manufacture a passing traversal. Multi requires two owners.
+	var seam:Vector2i=Vector2i.ZERO
+	var direction:Vector2i=Vector2i.ZERO
+	var height:int=0
+	for area:Rect2i in owner.areas:
+		if direction!=Vector2i.ZERO: break
+		for edge:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			var other:=Rect2i(area.position+edge*48,area.size)
+			if multi!=(other in owner.areas): continue
+			var tangent:=Vector2i(-edge.y,edge.x)
+			for along:int in range(3,45):
+				var inside:Vector2i
+				if edge.x!=0:
+					inside=Vector2i(area.position.x+(47 if edge.x>0 else 0),area.position.y+along)
+				else:
+					inside=Vector2i(area.position.x+along,area.position.y+(47 if edge.y>0 else 0))
+				var h:int=island.terrain.height_at(inside.x,inside.y)
+				if h<1: continue
+				var level:=true
+				for offset:int in range(-3,5):
+					var p:=inside+edge*offset
+					if island.terrain.height_at(p.x,p.y)!=h or island.terrain.caves.has_cave(p.x,p.y): level=false
+				if not level: continue
+				seam=inside
+				direction=edge
+				height=h
+				break
+			if direction!=Vector2i.ZERO: break
+	if direction==Vector2i.ZERO:
+		_fail("No natural level seam for this owner set; inspect fixture geography"); return
+	var base:=Vector3(seam.x+0.5,height+0.05,seam.y+0.5)
+	var normal:=Vector3(direction.x,0,direction.y)
+	# Start outside the first region for single-owner recovery; for multi
+	# either side is native. Use actual guarded teleport, not hero transform.
+	var start:=base+normal*3.0
+	var finish:=base-normal*2.0
+	if not world.queue_teleport(start):
+		_fail("Guarded seam approach refused"); return
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()):
+		_fail("Seam approach timed out"); return
+	if world.hero_world_position().distance_to(start)>1.0:
+		_fail("Arrival recovered somewhere else instead of the requested floor"); return
+	if not await _wait(func()->bool:
+		return world._home_ready(start,finish)):
+		_fail("Original population/native coverage did not admit seam"); return
+	if not game.controls.move_to(world.scene_position(finish)):
+		_fail("Actual RPG navigation refused native seam"); return
+	if not await _wait(func()->bool:
+		return world.hero_world_position().distance_to(finish)<0.75,30.0):
+		_fail("Actor did not cross native seam"); return
+	game.controls.cancel()
+	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(finish+Vector3.UP*3),world.scene_position(finish-Vector3.UP*2),1,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or not hit.collider.get_meta("voxel_tools_collision",false):
+		_fail("Native floor missing after crossing"); return
+	if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE or not bridge._owner_current():
+		_fail("Budget or owner identity changed"); return
+	if not game.controls.move_to(world.scene_position(start)):
+		_fail("Return navigation refused"); return
+	if not await _wait(func()->bool: return world.hero_world_position().distance_to(start)<0.75,30.0):
+		_fail("Return crossing failed"); return
+	game.controls.cancel()
+	if not game._save(false):
+		_fail("Ordinary checkpoint rejected after live recovery"); return
+	var saved:=PROGRESS.load_progress(PATH,false)
+	if RES.decode(saved.get("island_ownership")).get("areas",[])!=owner.areas:
+		_fail("Live gameplay save changed durable ownership"); return
+	print("LIVE COLUMN RECOVERY PASS ",owner.areas," ",bridge.adapter.stats())
+	game.queue_free()
+	await process_frame
+	quit(0)
