@@ -1340,6 +1340,8 @@ func _populate_surface_resources(key:Vector2i,game:Node,members:Array)->void:
 			for gate:Vector3 in terrain.portal_sites.values():
 				if gate.is_finite() and Vector2(point.x-gate.x,point.z-gate.z).length()<3.0+game.PLACEMENT.radius_for(kind,count): clear=false
 			if not clear: continue
+			var garden:Variant=game.get("gardening")
+			if is_instance_valid(garden) and garden.conflicts(point,game.PLACEMENT.radius_for(kind,count)): continue
 			var resource:Node3D=game.spawn_resource(parent,kind,point,count,false,true)
 			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
 	# Supplemental deposits preserve all original seeded gathering sites.
@@ -1353,8 +1355,10 @@ func _populate_surface_resources(key:Vector2i,game:Node,members:Array)->void:
 			if gate.is_finite() and Vector2(at.x-gate.x,at.z-gate.z).length()<4.5: clear=false
 		if clear:
 			var ore:String=["stone","coal","iron"][posmod(key.x+key.y*7+terrain.seed,3)]
-			var resource:Node3D=game.spawn_resource(parent,ore,at,1,false,true)
-			if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
+			var garden:Variant=game.get("gardening")
+			if not is_instance_valid(garden) or not garden.conflicts(at,game.PLACEMENT.radius_for(ore,1)):
+				var resource:Node3D=game.spawn_resource(parent,ore,at,1,false,true)
+				if is_instance_valid(resource): game.terrain_surface._restore_field_resource(resource)
 	# Original shallow fishing pool contract, within one step of dry shore.
 	var pool:bool=false
 	for x:int in range(key.x+1,key.x+CHUNK-1):
