@@ -87,7 +87,7 @@ func _run()->void:
 	check(walls.stats().wall_shapes==45,"Adjacent closed columns did not share edges")
 	await physics_frame
 	await physics_frame
-	check(walls.ready(west) and walls.ready(east),"Barrier synchronization failed")
+	check(walls.barrier_ready(west) and walls.barrier_ready(east),"Barrier synchronization failed")
 	var ray:=PhysicsRayQueryParameters3D.create(Vector3(287,100,-186),Vector3(289,100,-186),1)
 	check(not root.world_3d.direct_space_state.intersect_ray(ray).is_empty(),"Initial seam wall missing")
 	check(walls.remove(west) and not walls.absent(west),"West barrier claim not removed correctly")
@@ -98,10 +98,10 @@ func _run()->void:
 	await physics_frame
 	await physics_frame
 	check(walls.absent(east) and root.world_3d.direct_space_state.intersect_ray(ray).is_empty(),"Open seam retains physical wall")
-	check(walls.install(east) and not walls.ready(east),"Closure incorrectly synchronized immediately")
+	check(walls.install(east) and not walls.barrier_ready(east),"Closure incorrectly synchronized immediately")
 	await physics_frame
 	await physics_frame
-	check(walls.ready(east) and not root.world_3d.direct_space_state.intersect_ray(ray).is_empty(),"Closed seam failed to restore collision")
+	check(walls.barrier_ready(east) and not root.world_3d.direct_space_state.intersect_ray(ray).is_empty(),"Closed seam failed to restore collision")
 	walls.queue_free()
 	print("BOUNDED COLUMN RESIDENCY: ",failures," failures")
 	quit(0 if failures==0 else 1)
