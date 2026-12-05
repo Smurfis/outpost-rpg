@@ -115,6 +115,11 @@ func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	var query := PhysicsRayQueryParameters3D.create(scene_at+Vector3.UP*1.5,scene_at-Vector3.UP*0.8,1,[hero.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return -1
+	# Cultivated surfaces reserve their footprint even when the crop is
+	# absent or its visual node has streamed out. Keep existing ecology
+	# and prop rules; do not generate trees over a saved garden.
+	var garden:Variant=game.get("gardening")
+	if is_instance_valid(garden) and garden.conflicts(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
 	if not game.prop_placement.available(at,PLACEMENT.radius_for(str(candidate.kind))):
 		return 0 if mainland.restoration_checkpoint else -1
 	return 1
