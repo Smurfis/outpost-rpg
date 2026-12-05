@@ -5,6 +5,8 @@ extends RefCounted
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const GEO=preload("res://scripts/world/gardening_surface_geometry.gd")
 const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
+const ISLAND_ATLAS=preload("res://scripts/world/island_atlas_mesh.gd")
+const GREEDY_ATLAS=preload("res://scripts/voxel/greedy_mesher.gd")
 const MAX_SHAPES:=4096
 const KINDS:Array[String]=["path","soil_dry","soil_moist"]
 const MATERIALS:Array[String]=["air","grass","dirt","stone","sand","snow","leaves","wood"]
@@ -94,9 +96,13 @@ static func prepare(store:STORE,section:Vector3i,quads:Variant)->Dictionary:
 				var kind:=sample(store,higher)
 				if kind=="unready": return {}
 				if kind!="air" and kind not in KINDS:
-					lips.append({"cell":higher-origin,"side":side,"kind":kind})
+					var tile:=4
+					var edits:Dictionary=store.edits.get(key,{})
+					var edit_id:int=int(edits.get(STORE.local_index(higher),0))
+					if edit_id>0 and edit_id<ISLAND_ATLAS.EDIT_TILES.size(): tile=ISLAND_ATLAS.EDIT_TILES[edit_id]
+					lips.append({"cell":higher-origin,"side":side,"kind":kind,"island_tile":tile})
 	if patch.is_empty() and lips.is_empty(): return {"active":false}
-	if store.generated.get(key,{}).has("island_top_tiles") or store.city_floors.has(key): return {}
+	if store.city_floors.has(key): return {}
 	var filtered:Array=[]
 	var original:Array=MESHER.unpack_quads(quads) if quads is PackedInt32Array else quads
 	for quad:Array in original:
@@ -128,7 +134,7 @@ static func surface_height(store:STORE,p:Vector3i)->float:
 	if kind in ["unready","air"]: return INF
 	return float(p.y)+GEO.height(kind)
 
-static func lip_mesh(lips:Array)->ArrayMesh:
+static func lip_mesh(lips:Array,island:bool=false,origin:Vector3=Vector3.ZERO)->ArrayMesh:
 	if lips.is_empty(): return null
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -147,8 +153,18 @@ static func lip_mesh(lips:Array)->ArrayMesh:
 			3:
 				a=p+Vector3(0,0.9,1)
 				b=p+Vector3(0,0.9,0)
-		GEO._quad(st,Vector3.ZERO,p,a,b,b+Vector3.UP*0.1,a+Vector3.UP*0.1,Vector3(SIDES[side]),GEO._tile(row.kind,false),4,Color.WHITE)
-	st.set_material(GEO.PALETTE.get_material())
+		if island:
+			var c:=b+Vector3.UP*0.1
+			var d:=a+Vector3.UP*0.1
+			if (b-a).cross(c-a).dot(Vector3(SIDES[side]))<0:
+				var swap:=b
+				b=d
+				d=swap
+			ISLAND_ATLAS._emit(st,a,b,c,d,origin,int(row.island_tile),"x" if side in [1,3] else "z")
+		else:
+			GEO._quad(st,Vector3.ZERO,p,a,b,b+Vector3.UP*0.1,a+Vector3.UP*0.1,Vector3(SIDES[side]),GEO._tile(row.kind,false),4,Color.WHITE)
+	if island: st.generate_normals()
+	st.set_material(GREEDY_ATLAS.material() if island else GEO.PALETTE.get_material())
 	return st.commit()
 
 ## Main-thread allocation. Use original base mesh/material unchanged on
@@ -160,6 +176,8 @@ static func build(data:Dictionary,mesher,architecture:String,base_material:Mater
 	var info:Dictionary=data.get("garden_geometry",{})
 	if not info.get("active",false): return {}
 	var result:=ArrayMesh.new()
+	var island:bool=data.has("island_top_tiles")
+	var visual:=ArrayMesh.new() if island else result
 	var base_data:Dictionary={"quads":info.base_quads,"section":data.section}
 	var base:ArrayMesh=mesher.publish_mesh(base_data,architecture)
 	if not info.base_quads.is_empty() and base==null: return {}
@@ -167,6 +185,16 @@ static func build(data:Dictionary,mesher,architecture:String,base_material:Mater
 		for i:int in range(base.get_surface_count()):
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,base.surface_get_arrays(i))
 			result.surface_set_material(result.get_surface_count()-1,base_material)
+	if island and not info.base_quads.is_empty():
+		var atlas_data:=base_data.duplicate()
+		for field:String in ["island_top_tiles","island_heights","island_edits"]:
+			if not data.has(field): return {}
+			atlas_data[field]=data[field]
+		var atlas:=ISLAND_ATLAS.build(atlas_data)
+		if atlas==null: return {}
+		for i:int in range(atlas.get_surface_count()):
+			visual.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,atlas.surface_get_arrays(i))
+			visual.surface_set_material(visual.get_surface_count()-1,GREEDY_ATLAS.material())
 	if not info.patch.is_empty():
 		var halo:Dictionary=info.halo
 		var sample_local:=func(p:Vector3i)->String: return str(halo.get(p,"unready"))
@@ -176,11 +204,20 @@ static func build(data:Dictionary,mesher,architecture:String,base_material:Mater
 		for i:int in range(mesh.get_surface_count()):
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,mesh.surface_get_arrays(i))
 			result.surface_set_material(result.get_surface_count()-1,mesh.surface_get_material(i))
+			if island:
+				visual.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,mesh.surface_get_arrays(i))
+				visual.surface_set_material(visual.get_surface_count()-1,mesh.surface_get_material(i))
 	var lips:=lip_mesh(info.lips)
 	if lips!=null:
 		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,lips.surface_get_arrays(0))
 		result.surface_set_material(result.get_surface_count()-1,lips.surface_get_material(0))
-	if result.get_surface_count()==0: return {}
+		if island:
+			var origin:=Vector3(data.section[0]*16,data.section[1]*16,data.section[2]*16)
+			var atlas_lips:=lip_mesh(info.lips,true,origin)
+			if atlas_lips==null: return {}
+			visual.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,atlas_lips.surface_get_arrays(0))
+			visual.surface_set_material(visual.get_surface_count()-1,GREEDY_ATLAS.material())
+	if result.get_surface_count()==0 or visual.get_surface_count()==0: return {}
 	var collision:=result.create_trimesh_shape()
 	if collision==null: return {}
-	return {"mesh":result,"collision":collision}
+	return {"mesh":result,"visual":visual,"collision":collision}
