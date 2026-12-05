@@ -11,6 +11,7 @@ const JOURNAL = preload("res://scripts/world/voxel_edit_journal.gd")
 const NORMALS = preload("res://scripts/world/voxel_section_mesher.gd").NORMALS
 const REGION_CACHE=preload("res://scripts/world/voxel_region_cache.gd")
 const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
+const GARDEN_SHAPES=preload("res://scripts/world/gardening_section_candidate.gd")
 const MAX_VISIBLE := 32
 const MAX_EDIT_CELLS := 16
 const MAX_EDIT_SECTIONS := 4
@@ -66,6 +67,9 @@ var owner_handoff: Dictionary = {}
 ## Recovery reservations are distinct from actors and cannot be evicted by
 ## the ordinary view window while complete-area collision is being prepared.
 var recovery_pins: Dictionary = {}
+var _garden_prepare:Dictionary={}
+var _garden_ticket:=0
+var garden_prepare_status:="idle"
 
 func set_recovery_pins(sections: Array[Vector3i]) -> bool:
 	if not initialized or sections.size() > MAX_VISIBLE: return false
@@ -557,9 +561,154 @@ func _update_retention() -> void:
 	for key: String in actor_sections: occupied.append(key)
 	publisher.set_retained(occupied)
 
+## CODEX REVIEW: preparation only. Caller guard binds shape revision and
+## ownership; these pages never become a second live terrain store.
+## No terrain/inventory changes or publication are performed here.
+func prepare_garden_shapes(changes:Array,before_pages:Dictionary,shape_revision:int,guard:Callable)->int:
+	if not initialized or not island_topology_current() or not _garden_prepare.is_empty() or not staged_edit.is_empty() or not owner_handoff.is_empty() or not guard.is_valid() or shape_revision<0 or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return 0
+	if not streamer.world.voxels.temporary_air.is_empty() or not guard.call(shape_revision): return 0
+	var sections:Dictionary={}
+	var seen:Dictionary={}
+	for raw:Variant in changes:
+		if not raw is Dictionary or not raw.get("position") is Vector3i or not raw.get("before") is int or not raw.get("after") is int: return 0
+		var p:Vector3i=raw.position
+		var before:int=raw.before
+		var after:int=raw.after
+		if before<0 or before>GARDEN_SHAPES.SOIL_MOIST or after<0 or after>GARDEN_SHAPES.SOIL_MOIST or before==after or seen.has(p): return 0
+		seen[p]=true
+		var cell_section:=STORE.section_of(p)
+		var key:=STORE.section_key(cell_section.x,cell_section.y,cell_section.z)
+		if not streamer.world.voxels.generated.has(key) or streamer.world.voxels.voxel_at(p)==STORE.AIR: return 0
+		var page:Variant=before_pages.get(key,{})
+		if not page is Dictionary or page.get(STORE.local_index(p),GARDEN_SHAPES.FULL)!=before: return 0
+		sections[key]=_coords(cell_section)
+		# Both removal and addition affect the higher seam neighbour.
+		for normal:Vector3i in NORMALS:
+			var adjacent:Array=[(int(p.x)+normal.x)>>4,(int(p.y)+normal.y)>>4,(int(p.z)+normal.z)>>4]
+			sections[_section_key(adjacent)]=adjacent
+	if sections.size()>MAX_EDIT_SECTIONS: return 0
+	var snapshots:Dictionary={}
+	var revisions:Dictionary={}
+	var residents:Dictionary={}
+	var pages:Dictionary={}
+	for key:String in sections:
+		if not visible_sections.has(key) or pending_meshes.has(key) or not publisher.residents.has(key) or not published_frames.has(key) or Engine.get_physics_frames()<=int(published_frames[key]): return 0
+		if streamer.world.voxels.dirty.has(key): return 0
+		var snapshot:=_copy_mesh_snapshot(_neighbours(sections[key]))
+		if snapshot==null or not snapshot.city_floors.is_empty(): return 0
+		snapshots[key]=snapshot
+		revisions[key]=int(versions.get(key,-1))
+		var resident:Node=publisher.residents[key]
+		if not is_instance_valid(resident) or not resident.is_inside_tree() or resident.is_queued_for_deletion(): return 0
+		residents[key]=resident.get_instance_id()
+		for halo_key:String in snapshot.generated:
+			if not before_pages.has(halo_key): continue
+			var page:Variant=before_pages[halo_key]
+			if not page is Dictionary or page.size()>STORE.VOLUME: return 0
+			for index:Variant in page:
+				if not index is int or index<0 or index>=STORE.VOLUME or not page[index] is int or page[index]<GARDEN_SHAPES.PATH or page[index]>GARDEN_SHAPES.SOIL_MOIST: return 0
+			pages[halo_key]=page.duplicate(true)
+	var next_pages:=pages.duplicate(true)
+	for row:Dictionary in changes:
+		var p:Vector3i=row.position
+		var key:=STORE.section_key_at(p.x,p.y,p.z)
+		var page:Dictionary=next_pages.get(key,{})
+		if row.after==GARDEN_SHAPES.FULL: page.erase(STORE.local_index(p))
+		else: page[STORE.local_index(p)]=row.after
+		if page.is_empty(): next_pages.erase(key)
+		else: next_pages[key]=page
+	_garden_ticket+=1
+	_garden_prepare={"ticket":_garden_ticket,"shape_revision":shape_revision,"guard":guard,"sections":sections,"snapshots":snapshots,"revisions":revisions,"residents":residents,"before":pages,"after":next_pages,"origin":publisher.managed_origin.duplicate(),"architecture":publisher.architecture,"prepared":{},"inflight":""}
+	garden_prepare_status="preparing"
+	return _garden_ticket
+
+func _garden_prepare_current()->bool:
+	if _garden_prepare.is_empty() or not island_topology_current() or not staged_edit.is_empty() or not owner_handoff.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	if _garden_prepare.origin!=publisher.managed_origin or _garden_prepare.architecture!=publisher.architecture: return false
+	var guard:Callable=_garden_prepare.guard
+	if not guard.is_valid() or not guard.call(int(_garden_prepare.shape_revision)): return false
+	for key:String in _garden_prepare.sections:
+		if not visible_sections.has(key) or pending_meshes.has(key) or streamer.world.voxels.dirty.has(key) or int(versions.get(key,-1))!=int(_garden_prepare.revisions[key]): return false
+		var resident:Node=publisher.residents.get(key)
+		if not is_instance_valid(resident) or not resident.is_inside_tree() or resident.is_queued_for_deletion() or resident.get_instance_id()!=int(_garden_prepare.residents[key]): return false
+		var snapshot:STORE=_garden_prepare.snapshots[key]
+		var live=streamer.world.voxels
+		for halo_key:String in snapshot.generated:
+			if live.generated.get(halo_key,{})!=snapshot.generated[halo_key] or live.edits.get(halo_key,{})!=snapshot.edits.get(halo_key,{}) or live.temporary_air.get(halo_key,{})!=snapshot.temporary_air.get(halo_key,{}) or live.city_floors.get(halo_key,PackedInt32Array())!=snapshot.city_floors.get(halo_key,PackedInt32Array()): return false
+	return true
+
+func cancel_garden_shape_prepare(ticket:int)->bool:
+	if _garden_prepare.is_empty() or ticket!=int(_garden_prepare.ticket): return false
+	_garden_prepare={}
+	garden_prepare_status="cancelled"
+	return true
+
+## Return once, after all affected sections are prepared and still current.
+## A returned receipt is NOT authorization to publish it later.
+func take_garden_shape_batch(ticket:int)->Dictionary:
+	if _garden_prepare.is_empty() or ticket!=int(_garden_prepare.ticket): return {}
+	if not _garden_prepare_current():
+		_garden_prepare={}
+		garden_prepare_status="stale"
+		return {}
+	if garden_prepare_status!="ready": return {}
+	var receipt:Dictionary={"ticket":ticket,"shape_revision":_garden_prepare.shape_revision,"sections":_garden_prepare.sections,"revisions":_garden_prepare.revisions,"residents":_garden_prepare.residents,"origin":_garden_prepare.origin,"before":_garden_prepare.before,"after":_garden_prepare.after,"prepared":_garden_prepare.prepared}
+	_garden_prepare={}
+	garden_prepare_status="consumed"
+	return receipt
+
+func _copy_mesh_snapshot(required:Array)->STORE:
+	var snapshot:=STORE.new()
+	for q:Array in required:
+		var neighbour:String=_section_key(q)
+		if not streamer.world.voxels.generated.has(neighbour): return null
+		snapshot.generated[neighbour]=streamer.world.voxels.generated[neighbour].duplicate(true)
+		if streamer.world.voxels.city_floors.has(neighbour): snapshot.city_floors[neighbour]=streamer.world.voxels.city_floors[neighbour].duplicate()
+		if streamer.world.voxels.edits.has(neighbour): snapshot.edits[neighbour]=streamer.world.voxels.edits[neighbour].duplicate(true)
+		if streamer.world.voxels.temporary_air.has(neighbour): snapshot.temporary_air[neighbour]=streamer.world.voxels.temporary_air[neighbour].duplicate(true)
+	return snapshot
+
+func _queue_garden_shape_job()->void:
+	if _garden_prepare.is_empty() or garden_prepare_status!="preparing" or not str(_garden_prepare.inflight).is_empty(): return
+	if not _garden_prepare_current():
+		_garden_prepare={}
+		garden_prepare_status="stale"
+		return
+	for key:String in _garden_prepare.sections:
+		if _garden_prepare.prepared.has(key): continue
+		if not mesh_thread.is_started() and mesh_thread.start(_mesh_work)!=OK:
+			_garden_prepare={}
+			garden_prepare_status="failed"
+			return
+		_garden_prepare.inflight=key
+		mesh_mutex.lock()
+		mesh_job={"garden_ticket":_garden_prepare.ticket,"key":key,"section":_garden_prepare.sections[key].duplicate(),"revision":_garden_prepare.revisions[key],"store":_garden_prepare.snapshots[key],"shape_pages":_garden_prepare.after,"shape_revision":_garden_prepare.shape_revision,"architecture":_garden_prepare.architecture,"packed":OS.get_environment("OUTPOST_PACKED_MESH")=="1" or publisher.compress_visuals}
+		mesh_busy=true
+		mesh_mutex.unlock()
+		mesh_wake.post()
+		return
+
+func _accept_garden_shape_result(result:Dictionary)->void:
+	if _garden_prepare.is_empty() or int(result.garden_ticket)!=int(_garden_prepare.ticket): return
+	if not _garden_prepare_current() or result.key!=_garden_prepare.inflight or int(result.revision)!=int(_garden_prepare.revisions.get(result.key,-1)) or int(result.shape_revision)!=int(_garden_prepare.shape_revision):
+		_garden_prepare={}
+		garden_prepare_status="stale"
+		return
+	var data:Dictionary=result.data
+	if data.get("mode","") not in ["mixed","greedy"] or data.get("section",[])!=_garden_prepare.sections[result.key] or int(data.get("revision",-1))!=int(result.revision):
+		_garden_prepare={}
+		garden_prepare_status="failed"
+		return
+	_garden_prepare.prepared[result.key]=data
+	_garden_prepare.inflight=""
+	if _garden_prepare.prepared.size()==_garden_prepare.sections.size(): garden_prepare_status="ready"
+
 func _physics_process(_delta: float) -> void:
 	if not initialized: return
 	if not island_topology_current():
+		if not _garden_prepare.is_empty():
+			_garden_prepare={}
+			garden_prepare_status="stale"
 		if not owner_handoff.is_empty(): cancel_owner_handoff()
 		# Resolve a caller's reservation without publishing stale geometry.
 		# Existing residents remain intact until an actor-safe handoff exists.
@@ -577,6 +726,12 @@ func _physics_process(_delta: float) -> void:
 	if not result.is_empty(): mesh_busy = false
 	var busy := mesh_busy
 	mesh_mutex.unlock()
+	if not result.is_empty() and result.has("garden_ticket"):
+		_accept_garden_shape_result(result)
+		result={}
+	if not _garden_prepare.is_empty() and not _garden_prepare_current():
+		_garden_prepare={}
+		garden_prepare_status="stale"
 	if not result.is_empty():
 		var key: String = result.key
 		max_mesh_usec = maxi(max_mesh_usec,int(result.usec))
@@ -623,15 +778,8 @@ func _physics_process(_delta: float) -> void:
 		if not ready: continue
 		# Copy only this section and its six culling neighbours. Neither the
 		# worker nor its private store can mutate the authoritative world.
-		var snapshot := STORE.new()
-		for q:Array in required:
-			var neighbour:String=_section_key(q)
-			snapshot.generated[neighbour] = streamer.world.voxels.generated[neighbour].duplicate(true)
-			if streamer.world.voxels.city_floors.has(neighbour): snapshot.city_floors[neighbour]=streamer.world.voxels.city_floors[neighbour]
-			if streamer.world.voxels.edits.has(neighbour):
-				snapshot.edits[neighbour] = streamer.world.voxels.edits[neighbour].duplicate(true)
-			if streamer.world.voxels.temporary_air.has(neighbour):
-				snapshot.temporary_air[neighbour]=streamer.world.voxels.temporary_air[neighbour].duplicate(true)
+		var snapshot:=_copy_mesh_snapshot(required)
+		if snapshot==null: continue
 		var transaction := 0
 		if not staged_edit.is_empty() and staged_edit.keys_set.has(key):
 			transaction = int(staged_edit.id)
@@ -649,7 +797,9 @@ func _physics_process(_delta: float) -> void:
 		mesh_busy = true
 		mesh_mutex.unlock()
 		mesh_wake.post()
-		break
+		return
+	# Ordinary terrain jobs retain priority over gardening preparation.
+	_queue_garden_shape_job()
 
 func _mesh_work() -> void:
 	var mesher := MESHER.new()
@@ -666,6 +816,21 @@ func _mesh_work() -> void:
 		var started := Time.get_ticks_usec()
 		var section:Array=job.section
 		var direct: bool=job.get("packed",false)
+		if job.has("garden_ticket"):
+			var candidate:=GARDEN_SHAPES.build(job.store,section,job.shape_pages,int(job.revision))
+			if candidate.get("mode","")=="greedy":
+				var normal:=mesher.build_data_xyz(job.store,section[0],section[1],section[2],false,direct,str(job.architecture))
+				if direct: mesher.prepare_render_arrays(normal,str(job.architecture))
+				candidate["greedy_data"]=normal
+			var island_snapshot:Dictionary=job.store.generated.get(_section_key(section),{})
+			if not candidate.is_empty() and island_snapshot.has("island_top_tiles"):
+				candidate["island_top_tiles"]=island_snapshot.island_top_tiles
+				candidate["island_heights"]=island_snapshot.island_heights
+				candidate["island_edits"]=job.store.edits.get(_section_key(section),{})
+			mesh_mutex.lock()
+			mesh_result={"garden_ticket":job.garden_ticket,"key":job.key,"revision":job.revision,"shape_revision":job.shape_revision,"data":candidate}
+			mesh_mutex.unlock()
+			continue
 		var data := mesher.build_data_xyz(job.store,section[0],section[1],section[2],false,direct,str(job.architecture))
 		var island_key := _section_key(section)
 		var island_snapshot:Dictionary=job.store.generated.get(island_key,{})
