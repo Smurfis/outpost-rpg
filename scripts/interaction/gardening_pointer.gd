@@ -190,6 +190,7 @@ func _sample(job:Dictionary)->void:
 		release_queued=false
 		selection.release(job.id,picked==null)
 		if selection.cells.is_empty(): game.hud.toast("Choose a complete reachable garden plot.")
+		else: game.hud.toast("%s: %d cells — Interact to confirm." % [LABELS[option],selection.cells.size()])
 	refresh_pending=true
 
 func _plan()->Dictionary:
