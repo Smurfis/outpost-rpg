@@ -63,7 +63,7 @@ static func build(store:STORE,section:Array,pages:Dictionary,revision:int)->Dict
 				shapes[i]=kind
 				has_shape=true
 	# A shape-free section stays on the normal greedy/native path.
-	if not has_shape: return {}
+	if not has_shape: return {"mode":"greedy","section":section.duplicate(),"revision":revision}
 	var rows:Array=[]
 	var triangles:=PackedVector3Array()
 	for y:int in range(16):
@@ -98,7 +98,7 @@ static func build(store:STORE,section:Array,pages:Dictionary,revision:int)->Dict
 					# derive its usual face tile from these cell coordinates.
 					rows.append({"cell":p,"face":face,"material":material_id,"shape":kind,"low":low,"high":high})
 					triangles.append_array(_face(p,face,low,high))
-	return {"section":section.duplicate(),"revision":revision,"faces":rows,"triangles":triangles}
+	return {"mode":"mixed","section":section.duplicate(),"revision":revision,"faces":rows,"triangles":triangles}
 
 static func _face(p:Vector3i,face:int,low:int,high:int)->PackedVector3Array:
 	var x:=float(p.x)
