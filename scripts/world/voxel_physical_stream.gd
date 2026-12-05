@@ -417,12 +417,16 @@ func _set_surface_shape(store:STORE,p:Vector3i,kind:String)->void:
 ## CODEX REVIEW: explicit fractional fallback acceptance only for the
 ## exact expected shape receipt. No generic relaxation of native
 ## collision coverage. Revisit once native custom models support this.
+func island_garden_expected(section:Vector3i)->Dictionary:
+	var store:STORE=streamer.world.voxels
+	return GARDEN_SHAPES.prepare(store,section,[])
+
 func island_garden_collision_current(section:Vector3i)->bool:
 	if not garden_shapes_enabled or not garden_island_guard.is_valid() or not island_topology_current(): return false
 	var store:STORE=streamer.world.voxels
 	var key:=STORE.section_key(section.x,section.y,section.z)
 	if not recovery_pins.has(key) or not is_physics_ready(section) or not store.generated.get(key,{}).has("island_top_tiles"): return false
-	var expected:=GARDEN_SHAPES.prepare(store,section,[])
+	var expected:=island_garden_expected(section)
 	if not expected.get("active",false): return false
 	var node:Node=publisher.residents.get(key)
 	if not is_instance_valid(node): return false
