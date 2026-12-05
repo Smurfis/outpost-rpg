@@ -1,3 +1,11 @@
+## Gardening — physical section integration (5 December 2026)
+
+Active independent gardening lane: feature/gardening-native-shape-publication, based on 68a23b88. Read [GARDENING_NATIVE_SHAPE_PUBLICATION.md](GARDENING_NATIVE_SHAPE_PUBLICATION.md). Previous terrain lineage feature/phase4b-guarded-regional-relocation at 9304f622 is unchanged.
+
+Implemented sparse 0.9-height shape metadata in existing section snapshots, fractional mesh/collision publication, face-neighbour lips, guarded shape transactions, compound block placement restoring full grass support with one debit, and opt-in restored-mainland gardening coordinator. Existing normal checkpoint stores garden rows and inventory together; shapes derive from saved rows. Developer .garden commands support till/path/water/plant/harvest/restore; existing crops use shared atlas art. No new material IDs, generator, independent save or default activation. Shaped sections deliberately use labelled exact-triangle collision fallback, not native custom-model validation. Added controlled worker/publisher seam and regional reload fixture.
+
+Uncompiled/unrun. CODEX REVIEW: verify actual RPG action/guard/collision/save lifecycle, renderer and mobile performance; strengthen checkpoint retry isolation, batch crop visuals, and verify actual actor/portal/resource footprints. Next: PC/mobile pointer and drag selection through existing controls, original-island partial-height parity, then real tree promotion and full acceptance. Do not merge experimental multi-owner activation or protected branches.
+
 ## Independent gardening implementation — 5 December 2026
 
 Active gardening lane: feature/gardening-soil-and-growth-foundation, based on Phase 4A regression recovery 44a8ac70, deliberately independent of unverified multi-owner activation. The previous parallel gardening scope at 2fd61333 is preserved; the latest terrain integration lane remains feature/phase4b-guarded-regional-relocation at 9304f622. Read [GARDENING_SOIL_AND_GROWTH.md](GARDENING_SOIL_AND_GROWTH.md).
