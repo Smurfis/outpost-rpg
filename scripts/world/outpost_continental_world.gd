@@ -81,6 +81,8 @@ var island_recovery_area := Rect2i()
 var island_recovery_native_ready := false
 const COLUMN_BRIDGE=preload("res://scripts/world/island_live_column_bridge.gd")
 var column_recovery:COLUMN_BRIDGE
+var extension_plan:Dictionary={}
+var extension_restart_required:=false
 
 func begin_column_recovery()->bool:
 	if OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1" or column_recovery!=null or not island_recovery_coverage.is_empty() or island_recovery_native_ready: return false
@@ -227,6 +229,7 @@ func begin_island_handoff(area: Rect2i) -> bool:
 func cancel_island_handoff() -> void:
 	if is_instance_valid(stream): stream.cancel_owner_handoff()
 	island_handoff_plan.clear()
+	extension_plan.clear()
 
 ## Must be called immediately before a future durable exchange; a successful
 ## result alone does not write the ownership checkpoint or perform the swap.
@@ -282,6 +285,100 @@ func publish_live_island_handoff() -> bool:
 			island._loaded[chunk].erase(member)
 	island_handoff_plan.clear()
 	return begin_island_recovery(area)
+
+## Explicit developer-only extension of the existing owner set. The
+## default world never acquires regions on approach. Reuse the complete
+## original scene and native replacement preparation checks.
+## CODEX REVIEW: the initial implementation deliberately activates the
+## new catalogue on restart. A future live catalogue replacement must
+## preserve every occupied column and the exact durable transition.
+func stage_additional_owner(area:Rect2i)->bool:
+	if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": return false
+	if extension_restart_required or not extension_plan.is_empty() or not island_handoff_plan.is_empty() or not game.island_recovery_validated or island_recovery_native_ready or not stream.recovery_pins.is_empty(): return false
+	if column_recovery!=null:
+		if not column_recovery.active: return false
+		for col:Vector2i in column_recovery.adapter.model.columns:
+			if column_recovery.adapter.model.state(col)!=COLUMN_BRIDGE.ADAPTER.RESIDENCY.CLOSED: return false
+	var ledger:=COLUMN_BRIDGE.LEDGER.from_record(game.island_recovery_record)
+	var next:=COLUMN_BRIDGE.LEDGER.propose_add(ledger,area)
+	if next.is_empty(): return false
+	var island=terrain.archipelago
+	var adjacent:=false
+	for owned:Rect2i in island.owned_areas:
+		var d:=area.position-owned.position
+		if (absi(d.x)==48 and d.y==0) or (d.x==0 and absi(d.y)==48): adjacent=true
+		if not island_handoff_actor_safe(owned): return false
+	if not adjacent or not island_handoff_actor_safe(area): return false
+	# Reclaim only ordinary speculative sections, never actor/edit pins
+	# or terrain needed by the existing native owner.
+	var coverage:Dictionary=island.section_handoff_coverage(area,stream)
+	if coverage.is_empty(): return false
+	var missing:int=coverage.sections.size()
+	for section:Vector3i in coverage.sections:
+		if stream.visible_sections.has(_key(section)): return false
+	var excess:int=stream.visible_sections.size()+missing-stream.MAX_VISIBLE
+	for key:String in stream.visible_sections.keys():
+		if excess<=0: break
+		if stream.hide_section(stream.visible_sections[key]): excess-=1
+	if excess>0 or not begin_island_handoff(area): return false
+	extension_plan={"previous":ledger,"next":next,"area":area}
+	return true
+
+func publish_additional_owner()->bool:
+	if extension_plan.is_empty() or extension_restart_required or OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or not island_handoff_ready_to_commit(): return false
+	var plan:=island_handoff_plan
+	var area:Rect2i=extension_plan.area
+	var island=terrain.archipelago
+	if area!=plan.area or not stream.recovery_pins.is_empty(): return false
+	for owned:Rect2i in island.owned_areas:
+		if not island_handoff_actor_safe(owned): return false
+	if COLUMN_BRIDGE.LEDGER.digest(COLUMN_BRIDGE.LEDGER.from_record(game.island_recovery_record))!=COLUMN_BRIDGE.LEDGER.digest(extension_plan.previous): return false
+	for section:Vector3i in plan.sections:
+		var item:Dictionary=stream.owner_handoff.prepared.get(_key(section),{})
+		if item.is_empty(): return false
+		var bodies:Array=item.node.find_children("*","StaticBody3D",true,false)
+		var visual:Variant=item.node.get_node_or_null("PhysicalVisual")
+		if visual==null and bodies.is_empty(): continue
+		if visual==null or visual.mesh==null or bodies.size()!=1 or not bodies[0].get_meta("voxel_tools_collision",false): return false
+		if bodies[0].get_child_count()!=1 or bodies[0].get_child(0).shape==null: return false
+	var old_record:Dictionary=game.island_recovery_record.duplicate(true)
+	var new_record:=COLUMN_BRIDGE.LEDGER.to_record(extension_plan.next)
+	var progress=preload("res://scripts/world/continental_progress.gd")
+	var sidecars_before:PackedStringArray=progress.extension_files(game.save_path)
+	sidecars_before.sort()
+	# Close new footprint before its irreversible save publication.
+	game.island_recovery_record=new_record
+	game.island_recovery_areas.append(area)
+	island.owned_areas.append(area)
+	island.recovery_areas.append(area)
+	island._install_recovery_barrier()
+	var saved:bool=game._save(true,true)
+	if not saved:
+		var sidecars_after:PackedStringArray=progress.extension_files(game.save_path)
+		sidecars_after.sort()
+		if sidecars_before==sidecars_after:
+			# No new durable intent exists; restore only the unpublished
+			# proposal and keep the previous committed owner unchanged.
+			game.island_recovery_record=old_record
+			game.island_recovery_areas.erase(area)
+			island.owned_areas.erase(area)
+			island.recovery_areas.erase(area)
+			island._install_recovery_barrier()
+			cancel_island_handoff()
+			return false
+	# Durable (or ambiguous) extension: no further gameplay saves. A
+	# restart reconstructs all closed columns and never replays old terrain.
+	extension_restart_required=true
+	var retired:=false
+	if saved:
+		retired=stream.commit_owner_handoff(plan.retire,island_handoff_ready_to_commit)
+		if retired:
+			for chunk:Vector2i in plan.members_by_chunk:
+				for member:Node in plan.members_by_chunk[chunk]: island._loaded[chunk].erase(member)
+			island_handoff_plan.clear()
+			extension_plan.clear()
+	game.call_deferred("_return_after_owner_extension")
+	return saved and retired
 
 func configure(owner_terrain: Node,seed_value: int) -> bool:
 	terrain = owner_terrain
@@ -952,7 +1049,7 @@ func _plan_window(at: Vector3) -> void:
 				begin_island_handoff(area)
 			elif stream.owner_handoff_ready():
 				publish_live_island_handoff()
-	if column_recovery==null: _tick_island_recovery(at)
+	if column_recovery==null and extension_plan.is_empty(): _tick_island_recovery(at)
 	var next_center := _column_at(at)
 	var immediate := _collect(at,at)
 	var desired: Dictionary = immediate.duplicate()
@@ -1266,7 +1363,8 @@ func _physics_process(delta: float) -> void:
 			_recover_arrival("Destination unavailable. Returning to Outpost.")
 	if not _tick_scene_origin(): return
 	var at: Vector3 = focus_for_stream(hero_world_position())
-	if column_recovery!=null:
+	if extension_restart_required: return
+	if column_recovery!=null and extension_plan.is_empty():
 		column_recovery.tick(at,_collect(at,at),motion_heading,hero_world_position())
 	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
 		_start_site_plan()
