@@ -58,7 +58,7 @@ func install(col:Vector2i)->bool:
 	removed_frames.erase(col)
 	return true
 
-func ready(col:Vector2i)->bool:
+func barrier_ready(col:Vector2i)->bool:
 	if not closed.has(col) or not is_instance_valid(body) or not body.is_inside_tree() or Engine.get_physics_frames()<=int(closed[col]): return false
 	for side:int in range(4):
 		var row:Dictionary=edges.get(_edge(col,side),{})
@@ -67,7 +67,7 @@ func ready(col:Vector2i)->bool:
 	return true
 
 func remove(col:Vector2i)->bool:
-	if not ready(col): return false
+	if not barrier_ready(col): return false
 	# Validate all claims before mutating any edge.
 	for side:int in range(4):
 		if int(edges[_edge(col,side)].count)<1: return false
