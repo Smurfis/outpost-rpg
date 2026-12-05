@@ -309,14 +309,20 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 
 	var mesh: ArrayMesh
 	var shape: ConcavePolygonShape3D
+	var garden_visual:ArrayMesh
+	var garden_receipt:Dictionary={}
 	var garden:bool=data.get("garden_geometry",{}).get("active",false)
 	if data.has("garden_geometry") and data.garden_geometry.is_empty(): return {}
 	if garden:
-		if data.has("island_top_tiles") or data.has("city_view"): return {}
+		if data.has("city_view"): return {}
 		var shaped:=GARDEN_SHAPES.build(data,mesher,architecture,material)
 		if shaped.is_empty(): return {}
 		mesh=shaped.mesh
 		shape=shaped.collision
+		garden_visual=shaped.visual
+		if data.has("island_top_tiles"):
+			var info:Dictionary=data.garden_geometry
+			garden_receipt={"patch":info.patch.duplicate(true),"halo":info.halo.duplicate(true),"lips":info.lips.duplicate(true),"faces":hash(shape.get_faces())}
 	if not garden and compress_visuals and not data.quads.is_empty():
 		var arrays:=mesher.section_arrays(data,architecture)
 		if not arrays.is_empty():
@@ -327,7 +333,7 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 		mesh=mesher.publish_mesh(data,architecture)
 		shape=mesher.publish_collision(mesh) if mesh!=null else null
 	var island_visual: ArrayMesh
-	if data.has("island_top_tiles") and mesh != null:
+	if not garden and data.has("island_top_tiles") and mesh != null:
 		island_visual=preload("res://scripts/world/island_atlas_mesh.gd").build(data)
 		if island_visual == null: return {}
 	# Exactly one physical collider is published. A native mismatch or
@@ -342,6 +348,7 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 	if mesh != null and shape == null: return {}
 	var replacement := Node3D.new()
 	replacement.name = "Section_%s" % key.replace(":","_")
+	if not garden_receipt.is_empty(): replacement.set_meta("island_garden_geometry",garden_receipt)
 	if data.has("visibility"): replacement.set_meta("physical_visibility",data.visibility)
 	if data.has("city_view") and data.city_view.has("visibility"): replacement.set_meta("city_visibility",data.city_view.visibility)
 	replacement.position = local
@@ -349,7 +356,7 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 		var visual := MeshInstance3D.new()
 		visual.name="PhysicalVisual"
 		# Shape came from unquantized CPU vertices (or the original fallback).
-		visual.mesh = island_visual if island_visual != null else mesh
+		visual.mesh = garden_visual if garden else island_visual if island_visual != null else mesh
 		if not garden: visual.material_override = preload("res://scripts/voxel/greedy_mesher.gd").material() if island_visual != null else material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
