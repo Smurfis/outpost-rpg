@@ -52,6 +52,9 @@ var recovery_areas: Array[Rect2i] = []
 ## barrier is removed. Recovery areas remain the separate admission gate.
 var owned_areas: Array[Rect2i] = []
 var recovery_barrier: StaticBody3D
+# Optional native-column owner. Legacy terrain is still excluded by
+# owned_areas; this only gates original population and portal streaming.
+var column_population_gate:Callable
 ## Incremented only when authoritative cave occupancy is replaced/extended.
 var cave_topology_revision := 0
 var natural_population
@@ -1078,6 +1081,7 @@ func _queue_near(point: Vector3) -> void:
 		for dz in range(-_active_radius(), _active_radius() + 1):
 			var cell: Vector2i = center + Vector2i(dx, dz) * CHUNK
 			if _area_blocks_chunk(recovery_areas, cell): continue
+			if _recovery_blocks_chunk(cell) and column_population_gate.is_valid() and not column_population_gate.call(cell): continue
 			if not terrain.chunk_near_land(cell.x, cell.y, CHUNK):
 				continue
 			wanted[cell] = true
@@ -1163,6 +1167,7 @@ func _emit_face(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
 func _build_chunk(key: Vector2i) -> void:
 	if _recovery_blocks_chunk(key):
 		if not _area_blocks_chunk(recovery_areas, key) and not _loaded.has(key):
+			if column_population_gate.is_valid() and not column_population_gate.call(key): return
 			_install_chunk_population(key, [])
 		return
 	_install_chunk(key, _build_chunk_geometry(key, terrain))
