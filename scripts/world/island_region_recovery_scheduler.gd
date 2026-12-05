@@ -107,9 +107,12 @@ func can_release(area:Rect2i,ticket:int,topology_current:Callable,pages_current:
 		if not section_ready.call(section): return false
 	return true
 
-## Only the adapter calls this after successful same-boundary release.
-func mark_released(area:Rect2i,ticket:int,topology_current:Callable,pages_current:Callable,actor_safe:Callable,section_ready:Callable)->bool:
-	if not can_release(area,ticket,topology_current,pages_current,actor_safe,section_ready): return false
+## Invoke the actual barrier removal at the same guarded boundary. The
+## adapter must keep/reinstall the barrier if removal fails; the region
+## remains non-admissible until a successful callback. No await allowed.
+func mark_released(area:Rect2i,ticket:int,topology_current:Callable,pages_current:Callable,actor_safe:Callable,section_ready:Callable,release_barrier:Callable)->bool:
+	if not release_barrier.is_valid() or not can_release(area,ticket,topology_current,pages_current,actor_safe,section_ready): return false
+	if not release_barrier.call(area): return false
 	regions[LEDGER.area_key(area)].state=READY
 	return true
 
