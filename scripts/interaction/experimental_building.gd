@@ -19,6 +19,10 @@ var mining_target:Dictionary={}
 var smart_mining:=false
 var mining_visual_tool:=""
 var mining_screen := Vector2.ZERO
+# CODEX REVIEW: bounded last-stop receipt, not a per-frame log. Keep
+# cancellation strict while distinguishing aim loss from a failed edit.
+var mining_last_stop:Dictionary={}
+var mining_pick_reason: String=""
 var mining_cracks: MeshInstance3D
 var mining_crack_meshes: Array[ArrayMesh] = []
 var mining_crack_stage := 0
@@ -365,10 +369,15 @@ func clear_selection()->void:
 func _physics_process(delta:float)->void:
 	if not mining.damaged.is_empty(): mining.tick(delta)
 	if not mining_target.is_empty():
-		if not enabled or not pending_terrain.is_empty() or game.controls.modal_open() or break_target_at(mining_screen)!=mining_target:
-			stop_mining()
+		if not enabled: stop_mining("mode_disabled")
+		elif not pending_terrain.is_empty(): stop_mining("edit_pending")
+		elif game.controls.modal_open(): stop_mining("modal")
 		else:
-			_mine_step(mining_target,delta)
+			var current:Dictionary=break_target_at(mining_screen)
+			if current!=mining_target:
+				stop_mining("target_changed:"+mining_pick_reason,current)
+			else:
+				_mine_step(mining_target,delta)
 	if game==null or not is_instance_valid(game.hero): return
 	if not enabled or not get_tree().root.has_meta("outpost_classic_restoration") or game.controls.modal_open():
 		range_visual.hide()
@@ -591,28 +600,41 @@ func place_preview() -> bool:
 # Capture a logical block identity, never a collider reference that may
 # be replaced by streaming or origin rebasing during a touch hold.
 func break_target_at(screen:Vector2)->Dictionary:
+	mining_pick_reason="disabled_or_ui"
 	if not enabled or game.controls.point_over_ui(screen): return {}
+	mining_pick_reason="ray_no_collider"
 	var hit:Dictionary=PICKER.resolve(game,screen)
 	var body:Variant=hit.get("collider")
 	if not is_instance_valid(body): return {}
 	if body.has_meta("placed_cell"):
+		mining_pick_reason="placed_unavailable_or_out_of_reach"
 		var placed:Vector3i=body.get_meta("placed_cell")
 		if not blocks.has(placed) or _scene_at(Vector3(placed)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
+		mining_pick_reason="protected_placed"
 		if _castle_protected(placed): return {}
+		mining_pick_reason="placed_material"
 		var item:String=str(body.get_meta("block_item","wood"))
 		if not DROPS.MATERIALS.has(item): return {}
+		mining_pick_reason="placed_hit"
 		return {"kind":"placed","cell":placed,"body_id":body.get_instance_id(),"material":DROPS.MATERIALS[item]}
+	mining_pick_reason="non_voxel_collider"
 	if not body.get_meta("physical_voxel_section",false): return {}
+	mining_pick_reason="invalid_voxel_face"
 	var face := FACE_TARGET.from_face(_world_at(Vector3(hit.position)),Vector3(hit.normal))
 	if face.is_empty(): return {}
 	var cell: Vector3i = face.cell
+	mining_pick_reason="out_of_reach"
 	if _scene_at(Vector3(cell)+Vector3.ONE*0.5).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return {}
+	mining_pick_reason="native_section_not_ready"
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
+	mining_pick_reason="protected_or_unowned"
 	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)): return {}
+	mining_pick_reason="unsupported_material"
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
 	if item==null: return {}
+	mining_pick_reason="terrain_hit"
 	return {"kind":"terrain","cell":cell,"material":material}
 
 func break_at(screen:Vector2,expected:Dictionary={})->bool:
@@ -626,6 +648,7 @@ func break_at(screen:Vector2,expected:Dictionary={})->bool:
 	# Both legacy placed bodies and already-editable native cells use the
 	# same hardness clock. Their existing mutation paths remain separate.
 	mining_screen=screen
+	mining_last_stop={}
 	mining_target=target
 	if not expected.is_empty():
 		# Touch already verified a half-second hold on this exact target.
@@ -633,7 +656,11 @@ func break_at(screen:Vector2,expected:Dictionary={})->bool:
 		_mine_step(target,0.5)
 	return true
 
-func stop_mining() -> void:
+func stop_mining(reason:String="external_cancel",observed:Dictionary={}) -> void:
+	if not mining_target.is_empty():
+		mining_last_stop={"reason":reason,"target":mining_target.duplicate(),"observed":observed.duplicate(),"screen":mining_screen,"crack_stage":mining_crack_stage,"physics_frame":Engine.get_physics_frames()}
+		if OS.get_environment("OUTPOST_TRACE_MINING")=="1":
+			print("MINING STOP ",mining_last_stop)
 	if not mining_visual_tool.is_empty() and is_instance_valid(game) and is_instance_valid(game.hero):
 		game.hero.set_held_tool(game.active_quick_tool)
 	mining_visual_tool=""
@@ -677,7 +704,7 @@ func _mine_step(target:Dictionary,delta:float) -> void:
 	else:
 		accepted=_request_terrain(target.cell,0,item,false,used_tool)
 	if accepted: mining.clear(target.cell)
-	stop_mining()
+	stop_mining("edit_accepted" if accepted else "edit_rejected")
 
 func _mainland()->Variant:
 	if not get_tree().root.has_meta("outpost_classic_restoration") or not is_instance_valid(game.terrain_surface):
