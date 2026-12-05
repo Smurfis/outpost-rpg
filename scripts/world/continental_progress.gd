@@ -2,6 +2,8 @@ extends RefCounted
 ## Continental inventory, progression and terrain share one checkpoint.
 const PAGES=preload("res://scripts/world/voxel_region_pages.gd")
 const MAX_REGION_PAGES:int=16384
+const RESERVATIONS=preload("res://scripts/world/island_ownership_reservations.gd")
+const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
 
 # Publish new immutable edit pages before committing the inventory manifest.
 # Never modify a page referenced by the existing main or backup checkpoint.
@@ -81,8 +83,30 @@ static func _publish_bytes(path:String, payload:String) -> bool:
 	if FileAccess.get_file_as_string(temp) != payload: return false
 	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path)) == OK
 
+# CODEX REVIEW: detect extensions even if the first-owner anchor is missing.
+# Keep .writing temporary files outside the durable decision set.
+static func extension_files(path:String)->PackedStringArray:
+	var found:=PackedStringArray()
+	var absolute:=ProjectSettings.globalize_path(path)
+	var directory:=DirAccess.open(absolute.get_base_dir())
+	if directory==null: return found
+	var prefix:=absolute.get_file()+".owner.add."
+	for name:String in directory.get_files():
+		if name.begins_with(prefix) and (name.ends_with(".intent") or name.ends_with(".commit")):
+			found.append(name.trim_prefix(prefix))
+	return found
+
 static func ownership_pending_or_committed(path:String) -> bool:
-	return FileAccess.file_exists(path+".owner.intent") or FileAccess.file_exists(path+".owner.commit")
+	return FileAccess.file_exists(path+".owner.intent") or FileAccess.file_exists(path+".owner.commit") or not extension_files(path).is_empty()
+
+static func _unanchored_multi_owner(raw:Dictionary)->bool:
+	var owner:Variant=raw.get("island_ownership")
+	return owner is Dictionary and owner.get("version")==2 and owner.get("areas",[]) is Array and owner.areas.size()>1
+
+# Dynamic load avoids a static preload cycle: transition store uses our
+# existing byte publication and page-validation helpers.
+static func _transition_store()->GDScript:
+	return load("res://scripts/world/island_owner_transition_store.gd") as GDScript
 
 static func _recover_owner(path:String) -> Dictionary:
 	var intent := path+".owner.intent"
@@ -110,6 +134,11 @@ static func _recover_owner(path:String) -> Dictionary:
 	return record
 
 static func load_progress(path:String,expand:bool=true)->Dictionary:
+	# Extended slots must ALWAYS recover via their chain, even when
+	# the development activation flag is absent. Never downgrade a save.
+	if not extension_files(path).is_empty():
+		var transitions:=_transition_store()
+		return transitions.load_matching(path,expand) if transitions!=null else {}
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,expand)
 	if ownership_pending_or_committed(path):
@@ -120,15 +149,60 @@ static func load_progress(path:String,expand:bool=true)->Dictionary:
 		var backup := _read(path+".bak",directory,expand)
 		if backup.get("island_ownership") == record: return backup
 		return {}
+	var backup:=_read(path+".bak",directory,expand)
+	if _unanchored_multi_owner(main) or _unanchored_multi_owner(backup): return {}
 	if not main.is_empty(): return main
-	return _read(path+".bak",directory,expand)
+	return backup
+
+## Shared regional payload creation. All references are checked before
+## publishing either an ordinary save or an owner extension.
+static func _regional_payload(path:String,data:Dictionary)->Dictionary:
+	var directory:=path+".regions"
+	var manifest:Dictionary={}
+	if data.has("player_voxel_region_manifest") and not data.has("player_voxel_edits"):
+		var proposed:Variant=data.player_voxel_region_manifest
+		if not _read_region_manifest(directory,proposed,false).is_empty(): manifest=proposed
+	else: manifest=_write_region_manifest(directory,data.get("player_voxel_edits"))
+	if manifest.is_empty(): return {}
+	var result:=data.duplicate()
+	result.erase("player_voxel_edits")
+	result["player_voxel_region_manifest"]=manifest
+	result["version"]=6
+	return result
+
+## Exclusive public save entry point for owner extensions. The caller
+## explicitly requests acquisition; ordinary gameplay can only save the
+## committed owner set. No environment gate may prevent existing slots
+## from saving/recovering their already committed identity.
+static func _save_extended(path:String,data:Dictionary,acquire_owner:bool)->bool:
+	var transitions:=_transition_store()
+	if transitions==null: return false
+	var ledger:Dictionary=transitions.recover(path)
+	if ledger.is_empty(): return false
+	var next:=LEDGER.from_record(data.get("island_ownership"))
+	if next.is_empty(): return false
+	if acquire_owner:
+		if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or not LEDGER.transition_valid(ledger,next): return false
+	elif LEDGER.digest(ledger)!=LEDGER.digest(next): return false
+	var payload:=_regional_payload(path,data)
+	if payload.is_empty() or not payload.get("inventory") is Dictionary: return false
+	payload["island_ownership"]=LEDGER.to_record(next)
+	var bytes:=JSON.stringify(payload)
+	if acquire_owner:
+		var result:Dictionary=transitions.acquire(path,ledger,bytes)
+		return bool(result.get("ok",false))
+	return transitions.save_matching(path,bytes)
 
 static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false)->bool:
 	if not path.begins_with("user://"): return false
+	if not extension_files(path).is_empty() or (acquire_owner and ownership_pending_or_committed(path)):
+		return _save_extended(path,data,acquire_owner)
+	if _unanchored_multi_owner(data): return false
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,false)
 	var backup:=_read(path+".bak",directory,false)
 	if (FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak")) and main.is_empty() and backup.is_empty(): return false
+	if _unanchored_multi_owner(main) or _unanchored_multi_owner(backup): return false
 	if ownership_pending_or_committed(path):
 		var owner := _recover_owner(path)
 		if owner.is_empty() or owner != JSON.parse_string(JSON.stringify(data.get("island_ownership"))): return false
@@ -140,15 +214,8 @@ static func save_progress(path:String,data:Dictionary,regional:bool=false, acqui
 	var payload_data:Dictionary=data.duplicate()
 	# Once migrated, never silently downgrade a valid regional checkpoint.
 	if regional or main.has("player_voxel_region_manifest") or backup.has("player_voxel_region_manifest"):
-		var manifest:Dictionary={}
-		if data.has("player_voxel_region_manifest") and not data.has("player_voxel_edits"):
-			var proposed:Variant=data.player_voxel_region_manifest
-			if not _read_region_manifest(directory,proposed,false).is_empty(): manifest=proposed
-		else: manifest=_write_region_manifest(directory,data.get("player_voxel_edits"))
-		if manifest.is_empty(): return false
-		payload_data.erase("player_voxel_edits")
-		payload_data["player_voxel_region_manifest"]=manifest
-		payload_data["version"]=6
+		payload_data=_regional_payload(path,data)
+		if payload_data.is_empty(): return false
 	var absolute := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir())!=OK: return false
 	var temp := path+".tmp"
