@@ -139,6 +139,7 @@ func tick(focus:Vector2i,heading:Vector2,required:Dictionary,other_pins:Dictiona
 	last_plan=plan
 	var frame:=Engine.get_physics_frames()
 	var closing_started:=false
+	var retired:Dictionary={}
 	# Complete retirement before new pins can consume the released space.
 	for col:Vector2i in model.columns:
 		var state:=model.state(col)
@@ -146,7 +147,8 @@ func tick(focus:Vector2i,heading:Vector2,required:Dictionary,other_pins:Dictiona
 			if not barriers.closed.has(col) and not closing_started:
 				closing_started=true
 				model.begin_close(col,frame,keep,actor_clear,barriers.install)
-			model.finish_close(col,frame,keep,actor_clear,barriers.ready)
+			if model.finish_close(col,frame,keep,actor_clear,barriers.ready):
+				retired.merge(model.columns[col].sections)
 		elif state!=RESIDENCY.CLOSED and not plan.columns.has(col) and not closing_started:
 			closing_started=true
 			model.begin_close(col,frame,keep,actor_clear,barriers.install)
@@ -160,6 +162,11 @@ func tick(focus:Vector2i,heading:Vector2,required:Dictionary,other_pins:Dictiona
 					closing_started=true
 					model.begin_close(col,frame,keep,actor_clear,barriers.install)
 	if not _publish_pins(): return false
+	# The wall has synchronized and the exclusive recovery pin is gone.
+	# The existing physical streamer still has final say over eviction.
+	for key:String in retired:
+		if not keep.has(key) and stream.visible_sections.has(key):
+			stream.hide_section(retired[key])
 	# Never start a new column while a close has not yet released its
 	# capacity. Plan is a priority target, not permission to overcommit.
 	for col:Vector2i in plan.columns:
@@ -172,8 +179,25 @@ func tick(focus:Vector2i,heading:Vector2,required:Dictionary,other_pins:Dictiona
 			break
 	return true
 
-func motion_ready(at:Vector3,to:Vector3,radius:float)->bool:
-	return _current() and model.motion_ready(at,to,radius,_native_ready)
+## The existing mainland _collect() excludes island ownership. Merge
+## this separate swept reservation before requesting the ordinary stream.
+## A false result means wait, not permission to fall back to legacy terrain.
+func request_motion(at:Vector3,to:Vector3,radius:float,ordinary:Dictionary,headroom:float=2.9)->bool:
+	if not _current(): return false
+	var sweep:=model.swept_sections(at,to,radius,headroom)
+	if sweep.is_empty(): return false
+	var needed:=ordinary.duplicate()
+	needed.merge(sweep.sections)
+	# No arbitrary far-world narrowing; if the sweep touches no owned
+	# columns this adapter does not alter ordinary motion admission.
+	if sweep.sections.is_empty(): return true
+	var focus:=Vector2i(floori(at.x/16.0),floori(at.z/16.0))
+	var heading:=Vector2(to.x-at.x,to.z-at.z)
+	if not tick(focus,heading,needed): return false
+	return motion_ready(at,to,radius,headroom)
+
+func motion_ready(at:Vector3,to:Vector3,radius:float,headroom:float=2.9)->bool:
+	return _current() and model.motion_ready(at,to,radius,_native_ready,headroom)
 
 func edit_halo_ready(cell:Vector3i)->bool:
 	return _current() and model.edit_halo_ready(cell,_native_ready)
