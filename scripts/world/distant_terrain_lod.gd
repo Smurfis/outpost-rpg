@@ -167,6 +167,15 @@ func _remove(cell: Vector2i) -> void:
 ## Synchronous ownership transfer before a physical request is admitted.
 ## Does not build a tile or advance the explicit tick.
 func retire_column(cell: Vector2i) -> void:
+	# Remove old proxy-side seam faces before a real neighbour appears.
+	# Rebuild only these affected variants on the normal bounded queue.
+	# CODEX REVIEW: profile temporary gaps; an independent seam surface
+	# would allow removing the cliff without retiring the tile mesh.
+	if _stepped:
+		for side in range(SIDES.size()):
+			var neighbour:Vector2i=cell+SIDES[side]
+			if _nodes.has(neighbour) and (int(_proxy_edges.get(neighbour,0))&(1<<((side+2)%4)))!=0:
+				_remove(neighbour)
 	_remove(cell)
 	_wanted.erase(cell)
 	_pending.erase(cell)
@@ -262,6 +271,9 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 	for cell:Vector2i in handoff:
 		if _nodes.has(cell) and maxi(absi(cell.x-center.x),absi(cell.y-center.y))<=_radius:
 			desired[cell]=_steps[cell]
+	# CODEX REVIEW: determine geometric seam neighbours from ownership,
+	# not the camera frustum. Orbiting must not invalidate cliff variants.
+	var proxy_plan:Dictionary=desired.duplicate() if _stepped else {}
 	var unfiltered_count:=desired.size()
 	if camera!=null: desired=CAMERA_LOD.filter(desired,camera,_wanted)
 	_camera_filtered=unfiltered_count-desired.size()
@@ -272,7 +284,7 @@ func tick(focus: Vector3, physical_columns: Array[Vector2i], active: bool = true
 		for cell:Vector2i in desired:
 			var edge_mask:=0
 			for side in range(SIDES.size()):
-				if desired.has(cell+SIDES[side]): edge_mask|=1<<side
+				if proxy_plan.has(cell+SIDES[side]): edge_mask|=1<<side
 			if edge_mask!=0: proxy_edges[cell]=edge_mask
 	# Ready columns are a subset of excluded columns, supplied by caller
 	# only for confirmed natural unedited physical surface neighbours.
