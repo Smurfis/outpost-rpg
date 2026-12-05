@@ -1,3 +1,9 @@
+## Restored-world rendering candidate — 5 December 2026
+
+Active visual lane: fix/outpost-classic-voxel-lod-shadow-dec05, based on Phase 4B foundation 0849de70. Read [CLASSIC_MOUNTAIN_RENDER_RECOVERY.md](CLASSIC_MOUNTAIN_RENDER_RECOVERY.md). Owner authorized continuing integrations while preserving current Outpost identity and far travel. Do not replace terrain generation, original archipelago, RPG content or save format.
+
+Stepped distant mainland LOD now wired into restored visual streamer; same source heights/palette, bounded async publication, seam exclusions, tree anchors and A/B baseline. Candidate desktop shadow bias and reversible GM sun/bias diagnostics supplement existing shadow/water toggles. Regression fixtures added. All new rendering code uncompiled/unrun. The reported moving-line cause remains unconfirmed. Profile orbit, mesh cost and temporary handoff gaps; preserve actual contact shadows and compare GL/Vulkan at original mountain/forest location before accepting. Phase 4A and Phase 4B checkpoints unchanged; no live multi-owner activation or release.
+
 ## Phase 4B — isolated regional ownership foundation (5 December 2026)
 
 New development lane: feature/phase4b-regional-ownership-foundation, directly descended from 44a8ac70. Phase 4A verification remains on fix/phase4a-regression-recovery-dec05; do not conflate these lanes. Read [PHASE4B_REGIONAL_OWNERSHIP.md](PHASE4B_REGIONAL_OWNERSHIP.md) for implementation files, acceptance and CODEX REVIEW decisions.
