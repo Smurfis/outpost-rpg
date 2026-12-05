@@ -148,6 +148,7 @@ func serialize() -> Array:
 	return result
 
 func set_enabled(value: bool) -> void:
+	if value and is_instance_valid(game.controls) and is_instance_valid(game.controls.garden_input): game.controls.garden_input.exit_mode()
 	stop_mining()
 	if enabled!=value and is_instance_valid(game.controls):
 		# Enter construction without the previous click/harvest route
