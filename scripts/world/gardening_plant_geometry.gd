@@ -52,6 +52,7 @@ static func build(crop:String,stage:int,world_seed:int,cell:Vector3i)->ArrayMesh
 			# Mature sapling is a promotion candidate, not yet a full
 			# harvestable tree. Live tree placement must own its footprint.
 	var mesh:=PALETTE.create_mesh(st)
+	mesh.surface_set_material(0,PALETTE.get_material())
 	if cache.size()>=MAX_CACHE: cache.erase(cache.keys()[0])
 	cache[key]=mesh
 	return mesh
