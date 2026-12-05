@@ -352,11 +352,23 @@ static func _camera_command(game: Node,words: PackedStringArray) -> String:
 	return "Camera rotation %s | zoom %s | size %.1f | far %.1f" % ["locked" if game.camera_rotation_locked else "unlocked","locked" if game.camera_zoom_locked else "unlocked",game.camera.size,game.camera.far]
 
 static func _render_command(game: Node,words: PackedStringArray) -> String:
-	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows on|off|1024|2048|4096|default | water on|off | status"
+	var usage: String="Usage: .render scale 50|67|75|85|100 | shadows on|off|1024|2048|4096|default | water on|off | bias default|balanced|normal|strong|status | sun freeze|run | status"
 	var vp:=game.get_viewport()
 	if words.size()==1 or (words.size()==2 and words[1]=="status"): return QUALITY_BUDGET.status(vp)
 	if words.size()!=3: return usage
 	match words[1]:
+		"bias":
+			var day:Variant=game.get("day_night")
+			if not is_instance_valid(day) or not is_instance_valid(day.sunlight): return "Sunlight unavailable."
+			var camera_budget=preload("res://scripts/world/renderer_camera_budget.gd")
+			if words[2]!="status" and not camera_budget.apply_shadow_bias(day.sunlight,words[2]): return usage
+			return camera_budget.shadow_bias_status(day.sunlight)
+		"sun":
+			if words[2] not in ["freeze","run"]: return usage
+			var day:Variant=game.get("day_night")
+			if not is_instance_valid(day) or not day.has_method("set_sun_diagnostic"): return "Sunlight diagnostic unavailable."
+			day.set_sun_diagnostic(words[2]=="freeze")
+			return "Outdoor sun direction %s (world clock unchanged)." % ("frozen" if words[2]=="freeze" else "running")
 		"water":
 			if words[2] not in ["on","off"]: return usage
 			var terrain: Variant = game.get("terrain_surface")
