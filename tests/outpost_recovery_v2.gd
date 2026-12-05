@@ -695,6 +695,18 @@ func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 	button.global_position=button.position
 	button.pressed=true
 	var native_input := "windows_mouse" in OS.get_cmdline_user_args()
+	# CODEX REVIEW: a projected world point is not the real window cursor.
+	# Align synthetic graphical input with the OS cursor so unsolicited
+	# mouse motion cannot target the prior preview position. Do not warp
+	# headless or Windows-message input, which exercises its own OS route.
+	var graphical_synthetic:bool=not native_input and DisplayServer.get_name()!="headless"
+	if graphical_synthetic:
+		root.warp_mouse(button.position)
+		await process_frame
+		await physics_frame
+		button.position=game.camera.unproject_position(world_point)
+		button.global_position=button.position
+		root.warp_mouse(button.position)
 	if native_input:
 		_window_pointer("hold",button.position)
 		for frame in 360:
@@ -706,6 +718,25 @@ func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 		button.pressed=false
 		root.push_input(button,true)
 		return false
+	var acquired:Dictionary=game.building.mining_target.duplicate()
+	if not native_input:
+		# Rejected compatibility events must not steal a desktop hold.
+		var old_screen:Vector2=game.building.mining_screen
+		var ignored_motion:=InputEventMouseMotion.new()
+		ignored_motion.device=-1
+		ignored_motion.position=Vector2.ZERO
+		ignored_motion.global_position=Vector2.ZERO
+		game.controls._input(ignored_motion)
+		var ignored_release:=InputEventMouseButton.new()
+		ignored_release.device=-1
+		ignored_release.button_index=MOUSE_BUTTON_LEFT
+		ignored_release.pressed=false
+		game.controls._input(ignored_release)
+		if game.building.mining_target!=acquired or game.building.mining_screen!=old_screen:
+			print("MINING HOLD compatibility event stole target ",game.building.mining_last_stop)
+			button.pressed=false
+			root.push_input(button,true)
+			return false
 	var frames:=0
 	var saw_damage := false
 	var last_stage := 0
@@ -721,12 +752,17 @@ func _hold_mine(game,world_point:Vector3,min_frames:int,max_frames:int) -> bool:
 		var move:=InputEventMouseMotion.new()
 		move.position=game.camera.unproject_position(world_point)
 		move.global_position=move.position
-		if not native_input: root.push_input(move,true)
+		if not native_input:
+			if graphical_synthetic and root.get_mouse_position().distance_to(move.position)>1.0:
+				root.warp_mouse(move.position)
+			root.push_input(move,true)
 	button.pressed=false
 	if native_input: _window_pointer("release",button.position)
 	else: root.push_input(button,true)
-	print("MINING HOLD frames ",frames," damage=",saw_damage," last_stage=",last_stage)
-	return frames>=min_frames and frames<=max_frames and saw_damage and stages_monotonic and not game.building.mining_cracks.visible
+	print("MINING HOLD frames ",frames," damage=",saw_damage," last_stage=",last_stage," stop=",game.building.mining_last_stop)
+	# Preserve the original duration/crack assertions and demand actual
+	# edit admission, not just a release at the expected frame count.
+	return frames>=min_frames and frames<=max_frames and saw_damage and stages_monotonic and not game.building.mining_cracks.visible and game.building.mining_last_stop.get("reason")=="edit_accepted"
 
 func _native_floor_matches(game,cell:Vector3i) -> bool:
 	var top:=Vector3(cell)+Vector3(0.5,1,0.5)
