@@ -6,7 +6,7 @@ const PALETTE=preload("res://scripts/voxel/voxel_palette.gd")
 const GARDEN_ATLAS="res://assets/voxel/gardening_terrain_16px.svg"
 const HEIGHT:=0.9
 const SIDES:Array[Vector3i]=[Vector3i.FORWARD,Vector3i.RIGHT,Vector3i.BACK,Vector3i.LEFT]
-const KINDS:Array[String]=["air","grass","dirt","stone","wood","sand","path","soil_dry","soil_moist"]
+const KINDS:Array[String]=["air","grass","dirt","stone","wood","sand","snow","leaves","path","soil_dry","soil_moist"]
 const MAX_PATCH:=4096
 static var garden_material:StandardMaterial3D
 
@@ -44,6 +44,8 @@ static func _tile(kind:String,top:bool)->int:
 		"stone": return 4
 		"wood": return 11
 		"sand": return 5
+		"snow": return 4
+		"leaves": return 9
 	return 3
 
 static func _sample(cell:Vector3i,patch:Dictionary,sample:Callable)->String:
@@ -72,7 +74,7 @@ static func _quad(st:SurfaceTool,base:Vector3,uv_origin:Vector3,a:Vector3,b:Vect
 ## Neighbour halo must include every affected adjacent solid. Publishing
 ## just a lowered cell without rebuilding its higher neighbour would
 ## omit the exposed 0.1-unit lip.
-static func build(patch:Dictionary,sample:Callable,origin:Vector3i=Vector3i.ZERO)->Dictionary:
+static func build(patch:Dictionary,sample:Callable,origin:Vector3i=Vector3i.ZERO,make_collision:bool=true)->Dictionary:
 	if not sample.is_valid() or patch.is_empty() or patch.size()>MAX_PATCH: return {}
 	var surfaces:Array[SurfaceTool]=[SurfaceTool.new(),SurfaceTool.new()]
 	for st:SurfaceTool in surfaces: st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -140,6 +142,7 @@ static func build(patch:Dictionary,sample:Callable,origin:Vector3i=Vector3i.ZERO
 		if mat==null: return {}
 		surfaces[i].set_material(mat)
 		surfaces[i].commit(mesh)
+	if not make_collision: return {"mesh":mesh,"collision":null}
 	var faces:=mesh.get_faces()
 	if faces.is_empty(): return {"mesh":mesh,"collision":null}
 	var shape:=ConcavePolygonShape3D.new()
