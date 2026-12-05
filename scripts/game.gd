@@ -72,6 +72,11 @@ const KEY_BINDINGS = "user://outpost_keybindings.cfg"
 const EXPERIMENTAL_BUILDING = preload("res://scripts/interaction/experimental_building.gd")
 @export var experimental_building_enabled: bool = false
 var building: Node3D
+const GARDEN_LIVE=preload("res://scripts/world/gardening_live.gd")
+var gardening:GARDEN_LIVE
+var gardening_invalid:=false
+var saved_garden:Variant=null
+var saved_garden_present:=false
 var saved_blocks: Array = []
 var saved_block_drops:Array=[]
 var player_save_valid_for_mine := false
@@ -215,6 +220,23 @@ func _enter_tree() -> void:
 		if dungeon != null and dungeon.save_path == "user://outpost_dungeon_clear_v1.json":
 			dungeon.save_path = "user://outpost_restored_archipelago_dungeons_v1.json" if restoration else "user://outpost_underground_dungeons_v1.json" if underground else "user://outpost_continental_dungeons_v2.json"
 
+func _setup_gardening()->void:
+	if not saved_garden_present and OS.get_environment("OUTPOST_GARDENING")!="1": return
+	var mainland:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
+	if not is_instance_valid(mainland) or not mainland.initialized or not mainland.restoration_checkpoint:
+		gardening_invalid=saved_garden_present
+		return
+	gardening=GARDEN_LIVE.new()
+	gardening.name="Gardening"
+	add_child(gardening)
+	gardening.setup(self,mainland)
+	if saved_garden_present and not gardening.import_state(saved_garden):
+		gardening_invalid=true
+		gardening.invalid=true
+		mainland.edit_checkpoint_rejected=true
+		experimental_building_enabled=false
+		push_error("Garden checkpoint invalid; saved progress preserved.")
+
 func _restore_mark(stage:String)->void:
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)): RESTORE_TRACE.mark("classic "+stage)
 
@@ -285,6 +307,7 @@ func _ready() -> void:
 		get_tree().root.remove_meta("outpost_new_adventure")
 	if not fresh_start:
 		_load()
+	_setup_gardening()
 	if continuous_world_enabled and _regional_saves_requested():
 		var region_world:Variant=terrain_surface.get("continental_world")
 		if is_instance_valid(region_world) and region_world.restoration_checkpoint and not region_world.edit_checkpoint_rejected and region_world.stream.region_cache==null:
@@ -2441,6 +2464,7 @@ func save_and_return_to_title() -> void:
 		get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
 
 func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
+	if gardening_invalid or (is_instance_valid(gardening) and not gardening.can_save()): return false
 	# Mesh publication signals precede the inventory/drop callback in the same tick.
 	if is_instance_valid(building) and not building.pending_terrain.is_empty(): return false
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
@@ -2451,6 +2475,7 @@ func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	if not natural_cave_encounters.is_empty():
 		data["natural_cave_encounters"] = natural_cave_encounters
 	data["construction_tool_condition"]=construction_tool_condition.duplicate()
+	if is_instance_valid(gardening): data["gardening"]=gardening.state.export_state()
 	data["placed_blocks"] = building.serialize() if building != null else saved_blocks
 	data["block_drops"] = building.drops.serialize() if building != null and is_instance_valid(building.drops) else saved_block_drops
 	if map_service != null:
@@ -2508,6 +2533,8 @@ func _load() -> void:
 	var version: int = int(data.get("version", 0))
 	if version not in [2, 3, 4, 5]:
 		return
+	saved_garden_present=data.has("gardening")
+	saved_garden=data.get("gardening")
 	construction_tool_condition=CONSTRUCTION_CONDITION.decode(data.get("construction_tool_condition",{}))
 	if is_instance_valid(starter_castle):
 		if data.get("mainland_surface_cell") is Array: saved_mainland_cell=data.mainland_surface_cell.duplicate()
