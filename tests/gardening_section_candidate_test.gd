@@ -50,7 +50,7 @@ func _run()->void:
 	var old_edits:=store.edits.duplicate(true)
 	var left:=SHAPES.build(store,[-1,0,0],pages,40)
 	var right:=SHAPES.build(store,[0,0,0],pages,41)
-	if left.is_empty() or right.is_empty():
+	if left.get("mode","")!="mixed" or right.get("mode","")!="mixed":
 		check(false,"Mixed section/halo rejected")
 		quit(1)
 		return
@@ -68,20 +68,31 @@ func _run()->void:
 	check(floor_is(-0.5,0.5,1.0) and floor_is(0.5,0.5,0.9) and floor_is(1.5,0.5,0.9),"Real seam collider floor mismatch")
 	var hit:=root.world_3d.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0.5,0.95,0.5),Vector3(-0.5,0.95,0.5),1))
 	check(not hit.is_empty() and absf(hit.position.x)<0.001,"Real seam lip missing")
+	root.remove_child(body_left)
+	body_left.queue_free()
 	root.remove_child(body_right)
 	body_right.queue_free()
 	var restored_pages:Dictionary={"0:0:0":{1:SHAPES.SOIL_MOIST}}
 	var restored:=SHAPES.build(store,[0,0,0],restored_pages,42)
-	if restored.is_empty():
+	if restored.get("mode","")!="mixed":
 		check(false,"Restored candidate rejected")
 		quit(1)
 		return
+	var left_restored:=SHAPES.build(store,[-1,0,0],restored_pages,42)
+	check(left_restored.get("mode","")=="greedy","Shape-free neighbour did not return explicit greedy mode")
+	var mesher:=MESHER.new()
+	var original_mesh:=mesher.publish_mesh(mesher.build_data(store,Vector3i(-1,0,0)))
+	if original_mesh==null:
+		check(false,"Original neighbour mesh missing")
+		quit(1)
+		return
+	body_left=install({"triangles":original_mesh.get_faces()},Vector3(-16,0,0))
 	body_right=install(restored,Vector3.ZERO)
 	await physics_frame
 	await physics_frame
 	check(floor_is(0.5,0.5,1.0) and floor_is(1.5,0.5,0.9),"Restored height/collider mismatch")
 	check(find_face(restored,Vector3i.ZERO,0).get("low",-1)==9,"Restored neighbour lip missing")
-	check(SHAPES.build(store,[0,0,0],{},43).is_empty(),"Shape-free section should use original mesher")
+	check(SHAPES.build(store,[0,0,0],{},43).get("mode","")=="greedy","Shape-free section should use original mesher")
 	store.set_edit(Vector3i(0,1,0),3)
 	check(SHAPES.build(store,[0,0,0],pages,44).is_empty(),"Stacked lowered support admitted")
 	store.set_edit(Vector3i(0,1,0),0)
