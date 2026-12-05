@@ -1,8 +1,8 @@
 extends RefCounted
 ## Experimental Phase 4B durable transition adapter.
-## CODEX REVIEW: this is NOT called by the live game yet. Integrate with the
-## existing ContinentalProgress load/save entry points only after Phase 4A
-## acceptance. Never create a separate inventory or terrain authority.
+## CODEX REVIEW: now reached exclusively through ContinentalProgress for
+## extended slots. Keep the original checkpoint authoritative; do not
+## create a separate inventory or terrain authority. Runtime unverified.
 ## The first one-area intent/marker remains the immutable anchor. Subsequent
 ## append-only intents contain the same complete v6 checkpoint bytes.
 const PROGRESS=preload("res://scripts/world/continental_progress.gd")
@@ -15,15 +15,19 @@ static func _marker(path:String,count:int)->String:
 	return "%s.owner.add.%d.commit" % [path,count]
 
 static func has_extensions(path:String)->bool:
-	for count in range(2,LEDGER.RESERVATIONS.MAX_AREAS+1):
-		if FileAccess.file_exists(_intent(path,count)) or FileAccess.file_exists(_marker(path,count)): return true
-	return false
+	return not PROGRESS.extension_files(path).is_empty()
 
 ## Scan and validate the complete contiguous chain before writing anything.
 ## A missing link, corrupt intent/marker, or second pending intent fails
 ## closed. A historical committed intent need not retain old edit pages.
 static func inspect(path:String)->Dictionary:
 	if not path.begins_with("user://") or not FileAccess.file_exists(path+".owner.commit"): return {}
+	# Unknown/malformed durable sidecars must not be silently ignored.
+	for suffix:String in PROGRESS.extension_files(path):
+		var parts:=suffix.split(".")
+		if parts.size()!=2 or not parts[0].is_valid_int(): return {}
+		var count:int=int(parts[0])
+		if str(count)!=parts[0] or count<2 or count>LEDGER.RESERVATIONS.MAX_AREAS or parts[1] not in ["intent","commit"]: return {}
 	var ledger:=LEDGER.from_record(PROGRESS._recover_owner(path))
 	if ledger.is_empty() or ledger.areas.size()!=1: return {}
 	var pending:Dictionary={}
@@ -65,7 +69,8 @@ static func recover(path:String)->Dictionary:
 	return state.ledger
 
 static func _matches(raw:Dictionary,ledger:Dictionary)->bool:
-	return not raw.is_empty() and LEDGER.digest(LEDGER.from_record(raw.get("island_ownership")))==LEDGER.digest(ledger)
+	var expected:=LEDGER.digest(ledger)
+	return not expected.is_empty() and raw.has("player_voxel_region_manifest") and LEDGER.digest(LEDGER.from_record(raw.get("island_ownership")))==expected
 
 ## Once an addition is durable, a checkpoint from a smaller ownership set
 ## is no longer an admissible fallback even if the file itself parses.
@@ -80,9 +85,9 @@ static func load_matching(path:String,expand:bool=true)->Dictionary:
 
 ## Ordinary saves advance the same main/backup checkpoint after an
 ## acquisition. Only the latest committed ownership set is admissible.
-## CODEX REVIEW: factor this and ContinentalProgress.save_progress into
-## one common checkpoint writer when integrating. Until then this is an
-## isolated adapter; never let both writers operate on the same slot.
+## CODEX REVIEW: regional payload creation now belongs to the public
+## checkpoint entry point. Keep this private transaction-specific writer
+## exclusive; no independent callers from live gameplay.
 static func save_matching(path:String,checkpoint_bytes:String)->bool:
 	if not has_extensions(path): return false
 	var ledger:=recover(path)
