@@ -524,15 +524,29 @@ func _reserved_island_cell(cell:Vector3i) -> bool:
 # The stream itself checks collider readiness before staging the edit.
 func _editable_island_cell(cell:Vector3i) -> bool:
 	var world = _mainland()
-	if not _reserved_island_cell(cell) or not world.island_recovery_native_ready or not game.island_recovery_record.get("surface_trial",false): return false
-	if not world.island_recovery_area.grow(-1).has_point(Vector2i(cell.x,cell.z)) or not world.stream.island_topology_current(): return false
+	if not _reserved_island_cell(cell) or not game.island_recovery_record.get("surface_trial",false) or not world.stream.island_topology_current(): return false
+	# CODEX REVIEW: only the opt-in multi-owner path can admit a seam
+	# edit, and only when the complete native halo is pinned. Original
+	# singleton recovery keeps its one-block perimeter restriction.
+	var column_mode:bool=world.column_recovery!=null
+	if column_mode:
+		if not world.column_recovery.edit_coverage_current(cell): return false
+	else:
+		if not world.island_recovery_native_ready or not world.island_recovery_area.grow(-1).has_point(Vector2i(cell.x,cell.z)): return false
 	var island = world.terrain.archipelago
 	if cell.y <= island.terrain.SEA_LEVEL + 1 or island.terrain.height_at(cell.x,cell.z) <= island.terrain.SEA_LEVEL + 1: return false
 	if blocks.has(cell+Vector3i.UP): return false
 	if island.terrain.caves.has_cave(cell.x,cell.z) or not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return false
-	for offset in [Vector3i.ZERO,Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
-		var section := preload("res://scripts/world/voxel_section_store.gd").section_of(cell+offset)
-		if not world.island_recovery_coverage.has(world._key(section)): return false
+	if not column_mode:
+		for offset in [Vector3i.ZERO,Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+			var section := preload("res://scripts/world/voxel_section_store.gd").section_of(cell+offset)
+			if not world.island_recovery_coverage.has(world._key(section)): return false
+	else:
+		# Do not open cave/water/prop footprints at the opposite edge of
+		# the newly permitted seam. Both ownership and surface policy hold.
+		for offset:Vector3i in [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+			var adjacent:=cell+offset
+			if island.terrain.height_at(adjacent.x,adjacent.z)<=island.terrain.SEA_LEVEL+1 or island.terrain.caves.has_cave(adjacent.x,adjacent.z): return false
 	return true
 
 # CODEX REVIEW: preflight may omit ONLY the hero capsule for an explicitly
