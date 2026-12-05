@@ -1,3 +1,7 @@
+## 5 December 2026 — construction acceptance audit
+
+Read [the consolidated feature inventory](CODEX_FEATURE_INVENTORY.md) first. Resume fixtures and radial input from **wip/phase4a-windows-acceptance-dec05 at 50a87786**, based on the HUD compile correction 76017689. Consolidation remains at 2dd87dc9. The recovered matrix passed 12/12 independent crash/restart pairs. Windows-message OpenGL and Vulkan desktop pointer runs passed; the separate GL hover/mining failure, missing mainland connected-room test API, final visual review and actual Android device verification keep Phase 4A open. The logs span working-copy revisions. Obtain a clean exact-commit acceptance pass before consolidation or expanding ownership. See the inventory for evidence locations, replay command, branch dependencies and recovery refs.
+
 ## Phase 4A — native jump placement, smart mining and tool condition (CODEX REVIEW; unverified)
 
 Working branch feature/voxel-construction-jump-placement extends feature/voxel-mining-consistency at a1ac84da. The earlier fa2f9866 and df4dd93e checkpoints and a1ac84da remain unchanged. Implementation through 0b5f1dd8 includes:
