@@ -72,11 +72,24 @@ static func _matches(raw:Dictionary,ledger:Dictionary)->bool:
 	var expected:=LEDGER.digest(ledger)
 	return not expected.is_empty() and raw.has("player_voxel_region_manifest") and LEDGER.digest(LEDGER.from_record(raw.get("island_ownership")))==expected
 
+## A readable checkpoint can reveal a lost tail of the sidecar chain.
+## Even if its immutable pages are damaged, never roll back a newer
+## owner identity to an older matching backup.
+static func _conflicts_with_chain(path:String,ledger:Dictionary)->bool:
+	if not FileAccess.file_exists(path): return false
+	var raw:Variant=JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not raw is Dictionary or not raw.has("island_ownership"): return false
+	var claimed:=LEDGER.from_record(raw.island_ownership)
+	if claimed.is_empty() or claimed.binding!=ledger.binding: return true
+	for area:Array in claimed.areas:
+		if area not in ledger.areas: return true
+	return false
+
 ## Once an addition is durable, a checkpoint from a smaller ownership set
 ## is no longer an admissible fallback even if the file itself parses.
 static func load_matching(path:String,expand:bool=true)->Dictionary:
 	var ledger:=recover(path)
-	if ledger.is_empty(): return {}
+	if ledger.is_empty() or _conflicts_with_chain(path,ledger) or _conflicts_with_chain(path+".bak",ledger): return {}
 	var main:=PROGRESS._read(path,path+".regions",expand)
 	if _matches(main,ledger): return main
 	var backup:=PROGRESS._read(path+".bak",path+".regions",expand)
@@ -91,7 +104,7 @@ static func load_matching(path:String,expand:bool=true)->Dictionary:
 static func save_matching(path:String,checkpoint_bytes:String)->bool:
 	if not has_extensions(path): return false
 	var ledger:=recover(path)
-	if ledger.is_empty(): return false
+	if ledger.is_empty() or _conflicts_with_chain(path,ledger) or _conflicts_with_chain(path+".bak",ledger): return false
 	var raw:Variant=JSON.parse_string(checkpoint_bytes)
 	if not raw is Dictionary or raw.get("version")!=6 or not raw.get("inventory") is Dictionary or raw.has("player_voxel_edits"): return false
 	if not _matches(raw,ledger) or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return false
