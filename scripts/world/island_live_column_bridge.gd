@@ -105,7 +105,7 @@ func note_motion(at:Vector3,to:Vector3,radius:float,headroom:float=2.9)->void:
 	required.merge(sweep.sections)
 	request_frame=frame
 
-func tick(focus:Vector3,ordinary:Dictionary,heading:Vector2,hero_at:Vector3)->void:
+func tick(focus:Vector3,ordinary:Dictionary,heading:Vector2,hero_at:Vector3,radius:int=2)->void:
 	if not _activate(): return
 	var want:=ordinary.duplicate()
 	if Engine.get_physics_frames()-request_frame<=2: want.merge(required)
@@ -115,13 +115,34 @@ func tick(focus:Vector3,ordinary:Dictionary,heading:Vector2,hero_at:Vector3)->vo
 	# Loading remains coordinated by the world physics tick, never input
 	# callbacks. Use ordinary reservations and the existing physical cap.
 	var near:=Vector2i(floori(focus.x/16.0),floori(focus.z/16.0))
-	adapter.tick(near,heading,want)
+	adapter.tick(near,heading,want,{},radius)
 	var next:Dictionary={}
 	for col:Vector2i in adapter.model.columns:
 		if adapter.model.state(col)==ADAPTER.RESIDENCY.OPEN: next[col]=true
 	if next!=open_columns:
 		open_columns=next
 		island._center=Vector2i.MAX
+
+## An arrival must also reserve every native column intersecting the
+## legacy population chunks under the destination capsule. Otherwise
+## _home_ready can wait indefinitely for a chunk whose other columns
+## were never requested. No speculative radius is needed for a landing.
+func arrival_population_sections(at:Vector3)->Dictionary:
+	var result:Dictionary={}
+	if not at.is_finite() or not is_instance_valid(island): return result
+	var chunks:Dictionary={}
+	for offset:Vector2 in [Vector2(-0.4,-0.4),Vector2(0.4,-0.4),Vector2(-0.4,0.4),Vector2(0.4,0.4)]:
+		var p:=at+Vector3(offset.x,0,offset.y)
+		if island.is_land_at(p.x,p.z):
+			var chunk:Vector2i=island._cell_at(p)
+			chunks[chunk]=true
+	for col:Vector2i in adapter.model.columns:
+		var footprint:=Rect2i(col*16,Vector2i(16,16))
+		for chunk:Vector2i in chunks:
+			if footprint.intersects(Rect2i(chunk,Vector2i(12,12))):
+				result.merge(adapter.model.columns[col].sections)
+				break
+	return result
 
 func _motion_section_ready(section:Vector3i,allow_jump:bool)->bool:
 	return adapter._native_ready(section) or (allow_jump and world.stream.is_jump_motion_ready(section))
