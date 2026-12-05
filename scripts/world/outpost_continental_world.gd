@@ -50,6 +50,10 @@ var resume_cell:Array=[]
 var resume_seconds:float=0.0
 const ARRIVAL_TIMEOUT:float=30.0
 var arrival_recovering:bool=false
+const RELOCATION=preload("res://scripts/world/regional_relocation_policy.gd")
+# Runtime only: never checkpoint an intermediate arrival or source claim.
+var relocation:Dictionary={}
+var relocation_status: String=""
 var wanted: Dictionary = {}
 var motion_required: Dictionary = {}
 var motion_heading:=Vector2.ZERO
@@ -596,16 +600,19 @@ func _target_origin(at:Vector3)->Array:
 	if absf(at.x)<RESTORED_OCEAN_HALF and absf(at.z)<RESTORED_OCEAN_HALF: return [0,0,0]
 	return LOGICAL.region_origin([floori(at.x),0,floori(at.z)])
 
-func _shift_scene_origin(next:Array,relocation:bool=false)->bool:
+func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=false)->bool:
 	var previous:Array=current_origin()
 	if next==previous: return true
 	if not floating_origin_preview or not active_overworld() or not stream.staged_edit.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
 	# A live encounter owns cached local attack routes and projectile aims.
 	# Do not move them mid-combat; a quiet population can be safely retired.
 	if encounters!=null and is_instance_valid(encounters.population):
-		if game.hero.in_combat and not relocation: return false
+		if game.hero.in_combat and not relocating: return false
 		encounters.suspend()
-	if relocation:
+	if relocating and not retain_source:
+		# Do not partially tear down the existing window before finding a
+		# column/edit/impact pin that refuses eviction.
+		if not stream.recovery_pins.is_empty() or not stream.owner_handoff.is_empty(): return false
 		player_sections.clear()
 		npc_sections.clear()
 		var empty_sections:Array[Vector3i]=[]
@@ -627,7 +634,7 @@ func _shift_scene_origin(next:Array,relocation:bool=false)->bool:
 	game.hero.force_update_transform()
 	game.camera.force_update_transform()
 	game.camera_focus_smooth-=shift
-	if relocation:
+	if relocating:
 		if game.controls!=null: game.controls.cancel()
 		game.hero.stop_interaction_move()
 		game.cancel_station_walk()
@@ -649,6 +656,8 @@ func _tick_scene_origin()->bool:
 	if not floating_origin_preview: return true
 	if pending_teleport.is_finite():
 		if not terrain.initial_generation_complete(): return false
+		if not relocation.is_empty():
+			return _prepare_relocation_origin(_target_origin(pending_teleport),bool(relocation.retain))
 		return _shift_scene_origin(_target_origin(pending_teleport),true)
 	# Choose the next frame from the exact signed actor cell, not a
 	# rounded absolute-world float. Original archipelago stays at zero.
@@ -845,7 +854,9 @@ func queue_saved_logical_position(raw:Variant)->bool:
 	if not queue_saved_surface_cell(LOGICAL.encode_cell(cell)): return false
 	# This bounded compatibility adapter is removed only when travel uses
 	# exact logical section admission throughout. Keep the old cell gate.
-	pending_teleport=Vector3(cell[0],cell[1],cell[2])+fraction
+	var exact:=Vector3(cell[0],cell[1],cell[2])+fraction
+	if not relocation.is_empty() and relocation.staging: relocation.final=exact
+	else: pending_teleport=exact
 	return true
 
 func queue_saved_surface_cell(raw:Variant)->bool:
@@ -861,10 +872,40 @@ func queue_saved_surface_cell(raw:Variant)->bool:
 
 func queue_teleport(at: Vector3) -> bool:
 	if not initialized or not active_overworld() or not at.is_finite() or absf(at.x)>=half_extent-2 or absf(at.z)>=half_extent-2: return false
-	# CODEX REVIEW: cross-origin teleport while a native island window is
-	# pinned needs a coordinated relocation transaction. Until verified,
-	# reject before any old reservations are released; walking is unchanged.
-	if column_recovery!=null and floating_origin_preview and _target_origin(at)!=current_origin() and not column_recovery.adapter.last_pins.is_empty(): return false
+	if extension_restart_required or not extension_plan.is_empty(): return false
+	if column_recovery==null: return _queue_teleport_core(at)
+	if not relocation.is_empty() or pending_teleport.is_finite(): return false
+	if not stream.staged_edit.is_empty() or not stream.owner_handoff.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
+	if not column_recovery.adapter._current(): return false
+	var source_at:=hero_world_position()
+	if not source_at.is_finite(): return false
+	var source_sections:=_collect(source_at,source_at)
+	var near_owner:bool=column_recovery.touches(source_at,source_at,3.0)
+	var next_origin:=_target_origin(at) if floating_origin_preview else current_origin()
+	var mode:=RELOCATION.classify(source_at,next_origin,source_sections,near_owner)
+	if mode==RELOCATION.REJECT: return false
+	# Source floor pins must be real current physics receipts. No jump
+	# exception, no speculative reserve, no source deletion on rejection.
+	if not source_sections.is_empty():
+		for section:Vector3i in source_sections.values():
+			if not stream.is_physics_ready(section): return false
+		if not _reserve_player(source_sections): return false
+	if near_owner and not column_recovery.motion_ready(source_at,source_at,0.4): return false
+	var hold:=source_sections.duplicate()
+	hold.merge(column_recovery.arrival_population_sections(source_at))
+	relocation={"source":source_at,"source_origin":current_origin().duplicate(),"source_sections":source_sections,"hold":hold,
+		"retain":mode!=RELOCATION.LEGACY_DISTANT,"recoverable":mode!=RELOCATION.LEGACY_DISTANT or source_sections.is_empty(),
+		"staging":mode==RELOCATION.STAGE_HOME,"final":at,"abort":false,"warned":false}
+	terrain.archipelago.retain_arrival_source(source_at)
+	column_recovery.required.clear()
+	column_recovery.request_frame=-100
+	relocation_status="Preparing destination with source floor retained"
+	if mode==RELOCATION.STAGE_HOME:
+		relocation_status="Preparing a safe Outpost staging landing"
+		return _queue_teleport_core(Vector3(0,0.35,0))
+	return _queue_teleport_core(at)
+
+func _queue_teleport_core(at:Vector3)->bool:
 	queued_site_command=""
 	resume_cell.clear()
 	resume_seconds=0.0
@@ -887,6 +928,7 @@ func queue_teleport(at: Vector3) -> bool:
 func arrival_status()->String:
 	if not pending_teleport.is_finite(): return ""
 	if not terrain.initial_generation_complete(): return "Preparing the original island"
+	if not relocation.is_empty() and not relocation_status.is_empty(): return relocation_status
 	if arrival_recovering: return "Preparing a safe return to Outpost"
 	var required:Dictionary=_collect(pending_teleport,pending_teleport)
 	if required.is_empty(): return "Preparing the island landing"
@@ -898,10 +940,157 @@ func arrival_status()->String:
 # Recovery is a real streamed arrival, not a cancellation that leaves
 # the hero standing on the retired floor at the previous destination.
 func _recover_arrival(message:String)->void:
+	if not relocation.is_empty():
+		if relocation.abort or relocation.warned: return
+		if relocation.recoverable:
+			relocation.abort=true
+			relocation_status="Restoring the retained departure floor"
+			if is_instance_valid(game.hud): game.hud.toast(message.replace("Returning to Outpost.","Keeping your departure floor."))
+			return
+		# Existing far-mainland relocation cannot retain an incompatible
+		# source physics frame. Preserve its established safe-home fallback.
+		relocation.warned=true
+		relocation.hold={}
+		relocation_status="Preparing a safe return to Outpost"
+		_queue_teleport_core(Vector3(0,0.35,0))
+		arrival_recovering=true
+		if is_instance_valid(game.hud): game.hud.toast(message)
+		return
 	if arrival_recovering: return
 	if queue_teleport(Vector3(0,0.35,0)):
 		arrival_recovering=true
 		if game.hud!=null: game.hud.toast(message)
+
+## CODEX REVIEW: rebase while keeping the exact source window when it
+## fits both frames. Drain only unneeded island columns using their real
+## barrier synchronization. For a distant unowned mainland departure,
+## the old frozen-hero relocation remains the fallback; no claim of
+## simultaneous collision across incompatible precision envelopes.
+func _prepare_relocation_origin(next:Array,keep_source:bool)->bool:
+	if next==current_origin(): return true
+	if not stream.staged_edit.is_empty() or not stream.owner_handoff.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
+	var source_at:Vector3=relocation.source
+	var hold:Dictionary=relocation.hold
+	# Clear stale arrival prefetch before draining the source window.
+	column_recovery.required.clear()
+	column_recovery.request_frame=-100
+	column_recovery.tick(source_at,hold,Vector2.ZERO,hero_world_position(),0)
+	for section:Vector3i in stream.recovery_pins.values():
+		if not keep_source or not RELOCATION.section_fits(section,next): return false
+	if keep_source:
+		for key:String in stream.visible_sections.keys():
+			var section:Variant=stream.visible_sections[key]
+			if not section is Vector3i: return false
+			if not RELOCATION.section_fits(section,next):
+				if hold.has(key) or stream.actor_sections.has(key) or not stream.hide_section(section): return false
+	return _shift_scene_origin(next,true,keep_source)
+
+func _release_relocation()->void:
+	if is_instance_valid(terrain.archipelago): terrain.archipelago.release_arrival_source()
+	relocation.clear()
+	relocation_status=""
+	center=Vector2i(99999,99999)
+
+func _rollback_relocation()->void:
+	if relocation.is_empty() or not relocation.abort: return
+	if floating_origin_preview and current_origin()!=relocation.source_origin:
+		if not _prepare_relocation_origin(relocation.source_origin,true): return
+		if Engine.get_physics_frames()==origin_shift_frame: return
+	var source_at:Vector3=relocation.source
+	var source_sections:Dictionary=relocation.source_sections
+	column_recovery.tick(source_at,relocation.hold,Vector2.ZERO,hero_world_position(),0)
+	if not _home_ready(source_at,source_at) or not _request_sections(source_sections): return
+	if not _reserve_player(source_sections): return
+	# The hero was frozen at this logical source, never teleported to the
+	# failed target. A rebase must not change its world address.
+	if hero_world_position().distance_to(source_at)>0.05: return
+	pending_teleport=Vector3.INF
+	resume_cell.clear()
+	arrival_recovering=false
+	resume_seconds=0.0
+	_release_relocation()
+	if is_instance_valid(game.hud): game.hud.toast("Destination unavailable. Departure terrain retained.")
+
+## Guarded native island and staging arrivals must hit a real floor and
+## have capsule clearance. Use the actual collision world, not generator
+## height alone. A failed test never teleports into a wall.
+func _verified_landing(target:Vector3,allow_snap:bool)->Vector3:
+	var at:=scene_position(target)
+	if not at.is_finite(): return Vector3.INF
+	var hero:CharacterBody3D=game.hero
+	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.8,at-Vector3.UP*1.25,hero.collision_mask,[hero.get_rid()])
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or hit.normal.y<0.7 or not is_instance_valid(hit.collider) or hit.collider.get_meta("visual_cut_edge",false): return Vector3.INF
+	if column_recovery.touches(target,target,0.0) and not hit.collider.get_meta("voxel_tools_collision",false): return Vector3.INF
+	if not allow_snap and absf(hit.position.y-at.y)>0.18: return Vector3.INF
+	var landing:Vector3=hit.position+Vector3.UP*0.05
+	var capsule:CollisionShape3D=null
+	for child:Node in hero.get_children():
+		if child is CollisionShape3D and child.shape is CapsuleShape3D:
+			capsule=child
+			break
+	if capsule==null: return Vector3.INF
+	var query:=PhysicsShapeQueryParameters3D.new()
+	query.shape=capsule.shape
+	query.transform=Transform3D(hero.global_basis*capsule.basis,landing+hero.global_basis*capsule.position)
+	query.collision_mask=hero.collision_mask
+	query.exclude=[hero.get_rid()]
+	if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty(): return Vector3.INF
+	return world_position(landing)
+
+func _arrival_requirements(target:Vector3)->Dictionary:
+	var target_sections:=_collect(target,target)
+	if relocation.is_empty(): return {"sections":target_sections}
+	var mandatory:=target_sections.duplicate()
+	mandatory.merge(column_recovery.arrival_population_sections(target))
+	var extra:Dictionary={}
+	for row:Dictionary in npc_sections.values(): extra.merge(row)
+	var source_hold:Dictionary=relocation.hold if relocation.retain else {}
+	return RELOCATION.combined(source_hold,mandatory,extra,stream.MAX_VISIBLE)
+
+func _complete_guarded_arrival(target:Vector3,required:Dictionary)->bool:
+	# Keep the source and destination actor reservations together until
+	# the actual move. Same-boundary transfer, no await or pin-free gap.
+	var both:=required.duplicate()
+	if relocation.retain: both.merge(relocation.source_sections)
+	if not _reserve_player(both): return false
+	ecology.clear()
+	game.hero.global_position=scene_position(target)
+	game.hero.velocity=Vector3.ZERO
+	game.hero.knockback_velocity=Vector3.ZERO
+	game.camera_focus_smooth=Vector3.ZERO
+	game.hero.reset_physics_interpolation()
+	_reserve_player(required)
+	last_safe_mainland_cell.clear()
+	last_safe_mainland_position.clear()
+	if relocation.staging:
+		# The actual Outpost floor is now occupied. Only now can old native
+		# island pins close. Keep the original final destination and resume.
+		var final:Vector3=relocation.final
+		var saved_resume:=resume_cell.duplicate()
+		terrain.archipelago.release_arrival_source()
+		terrain.archipelago.retain_arrival_source(target)
+		relocation.source=target
+		relocation.source_origin=current_origin().duplicate()
+		relocation.source_sections=required.duplicate()
+		relocation.hold=required.duplicate()
+		relocation.staging=false
+		relocation.retain=RELOCATION.classify(target,_target_origin(final),required,false)==RELOCATION.RETAIN
+		relocation.recoverable=true
+		relocation_status="Outpost floor ready; preparing final destination"
+		_queue_teleport_core(final)
+		resume_cell=saved_resume
+		return true
+	if not resume_cell.is_empty():
+		last_safe_mainland_cell=resume_cell.duplicate()
+		last_safe_mainland_position=LOGICAL.encode_position(game.hero.global_position,current_origin())
+	pending_teleport=Vector3.INF
+	resume_cell.clear()
+	arrival_recovering=false
+	resume_seconds=0.0
+	_release_relocation()
+	if is_instance_valid(game.hud): game.hud.toast("Destination terrain ready.")
+	return true
 
 func _column_at(at: Vector3) -> Vector2i:
 	return Vector2i(floori(at.x)>>4,floori(at.z)>>4)
@@ -1404,21 +1593,31 @@ func _physics_process(delta: float) -> void:
 		return
 	if pending_teleport.is_finite():
 		if not terrain.initial_generation_complete(): return
+		if not relocation.is_empty() and relocation.abort:
+			_rollback_relocation()
+			return
 		resume_seconds+=delta
 		if resume_seconds>ARRIVAL_TIMEOUT and not arrival_recovering:
 			_recover_arrival("Destination unavailable. Returning to Outpost.")
+			if not relocation.is_empty() and relocation.abort: return
 	if not _tick_scene_origin(): return
 	var at: Vector3 = focus_for_stream(hero_world_position())
 	_consume_owner_extension_command()
 	if extension_restart_required: return
 	if column_recovery!=null and extension_plan.is_empty():
-		column_recovery.tick(at,_collect(at,at),motion_heading,hero_world_position())
+		if relocation.is_empty(): column_recovery.tick(at,_collect(at,at),motion_heading,hero_world_position())
+		else:
+			var plan:=_arrival_requirements(at)
+			if plan.is_empty():
+				_recover_arrival("Destination exceeds the collision budget. Returning to Outpost.")
+				return
+			column_recovery.tick(at,plan.sections,Vector2.ZERO,hero_world_position(),0)
 	if restoration_checkpoint and not site_requested and Vector2(at.x,at.z).distance_to(Vector2(DATA.UNDERGROUND.CENTER))<224.0:
 		_start_site_plan()
 	clock += delta
 	if center != _column_at(at) or clock >= 0.25:
 		clock = 0.0
-		_plan_window(at)
+		if relocation.is_empty(): _plan_window(at)
 		_sync_mainland_portals(at)
 	_tick_flood(at,delta)
 	_sync_water()
@@ -1433,7 +1632,7 @@ func _physics_process(delta: float) -> void:
 		if _home_ready(target,target) and _request_sections(required):
 			# Underground teleport requests must resolve to an actual floor
 			# with headroom after synchronized publication, not a map pixel.
-			if is_underground(target) or not resume_cell.is_empty():
+			if is_underground(target) or (not resume_cell.is_empty() and (relocation.is_empty() or not relocation.staging)):
 				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
 				# Wait for the local ocean-connectivity result before admitting
 				# a saved underground floor near/below sea level.
@@ -1441,6 +1640,13 @@ func _physics_process(delta: float) -> void:
 				if not _permanent_walk_cell(foot) or (not resume_cell.is_empty() and flooded_at(target)):
 					_recover_arrival("Destination floor no longer available. Returning to Outpost.")
 					return
+			if not relocation.is_empty():
+				var landing:=target
+				if relocation.staging or column_recovery.touches(target,target,0.4):
+					landing=_verified_landing(target,relocation.staging)
+					if not landing.is_finite(): return
+				_complete_guarded_arrival(landing,required)
+				return
 			if _reserve_player(required):
 				ecology.clear()
 				game.hero.global_position = scene_position(target)
