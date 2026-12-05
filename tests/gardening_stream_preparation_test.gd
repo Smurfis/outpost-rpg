@@ -21,7 +21,8 @@ func guard(revision:int)->bool:
 func wait_ready(stream:STREAM,left:Vector3i,right:Vector3i)->bool:
 	for i:int in range(600):
 		await physics_frame
-		if stream.is_physics_ready(left) and stream.is_physics_ready(right): return true
+		var dirty:Dictionary=stream.streamer.world.voxels.dirty
+		if not dirty.has(STORE.section_key(left.x,left.y,left.z)) and not dirty.has(STORE.section_key(right.x,right.y,right.z)) and stream.is_physics_ready(left) and stream.is_physics_ready(right): return true
 	return false
 
 func wait_batch(stream:STREAM)->bool:
@@ -54,7 +55,10 @@ func _run()->void:
 	var p:=Vector3i(0,4,5)
 	store.set_edit(p,2)
 	store.set_edit(Vector3i(-1,4,5),1)
-	if not stream.show_section(left) or not stream.show_section(right) or not await wait_ready(stream,left,right):
+	var admitted:bool=stream.show_section(left) and stream.show_section(right)
+	var initial_ready:=false
+	if admitted: initial_ready=await wait_ready(stream,left,right)
+	if not initial_ready:
 		check(false,"initial real section publication timed out")
 		quit(1)
 		return
@@ -71,7 +75,8 @@ func _run()->void:
 	check(stream.prepare_garden_shapes(changes,pages,shape_revision,guard)==0,"second batch admitted")
 	pages["0:0:0"]={STORE.local_index(p):SHAPES.PATH}
 	changes[0].after=SHAPES.PATH
-	if not await wait_batch(stream):
+	var prepared:=await wait_batch(stream)
+	if not prepared:
 		check(false,"async batch failed: "+stream.garden_prepare_status)
 		quit(1)
 		return
@@ -89,7 +94,9 @@ func _run()->void:
 	# The last lowered block disappearing must rebuild both original meshes.
 	var reverse:Array=[{"position":p,"before":SHAPES.SOIL_DRY,"after":SHAPES.FULL}]
 	ticket=stream.prepare_garden_shapes(reverse,batch.after,shape_revision,guard)
-	if ticket<=0 or not await wait_batch(stream):
+	var reverse_ready:=false
+	if ticket>0: reverse_ready=await wait_batch(stream)
+	if not reverse_ready:
 		check(false,"restore preparation failed")
 		quit(1)
 		return
@@ -110,7 +117,7 @@ func _run()->void:
 	check(ticket>0,"occupancy stale scenario admission failed")
 	store.set_edit(Vector3i(1,4,5),1)
 	check(stream.take_garden_shape_batch(ticket).is_empty() and stream.garden_prepare_status=="stale","changed occupancy accepted")
-	if not await wait_ready(stream,left,right):
+	if not (await wait_ready(stream,left,right)):
 		check(false,"ordinary stream did not recover after stale prepare")
 		quit(1)
 		return
