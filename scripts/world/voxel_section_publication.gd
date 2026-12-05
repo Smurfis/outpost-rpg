@@ -2,6 +2,7 @@ extends Node3D
 ## Main-thread publication boundary for section visuals and physical collision.
 ## Callers retain the old revision until the full replacement is prepared.
 const MESHER = preload("res://scripts/world/voxel_section_mesher.gd")
+const GARDEN_SHAPES=preload("res://scripts/world/gardening_stream_shapes.gd")
 const SCREEN_CULL = preload("res://scripts/world/renderer_screen_occlusion.gd")
 const CUTAWAY_CULL = preload("res://scripts/world/renderer_cutaway_cull.gd")
 const COMPRESSION = preload("res://scripts/world/voxel_visual_compression.gd")
@@ -308,7 +309,15 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 
 	var mesh: ArrayMesh
 	var shape: ConcavePolygonShape3D
-	if compress_visuals and not data.quads.is_empty():
+	var garden:bool=data.get("garden_geometry",{}).get("active",false)
+	if data.has("garden_geometry") and data.garden_geometry.is_empty(): return {}
+	if garden:
+		if data.has("island_top_tiles") or data.has("city_view"): return {}
+		var shaped:=GARDEN_SHAPES.build(data,mesher,architecture,material)
+		if shaped.is_empty(): return {}
+		mesh=shaped.mesh
+		shape=shaped.collision
+	if not garden and compress_visuals and not data.quads.is_empty():
 		var arrays:=mesher.section_arrays(data,architecture)
 		if not arrays.is_empty():
 			shape=COMPRESSION.exact_collision(arrays)
@@ -324,7 +333,7 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 	# Exactly one physical collider is published. A native mismatch or
 	# absent extension leaves the original collision geometry authoritative.
 	var native_used:bool=false
-	if native_collision!=null and mesh!=null and data.has("native_collision_snapshot"):
+	if not garden and native_collision!=null and mesh!=null and data.has("native_collision_snapshot"):
 		var native_shape:ConcavePolygonShape3D=native_collision.build_collision(data.native_collision_snapshot,data.quads)
 		if native_shape!=null:
 			shape=native_shape
@@ -341,11 +350,12 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 		visual.name="PhysicalVisual"
 		# Shape came from unquantized CPU vertices (or the original fallback).
 		visual.mesh = island_visual if island_visual != null else mesh
-		visual.material_override = preload("res://scripts/voxel/greedy_mesher.gd").material() if island_visual != null else material
+		if not garden: visual.material_override = preload("res://scripts/voxel/greedy_mesher.gd").material() if island_visual != null else material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
 		body.set_meta("physical_voxel_section",true)
 		body.set_meta("voxel_tools_collision",native_used)
+		body.set_meta("shape_aware_collision",garden)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var collider := CollisionShape3D.new()
