@@ -18,8 +18,8 @@ func _initialize()->void:
 		check(false,"original city generation failed")
 		quit(1)
 		return
-	var old_plan:=site.plan.hash()
-	var old_patches:=site.patches.hash()
+	var old_plan:int=site.plan.hash()
+	var old_patches:int=site.patches.hash()
 	var access:=ACCESS.new().build(source)
 	check(not access.is_empty(),"settlement manifest unavailable")
 	if not access.is_empty():
