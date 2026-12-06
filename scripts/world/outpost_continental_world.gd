@@ -790,7 +790,7 @@ func native_cave_owner_at(at:Vector3)->bool:
 	return false
 
 func _native_cave_cell_ready(cell:Vector3i)->bool:
-	for p:Vector3i in [cell+Vector3i.DOWN,cell,cell+Vector3i.UP]:
+	for p:Vector3i in [cell+Vector3i.DOWN,cell,cell+Vector3i.UP,cell+Vector3i.UP*2]:
 		if not native_cave_sections.has(_key(STORE.section_of(p))): return false
 	return true
 
@@ -802,6 +802,22 @@ func _close_native_cave()->void:
 	native_cave_sections.clear()
 	native_cave_stamp=-1
 
+func _native_cave_ready_sections()->Dictionary:
+	# Readiness snapshot is bounded by the existing resident cap. Include
+	# empty published sections; exclude generated-only halo and stale jobs.
+	var ready:Dictionary={}
+	for key:String in stream.publisher.residents:
+		var node:Node=stream.publisher.residents[key]
+		var section:Variant=stream.visible_sections.get(key)
+		if not section is Vector3i or not is_instance_valid(node) or not node.get_meta("physical_island_atlas",false): continue
+		if column_recovery.adapter._native_ready(section): ready[key]=stream.versions.get(key,-1)
+	return ready
+
+# Input may run between a physics publication and the next camera update.
+# Reject that stale mask rather than targeting a roof hidden last frame.
+func native_cave_pick_current()->bool:
+	return native_cave_active and native_cave_owner_at(hero_world_position()) and column_recovery.adapter._current() and _native_cave_ready_sections()==native_cave_sections and aperture!=null and not aperture.mask.is_empty()
+
 func _update_native_cave(at:Vector3)->bool:
 	if pending_teleport.is_finite() or game.hero.swimming or not column_recovery.adapter._current() or not column_recovery.motion_ready(at,at,0.4):
 		_close_native_cave()
@@ -811,14 +827,7 @@ func _update_native_cave(at:Vector3)->bool:
 	if at.y>=float(height)-1.8:
 		_close_native_cave()
 		return false
-	# Readiness snapshot is bounded by the existing resident cap. Include
-	# empty published sections; exclude generated-only halo and stale jobs.
-	var ready:Dictionary={}
-	for key:String in stream.publisher.residents:
-		var node:Node=stream.publisher.residents[key]
-		var section:Variant=stream.visible_sections.get(key)
-		if not section is Vector3i or not is_instance_valid(node) or not node.get_meta("physical_island_atlas",false): continue
-		if stream.is_physics_ready(section): ready[key]=stream.versions.get(key,-1)
+	var ready:=_native_cave_ready_sections()
 	if not native_cave_active or ready!=native_cave_sections:
 		aperture.close()
 		native_cave_sections=ready
