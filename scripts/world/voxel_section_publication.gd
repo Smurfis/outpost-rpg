@@ -146,16 +146,24 @@ func set_retained(keys: Array[String]) -> void:
 # Logical keys, revisions, meshes, shapes and occupancy never change.
 # Optional speculative retirements are part of this same no-yield exchange.
 # Never remove a resident before every transform and retirement validates.
-func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D],retire_keys:Array[String]=[])->bool:
+func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D],retire_keys:Array[String]=[],frozen_release:Dictionary={})->bool:
 	if not is_inside_tree() or not global_transform.is_equal_approx(Transform3D.IDENTITY): return false
 	if not LOGICAL.valid_cell(previous) or not LOGICAL.valid_cell(next): return false
 	if previous!=LOGICAL.region_origin(previous) or next!=LOGICAL.region_origin(next): return false
 	if not managed_origin.is_empty() and managed_origin!=previous: return false
+	# This exceptional receipt is supplied only by the stream after it
+	# validates the frozen player, all actor reservations and source nodes.
+	# Normal rebases never release an occupied section.
+	if not frozen_release.is_empty():
+		if frozen_release.get("retained",{})!=retained or retire_keys.size()<retained.size(): return false
 	var retiring:Dictionary={}
 	for key:String in retire_keys:
-		if retiring.has(key) or retained.has(key): return false
+		if retiring.has(key) or (retained.has(key) and frozen_release.is_empty()): return false
 		# A visible pending section can legitimately have no resident.
 		retiring[key]=true
+	if not frozen_release.is_empty():
+		for key:String in retained:
+			if not retiring.has(key): return false
 	var targets:Dictionary={}
 	var removed:Dictionary={}
 	for key:String in residents:
@@ -189,6 +197,7 @@ func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D],retire_keys:A
 		residents.erase(key)
 		remove_child(old_node)
 		old_node.queue_free()
+	if not frozen_release.is_empty(): retained.clear()
 	for node:Node3D in targets:
 		node.global_position=targets[node]
 		node.reset_physics_interpolation()
