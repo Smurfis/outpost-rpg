@@ -349,13 +349,36 @@ func is_physics_ready(section: Vector3i) -> bool:
 # Worker snapshots use logical section keys and local mesh vertices, so
 # pending results remain valid; their publication uses the new frame.
 # Never shift during an inventory/terrain transaction or temporary crater.
-func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D])->bool:
-	if not initialized or not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
-	for section in visible_sections.values():
-		if not _fits_origin(_coords(section),next): return false
-	if not publisher.rebase_origin(previous,next,anchors): return false
+func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D],retire_sections:Array[Vector3i]=[])->bool:
+	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	var retiring:Dictionary={}
+	var retire_keys:Array[String]=[]
+	for section:Vector3i in retire_sections:
+		var key:=_section_key(_coords(section))
+		if retiring.has(key) or not visible_sections.has(key) or _coords(visible_sections[key])!=_coords(section): return false
+		if recovery_pins.has(key) or actor_sections.has(key) or publisher.retained.has(key): return false
+		retiring[key]=true
+		retire_keys.append(key)
+	for key:String in visible_sections:
+		if retiring.has(key): continue
+		if not _fits_origin(_coords(visible_sections[key]),next): return false
+	# Reject inconsistent publisher metadata instead of moving a ghost floor.
+	for key:String in publisher.residents:
+		if not visible_sections.has(key): return false
+	# The publisher validates every resident and anchor, then retires and
+	# rebases in one main-thread boundary. Failure leaves all maps intact.
+	if not publisher.rebase_origin(previous,next,anchors,retire_keys): return false
+	for key:String in retire_keys:
+		visible_sections.erase(key)
+		pending_meshes.erase(key)
+		priorities.erase(key)
+		revision_counter+=1
+		versions.erase(key)
+		published_frames.erase(key)
+		publisher.revisions.erase(key)
 	for key:String in publisher.residents:
 		published_frames[key]=Engine.get_physics_frames()
+	if not retire_keys.is_empty(): _update_retention()
 	return true
 
 # CODEX REVIEW: movement during a jump edit may use only the exact old
