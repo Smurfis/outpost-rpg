@@ -895,7 +895,7 @@ func queue_teleport(at: Vector3) -> bool:
 	hold.merge(column_recovery.arrival_population_sections(source_at))
 	relocation={"source":source_at,"source_origin":current_origin().duplicate(),"source_sections":source_sections,"hold":hold,
 		"retain":mode!=RELOCATION.LEGACY_DISTANT,"recoverable":mode!=RELOCATION.LEGACY_DISTANT or source_sections.is_empty(),
-		"staging":mode==RELOCATION.STAGE_HOME,"final":at,"abort":false,"warned":false}
+		"staging":mode==RELOCATION.STAGE_HOME,"final":at,"abort":false,"warned":false,"landing_hint":Vector3.INF}
 	terrain.archipelago.retain_arrival_source(source_at)
 	column_recovery.required.clear()
 	column_recovery.request_frame=-100
@@ -910,6 +910,7 @@ func _queue_teleport_core(at:Vector3)->bool:
 	resume_cell.clear()
 	resume_seconds=0.0
 	arrival_recovering=false
+	if not relocation.is_empty(): relocation["landing_hint"]=Vector3.INF
 	if encounters!=null: encounters.suspend()
 	pending_teleport = at
 	if lod_bridge!=null: lod_bridge.clear()
@@ -1004,12 +1005,16 @@ func _rollback_relocation()->void:
 		if Engine.get_physics_frames()==origin_shift_frame: return
 	var source_at:Vector3=relocation.source
 	var source_sections:Dictionary=relocation.source_sections
-	column_recovery.tick(source_at,relocation.hold,Vector2.ZERO,hero_world_position(),0)
-	if not _home_ready(source_at,source_at) or not _request_sections(source_sections): return
-	if not _reserve_player(source_sections): return
-	# The hero was frozen at this logical source, never teleported to the
-	# failed target. A rebase must not change its world address.
-	if hero_world_position().distance_to(source_at)>0.05: return
+	var hold:Dictionary=relocation.hold
+	# A rollback can wait, but may not silently abandon the departure.
+	# Revalidate the exact actor position and ownership before requesting
+	# or releasing any of its reservations. A source may be swimming.
+	if not column_recovery.adapter._current() or hero_world_position().distance_to(source_at)>0.05: return
+	var current:=_collect(source_at,source_at)
+	if current!=source_sections: return
+	column_recovery.tick(source_at,hold,Vector2.ZERO,hero_world_position(),0)
+	if not _home_ready(source_at,source_at) or not _request_sections(source_sections,false,hold): return
+	if not _arrival_sections_ready(hold) or not _reserve_arrival_player(source_sections): return
 	pending_teleport=Vector3.INF
 	resume_cell.clear()
 	arrival_recovering=false
@@ -1044,32 +1049,54 @@ func _verified_landing(target:Vector3,allow_snap:bool)->Vector3:
 	if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty(): return Vector3.INF
 	return world_position(landing)
 
-func _arrival_requirements(target:Vector3)->Dictionary:
-	var target_sections:=_collect(target,target)
-	if relocation.is_empty(): return {"sections":target_sections}
-	var mandatory:=target_sections.duplicate()
-	mandatory.merge(column_recovery.arrival_population_sections(target))
+func _arrival_requirements(target:Vector3,landing:Vector3=Vector3.INF)->Dictionary:
+	var requested:=_collect(target,target)
+	if relocation.is_empty(): return {"sections":requested}
+	if not landing.is_finite(): landing=target
+	var actual:=_collect(landing,landing)
+	var population:=column_recovery.arrival_population_sections(target)
+	population.merge(column_recovery.arrival_population_sections(landing))
 	var extra:Dictionary={}
 	for row:Dictionary in npc_sections.values(): extra.merge(row)
 	var source_hold:Dictionary=relocation.hold if relocation.retain else {}
-	return RELOCATION.combined(source_hold,mandatory,extra,stream.MAX_VISIBLE)
+	return RELOCATION.arrival_plan(source_hold,requested,actual,population,extra,stream.MAX_VISIBLE)
+
+func _arrival_sections_ready(required:Dictionary)->bool:
+	if not stream.island_topology_current() or not column_recovery.adapter._current(): return false
+	for section:Vector3i in required.values():
+		if not stream.is_physics_ready(section): return false
+	return true
+
+# Do not use _reserve_player's same-dictionary shortcut at an arrival
+# boundary: a rebase, republish or NPC release can invalidate old receipts.
+func _reserve_arrival_player(required:Dictionary)->bool:
+	if not _arrival_sections_ready(required) or not _reserve_union(required,npc_sections): return false
+	player_sections=required.duplicate()
+	return true
 
 func _complete_guarded_arrival(target:Vector3,required:Dictionary)->bool:
-	# Keep the source and destination actor reservations together until
-	# the actual move. Same-boundary transfer, no await or pin-free gap.
+	if relocation.is_empty() or not pending_teleport.is_finite() or relocation.abort or not stream.staged_edit.is_empty() or not stream.owner_handoff.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
+	if not target.is_finite() or not scene_position(target).is_finite(): return false
+	if relocation.retain and hero_world_position().distance_to(relocation.source)>0.05: return false
+	# Recompute actual landing footprint, including possible vertical
+	# snapping across a section edge. Keep source and population prepared
+	# until the actor has moved; a budget failure must not move the hero.
+	var plan:=_arrival_requirements(pending_teleport,target)
+	if plan.is_empty() or required!=plan.landing: return false
+	if not _home_ready(target,target) or not _arrival_sections_ready(plan.sections): return false
 	var both:=required.duplicate()
-	if relocation.retain:
-		for section:Vector3i in relocation.source_sections.values():
-			if not stream.is_physics_ready(section): return false
-		both.merge(relocation.source_sections)
-	if not _reserve_player(both): return false
-	ecology.clear()
+	if relocation.retain: both.merge(relocation.source_sections)
+	if not _reserve_arrival_player(both): return false
 	game.hero.global_position=scene_position(target)
 	game.hero.velocity=Vector3.ZERO
 	game.hero.knockback_velocity=Vector3.ZERO
 	game.camera_focus_smooth=Vector3.ZERO
 	game.hero.reset_physics_interpolation()
-	_reserve_player(required)
+	game.hero.force_update_transform()
+	# Target is already reserved inside the union. A failed narrowing
+	# leaves the larger safe reservation, never an unpinned destination.
+	var narrowed:=_reserve_arrival_player(required)
+	ecology.clear()
 	last_safe_mainland_cell.clear()
 	last_safe_mainland_position.clear()
 	if relocation.staging:
@@ -1083,12 +1110,16 @@ func _complete_guarded_arrival(target:Vector3,required:Dictionary)->bool:
 		relocation.source_origin=current_origin().duplicate()
 		relocation.source_sections=required.duplicate()
 		relocation.hold=required.duplicate()
+		relocation.hold.merge(column_recovery.arrival_population_sections(target))
 		relocation.staging=false
-		relocation.retain=RELOCATION.classify(target,_target_origin(final),required,false)==RELOCATION.RETAIN
+		relocation.retain=RELOCATION.classify(target,_target_origin(final),relocation.hold,false)==RELOCATION.RETAIN
 		relocation.recoverable=true
 		relocation_status="Outpost floor ready; preparing final destination"
 		_queue_teleport_core(final)
 		resume_cell=saved_resume
+		# If narrowing failed, the subsequent leg must not discard the old
+		# actor pins. Recover to the verified staging floor instead.
+		if not narrowed: _recover_arrival("Destination reservations changed. Returning to Outpost.")
 		return true
 	if not resume_cell.is_empty():
 		last_safe_mainland_cell=resume_cell.duplicate()
@@ -1160,7 +1191,7 @@ func _home_ready(at: Vector3,to: Vector3,allow_jump_motion:bool=false) -> bool:
 				return false
 	return true
 
-func _request_sections(required: Dictionary,allow_jump_motion:bool=false) -> bool:
+func _request_sections(required: Dictionary,allow_jump_motion:bool=false,protected:Dictionary={}) -> bool:
 	# Collision-critical movement has priority over speculative scenery.
 	# Never evict an occupied floor or a staged edit to make room.
 	var missing:int=0
@@ -1172,7 +1203,7 @@ func _request_sections(required: Dictionary,allow_jump_motion:bool=false) -> boo
 		candidates.sort_custom(func(a,b):return int(stream.priorities.get(a,0))<int(stream.priorities.get(b,0)))
 		for key:String in candidates:
 			if excess<=0: break
-			if required.has(key) or stream.actor_sections.has(key): continue
+			if required.has(key) or protected.has(key) or stream.actor_sections.has(key): continue
 			if stream.hide_section(stream.visible_sections[key]): excess-=1
 	var ready := true
 	for key: String in required:
@@ -1617,7 +1648,7 @@ func _physics_process(delta: float) -> void:
 	if column_recovery!=null and extension_plan.is_empty():
 		if relocation.is_empty(): column_recovery.tick(at,_collect(at,at),motion_heading,hero_world_position())
 		else:
-			var plan:=_arrival_requirements(at)
+			var plan:=_arrival_requirements(at,relocation.get("landing_hint",Vector3.INF))
 			if plan.is_empty():
 				_recover_arrival("Destination exceeds the collision budget. Returning to Outpost.")
 				return
@@ -1639,7 +1670,14 @@ func _physics_process(delta: float) -> void:
 	if pending_teleport.is_finite():
 		var target := pending_teleport
 		var required := _collect(target,target)
-		if _home_ready(target,target) and _request_sections(required):
+		var protected:Dictionary={}
+		if not relocation.is_empty():
+			var request_plan:=_arrival_requirements(target,relocation.get("landing_hint",Vector3.INF))
+			if request_plan.is_empty():
+				_recover_arrival("Destination exceeds the collision budget. Returning to Outpost.")
+				return
+			protected=request_plan.sections
+		if _home_ready(target,target) and _request_sections(required,false,protected):
 			# Underground teleport requests must resolve to an actual floor
 			# with headroom after synchronized publication, not a map pixel.
 			if is_underground(target) or (not resume_cell.is_empty() and (relocation.is_empty() or not relocation.staging)):
@@ -1655,7 +1693,21 @@ func _physics_process(delta: float) -> void:
 				if relocation.staging or arrival_recovering or column_recovery.touches(target,target,0.4):
 					landing=_verified_landing(target,relocation.staging or arrival_recovering)
 					if not landing.is_finite(): return
-				_complete_guarded_arrival(landing,required)
+				relocation["landing_hint"]=landing
+				var landing_plan:=_arrival_requirements(target,landing)
+				if landing_plan.is_empty():
+					_recover_arrival("Landing exceeds the collision budget. Returning to Outpost.")
+					return
+				var actual_required:Dictionary=landing_plan.landing
+				if not _home_ready(landing,landing) or not _request_sections(actual_required,false,landing_plan.sections) or not _arrival_sections_ready(landing_plan.sections): return
+				# Recheck the resolved permanent floor, not only the originally
+				# requested cell, before resuming an underground checkpoint.
+				if is_underground(landing) or (not resume_cell.is_empty() and not relocation.staging):
+					var actual_foot:=Vector3i(floori(landing.x),floori(landing.y+0.15),floori(landing.z))
+					if not _permanent_walk_cell(actual_foot) or (not resume_cell.is_empty() and flooded_at(landing)):
+						_recover_arrival("Resolved landing floor no longer available. Returning to Outpost.")
+						return
+				_complete_guarded_arrival(landing,actual_required)
 				return
 			if _reserve_player(required):
 				ecology.clear()
