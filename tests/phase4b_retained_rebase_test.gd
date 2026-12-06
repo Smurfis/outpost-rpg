@@ -66,9 +66,22 @@ func _run()->void:
 	check(stream.publisher.residents.get(source_key)==source_node and stream.publisher.residents.get(retire_key)==old_node,"rejected rebase changed resident identity")
 	check(stream.visible_sections.size()==2 and stream.versions==old_versions and stream.published_frames==old_frames,"rejected rebase changed stream maps")
 	check(not floor_hit(0.5,0.5).is_empty() and not floor_hit(-7999.5,0.5).is_empty(),"rejected rebase lost physical floor")
+	var pins:Array[Vector3i]=[speculative]
+	check(stream.set_recovery_pins(pins),"recovery reservation setup failed")
+	check(not stream.rebase_publication([0,0,0],[512,0,0],none,retire),"recovery-pinned retirement accepted")
+	pins.clear()
+	check(stream.set_recovery_pins(pins),"recovery reservation release failed")
+	# A queued section without a resident also needs retirement metadata
+	# invalidation. No frame passes between request and the rebase.
+	var queued:=Vector3i(-500,0,1)
+	var queued_key:=STORE.section_key(queued.x,queued.y,queued.z)
+	check(stream.show_section(queued),"pending speculative section admission failed")
+	check(stream.pending_meshes.has(queued_key) and not stream.publisher.residents.has(queued_key),"expected an unpublished section")
+	retire.append(queued)
 	check(stream.rebase_publication([0,0,0],[512,0,0],none,retire),"valid retained rebase failed")
 	check(stream.publisher.managed_origin==[512,0,0] and stream.publisher.residents.get(source_key)==source_node,"source resident not retained")
 	check(not stream.visible_sections.has(retire_key) and not stream.publisher.residents.has(retire_key) and not stream.pending_meshes.has(retire_key) and not stream.versions.has(retire_key) and not stream.published_frames.has(retire_key) and not stream.publisher.revisions.has(retire_key),"retired section maps remain")
+	check(not stream.visible_sections.has(queued_key) and not stream.pending_meshes.has(queued_key) and not stream.versions.has(queued_key) and not stream.publisher.revisions.has(queued_key),"queued section metadata survived retirement")
 	check(store.edits==old_edits and stream.actor_sections.has(source_key),"rebase modified edits or occupied source reservation")
 	check(not stream.is_physics_ready(source),"physics readiness granted in publication frame")
 	await physics_frame
