@@ -1,3 +1,11 @@
+## Phase 5D — underground navigation (6 December 2026)
+
+Resume feature/phase5d-underground-navigation, descended from 75fa137f, implementation and fixtures through 62ebe280. Detailed commit trail and acceptance [PHASE5D_UNDERGROUND_NAVIGATION.md](PHASE5D_UNDERGROUND_NAVIGATION.md) at f796d8ff. All prior checkpoints preserved.
+
+Shared voxel route solver now checks bidirectional step headroom and signed vertical seams; actual mainland/owned cave routes use synchronized physical floors rather than legacy surface routing. Both click and tap enter the native path when either endpoint is underground. Player native waypoints wait for correct vertical floor/grounded arrival, retain original destination during bounded blocked-edge retries, shift anchor with origin. Existing Goblin routing checks current physical edge and actual larger actor footprint; no extra NPC residency requests. Added pure signed seam/navigation fixture and actual Phase5C room navigation mode with accepted route obstructed by live construction and alternate physical-floor traversal. All uncompiled/unrun. Keep explicit runtime gates: stairs, automatic detour, NPC traversal, interaction perimeter, Android/GL/Vulkan, original controls. 5B original cave durable promotion remains blocked. CODEX REVIEW notes record provisional retry and route budget, profiling and remaining station/interaction parity. Codex may amend and optimise implementation without losing accepted world identity.
+
+Next Phase 5E — underground settlement integration and original accessible entrances. Do not create a competing city generator; preserve original Skeletal City plan and native actor ownership, then connect traversable entrances and existing mainland/legacy island terrain. No protected release merges. Gardening remains deferred.
+
 ## Phase 5C — persistent underground excavation (6 December 2026)
 
 Resume feature/phase5c-underground-excavation, descended from f996e3ce, implementation/fixtures through 9212a3ab. See [PHASE5C_UNDERGROUND_EXCAVATION.md](PHASE5C_UNDERGROUND_EXCAVATION.md) at 0c86244b for exact commits, acceptance commands, rationale and Codex review. All preceding terrain checkpoints preserved, gardening deferred.
