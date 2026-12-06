@@ -93,5 +93,38 @@ func _run()->void:
 	await physics_frame
 	hit=floor_hit(0.5,0.5)
 	check(not hit.is_empty() and absf(hit.position.y-1.0)<0.001 and stream.publisher.residents.get(source_key)==source_node,"return lost retained source floor")
+	# Exceptional distant-window exchange requires an exact current
+	# receipt and explicit full retirement, not ordinary actor eviction.
+	var player:Dictionary={source_key:source}
+	var release:=stream.frozen_departure_receipt(player)
+	var all:Array[Vector3i]=[source]
+	check(not release.is_empty(),"frozen source receipt unavailable")
+	var wrong:=release.duplicate(true)
+	wrong.retained={}
+	check(not stream.rebase_publication([0,0,0],[16384,0,0],none,all,wrong),"wrong actor receipt accepted")
+	check(not stream.rebase_publication([0,0,0],[16384,0,0],none,all),"ordinary occupied retirement accepted")
+	await physics_frame
+	check(not stream.rebase_publication([0,0,0],[16384,0,0],none,all,release),"stale frame receipt accepted")
+	check(stream.publisher.residents.get(source_key)==source_node and stream.actor_sections.has(source_key),"rejected distant exchange lost source")
+	release=stream.frozen_departure_receipt(player)
+	check(stream.rebase_publication([0,0,0],[16384,0,0],none,all,release),"valid frozen exchange failed")
+	check(stream.visible_sections.is_empty() and stream.publisher.residents.is_empty() and stream.actor_sections.is_empty() and stream.publisher.retained.is_empty(),"distant exchange left active source ownership")
+	check(store.edits==old_edits,"distant exchange discarded persistent edits")
+	# Reconstruct the same source, not a new dummy collider.
+	release=stream.frozen_departure_receipt({})
+	var empty_sections:Array[Vector3i]=[]
+	check(stream.rebase_publication([16384,0,0],[0,0,0],none,empty_sections,release),"empty-window return failed")
+	check(stream.show_section(source),"source reconstruction refused")
+	var restored:=false
+	for i:int in range(600):
+		await physics_frame
+		if stream.is_physics_ready(source):
+			restored=true
+			break
+	check(restored,"reconstructed floor timed out")
+	if restored:
+		check(stream.set_actor_sections([source]),"reconstructed actor reservation rejected")
+		hit=floor_hit(0.5,0.5)
+		check(not hit.is_empty() and absf(hit.position.y-1.0)<0.001 and store.edits==old_edits,"reconstructed floor or edit changed")
 	print("RETAINED REBASE: ",failures," failures")
 	quit(0 if failures==0 else 1)
