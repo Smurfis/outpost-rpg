@@ -1,3 +1,11 @@
+## Phase 5C — persistent underground excavation (6 December 2026)
+
+Resume feature/phase5c-underground-excavation, descended from f996e3ce, implementation/fixtures through 9212a3ab. See [PHASE5C_UNDERGROUND_EXCAVATION.md](PHASE5C_UNDERGROUND_EXCAVATION.md) at 0c86244b for exact commits, acceptance commands, rationale and Codex review. All preceding terrain checkpoints preserved, gardening deferred.
+
+Implemented opt-in OUTPOST_DEEP_EXCAVATION=1 for real regional-cache mainland RPG; dry natural rock depth up to 24 blocks (previous 6), Y>=0 for new allowance, existing +/-128 bound. Existing live placement/breaking, async section replacement, collision, inventory, drop and tool-wear transaction reused. Require permanent face/halo, true physical reach, current material/origin and selection/tool at commit, original actor support and authored site/prop protection. Optional 15-second deadline aborts deep worker transaction without debit or jump-motion bypass. Invalidate remembered resume cell if floor/headroom edited. Original island authored caves, mine and wet/deep water expansion remain gated. Policy and real RPG isolated signed-seam room fixtures added, native ray, timeout, prepare/break/place and forced process-kill/restart verification. No compile or runtime execution here; exact-head acceptance still outstanding. Initial room is fixture-seeded, not proof of actual excavation traversal. Preserve Codex development trail and explicitly allow review/optimisation/reimplementation where needed.
+
+Next Phase 5D cave navigation: route invalidation after edit, vertical occupancy and readiness across sections, click/tap and NPC navigation through actual supported air. Keep original world/controls and do not promote 5B cave ownership before mine-cycle binding, native population and water gates pass. Do not merge protected branches.
+ 
 ## Phase 5B — physical cave ownership candidate (6 December 2026)
 
 Resume from feature/phase5b-cave-ownership; implementation checkpoint b4fa8fe7, detailed implementation trail and contract [PHASE5B_CAVE_OWNERSHIP.md](PHASE5B_CAVE_OWNERSHIP.md) at 93783cbd. Descends from 32157e8d; previous terrain/acceptance lanes and parked gardening preserved.
