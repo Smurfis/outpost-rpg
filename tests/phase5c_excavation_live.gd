@@ -1,0 +1,199 @@
+extends SceneTree
+## Actual RPG, isolated save and original regional page cache. The starting
+## room is fixture-only occupancy; ALL tested removal/placement goes through
+## the live building transaction (including inventory, drops and tool wear).
+const STORE=preload("res://scripts/world/voxel_section_store.gd")
+const POLICY=preload("res://scripts/world/underground_excavation_policy.gd")
+const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
+const PATH:="user://phase5c-excavation-player.json"
+const ORACLE:="user://phase5c-excavation-oracle.json"
+var game:Node
+var world
+var args:PackedStringArray
+
+func _initialize()->void:
+	args=OS.get_cmdline_user_args()
+	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
+	OS.set_environment("OUTPOST_DEEP_EXCAVATION","1")
+	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
+	root.set_meta("outpost_classic_restoration",true)
+	root.set_meta("outpost_new_adventure","prepare" in args)
+	call_deferred("_run")
+
+func fail(message:String)->void:
+	push_error("PHASE5C LIVE: "+message)
+	quit(1)
+
+func total()->int:
+	var n:int=int(game.inventory.get("stone",0))
+	for row in game.building.drops.stacks:
+		if row.item=="stone": n+=int(row.amount)
+	return n
+
+func wait_arrival(foot:Vector3i)->bool:
+	var deadline:=Time.get_ticks_msec()+120000
+	var at:=Vector3(foot)+Vector3(0.5,0.05,0.5)
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if not world.pending_teleport.is_finite() and world.hero_world_position().distance_to(at)<0.3 and game.hero.is_on_floor(): return true
+	return false
+
+func wait_halo(cell:Vector3i)->bool:
+	var deadline:=Time.get_ticks_msec()+60000
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if world._request_sections(POLICY.halo(cell)): return true
+	return false
+
+func write_oracle(data:Dictionary)->bool:
+	var f:=FileAccess.open(ORACLE,FileAccess.WRITE)
+	if f==null: return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return true
+
+func select_room()->Dictionary:
+	# Test a signed section seam; don't alter seeded terrain or authored city.
+	for z:int in range(-512,-1008,-32):
+		for x:int in range(-512,-1008,-16):
+			var low:=128
+			var high:=-128
+			var allowed:=true
+			for dz:int in range(-2,3):
+				for dx:int in range(-4,2):
+					var p:=Vector3i(x+dx,0,z+dz)
+					if not world.contains(p.x,p.z) or world.underground_region(Vector3(p)) or world.source.camp_overlaps(p.x,p.z,2): allowed=false
+					var h:int=floori(world.surface_y_at(p.x,p.z))
+					low=mini(low,h)
+					high=maxi(high,h)
+			if not allowed or low<13 or high-low>4: continue
+			var foot:=Vector3i(x-2,low-10,z)
+			var cell:=Vector3i(x,foot.y+1,z)
+			return {"foot":foot,"cell":cell}
+	return {}
+
+func seed_room(foot:Vector3i)->bool:
+	var cache=world.stream.region_cache
+	var store:STORE=world.stream.streamer.world.voxels
+	var columns:Dictionary={}
+	for dz:int in range(-1,2):
+		for dx:int in range(-1,2):
+			for dy:int in range(0,3):
+				var p:=foot+Vector3i(dx,dy,dz)
+				var section:=STORE.section_of(p)
+				columns[STORE.section_key(section.x,section.y,section.z)]=[section.x,section.y,section.z]
+	if not cache.ensure_sections(columns.values()): return false
+	for dz:int in range(-1,2):
+		for dx:int in range(-1,2):
+			for dy:int in range(0,3):
+				var p:=foot+Vector3i(dx,dy,dz)
+				if not store.set_edit(p,0): return false
+				cache.mark_cell(p.x,p.z)
+	return true
+
+func native_face(cell:Vector3i,solid:bool)->bool:
+	var from:Vector3=game.hero.global_position+Vector3.UP*0.9
+	var to:Vector3=world.scene_position(Vector3(cell)+Vector3.ONE*0.5)
+	var ray:=PhysicsRayQueryParameters3D.create(from,to,1,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	if not solid: return hit.is_empty()
+	return not hit.is_empty() and hit.collider.get_meta("voxel_tools_collision",false)
+
+func _run()->void:
+	if "prepare" in args and FileAccess.file_exists(PATH):
+		fail("use a fresh isolated APPDATA directory for prepare"); return
+	game=load("res://scenes/main.tscn").instantiate()
+	game.save_path=PATH
+	game.get_node("Dungeons").save_path="user://phase5c-excavation-dungeons.json"
+	root.add_child(game)
+	world=game.terrain_surface.continental_world
+	if not is_instance_valid(world) or world.stream.region_cache==null:
+		fail("regional RPG initialization failed"); return
+	var oracle:Dictionary={}
+	var cell:Vector3i
+	var foot:Vector3i
+	if "prepare" in args:
+		var room:=select_room()
+		if room.is_empty():
+			fail("no dry signed seam in seeded search; inspect test bounds"); return
+		cell=room.cell
+		foot=room.foot
+		if not seed_room(foot) or not game._save(false):
+			fail("fixture baseline page save failed"); return
+		if not world.queue_saved_surface_cell(LOGICAL.encode_cell([foot.x,foot.y,foot.z])):
+			fail("fixture cave arrival rejected"); return
+	else:
+		var raw:Variant=JSON.parse_string(FileAccess.get_file_as_string(ORACLE))
+		if not raw is Dictionary:
+			fail("missing isolated fixture oracle"); return
+		oracle=raw
+		cell=Vector3i(int(oracle.cell[0]),int(oracle.cell[1]),int(oracle.cell[2]))
+		foot=Vector3i(int(oracle.foot[0]),int(oracle.foot[1]),int(oracle.foot[2]))
+	if not await wait_arrival(foot):
+		fail("actual saved cave arrival failed"); return
+	if not await wait_halo(cell):
+		fail("physical edit halo not ready"); return
+	var store:STORE=world.stream.streamer.world.voxels
+	game.building.enabled=true
+	game.building.selected_item="stone"
+	if "prepare" in args:
+		game.inventory.stone=3
+		game.inventory.pickaxe=1
+		game.equipment.tool_mining="pickaxe"
+		game.construction_tool_condition["pickaxe"]=3
+		if store.voxel_at(cell)!=3 or not native_face(cell,true):
+			fail("fixture wall lacks real native rock face"); return
+		if not game._save() or not write_oracle({"cell":[cell.x,cell.y,cell.z],"foot":[foot.x,foot.y,foot.z],"voxel":3,"total":total(),"wear":game.construction_tool_remaining("pickaxe")}):
+			fail("fixture baseline checkpoint failed"); return
+		print("PHASE5C PREPARE PASS ",cell)
+		quit(0)
+		return
+	var placing:bool="place" in args
+	var material:int=3 if placing else 0
+	var after:bool="after" in args
+	if "verify" in args:
+		var expected:int=int(oracle.total)+(-1 if placing else 1) if after else int(oracle.total)
+		if store.voxel_at(cell)!=(material if after else int(oracle.voxel)) or total()!=expected or game.construction_tool_remaining("pickaxe")!=int(oracle.wear)-(1 if after and not placing else 0):
+			fail("restart terrain/inventory/drop/wear divergence"); return
+		if not native_face(cell,store.voxel_at(cell)!=0):
+			fail("reloaded actual collider disagrees with edit"); return
+		print("PHASE5C VERIFY PASS ",args)
+		quit(0)
+		return
+	if store.voxel_at(cell)!=(0 if placing else 3):
+		fail("wrong starting voxel for requested operation"); return
+	if not game._save() or not write_oracle({"cell":[cell.x,cell.y,cell.z],"foot":[foot.x,foot.y,foot.z],"voxel":store.voxel_at(cell),"total":total(),"wear":game.construction_tool_remaining("pickaxe")}):
+		fail("pre-edit checkpoint failed"); return
+	OS.set_environment("OUTPOST_DEEP_EXCAVATION","0")
+	if game.building._request_terrain(cell,material,"stone"):
+		fail("flag-off deep edit unexpectedly admitted"); return
+	OS.set_environment("OUTPOST_DEEP_EXCAVATION","1")
+	if "published" in args:
+		world.stream.edit_published.connect(func(_p,_id):
+			if game._save(false):
+				fail("partial publication saved"); return
+			print("PHASE5C INJECTED PUBLISHED TERMINATION")
+			OS.kill(OS.get_process_id()),CONNECT_ONE_SHOT)
+	if not game.building._request_terrain(cell,material,"stone",false,"" if placing else "pickaxe"):
+		fail("live underground construction transaction rejected"); return
+	if "staged" in args:
+		if game._save(false):
+			fail("staged transaction saved"); return
+		print("PHASE5C INJECTED STAGED TERMINATION")
+		OS.kill(OS.get_process_id())
+		return
+	var deadline:=Time.get_ticks_msec()+60000
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if game.building.pending_terrain.is_empty(): break
+	if store.voxel_at(cell)!=material or total()!=int(oracle.total)+(-1 if placing else 1) or game.construction_tool_remaining("pickaxe")!=int(oracle.wear)-(0 if placing else 1):
+		fail("committed terrain/inventory/drop/wear mismatch"); return
+	if not await wait_halo(cell) or not native_face(cell,placing):
+		fail("committed native collider mismatch"); return
+	if not game._save():
+		fail("post-edit checkpoint failed"); return
+	print("PHASE5C COMMIT PASS ",args)
+	if after:
+		OS.kill(OS.get_process_id())
+		return
+	quit(0)
