@@ -115,9 +115,10 @@ static func _native_plan(game:Node3D,mainland,start:Vector3,target:Vector3,reach
 		result.append(mainland.scene_position(Vector3(path[i])+Vector3(0.5,0.0,0.5)))
 	return result
 
-static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0) -> PackedVector3Array:
+static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0, force_native:bool=false) -> PackedVector3Array:
 	var mainland: Variant=game.terrain_surface.get("continental_world") if game.terrain_surface!=null else null
-	if uses_native_route(game,start,target):
+	if force_native or uses_native_route(game,start,target):
+		if not is_instance_valid(mainland): return PackedVector3Array()
 		return _native_plan(game,mainland,start,target,reach)
 	# Use the actual carved 3D floor when both ends are within a cavern.
 	# A sky-down physics ray would otherwise pick the mountain roof.
