@@ -31,5 +31,18 @@ func _initialize()->void:
 		full[STORE.section_key(x,0,0)]=section
 	check(POLICY.combined({},full,{},32).get("sections",{}).size()==32,"Exact cap rejected")
 	check(POLICY.combined(source_sections,full,{},32).is_empty(),"Occupied source displaced to fit cap")
+	check(not POLICY.position_fits(Vector3(8192.5,0,0),[0,0,0]),"Fractional positive boundary admitted")
+	check(POLICY.position_fits(Vector3(8191.5,0,0),[0,0,0]),"Valid fractional position rejected")
+	check(not POLICY.section_fits(Vector3i(512,0,0),[0,0,0]),"Section origin fit but geometry exceeded envelope")
+	check(POLICY.section_fits(Vector3i(511,0,0),[0,0,0]),"Exact upper section extent rejected")
+	check(POLICY.section_fits(Vector3i(-512,0,0),[0,0,0]),"Exact lower section extent rejected")
+	var visible:Dictionary={"512:0:0":Vector3i(512,0,0),"513:0:0":Vector3i(513,0,0),"511:0:0":Vector3i(511,0,0)}
+	var original:=visible.duplicate()
+	var plan:=POLICY.retirement_plan(visible,{"513:0:0":true},[0,0,0])
+	check(plan.is_empty() and visible==original,"Late protected section allowed partial retirement plan")
+	plan=POLICY.retirement_plan(visible,{},[0,0,0])
+	check(plan.get("retire",[]).size()==2 and plan.retire.has(Vector3i(512,0,0)) and plan.retire.has(Vector3i(513,0,0)),"Speculative retirement set incomplete")
+	check(POLICY.retirement_plan({"bad":Vector3i.ZERO},{},[0,0,0]).is_empty(),"Malformed visible identity accepted")
+	check(POLICY.retirement_plan(visible,{},[1,0,0]).is_empty(),"Unaligned target frame admitted")
 	print("REGIONAL RELOCATION POLICY: ",failures," failures")
 	quit(0 if failures==0 else 1)
