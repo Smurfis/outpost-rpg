@@ -115,7 +115,7 @@ func _large_spawn_ready(at: Vector3,radius: float,height: float) -> bool:
 	if not _footprint_ready(world.world_position(at),radius,height,true): return false
 	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP,at-Vector3.UP*0.5,1)
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05: return false
+	if hit.is_empty() or absf(float(hit.position.y)-at.y)>0.05 or not hit.collider.get_meta("physical_voxel_section",false): return false
 	var capsule:=CapsuleShape3D.new()
 	capsule.radius=radius
 	capsule.height=height
@@ -132,14 +132,15 @@ func _footprint_ready(at: Vector3,radius: float,height: float,flat_floor: bool) 
 		for x in range(floori(at.x-radius),floori(at.x+radius)+1):
 			if flat_floor:
 				var below:=Vector3i(x,foot-1,z)
-				if not world.stream.is_physics_ready(STORE.section_of(below)) or store.voxel_at(below)==STORE.AIR: return false
+				if not world.native_navigation_voxel_ready(below) or store.voxel_at(below)==STORE.AIR: return false
 			for y in range(foot,ceili(float(foot)+height)):
 				var p:=Vector3i(x,y,z)
-				if not world.stream.is_physics_ready(STORE.section_of(p)) or store.voxel_at(p)!=STORE.AIR: return false
+				if not world.native_navigation_voxel_ready(p) or store.voxel_at(p)!=STORE.AIR: return false
 	return true
 
 func _register(body: CharacterBody3D,radius: float,height: float) -> bool:
 	if radius>0.90 or height>3.6: return false
+	if not _footprint_ready(world.world_position(body.global_position),radius,height,true): return false
 	return world.admit_npc(body,Vector3.ZERO)
 
 func _unregister(body: CharacterBody3D) -> void:
