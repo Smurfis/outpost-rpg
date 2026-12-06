@@ -44,5 +44,21 @@ func _initialize()->void:
 	check(plan.get("retire",[]).size()==2 and plan.retire.has(Vector3i(512,0,0)) and plan.retire.has(Vector3i(513,0,0)),"Speculative retirement set incomplete")
 	check(POLICY.retirement_plan({"bad":Vector3i.ZERO},{},[0,0,0]).is_empty(),"Malformed visible identity accepted")
 	check(POLICY.retirement_plan(visible,{},[1,0,0]).is_empty(),"Unaligned target frame admitted")
+	# Snapping across a vertical seam can require an additional section
+	# even with unchanged horizontal position. Budget all source, original
+	# target, actual landing and population/other actor requirements.
+	var requested:Dictionary={"40:0:40":Vector3i(40,0,40)}
+	var landed:Dictionary={"40:1:40":Vector3i(40,1,40)}
+	var population:Dictionary={"41:0:40":Vector3i(41,0,40)}
+	var extra:Dictionary={"41:1:40":Vector3i(41,1,40)}
+	var arrival:=POLICY.arrival_plan(source_sections,requested,landed,population,extra,5)
+	check(arrival.get("sections",{}).size()==5 and arrival.get("landing",{})==landed,"actual snapped footprint or mandatory source lost")
+	check(arrival.get("population",{})==population,"arrival population footprint lost")
+	check(POLICY.arrival_plan(source_sections,requested,landed,population,extra,4).is_empty(),"snapped landing overcommitted collision budget")
+	check(POLICY.arrival_plan(source_sections,requested,{"wrong":Vector3i.ZERO},population,extra,32).is_empty(),"invalid landing identity admitted")
+	var same:=POLICY.arrival_plan(source_sections,requested,requested,requested,requested,2)
+	check(same.get("sections",{}).size()==2,"overlapping arrival requirements charged twice")
+	var legacy:=POLICY.arrival_plan({}, {}, {}, {}, {},32)
+	check(not legacy.is_empty() and legacy.sections.is_empty() and legacy.landing.is_empty(),"valid legacy arrival without native sections rejected")
 	print("REGIONAL RELOCATION POLICY: ",failures," failures")
 	quit(0 if failures==0 else 1)
