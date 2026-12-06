@@ -61,7 +61,7 @@ func tick() -> void:
 	add_child(population)
 	if not population.configure("goblin",rows,world.scene_position(Vector3.ZERO),game.hero,{
 		"register":_register,"unregister":_unregister,"admit":_admit,
-		"route":_route,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
+		"route":_route,"route_edge_ready":_route_edge_ready,"spawn_ready":_spawn_ready,"segment_ready":_segment_ready,
 		"restore_state":_restore,"retire_state":_retire,"is_defeated":_defeated,"death":_death,
 		"large_spawn_ready":_large_spawn_ready,"terrain_impact":_impact
 	}):
@@ -87,8 +87,24 @@ func _nearby_camp(at:Vector3)->Dictionary:
 	return best
 
 func _ready_cell(p: Vector3i) -> bool:
-	for q in [p+Vector3i.DOWN,p,p+Vector3i.UP]:
-		if not world.stream.is_physics_ready(STORE.section_of(q)): return false
+	return world.native_navigation_cell_ready(p)
+
+# Route cells are scene-space integers in the existing combat actor API.
+# Convert them back to logical cells before consulting the physical owner.
+func _route_edge_ready(body:CharacterBody3D,from_cell:Vector3i,to_cell:Vector3i)->bool:
+	var a_world:Vector3=world.world_position(Vector3(from_cell))
+	var b_world:Vector3=world.world_position(Vector3(to_cell))
+	if not a_world.is_finite() or not b_world.is_finite(): return false
+	var a:=Vector3i(a_world.round())
+	var b:=Vector3i(b_world.round())
+	if not world.native_navigation_edge_ready(a,b): return false
+	var radius:float=float(body.get("body_radius"))
+	var height:float=float(body.get("body_height"))
+	if radius>0.40:
+		if a.y!=b.y: return false
+		for i:int in range(3):
+			var at:=Vector3(a).lerp(Vector3(b),float(i)*0.5)+Vector3(0.5,0,0.5)
+			if not _footprint_ready(at,radius,height,true): return false
 	return true
 
 func _spawn_ready(at: Vector3) -> bool:
@@ -152,8 +168,8 @@ func _route(body: CharacterBody3D,goal: Vector3) -> Variant:
 	var result: Array[Vector3i]=[]
 	if float(body.get("body_radius"))>0.40:
 		result=nav.route_local(world.stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
-			return p.y==a.y and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),3500)
-	else: result=nav.route_local(world.stream.streamer.world.voxels,a,b,_ready_cell,3500)
+			return p.y==a.y and _ready_cell(p) and _footprint_ready(Vector3(p)+Vector3(0.5,0,0.5),float(body.body_radius),float(body.body_height),true),3500,world.native_navigation_voxel_ready)
+	else: result=nav.route_local(world.stream.streamer.world.voxels,a,b,_ready_cell,3500,world.native_navigation_voxel_ready)
 	route_peak_usec=maxi(route_peak_usec,Time.get_ticks_usec()-started_at)
 	var scene_route:Array[Vector3i]=[]
 	for cell:Vector3i in result: scene_route.append(Vector3i(world.scene_position(Vector3(cell))))
