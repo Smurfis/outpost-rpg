@@ -811,6 +811,36 @@ func is_underground(at: Vector3) -> bool:
 	if underground_region(at): return at.y<surface_y_at(at.x,at.z)-3.0
 	return restoration_checkpoint and contains(at.x,at.z) and at.y<surface_y_at(at.x,at.z)-1.8
 
+## Navigation may read only the live physical owner. Generated halo alone
+## does not establish an admitted route, and temporary craters are not
+## permanent walkable space. Original island owners use the column bridge.
+func native_navigation_at(at:Vector3)->bool:
+	return initialized and active_overworld() and (is_underground(at) or native_cave_owner_at(at))
+
+func native_navigation_voxel_ready(p:Vector3i)->bool:
+	if not initialized or not active_overworld() or pending_teleport.is_finite() or not stream.island_topology_current(): return false
+	if not contains(p.x,p.z):
+		if not native_cave_owner_at(Vector3(p)) or column_recovery==null or not column_recovery.adapter._current(): return false
+		if not column_recovery.motion_ready(Vector3(p)+Vector3(0.5,0,0.5),Vector3(p)+Vector3(0.5,0,0.5),0.4): return false
+		if not column_recovery.adapter._native_ready(STORE.section_of(p)): return false
+	elif not stream.is_physics_ready(STORE.section_of(p)): return false
+	return not stream.streamer.world.voxels.has_temporary(p)
+
+func native_navigation_cell_ready(p:Vector3i)->bool:
+	if not NAV.new().walkable(stream.streamer.world.voxels,p): return false
+	for q:Vector3i in [p+Vector3i.DOWN,p,p+Vector3i.UP]:
+		if not native_navigation_voxel_ready(q): return false
+	# Below the sea plane the existing flood system is authoritative for
+	# mainland movement. Keep unverified island wet-floor routing closed.
+	var at:=Vector3(p)+Vector3(0.5,0.1,0.5)
+	if flooded_at(at) or (not contains(p.x,p.z) and at.y<SEA): return false
+	return true
+
+func native_navigation_edge_ready(a:Vector3i,b:Vector3i)->bool:
+	if not native_navigation_cell_ready(a) or not native_navigation_cell_ready(b): return false
+	if a==b: return true
+	return NAV.new().transition(stream.streamer.world.voxels,a,b,native_navigation_voxel_ready)
+
 func city_floor_at(at: Vector3) -> float:
 	var store: STORE=stream.streamer.world.voxels
 	var x:=floori(at.x)
