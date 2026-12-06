@@ -21,6 +21,12 @@ uniform sampler2D cave_visibility_mask : filter_nearest, repeat_disable;
 uniform vec2 cave_mask_origin = vec2(0.0);
 uniform float cave_mask_size = 33.0;
 uniform float cave_reveal = 0.0;
+// Native owner room aperture: separate from legacy cave reveal. Only
+// a private physical-island material enables these uniforms.
+uniform bool native_room_enabled = false;
+uniform sampler2D room_mask : filter_nearest, repeat_disable;
+uniform sampler2D room_air_band : filter_nearest, repeat_disable;
+uniform vec3 mask_origin;
 varying vec3 island_world_position;
 varying vec3 island_world_normal;
 
@@ -40,6 +46,21 @@ float revealed_cell(vec2 cell) {
 }
 
 void fragment() {
+	// Same occupancy-derived air-band and rim predicate as the CPU picker.
+	// Unlike legacy roof dither, this is exact and deterministic.
+	if (native_room_enabled) {
+		vec3 n = normalize(island_world_normal);
+		vec3 cell = floor(island_world_position - n*0.015) - mask_origin;
+		vec3 air = floor(island_world_position + n*0.015) - mask_origin;
+		vec2 size = vec2(textureSize(room_mask, 0));
+		if (any(lessThan(air.xz,vec2(0.0))) || any(greaterThanEqual(air.xz,size))) discard;
+		vec2 band = round(texture(room_air_band,(air.xz+vec2(0.5))/size).rg*255.0);
+		if (air.y < band.x || air.y >= band.y) discard;
+		if (all(greaterThanEqual(cell.xz,vec2(0.0))) && all(lessThan(cell.xz,size))) {
+			float limit = round(texture(room_mask,(cell.xz+vec2(0.5))/size).r*255.0);
+			if (limit < 255.0 && cell.y >= limit) discard;
+		}
+	}
 	// Minecraft/Diorama-style cutaway: lift ONLY a few blocks immediately
 	// above the adventurer. The previous eye-to-player corridor cut a long
 	// diagonal swathe across the mountain and revealed the blue ocean.
