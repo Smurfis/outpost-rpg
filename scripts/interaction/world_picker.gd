@@ -110,13 +110,14 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 	if game.terrain_surface != null:
 		archipelago = game.terrain_surface.get("archipelago")
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
-	var sliced: bool = is_instance_valid(mainland) and mainland.is_underground(mainland.hero_world_position())
+	var native_owner:bool=is_instance_valid(mainland) and mainland.native_cave_owner_at(mainland.hero_world_position())
+	var sliced: bool = is_instance_valid(mainland) and (mainland.native_cave_active or mainland.is_underground(mainland.hero_world_position()))
 	var cave_fallback := {}
 	var mask := 1 | 2 | 8 | PICK_LAYER
 	if archipelago != null and archipelago.section_active:
 		excluded.append_array(archipelago.section_excluded)
 		mask |= archipelago.SECTION_PICK
-	else:
+	elif not native_owner:
 		cave_fallback = _cave_screen_pick(game, screen, archipelago, origin, end)
 	# Gameplay colliders stay solid when a roof is culled visually.
 	# Continue the *same* click ray past only the clipped roof triangles;
@@ -131,7 +132,7 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 		# the viewing ray may continue through that specific wall body.
 		var hit_body: Variant = hit.get("collider")
 		if hit_body is CollisionObject3D and hit_body.has_meta("visual_cut_edge"): return {}
-		if sliced and hit_body is CollisionObject3D and hit_body.get_meta("physical_voxel_section",false) and mainland.cutaway_hides_hit(Vector3(hit.position),Vector3(hit.normal)):
+		if sliced and hit_body is CollisionObject3D and hit_body.get_meta("physical_voxel_section",false) and mainland.cutaway_hides_hit(Vector3(hit.position),Vector3(hit.normal),bool(hit_body.get_meta("physical_island_atlas",false))):
 			origin=Vector3(hit.position)+direction*0.025
 			continue
 		if hit_body is CollisionObject3D and (hit_body.get_meta("dungeon_cutaway_hidden", false) or hit_body.get_meta("building_cutaway_hidden", false)):
