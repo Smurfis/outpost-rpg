@@ -75,6 +75,9 @@ var _surface_cache: Dictionary={}
 var city_view_active:=false
 const APERTURE=preload("res://scripts/world/underground_aperture.gd")
 var aperture: APERTURE
+var native_cave_active:=false
+var native_cave_sections:Dictionary={}
+var native_cave_stamp:int=-1
 var site_thread:=Thread.new()
 var site_preparation_failed:=false
 var site_requested:=false
@@ -776,9 +779,70 @@ func city_floor_at(at: Vector3) -> float:
 		if not floors.is_empty(): return float(floors[(z&15)*16+(x&15)])
 	return INF
 
+## Restrict the candidate to the current live transferred island owner.
+## Legacy cave metadata is never treated as a native collision receipt.
+func native_cave_owner_at(at:Vector3)->bool:
+	if OS.get_environment("OUTPOST_NATIVE_CAVE_PRESENTATION")!="1" or not initialized or not active_overworld() or not at.is_finite() or not is_instance_valid(terrain.archipelago): return false
+	if column_recovery==null or not column_recovery.active: return false
+	var cell:=Vector2i(floori(at.x),floori(at.z))
+	for area:Rect2i in terrain.archipelago.owned_areas:
+		if area.has_point(cell): return true
+	return false
+
+func _native_cave_cell_ready(cell:Vector3i)->bool:
+	for p:Vector3i in [cell+Vector3i.DOWN,cell,cell+Vector3i.UP]:
+		if not native_cave_sections.has(_key(STORE.section_of(p))): return false
+	return true
+
+func _close_native_cave()->void:
+	if stream.publisher.native_island_material!=null:
+		stream.publisher.native_island_material.set_shader_parameter("native_room_enabled",false)
+	if native_cave_active and aperture!=null: aperture.close()
+	native_cave_active=false
+	native_cave_sections.clear()
+	native_cave_stamp=-1
+
+func _update_native_cave(at:Vector3)->bool:
+	if pending_teleport.is_finite() or game.hero.swimming or not column_recovery.adapter._current() or not column_recovery.motion_ready(at,at,0.4):
+		_close_native_cave()
+		return false
+	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+	var height:int=terrain.archipelago.terrain.height_at(foot.x,foot.z)
+	if at.y>=float(height)-1.8:
+		_close_native_cave()
+		return false
+	# Readiness snapshot is bounded by the existing resident cap. Include
+	# empty published sections; exclude generated-only halo and stale jobs.
+	var ready:Dictionary={}
+	for key:String in stream.publisher.residents:
+		var node:Node=stream.publisher.residents[key]
+		var section:Variant=stream.visible_sections.get(key)
+		if not section is Vector3i or not is_instance_valid(node) or not node.get_meta("physical_island_atlas",false): continue
+		if stream.is_physics_ready(section): ready[key]=stream.versions.get(key,-1)
+	if not native_cave_active or ready!=native_cave_sections:
+		aperture.close()
+		native_cave_sections=ready
+		native_cave_stamp+=1
+	var atlas:ShaderMaterial=stream.publisher.island_material()
+	var enabled:bool=aperture.refresh(stream.streamer.world.voxels,atlas,foot,game.camera_angle,native_cave_stamp,_native_cave_cell_ready,false)
+	native_cave_active=enabled
+	atlas.set_shader_parameter("native_room_enabled",enabled)
+	if enabled: atlas.set_shader_parameter("mask_origin",scene_position(Vector3(aperture.origin)))
+	else: _close_native_cave()
+	return enabled
+
 func update_cutaway(at: Vector3) -> bool:
 	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
 	var material:ShaderMaterial=stream.publisher.material
+	if native_cave_owner_at(at):
+		# Native island atlas is separate from mainland and legacy art.
+		# Never use the city view or a second collider for an island cave.
+		material.set_shader_parameter("underground_cutaway",false)
+		stream.publisher.set_city_view(false)
+		city_view_active=false
+		stream.publisher.sync_cutaway_culling(false,INF)
+		return _update_native_cave(at)
+	_close_native_cave()
 	var enabled:bool=is_underground(at) and not bool(game.hero.swimming)
 	if enabled:
 		enabled=aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
@@ -798,8 +862,10 @@ func update_cutaway(at: Vector3) -> bool:
 	return enabled
 
 ## Match shader visibility; keep physical collision independent.
-func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO) -> bool:
-	if not is_underground(hero_world_position()): return false
+func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO,island_atlas:bool=false) -> bool:
+	if island_atlas:
+		if not native_cave_active or not native_cave_owner_at(hero_world_position()) or not column_recovery.adapter._current(): return false
+	elif native_cave_active or not is_underground(hero_world_position()): return false
 	return aperture!=null and aperture.hides(world_position(point),normal)
 
 func focus_for_stream(at: Vector3) -> Vector3:
