@@ -14,6 +14,7 @@ var destination := Vector3.ZERO
 var route_age: float = 0.0
 var stalled: float = 0.0
 var stream_wait:float=0.0
+var native_repath_wait:float=0.0
 var last_position := Vector3.ZERO
 var repath_left: float = 0.0
 var hold_ground: bool = false
@@ -339,7 +340,7 @@ func approach(clicked: Node3D) -> bool:
 		return true
 	return _plan(game.target_range(target))
 
-func _plan(reach: float) -> bool:
+func _plan(reach: float, retry_native:bool=false) -> bool:
 	var started := Time.get_ticks_usec() if profile_mine_frames else 0
 	var path: PackedVector3Array = PATH.plan_world(game, game.hero.global_position, destination, reach)
 	if profile_mine_frames:
@@ -348,13 +349,16 @@ func _plan(reach: float) -> bool:
 		_trace_waypoint = Vector3.INF
 		print("ROUTE plan to ",destination," waypoints ",path)
 	if path.is_empty():
+		if retry_native: return false
 		cancel()
 		game.hud.toast("No safe route to that location.")
 		return false
 	navigating = true
 	last_position = game.hero.global_position
 	repath_left = REPATH_SECONDS
-	game.hero.move_along_station_path(path)
+	game.hero.move_along_station_path(path,PATH.uses_native_route(game,game.hero.global_position,destination))
+	native_repath_wait=0.0
+	stalled=0.0
 	return true
 
 func rebase_route(shift:Vector3)->void:
@@ -376,6 +380,7 @@ func cancel() -> void:
 	route_age = 0.0
 	stalled = 0.0
 	stream_wait=0.0
+	native_repath_wait=0.0
 	if game != null and game.hero != null:
 		game.hero.stop_interaction_move()
 		game.cancel_station_walk()
@@ -401,6 +406,21 @@ func _physics_process(delta: float) -> void:
 		route_age += delta
 		if route_age > 22.0:
 			_fail_route("route timeout")
+			return
+		if game.hero.native_path_blocked:
+			native_repath_wait+=delta
+			if native_repath_wait>8.0:
+				_fail_route("native route invalidated or not ready")
+				return
+			if repath_left<=0.0:
+				repath_left=REPATH_SECONDS
+				if target!=null and not game.target_available(target):
+					cancel()
+					return
+				if is_instance_valid(target): destination=target.global_position
+				# Keep the existing destination and target while native
+				# terrain is republished; never fall back to the sky grid.
+				_plan(game.target_range(target) if is_instance_valid(target) else 0.0,true)
 			return
 		if target != null:
 			if not game.target_available(target):
