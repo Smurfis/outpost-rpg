@@ -183,6 +183,19 @@ func _run()->void:
 			OS.kill(OS.get_process_id()),CONNECT_ONE_SHOT)
 	if not game.building._request_terrain(cell,material,"stone",false,"" if placing else "pickaxe"):
 		fail("live underground construction transaction rejected"); return
+	if "timeout" in args:
+		world.stream.staged_edit.deadline_msec=Time.get_ticks_msec()-1
+		var abort_deadline:=Time.get_ticks_msec()+30000
+		while Time.get_ticks_msec()<abort_deadline:
+			await physics_frame
+			if game.building.pending_terrain.is_empty(): break
+		if not game.building.pending_terrain.is_empty() or not world.stream.staged_edit.is_empty() or store.voxel_at(cell)!=int(oracle.voxel) or total()!=int(oracle.total) or game.construction_tool_remaining("pickaxe")!=int(oracle.wear):
+			fail("timed-out transaction changed terrain or accounting"); return
+		if not await wait_halo(cell) or not native_face(cell,int(oracle.voxel)!=0):
+			fail("timeout failed to restore original physical terrain"); return
+		print("PHASE5C TIMEOUT PASS ",args)
+		quit(0)
+		return
 	if "staged" in args:
 		if game._save(false):
 			fail("staged transaction saved"); return
