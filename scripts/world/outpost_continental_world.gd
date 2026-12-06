@@ -897,7 +897,11 @@ func queue_teleport(at: Vector3) -> bool:
 	# A distant dry departure must be reconstructible from actual terrain.
 	# Do not retire a swimming or midair source under the new contract.
 	if mode==RELOCATION.LEGACY_DISTANT:
-		if game.hero.swimming or not _verified_landing(source_at,false).is_finite(): return false
+		if game.hero.swimming: return false
+		# A saved far-world resume may be queued while the original
+		# home chunks are still loading. Defer its actual source raycast
+		# to the frozen exchange; never detach before it passes.
+		if not source_sections.is_empty() and not _verified_landing(source_at,false).is_finite(): return false
 	# Source floor pins must be real current physics receipts. No jump
 	# exception, no speculative reserve, no source deletion on rejection.
 	if not source_sections.is_empty():
