@@ -11,6 +11,7 @@ var pending_terrain:Dictionary={}
 const MINING = preload("res://scripts/world/voxel_block_mining.gd")
 const CATALOG = MINING.CATALOG
 const FACE_TARGET = preload("res://scripts/world/voxel_build_target.gd")
+const EXCAVATION=preload("res://scripts/world/underground_excavation_policy.gd")
 const CRACK_MESH = preload("res://scripts/world/voxel_crack_mesh.gd")
 # RPG section IDs and the older mining catalog have different encodings.
 const MINING_IDS = {"stone":CATALOG.STONE,"wood":CATALOG.WOOD,"grass":CATALOG.GRASS,"dirt":CATALOG.DIRT,"sand":CATALOG.SAND,"snow":CATALOG.SAND,"leaves":CATALOG.LEAVES}
@@ -756,6 +757,34 @@ func _jump_publication_gate()->int:
 		return 0 if game.hero.velocity.y>0.0 else -1
 	return 1
 
+# Scope the new depth allowance to natural mainland, never the original
+# island, authored city, camp or a legacy/native ownership seam.
+func _deep_edit_allowed(world,cell:Vector3i,material:int,check_occupancy:bool=true)->bool:
+	var surface:int=floori(world.surface_y_at(cell.x+0.5,cell.z+0.5))
+	if not EXCAVATION.extended(cell,surface): return true
+	if OS.get_environment("OUTPOST_DEEP_EXCAVATION")!="1" or not world.restoration_checkpoint or world.stream.region_cache==null or not world.contains(cell.x,cell.z) or _reserved_island_cell(cell) or not EXCAVATION.depth_allowed(cell,surface,true,true): return false
+	if game.hero.swimming or game.hero.in_combat or world.pending_teleport.is_finite(): return false
+	# Keep the entire authored mountain column protected at every depth.
+	for offset:Vector3i in [Vector3i.ZERO,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK,Vector3i.UP,Vector3i.DOWN]:
+		var p:=cell+offset
+		if not world.contains(p.x,p.z) or world.underground_region(Vector3(p.x,0,p.z)) or world.source.camp_overlaps(p.x,p.z,2): return false
+		if not EXCAVATION.depth_allowed(p,floori(world.surface_y_at(p.x+0.5,p.z+0.5)),true,true) and p.y<cell.y: return false
+	if not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return false
+	if not check_occupancy: return true
+	var store=world.stream.streamer.world.voxels
+	if not EXCAVATION.exposed(store,cell,material): return false
+	# An actual reachable face, not merely a close cell behind another
+	# solid wall. The rendered camera cutaway never grants physical reach.
+	var from:Vector3=game.hero.global_position+Vector3.UP*0.9
+	var to:Vector3=_scene_at(Vector3(cell)+Vector3.ONE*0.5)
+	if not to.is_finite(): return false
+	var query:=PhysicsRayQueryParameters3D.create(from,to,1,[game.hero.get_rid()])
+	var hit:=game.get_world_3d().direct_space_state.intersect_ray(query)
+	if material>0: return hit.is_empty()
+	if hit.is_empty() or not hit.collider.get_meta("physical_voxel_section",false): return false
+	var face:=FACE_TARGET.from_face(_world_at(Vector3(hit.position)),Vector3(hit.normal))
+	return not face.is_empty() and face.cell==cell
+
 func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 	if _castle_protected(cell): return false
 	var mainland:Variant=_mainland()
@@ -766,11 +795,15 @@ func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 	var center:=Vector3(cell)+Vector3.ONE*0.5
 	if _scene_at(center).distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH:
 		return false
-	# First excavation pass is deliberately shallow; authored cities and
-	# the original starter island are not destructive terrain.
-	var surface:float=mainland.terrain.archipelago.terrain.height_at(cell.x,cell.z) if _reserved_island_cell(cell) else mainland.surface_y_at(center.x,center.z)
-	if cell.y<floori(surface)-6 or cell.y>floori(surface)+16:
-		return false
+	var island_owned:=_reserved_island_cell(cell)
+	var surface:float=mainland.terrain.archipelago.terrain.height_at(cell.x,cell.z) if island_owned else mainland.surface_y_at(center.x,center.z)
+	if not EXCAVATION.depth_allowed(cell,floori(surface),OS.get_environment("OUTPOST_DEEP_EXCAVATION")=="1",not island_owned): return false
+	if EXCAVATION.extended(cell,floori(surface)) and not _deep_edit_allowed(mainland,cell,material): return false
+	# Exact pre-edit material and origin receipt; worker preparation
+	# cannot consume inventory against a different terrain revision.
+	if pending_terrain.get("cell")!=cell or pending_terrain.get("material")!=material: return false
+	if pending_terrain.get("origin",[])!=mainland.current_origin(): return false
+	if mainland.stream.streamer.world.voxels.voxel_at(cell)!=int(pending_terrain.get("before",-1)): return false
 	# Excavation keeps the conservative support/actor protection used by
 	# craters. Additions instead use can_place at request AND publication;
 	# the crater's extra horizontal and underfoot margins block bridges.
@@ -789,14 +822,19 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
 	if not pending_terrain.is_empty(): return false
 	var mainland:Variant=_mainland()
-	if not is_instance_valid(mainland) or not mainland.initialized: return false
+	if not is_instance_valid(mainland) or not mainland.initialized or mainland.edit_checkpoint_rejected or not mainland.active_overworld() or mainland.pending_teleport.is_finite(): return false
+	if not mainland.contains(cell.x,cell.z) and not _editable_island_cell(cell): return false
+	if mainland.underground_region(Vector3(cell)) or blocks.has(cell): return false
+	if not DROPS.MATERIALS.has(item) or (material!=0 and material!=int(DROPS.MATERIALS[item])): return false
+	var target:Vector3=_scene_at(Vector3(cell)+Vector3.ONE*0.5)
+	if not target.is_finite() or target.distance_to(game.hero.global_position+Vector3.UP*0.8)>MAX_REACH: return false
+	var island_owned:=_reserved_island_cell(cell)
+	var surface:int=int(mainland.terrain.archipelago.terrain.height_at(cell.x,cell.z)) if island_owned else floori(mainland.surface_y_at(cell.x+0.5,cell.z+0.5))
+	if not EXCAVATION.depth_allowed(cell,surface,OS.get_environment("OUTPOST_DEEP_EXCAVATION")=="1",not island_owned): return false
+	if EXCAVATION.extended(cell,surface) and not _deep_edit_allowed(mainland,cell,material,false): return false
 	# At chunk seams an edit needs the neighbouring face colliders too.
 	# Ask the same gameplay streamer for them before consuming materials.
-	var store=preload("res://scripts/world/voxel_section_store.gd")
-	var needed:Dictionary={}
-	for offset:Vector3i in [Vector3i.ZERO,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]:
-		var section:Vector3i=store.section_of(cell+offset)
-		needed[store.section_key(section.x,section.y,section.z)]=section
+	var needed:=EXCAVATION.halo(cell)
 	if not mainland._request_sections(needed):
 		game.hud.toast("Terrain is preparing. Try this block again.")
 		return false
@@ -806,7 +844,7 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 	if material==0 and MINING_IDS.has(item):
 		var usable:=CATALOG.available_tools(game.equipment,game.inventory,game.construction_tool_powers())
 		if CATALOG.power(MINING_IDS[item],mining_tool,usable)>1.0: tool_receipt=mining_tool
-	pending_terrain={"cell":cell,"material":material,"item":item,"mining_tool":tool_receipt}
+	pending_terrain={"cell":cell,"material":material,"item":item,"mining_tool":tool_receipt,"before":mainland.stream.streamer.world.voxels.voxel_at(cell),"origin":mainland.current_origin().duplicate()}
 	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
 		mainland.stream.player_edit_finished.connect(_terrain_finished)
 	var accepted:bool=false
