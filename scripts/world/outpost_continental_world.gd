@@ -83,6 +83,8 @@ var site_preparation_failed:=false
 var site_requested:=false
 var queued_site_command:=""
 var island_handoff_plan: Dictionary = {}
+const CAVE_OWNER=preload("res://scripts/world/island_cave_ownership_candidate.gd")
+var cave_candidate_status:String=""
 var island_recovery_pages_ready: Dictionary = {}
 var island_recovery_coverage: Dictionary = {}
 var island_recovery_area := Rect2i()
@@ -206,7 +208,7 @@ func island_recovery_coverage_current() -> bool:
 
 ## Re-evaluate immediately before any future island owner exchange. Coverage,
 ## scene-node identity and save publication are separate mandatory checks.
-func island_handoff_actor_safe(area: Rect2i) -> bool:
+func island_handoff_actor_safe(area: Rect2i,cave_candidate:bool=false) -> bool:
 	if not restoration_checkpoint or not initialized or not is_instance_valid(game) or not is_instance_valid(stream) or stream.island_topology_binding.is_empty() or not stream.island_topology_current(): return false
 	if area.size != Vector2i(48,48) or posmod(area.position.x,48) != 0 or posmod(area.position.y,48) != 0: return false
 	if area.intersects(Rect2i(-DATA.HOME_HALF,-DATA.HOME_HALF,DATA.HOME_HALF*2,DATA.HOME_HALF*2)): return false
@@ -216,8 +218,9 @@ func island_handoff_actor_safe(area: Rect2i) -> bool:
 	var island = terrain.archipelago
 	if not is_instance_valid(island) or island.section_active or not island._shown.is_empty(): return false
 	var padded := area.grow(3)
-	for cave: Vector2i in island.terrain.caves.floors:
-		if padded.has_point(cave): return false
+	if not cave_candidate:
+		for cave: Vector2i in island.terrain.caves.floors:
+			if padded.has_point(cave): return false
 	for block: Vector3i in game.building.blocks:
 		if padded.has_point(Vector2i(block.x,block.z)): return false
 	for node: Node in game.find_children("*","CharacterBody3D",true,false):
@@ -228,6 +231,38 @@ func island_handoff_actor_safe(area: Rect2i) -> bool:
 
 ## Stage through the live RPG stream only after both safety and complete
 ## original-chunk coverage pass. Publication remains a separate operation.
+## Explicit candidate path through the SAME existing physical streamer.
+## No durable owner promotion is authorized by this receipt. Preserve
+## legacy geometry and mine access while testing the actual replacement.
+func stage_cave_owner_candidate(area:Rect2i)->bool:
+	if OS.get_environment("OUTPOST_NATIVE_CAVE_PRESENTATION")!="1" or OS.get_environment("OUTPOST_CAVE_OWNER_CANDIDATE")!="1": return false
+	if not island_handoff_plan.is_empty() or not extension_plan.is_empty() or extension_restart_required or not stream.owner_handoff.is_empty() or not stream.recovery_pins.is_empty(): return false
+	if not island_handoff_actor_safe(area,true) or stream.region_cache==null: return false
+	var island=terrain.archipelago
+	if island.mine==null or island.mine.access==null or not stream.native_section_collision_enabled or stream.publisher.native_collision==null: return false
+	for owned:Rect2i in island.owned_areas:
+		if area.intersects(owned): return false
+	var candidate:=CAVE_OWNER.describe(island.terrain,area,island.mine.access.footprint,stream.island_topology_binding,stream.MAX_VISIBLE)
+	if candidate.is_empty(): return false
+	var coverage:Dictionary=island.section_handoff_coverage(area,stream,candidate)
+	if coverage.is_empty(): return false
+	# No eviction of occupied/visible legacy or native terrain to make
+	# a debug candidate fit. Caller must approach an admissible window.
+	if stream.visible_sections.size()+coverage.sections.size()>stream.MAX_VISIBLE: return false
+	if not stream.stage_owner_handoff(coverage.sections): return false
+	island_handoff_plan=coverage
+	cave_candidate_status="Preparing native cave candidate; legacy owner retained"
+	return true
+
+func cave_owner_candidate_ready()->bool:
+	if island_handoff_plan.is_empty() or island_handoff_plan.get("cave_candidate",{}).is_empty(): return false
+	var plan:Dictionary=island_handoff_plan.cave_candidate
+	var island=terrain.archipelago
+	if not island_handoff_actor_safe(plan.area,true) or not terrain.archipelago.section_handoff_coverage_current(island_handoff_plan,stream): return false
+	var fresh:=CAVE_OWNER.describe(island.terrain,plan.area,island.mine.access.footprint,stream.island_topology_binding,stream.MAX_VISIBLE)
+	if fresh!=plan: return false
+	return CAVE_OWNER.occupancy_current(island.terrain,stream.streamer.world.voxels,plan) and CAVE_OWNER.prepared_current(stream,plan)
+
 func begin_island_handoff(area: Rect2i) -> bool:
 	if not island_handoff_plan.is_empty() or not island_handoff_actor_safe(area): return false
 	var coverage: Dictionary = terrain.archipelago.section_handoff_coverage(area,stream)
@@ -239,11 +274,12 @@ func cancel_island_handoff() -> void:
 	if is_instance_valid(stream): stream.cancel_owner_handoff()
 	island_handoff_plan.clear()
 	extension_plan.clear()
+	cave_candidate_status=""
 
 ## Must be called immediately before a future durable exchange; a successful
 ## result alone does not write the ownership checkpoint or perform the swap.
 func island_handoff_ready_to_commit() -> bool:
-	if island_handoff_plan.is_empty() or not stream.owner_handoff_ready(): return false
+	if island_handoff_plan.is_empty() or not island_handoff_plan.get("cave_candidate",{}).is_empty() or not stream.owner_handoff_ready(): return false
 	return island_handoff_actor_safe(island_handoff_plan.area) and terrain.archipelago.section_handoff_coverage_current(island_handoff_plan,stream)
 
 ## Opt-in acquisition of one already resident footprint. The persistent
@@ -394,24 +430,28 @@ func publish_additional_owner()->bool:
 # the original handoff. The read-only status does not trigger generation.
 func owner_extension_command(words:PackedStringArray)->String:
 	if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": return "Experimental ownership disabled."
-	var usage:="Usage: .owner status | stage X Z | commit | cancel"
+	var usage:="Usage: .owner status | stage X Z | cave-stage X Z | cave-status | commit | cancel"
 	if words.size()<2: return usage
 	match words[1]:
 		"status":
 			if words.size()!=2: return usage
 			var stats:Dictionary=column_recovery.adapter.stats() if column_recovery!=null else {}
 			return "Owned areas %d; staged %s; ready %s; restart %s; %s" % [game.island_recovery_areas.size(),str(not extension_plan.is_empty()),str(not extension_plan.is_empty() and island_handoff_ready_to_commit()),str(extension_restart_required),str(stats)]
-		"stage":
+		"cave-status":
+			if words.size()!=2: return usage
+			return cave_candidate_status if not cave_candidate_status.is_empty() else "No native cave candidate staged."
+		"stage","cave-stage":
 			if words.size()!=4 or not words[2].is_valid_int() or not words[3].is_valid_int(): return usage
 			var x:=words[2].to_int()
 			var z:=words[3].to_int()
 			if x< -384 or x>336 or z< -384 or z>336 or posmod(x,48)!=0 or posmod(z,48)!=0: return "Use a bounded 48-block aligned footprint."
 			if extension_restart_required or not extension_command.is_empty(): return "Another ownership decision is pending."
-			extension_command={"op":"stage","area":Rect2i(x,z,48,48)}
+			extension_command={"op":words[1],"area":Rect2i(x,z,48,48)}
 			return "Checking original island coverage and preparing the candidate."
 		"commit","cancel":
 			if words.size()!=2: return usage
-			if extension_restart_required or not extension_command.is_empty() or extension_plan.is_empty(): return "No available staged extension."
+			if extension_restart_required or not extension_command.is_empty() or (extension_plan.is_empty() and island_handoff_plan.get("cave_candidate",{}).is_empty()): return "No available staged extension."
+			if words[1]=="commit" and not island_handoff_plan.get("cave_candidate",{}).is_empty(): return "Cave candidate is validation-only; durable promotion is not enabled."
 			extension_command={"op":words[1]}
 			return "Checking durable ownership and returning to title if committed." if words[1]=="commit" else "Cancelling staged extension."
 	return usage
@@ -422,6 +462,8 @@ func _consume_owner_extension_command()->void:
 	extension_command={}
 	var message:="Owner extension unavailable; prior save preserved."
 	match request.op:
+		"cave-stage":
+			if stage_cave_owner_candidate(request.area): message="Preparing native cave candidate. Check .owner cave-status."
 		"stage":
 			if stage_additional_owner(request.area): message="Preparing native replacement. Check .owner status."
 		"commit":
@@ -429,7 +471,7 @@ func _consume_owner_extension_command()->void:
 			elif extension_restart_required: message="Ownership recovery required. Continue from title."
 			else: message="Not ready or rejected. Check .owner status; existing committed ownership preserved."
 		"cancel":
-			if not extension_plan.is_empty():
+			if not extension_plan.is_empty() or not island_handoff_plan.get("cave_candidate",{}).is_empty():
 				cancel_island_handoff()
 				message="Staged ownership cancelled."
 	if is_instance_valid(game.hud): game.hud.toast(message)
@@ -1752,8 +1794,12 @@ func _sync_water() -> void:
 
 func _physics_process(delta: float) -> void:
 	_poll_site()
-	if not island_handoff_plan.is_empty() and (stream.owner_handoff.is_empty() or not island_handoff_actor_safe(island_handoff_plan.area)):
-		cancel_island_handoff()
+	if not island_handoff_plan.is_empty():
+		var cave_candidate:bool=not island_handoff_plan.get("cave_candidate",{}).is_empty()
+		if stream.owner_handoff.is_empty() or not island_handoff_actor_safe(island_handoff_plan.area,cave_candidate):
+			cancel_island_handoff()
+		elif cave_candidate and stream.owner_handoff_ready() and cave_candidate_status.begins_with("Preparing"):
+			cave_candidate_status="Native cave candidate validated; legacy owner retained" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		_clear_flood_visual()
 		if flood.running or not flood.wet.is_empty(): flood.clear()
