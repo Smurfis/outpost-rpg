@@ -15,6 +15,12 @@ var residents: Dictionary = {}
 var managed_origin:Array=[]
 var retained: Dictionary = {}
 var material: Material
+var native_island_material: ShaderMaterial
+
+func island_material()->ShaderMaterial:
+	if native_island_material==null:
+		native_island_material=preload("res://scripts/voxel/greedy_mesher.gd").material().duplicate() as ShaderMaterial
+	return native_island_material
 var architecture := ""
 var city_view_active:=false
 var city_material: Material
@@ -371,10 +377,11 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 		visual.name="PhysicalVisual"
 		# Shape came from unquantized CPU vertices (or the original fallback).
 		visual.mesh = island_visual if island_visual != null else mesh
-		visual.material_override = preload("res://scripts/voxel/greedy_mesher.gd").material() if island_visual != null else material
+		visual.material_override = island_material() if island_visual != null else material
 		replacement.add_child(visual)
 		var body := StaticBody3D.new()
 		body.set_meta("physical_voxel_section",true)
+		body.set_meta("physical_island_atlas",island_visual!=null)
 		body.set_meta("voxel_tools_collision",native_used)
 		body.collision_layer = 1
 		body.collision_mask = 0
