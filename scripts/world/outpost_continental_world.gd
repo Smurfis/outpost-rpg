@@ -11,6 +11,7 @@ const TRAILS=preload("res://scripts/world/mainland_trails.gd")
 var trails:TRAILS
 const LOD_BRIDGE = preload("res://scripts/world/continental_lod_bridge.gd")
 const NAV = preload("res://scripts/world/voxel_section_navigation.gd")
+const SITE_ACCESS=preload("res://scripts/world/continental_settlement_access.gd")
 const CRATERS = preload("res://scripts/world/continental_cyclops_craters.gd")
 const ENCOUNTERS = preload("res://scripts/world/continental_goblin_encounters.gd")
 const HALF := 1024 # Legacy opt-in playtest envelope.
@@ -81,6 +82,8 @@ var native_cave_stamp:int=-1
 var site_thread:=Thread.new()
 var site_preparation_failed:=false
 var site_requested:=false
+var site_access:Dictionary={}
+var site_prefetch:Dictionary={}
 var queued_site_command:=""
 var island_handoff_plan: Dictionary = {}
 const CAVE_OWNER=preload("res://scripts/world/island_cave_ownership_candidate.gd")
@@ -543,15 +546,16 @@ func configure(owner_terrain: Node,seed_value: int) -> bool:
 func _start_site_plan()->void:
 	if site_requested or source.underground_site==null: return
 	site_requested=true
-	if site_thread.start(_prepare_site.bind(source.geography.world_seed))!=OK: site_preparation_failed=true
+	if site_thread.start(_prepare_site.bind(source.geography.world_seed,source.legacy_ocean_half,source.camps_enabled))!=OK: site_preparation_failed=true
 
 # One main-world plan prepared off-thread and shared by GM and encounters.
 # Generation worker still owns a separate deterministic voxel snapshot source.
-func _prepare_site(seed_value: int) -> Variant:
+func _prepare_site(seed_value:int,ocean_half:int,camps:bool)->Variant:
 	var private_source:=DATA.new(seed_value,DATA.UNDERGROUND_PROFILE)
-	private_source.legacy_ocean_half=source.legacy_ocean_half
+	private_source.legacy_ocean_half=ocean_half
+	private_source.camps_enabled=camps
 	if not private_source.underground_site.build(seed_value,func(x: int,z: int)->int:return int(private_source.column(x,z).height)): return null
-	return private_source.underground_site
+	return {"site":private_source.underground_site,"access":SITE_ACCESS.new().build(private_source)}
 
 func _poll_site() -> void:
 	if not site_thread.is_started() or site_thread.is_alive(): return
@@ -559,7 +563,9 @@ func _poll_site() -> void:
 	if prepared==null:
 		site_preparation_failed=true
 	else:
-		if source.underground_site.plan.is_empty(): source.underground_site=prepared
+		if source.underground_site.plan.is_empty(): source.underground_site=prepared.site
+		if source.underground_site.plan==prepared.site.plan: site_access=prepared.access
+		else: push_warning("Settlement access manifest disagrees with the current site plan")
 	if not queued_site_command.is_empty():
 		var command:=queued_site_command
 		queued_site_command=""
@@ -576,8 +582,14 @@ func request_site_destination(cmd: String) -> String:
 		queued_site_command=cmd
 		return "Preparing city layout; destination will load automatically."
 	var route: Array=site.plan.route
-	var target:=Vector3(site.plan.keep)+Vector3(0.5,0.45,0.5)
-	if cmd!=".city":
+	var target:=Vector3(site.plan.keep)+Vector3(0.5,0.05,0.5)
+	if cmd==".mountain":
+		if site_access.is_empty() or not site_access.gateway_valid: return "Original gateway has no verified generated floor."
+		target=Vector3(site_access.gateway)+Vector3(0.5,0.05,0.5)
+	elif cmd==".city-approach":
+		if site_access.is_empty() or site_access.approach.is_empty(): return "No connected dry exterior approach verified."
+		target=Vector3(site_access.approach.front())+Vector3(0.5,0.05,0.5)
+	elif cmd!=".city":
 		target=Vector3.INF
 		var defeated: Dictionary=game.natural_cave_encounters
 		for marker: Dictionary in site.plan.encounters:
@@ -586,7 +598,7 @@ func request_site_destination(cmd: String) -> String:
 			if defeated.has(marker.id) and float(defeated[marker.id])<=0.0: continue
 			var feet:=Vector3(marker.position)+Vector3(0.5,0,0.5)
 			for i in range(int(site.plan.descent_count),route.size()):
-				var p:=Vector3(route[i])+Vector3(0.5,0.45,0.5)
+				var p:=Vector3(route[i])+Vector3(0.5,0.05,0.5)
 				if p.distance_to(feet)>4.0 and p.distance_to(feet)<9.0:
 					target=p
 					break
@@ -815,7 +827,17 @@ func is_underground(at: Vector3) -> bool:
 ## does not establish an admitted route, and temporary craters are not
 ## permanent walkable space. Original island owners use the column bridge.
 func native_navigation_at(at:Vector3)->bool:
-	return initialized and active_overworld() and (is_underground(at) or native_cave_owner_at(at))
+	return initialized and active_overworld() and (is_underground(at) or native_cave_owner_at(at) or (contains(at.x,at.z) and SITE_ACCESS.near_index(site_access,at)>=0))
+
+func settlement_access_status()->String:
+	if site_preparation_failed: return "Original city plan unavailable."
+	if site_access.is_empty(): return "Settlement access not prepared; approach the mountain or use .mountain."
+	return "Gateway %s; exterior steps %d; route cells %d; invalid edge %d; marker floor failures %d; local prefetch %d" % [str(site_access.gateway),site_access.approach.size(),site_access.route.size(),site_access.invalid_edge,site_access.marker_failures.size(),site_prefetch.size()]
+
+func _settlement_arrival(at:Vector3)->bool:
+	if site_access.is_empty() or not at.is_finite(): return false
+	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+	return site_access.index.has(foot)
 
 func native_navigation_voxel_ready(p:Vector3i)->bool:
 	if not initialized or not active_overworld() or pending_teleport.is_finite() or not stream.island_topology_current(): return false
@@ -1231,7 +1253,7 @@ func _verified_landing(target:Vector3,allow_snap:bool)->Vector3:
 	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.8,at-Vector3.UP*1.25,hero.collision_mask,[hero.get_rid()])
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty() or hit.normal.y<0.7 or not is_instance_valid(hit.collider) or hit.collider.get_meta("visual_cut_edge",false): return Vector3.INF
-	if column_recovery.touches(target,target,0.0) and not hit.collider.get_meta("voxel_tools_collision",false): return Vector3.INF
+	if column_recovery!=null and column_recovery.touches(target,target,0.0) and not hit.collider.get_meta("voxel_tools_collision",false): return Vector3.INF
 	if not allow_snap and absf(hit.position.y-at.y)>0.18: return Vector3.INF
 	var landing:Vector3=hit.position+Vector3.UP*0.05
 	var capsule:CollisionShape3D=null
@@ -1543,6 +1565,18 @@ func _plan_window(at: Vector3) -> void:
 		for key:String in motion_lookahead:
 			if desired.size()>=12: break
 			desired[key]=motion_lookahead[key]
+	# Route-local speculative prefetch, not a reservation of the entire
+	# 550-cell descent. Keep actual motion and occupied sections first.
+	site_prefetch.clear()
+	if not pending_teleport.is_finite() and not game.hero.swimming and stream.owner_handoff.is_empty() and stream.staged_edit.is_empty():
+		var budget:=maxi(0,22-desired.size())
+		site_prefetch=SITE_ACCESS.prefetch(site_access,at,budget)
+		for key:String in site_prefetch.keys():
+			var section:Vector3i=site_prefetch[key]
+			if not contains(section.x*16+8,section.z*16+8):
+				site_prefetch.erase(key)
+				continue
+			desired[key]=section
 	var candidates: Array[Dictionary] = []
 	var preload_radius:int=2 if restoration_checkpoint and not is_underground(at) else RADIUS
 	var heading:=Vector2.ZERO
@@ -1595,7 +1629,7 @@ func _plan_window(at: Vector3) -> void:
 	for entry:Dictionary in candidates: priorities[entry.key]=entry.priority
 	for key: String in wanted:
 		var section: Vector3i = wanted[key]
-		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else 500 if motion_lookahead.has(key) else int(priorities.get(key,100)))
+		stream.show_section(section,1000 if immediate.has(key) or motion_required.has(key) else 500 if motion_lookahead.has(key) else 400 if site_prefetch.has(key) else int(priorities.get(key,100)))
 
 # Mainland dungeon gates belong to physical terrain, not distant LOD.
 var mainland_portal_sites:Dictionary={}
@@ -1898,7 +1932,7 @@ func _physics_process(delta: float) -> void:
 		if _home_ready(target,target) and _request_sections(required,false,protected):
 			# Underground teleport requests must resolve to an actual floor
 			# with headroom after synchronized publication, not a map pixel.
-			if is_underground(target) or (not resume_cell.is_empty() and (relocation.is_empty() or not relocation.staging)):
+			if is_underground(target) or _settlement_arrival(target) or (not resume_cell.is_empty() and (relocation.is_empty() or not relocation.staging)):
 				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
 				# Wait for the local ocean-connectivity result before admitting
 				# a saved underground floor near/below sea level.
@@ -1908,7 +1942,7 @@ func _physics_process(delta: float) -> void:
 					return
 			if not relocation.is_empty():
 				var landing:=target
-				if relocation.staging or arrival_recovering or column_recovery.touches(target,target,0.4) or (relocation.get("source_detached",false) and target.y>=SEA):
+				if relocation.staging or arrival_recovering or _settlement_arrival(target) or column_recovery.touches(target,target,0.4) or (relocation.get("source_detached",false) and target.y>=SEA):
 					landing=_verified_landing(target,relocation.staging or arrival_recovering or relocation.get("source_detached",false))
 					if not landing.is_finite(): return
 				relocation["landing_hint"]=landing
@@ -1920,13 +1954,21 @@ func _physics_process(delta: float) -> void:
 				if not _home_ready(landing,landing) or not _request_sections(actual_required,false,landing_plan.sections) or not _arrival_sections_ready(landing_plan.sections): return
 				# Recheck the resolved permanent floor, not only the originally
 				# requested cell, before resuming an underground checkpoint.
-				if is_underground(landing) or (not resume_cell.is_empty() and not relocation.staging):
+				if is_underground(landing) or _settlement_arrival(target) or (not resume_cell.is_empty() and not relocation.staging):
 					var actual_foot:=Vector3i(floori(landing.x),floori(landing.y+0.15),floori(landing.z))
 					if not _permanent_walk_cell(actual_foot) or (not resume_cell.is_empty() and flooded_at(landing)):
 						_recover_arrival("Resolved landing floor no longer available. Returning to Outpost.")
 						return
 				_complete_guarded_arrival(landing,actual_required)
 				return
+			if _settlement_arrival(target):
+				var verified:=_verified_landing(target,true)
+				if not verified.is_finite(): return
+				var actual_foot:=Vector3i(floori(verified.x),floori(verified.y+0.15),floori(verified.z))
+				if not _permanent_walk_cell(actual_foot): return
+				required=_collect(verified,verified)
+				if not _request_sections(required): return
+				target=verified
 			if _reserve_player(required):
 				ecology.clear()
 				game.hero.global_position = scene_position(target)
