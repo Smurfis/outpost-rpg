@@ -1,0 +1,125 @@
+extends SceneTree
+## Actual RPG and original seeded site. No synthetic tunnel, fake collider
+## or direct hero movement. Initial arrival uses the production site command;
+## subsequent descent and return use the existing click/tap route planner.
+const PATH:="user://phase5e-settlement-player.json"
+const STORE=preload("res://scripts/world/voxel_section_store.gd")
+var game:Node
+var world
+var args:PackedStringArray
+
+func _initialize()->void:
+	args=OS.get_cmdline_user_args()
+	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
+	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
+	OS.set_environment("OUTPOST_GOBLIN_ENCOUNTERS","1" if "population" in args else "0")
+	root.set_meta("outpost_classic_restoration",true)
+	root.set_meta("outpost_new_adventure",not ("resume" in args))
+	call_deferred("_run")
+
+func fail(message:String)->void:
+	push_error("PHASE5E LIVE: "+message)
+	quit(1)
+
+func feet(cell:Vector3i)->Vector3:
+	return Vector3(cell)+Vector3(0.5,0.05,0.5)
+
+func floor_ready(cell:Vector3i)->bool:
+	if not world.native_navigation_cell_ready(cell): return false
+	var at:Vector3=world.scene_position(feet(cell))
+	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.5,at-Vector3.UP*0.3,1,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	return not hit.is_empty() and hit.collider.get_meta("physical_voxel_section",false) and hit.collider.get_meta("voxel_tools_collision",false) and absf(hit.position.y-at.y)<0.12
+
+func await_floor(cell:Vector3i,seconds:float)->bool:
+	var deadline:=Time.get_ticks_msec()+int(seconds*1000)
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		if not world.pending_teleport.is_finite() and game.hero.is_on_floor() and world.hero_world_position().distance_to(feet(cell))<0.35 and floor_ready(cell): return true
+	return false
+
+func walk_to(cell:Vector3i)->bool:
+	var deadline:=Time.get_ticks_msec()+30000
+	while Time.get_ticks_msec()<deadline:
+		if world.hero_world_position().distance_to(feet(cell))<0.35 and game.hero.is_on_floor() and floor_ready(cell): return true
+		if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		if not game.controls.navigating:
+			game.controls.destination=world.scene_position(feet(cell))
+			game.controls._plan(0.0)
+			# Wait for the actual physical window; do not force admission or
+			# assign position when a planned edge has not published yet.
+			await create_timer(0.35).timeout
+		else: await physics_frame
+	return false
+
+func _run()->void:
+	if not ("resume" in args) and FileAccess.file_exists(PATH):
+		fail("use a fresh isolated APPDATA for a new run"); return
+	game=load("res://scenes/main.tscn").instantiate()
+	game.save_path=PATH
+	game.get_node("Dungeons").save_path="user://phase5e-settlement-dungeons.json"
+	root.add_child(game)
+	world=game.terrain_surface.continental_world
+	if not is_instance_valid(world) or not world.initialized:
+		fail("actual restoration world unavailable"); return
+	world._start_site_plan()
+	var deadline:=Time.get_ticks_msec()+180000
+	while Time.get_ticks_msec()<deadline and (world.site_access.is_empty() or world.pending_teleport.is_finite() or not world.terrain.initial_generation_complete()):
+		await physics_frame
+	if world.site_access.is_empty():
+		fail("original settlement manifest unavailable"); return
+	var access:Dictionary=world.site_access
+	print("PHASE5E ACCESS ",world.settlement_access_status())
+	if not access.gateway_valid or access.invalid_edge>=0 or access.approach.is_empty():
+		fail("original terrain lacks validated exterior-to-keep route"); return
+	if "resume" in args:
+		if not await await_floor(access.keep,60.0):
+			fail("saved physical city floor not recovered"); return
+		print("PHASE5E RESUME PASS")
+		quit(0)
+		return
+	if "population" in args:
+		world.request_site_destination(".city")
+		if not await await_floor(access.keep,120.0):
+			fail("keep arrival failed"); return
+		deadline=Time.get_ticks_msec()+60000
+		while Time.get_ticks_msec()<deadline:
+			await physics_frame
+			var pop:Variant=world.encounters.population
+			if not is_instance_valid(pop) or pop.actors.is_empty(): continue
+			var count:=0
+			for actor in pop.actors.values():
+				if not is_instance_valid(actor) or not actor.admitted or not actor.alive: continue
+				if not world.npc_sections.has(actor.get_instance_id()):
+					fail("resident lacks actual section reservation"); return
+				for section:Vector3i in world.npc_sections[actor.get_instance_id()].values():
+					if not world.stream.is_physics_ready(section):
+						fail("resident admitted without physical section"); return
+				count+=1
+			if count>0:
+				print("PHASE5E POPULATION PASS ",count)
+				quit(0)
+				return
+		fail("no original live inhabitants admitted"); return
+	world.request_site_destination(".city-approach")
+	if not await await_floor(access.approach.front(),120.0):
+		fail("verified exterior arrival failed"); return
+	var route:Array=access.route
+	var end:int=route.size()-1 if "full" in args else mini(route.size()-1,access.approach.size()+24)
+	for i:int in range(1,end+1,4):
+		if not await walk_to(route[i]):
+			fail("physical route blocked at index %d, cell %s" % [i,str(route[i])]); return
+	if not await walk_to(route[end]):
+		fail("final route cell unreachable"); return
+	if "full" in args:
+		if not game._save():
+			fail("keep checkpoint failed"); return
+		if "return" in args:
+			for i:int in range(end-1,-1,-4):
+				if not await walk_to(route[i]):
+					fail("physical return blocked at index %d" % i); return
+			if not await walk_to(route[0]):
+				fail("exterior return failed"); return
+	print("PHASE5E WALK PASS ",end,"/",route.size()-1)
+	quit(0)
