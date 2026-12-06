@@ -865,7 +865,11 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 		pending_terrain["jump_deadline"]=Time.get_ticks_msec()+JUMP_EDIT_TIMEOUT_MS
 		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard,_jump_prepare_guard,_jump_publication_gate)
 	else:
-		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard)
+		# CODEX REVIEW: provisional 15-second deadline for deep edits;
+		# profile on Android and prewarm workers rather than bypassing
+		# the existing collision or inventory transaction.
+		var deadline:int=Time.get_ticks_msec()+15000 if EXCAVATION.extended(cell,surface) else 0
+		accepted=mainland.stream.request_edits([{"position":cell,"material":material}],_terrain_guard,Callable(),Callable(),deadline)
 	if not accepted:
 		pending_terrain.clear()
 		return false
