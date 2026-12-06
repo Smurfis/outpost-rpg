@@ -155,6 +155,9 @@ func _run()->void:
 		print("PHASE5C PREPARE PASS ",cell)
 		quit(0)
 		return
+	if "navigate" in args:
+		await _navigation_case(foot)
+		return
 	var placing:bool="place" in args
 	var material:int=3 if placing else 0
 	var after:bool="after" in args
@@ -216,4 +219,42 @@ func _run()->void:
 	if after:
 		OS.kill(OS.get_process_id())
 		return
+	quit(0)
+
+# Reuse the isolated dry native room from prepare. Actual movement uses
+# the same control planner as both mouse and touch; no position teleport
+# between waypoints. Block the clicked floor after accepting the route.
+func _navigation_case(foot:Vector3i)->void:
+	var target_cell:=foot+Vector3i.RIGHT
+	var target:Vector3=world.scene_position(Vector3(target_cell)+Vector3(0.5,0.0,0.5))
+	game.controls.cancel()
+	game.controls.destination=target
+	if not game.controls._plan(0.0) or not game.hero.native_path_navigation:
+		fail("native underground route rejected"); return
+	if not game.building._request_terrain(target_cell,3,"stone"):
+		fail("live route obstruction could not be staged"); return
+	var deadline:=Time.get_ticks_msec()+30000
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if game.building.pending_terrain.is_empty() and not game.controls.navigating: break
+	var store:STORE=world.stream.streamer.world.voxels
+	if game.controls.navigating or store.voxel_at(target_cell)!=3:
+		fail("blocked route failed to stop with committed construction"); return
+	if world.hero_world_position().distance_to(Vector3(foot)+Vector3(0.5,0.05,0.5))>0.6:
+		fail("player advanced into invalidated route"); return
+	if not await wait_halo(target_cell):
+		fail("blocked route physical halo unavailable"); return
+	# Use a different reachable floor to prove continued real movement
+	# without requiring a test-only bypass of conservative support checks.
+	var alternative:=foot+Vector3i.BACK
+	game.controls.destination=world.scene_position(Vector3(alternative)+Vector3(0.5,0,0.5))
+	if not game.controls._plan(0.0):
+		fail("alternate native floor route rejected"); return
+	deadline=Time.get_ticks_msec()+15000
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if not game.controls.navigating: break
+	if game.controls.navigating or world.hero_world_position().distance_to(Vector3(alternative)+Vector3(0.5,0,0.5))>0.35 or not game.hero.is_on_floor():
+		fail("actual alternate route traversal failed"); return
+	print("PHASE5D LIVE NAVIGATION PASS")
 	quit(0)
