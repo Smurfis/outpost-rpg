@@ -1,3 +1,13 @@
+## Core terrain priority resumed — 6 December 2026
+
+Owner has explicitly prioritized terrain over gardening. Gardening geometry/resource lane is parked at feature/gardening-terrain-adapter / 07e84df0 (not live or accepted). Do not continue crop gameplay, gardening input, watering or tree promotion now. Resume the main terrain lineage here: fix/phase4b-relocation-preflight, based on guarded relocation 9304f622; implementation/tests cee9b492. Preserve Phase 4A regression lane 44a8ac70 and prior checkpoints. No gardening commits merged into terrain.
+
+Implemented: regional_relocation_policy now checks both corners of a retained 16-cube section and fractional actor position against the existing precision envelope, not just integer floor/section origin. Compatible-frame relocation constructs a complete speculative retirement plan before hiding any incompatible section; all source hold, actor and recovery pins are protected. A later protected section no longer makes earlier speculative retirement depend on dictionary order. Added pure policy cases for fractional positive boundary, signed full extent, protected late section, malformed section identity and unaligned origin. All changes uncompiled/unrun.
+
+CODEX REVIEW: conservative full-section envelope may delay/refuse a trip exactly at edge; do not expand LOCAL_LIMIT to fix it. This is preflight, not general atomic incompatible-frame publication. Later hide/rebase failures or topology changes still need complete transaction preflight and rollback; column barrier tick occurs before speculative plan. Existing legacy distant fallback unchanged. Verify actual compatible-frame movement, floor receipts, no source retirement, negative coordinates, timeout rollback and original island population. Test relocation policy, outpost_column_recovery_live relocate and relocate distant, all prior Phase 4A/4B exact-head gates. No runtime evidence or protected-branch changes.
+
+Next core task: complete the coordinated retained-window relocation preflight and recovery boundary, then finish native cave/water ownership integration and actual terrain visual/performance acceptance. Do not expand the scope or activate experimental owners in production before the existing regression gates. Keep 32-section cap, original terrain, HUD, camera, archipelago, routes and long-distance exploration intact. Read PHASE4B_GUARDED_REGIONAL_RELOCATION.md and the previous handoff entries below for the detailed existing contracts.
+
 ## Phase 4B — guarded regional relocation candidate (5 December 2026)
 
 Active relocation lane: feature/phase4b-guarded-regional-relocation, based on live ownership 774920d5. Read [PHASE4B_GUARDED_REGIONAL_RELOCATION.md](PHASE4B_GUARDED_REGIONAL_RELOCATION.md).
