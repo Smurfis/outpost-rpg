@@ -1,3 +1,11 @@
+## Phase 5E — original underground settlement integration (6 December 2026)
+
+Resume feature/phase5e-underground-settlements, directly descended from aba163c1. Implementation/fixtures through 648e5c3b. Detailed commit trail and acceptance [PHASE5E_UNDERGROUND_SETTLEMENTS.md](PHASE5E_UNDERGROUND_SETTLEMENTS.md) at 150ea309. All prior checkpoints preserved.
+
+Original Skeletal City generator, mountain, spiral, streets, buildings and encounter IDs unchanged. New read-only settlement access manifest validates the generated gateway, original route and population support on a private snapshot; bounded search for a connected dry exterior approach. Live RPG worker captures same seed/coast/camp configuration. Native navigation includes approach and spiral; up to eight local prefetch sections within original 22/32 window budget. GM .mountain resolves generated gateway instead of fixed seed coordinates, .city-approach and .city-status added. Actual settlement arrival requires current physical floor and capsule clearance. Continental Goblins must have current permanent footprint before reservation. Seeded fixture and actual RPG short/full/return/population/resume fixtures added. All uncompiled/unrun; no Godot executable here. Actual exterior connection, bidirectional stair clearance, full movement and resident admission are acceptance gates, not verified outcomes. No geometry migration or redesign, new save format or protected branch changes. Codex should improve or correct provisional code against actual runtime, with explicit versioning if existing terrain geometry changes.
+
+Next Phase 5F — water connectivity, native cave ingress/reseal, ocean/shoreline and swimming parity. Keep original island cave durable promotion blocked until 5B mine binding, population and water gates pass. Gardening deferred.
+ 
 ## Phase 5D — underground navigation (6 December 2026)
 
 Resume feature/phase5d-underground-navigation, descended from 75fa137f, implementation and fixtures through 62ebe280. Detailed commit trail and acceptance [PHASE5D_UNDERGROUND_NAVIGATION.md](PHASE5D_UNDERGROUND_NAVIGATION.md) at f796d8ff. All prior checkpoints preserved.
