@@ -195,6 +195,26 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	var at:Vector3=world.hero_world_position()
 	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*2),world.scene_position(at-Vector3.UP*2),1,[game.hero.get_rid()])
 	if root.world_3d.direct_space_state.intersect_ray(ray).is_empty(): return false
+	if "distant" in OS.get_cmdline_user_args():
+		# Deliberately fail only after the incompatible mainland window
+		# has actually been retired. Recovery must return to the exact
+		# departure, not silently redirect to the original Outpost.
+		var departure:Vector3=world.hero_world_position()
+		var departure_origin:Array=world.current_origin().duplicate()
+		var departure_pins:Dictionary=world._collect(departure,departure)
+		if departure_pins.is_empty(): return false
+		var bad_target:=Vector3(-departure.x,120.0,-departure.z)
+		if not world.queue_teleport(bad_target) or world.relocation.retain: return false
+		if not await _wait(func()->bool: return world.relocation.get("source_detached",false),30.0): return false
+		if game._save(false) or world.hero_world_position().distance_to(departure)>0.1: return false
+		if world.current_origin()==departure_origin: return false
+		world.resume_seconds=world.ARRIVAL_TIMEOUT+1.0
+		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),45.0): return false
+		if world.current_origin()!=departure_origin or world.hero_world_position().distance_to(departure)>0.1: return false
+		for key:String in departure_pins:
+			if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key]): return false
+		var reconstructed:=PhysicsRayQueryParameters3D.create(world.scene_position(departure+Vector3.UP*2),world.scene_position(departure-Vector3.UP*2),1,[game.hero.get_rid()])
+		if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty(): return false
 	if not world.queue_teleport(owned): return false
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
 	if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]: return false
