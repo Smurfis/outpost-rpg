@@ -80,16 +80,19 @@ static func foreground_rim(offset:Vector2,direction:Vector2)->int:
 	if ahead<0.0 or ahead>FOOT_CLEARANCE_LENGTH or lateral>FOOT_CLEARANCE_WIDTH: return 4
 	return clampi(floori(maxf(0.0,ahead-1.0)*ORBIT_SLOPE),0,4)
 
-func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float, revision: int) -> bool:
+# Native island callers supply a committed-publication footprint predicate.
+# No generated-only halo can become a connected room. No artificial caps
+# are emitted into a transferred island until their atlas parity is proven.
+func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float, revision: int, accept:Callable=Callable(), build_edges:bool=true) -> bool:
 	var heading := posmod(roundi(yaw*32.0/TAU),32)
 	if foot==last_cell and heading==last_heading and revision==last_revision: return not mask.is_empty()
 	var seed:=foot
-	if not _walkable(store,seed):
+	if not _walkable(store,seed) or (accept.is_valid() and not accept.call(seed)):
 		for dy in [-1,1,-2]:
-			if _walkable(store,foot+Vector3i.UP*int(dy)):
+			if _walkable(store,foot+Vector3i.UP*int(dy)) and (not accept.is_valid() or accept.call(foot+Vector3i.UP*int(dy))):
 				seed=foot+Vector3i.UP*int(dy)
 				break
-	if not _walkable(store,seed):
+	if not _walkable(store,seed) or (accept.is_valid() and not accept.call(seed)):
 		close()
 		return false
 	var started := Time.get_ticks_usec()
@@ -103,10 +106,13 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	air_band.fill(0)
 	var direction := Vector2(sin(heading*TAU/32.0),cos(heading*TAU/32.0))
 	if room_seed!=seed or room_revision!=revision:
-		room_cells=ROOM.collect(store,seed,RADIUS,4,ROOM_BUDGET)
+		room_cells=ROOM.collect(store,seed,RADIUS,4,ROOM_BUDGET,accept)
 		room_seed=seed
 		room_revision=revision
 	var queue:Array[Vector3i]=room_cells
+	if queue.is_empty():
+		close()
+		return false
 	var seen:Dictionary={}
 	for p:Vector3i in queue: seen[p]=true
 	var offsets: Array[Vector3i]=[]
@@ -140,6 +146,7 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 		var i:=local.z*SIZE+local.x
 		var ceiling:=local.y
 		while ceiling<local.y+24 and store.generated.has(Store.section_key_at(p.x,origin.y+ceiling,p.z)) and store.voxel_at(Vector3i(p.x,origin.y+ceiling,p.z))==0:
+			if accept.is_valid() and not accept.call(Vector3i(p.x,origin.y+ceiling,p.z)): break
 			ceiling+=1
 		air_band[2*i]=local.y
 		air_band[2*i+1]=ceiling
@@ -157,6 +164,7 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 		var base:=origin+Vector3i(j%SIZE,level,j/SIZE)
 		var top:=level
 		while top<level+7 and store.voxel_at(base+Vector3i.UP*(top-level))!=0:
+			if accept.is_valid() and not accept.call(base+Vector3i.UP*(top-level)): break
 			top+=1
 		if top==level: continue
 		solid_tops[j]=top
@@ -177,7 +185,10 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	else: texture.update(img)
 	material.set_shader_parameter("room_mask",texture)
 	material.set_shader_parameter("mask_origin",Vector3(origin))
-	_rebuild_edges(store,solid_tops,shell)
+	if build_edges: _rebuild_edges(store,solid_tops,shell)
+	else:
+		edges.mesh=null
+		shape.shape=null
 	rebuilds+=1
 	peak_usec=maxi(peak_usec,Time.get_ticks_usec()-started)
 	return true
