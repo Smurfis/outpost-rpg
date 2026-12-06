@@ -19,6 +19,7 @@ var admit: Callable
 var register_body: Callable
 var unregister_body: Callable
 var route_fn: Callable
+var route_edge_ready:Callable
 var segment_ready: Callable
 var spawn_ready: Callable
 var retire_state: Callable
@@ -59,6 +60,7 @@ func configure(faction: String, markers: Array, origin: Vector3, target: Charact
 	unregister_body = hooks.unregister
 	admit = hooks.admit
 	route_fn = hooks.route
+	if hooks.get("route_edge_ready") is Callable: route_edge_ready=hooks.route_edge_ready
 	spawn_ready = hooks.spawn_ready
 	segment_ready = hooks.segment_ready
 	restore_state = hooks.restore_state
@@ -117,6 +119,7 @@ func _spawn(marker: Dictionary, feet: Vector3) -> void:
 		actor.free()
 		return
 	actor.bomb_effect = bomb_effect
+	actor.route_edge_ready=route_edge_ready
 	var state: Variant = restore_state.call(id)
 	if state is Dictionary:
 		var raw: Variant = state.get("hp",actor.max_hp)
