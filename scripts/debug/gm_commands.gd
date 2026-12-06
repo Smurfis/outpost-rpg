@@ -20,7 +20,7 @@ static func execute(game: Node, raw: String) -> String:
 	var cmd: String = words[0].to_lower()
 	match cmd:
 		".help":
-			return "GM: .help  .where  .perf  .renderer  .render scale|shadows|status  .camera/.cam [zoom|rotation] lock|unlock|toggle|status  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
+			return "GM: .help  .where  .perf  .renderer  .render scale|shadows|status  .camera/.cam [zoom|rotation] lock|unlock|toggle|status  .visibility  .floors  .bench start|report|stop  .home  .mountain  .city-approach  .city-status  .city  .goblins  .cyclops  .tp X Z | X Y Z  .island 1-3  .mine status|report|ready|renew  .map islands true|false  .spawn overlord  .despawn overlord  .heal  .give ITEM [COUNT]  .time day|night|dawn|dusk  .speed 1-3  .clear"
 		".mine":
 			if words.size() != 2 or words[1] not in ["status","report","ready","renew"]:
 				return "Mine command: .mine status | report | ready | renew"
@@ -89,14 +89,10 @@ static func execute(game: Node, raw: String) -> String:
 		".where", ".pos":
 			var p: Vector3 = game.to_local(game.hero.global_position)
 			return "Position: X %.1f  Y %.1f  Z %.1f" % [p.x, p.y, p.z]
-		".mountain":
-			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
-			if not is_instance_valid(mainland) or mainland.source.underground_site==null: return "Physical mountain experiment unavailable."
-			# Known entrance of the verified seed-64012 fixture. Destination
-			# remains subject to the ordinary physical publication gate.
-			if mainland.source.geography.world_seed!=64012: return "Mountain entrance not verified for this seed."
-			return "Preparing mountain gateway." if mainland.queue_teleport(Vector3(728.5,42.45,720.5)) else "Destination unavailable."
-		".city", ".goblins", ".cyclops":
+		".city-status":
+			var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+			return mainland.settlement_access_status() if is_instance_valid(mainland) else "Settlement unavailable."
+		".mountain", ".city-approach", ".city", ".goblins", ".cyclops":
 			return _site_destination(game,cmd)
 		".home":
 			var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
