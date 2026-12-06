@@ -794,7 +794,14 @@ func _process(delta: float) -> void:
 		natural_population.try_spawn(self,game)
 	if mine != null:
 		mine.visit(position)
-	_update_cutaway(game, position, delta)
+	# Never reconstruct legacy cutaway meshes over a transferred native
+	# owner. Native room presentation uses the existing physical publisher.
+	if is_instance_valid(mainland) and mainland.native_cave_owner_at(position):
+		if section_active: _restore_section()
+		_cave_mode=false
+		_reveal_strength=0.0
+		if _cutaway_material!=null: _cutaway_material.set_shader_parameter("island_cutaway_enabled",false)
+	else: _update_cutaway(game, position, delta)
 	_update_hero_visibility(game, hero)
 
 func _is_below_terrain(position: Vector3) -> bool:
