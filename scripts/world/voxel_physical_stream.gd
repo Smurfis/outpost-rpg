@@ -435,7 +435,10 @@ func request_edit(position: Vector3i, material_id: int) -> bool:
 # allow one explicitly requested construction-jump placement to prepare
 # while the hero clears the cell. The original commit guard is mandatory
 # and unchanged at publication. Gate: -1 abort, 0 wait, 1 proceed.
-func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Callable=Callable(), publication_gate:Callable=Callable()) -> bool:
+func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Callable=Callable(), publication_gate:Callable=Callable(), deadline_msec:int=0) -> bool:
+	# Optional wall-clock timeout is separate from the jump gate; it
+	# must not grant jump-motion receipts to ordinary excavation.
+	if deadline_msec<0 or (deadline_msec>0 and (not guard.is_valid() or deadline_msec<=Time.get_ticks_msec())): return false
 	if admission_guard.is_valid()!=publication_gate.is_valid() or (admission_guard.is_valid() and not guard.is_valid()): return false
 	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or changes.is_empty() or changes.size()>MAX_EDIT_CELLS: return false
 	# Permanent edits cannot race temporary support or regeneration.
@@ -474,7 +477,7 @@ func request_edits(changes: Array, guard:Callable=Callable(), admission_guard:Ca
 			if not is_instance_valid(resident) or not resident.is_inside_tree() or resident.is_queued_for_deletion(): return false
 			jump_motion_receipts[key]={"id":resident.get_instance_id(),"frame":published_frames[key]}
 	edit_generation += 1
-	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate,"jump_motion_receipts":jump_motion_receipts}
+	staged_edit = {"id":edit_generation,"keys_set":keys_set,"rows":rows,"prepared":{},"guard":guard,"player":guard.is_valid(),"publication_gate":publication_gate,"jump_motion_receipts":jump_motion_receipts,"deadline_msec":deadline_msec}
 	for key: String in keys_set: _mark_pending(key)
 	return true
 
@@ -523,6 +526,10 @@ func _abort_player_edit()->void:
 
 func _try_commit_edit() -> void:
 	if staged_edit.is_empty(): return
+	var deadline:int=staged_edit.get("deadline_msec",0)
+	if deadline>0 and Time.get_ticks_msec()>=deadline:
+		_abort_player_edit()
+		return
 	var gate:Callable=staged_edit.get("publication_gate",Callable())
 	var gate_state:=1
 	if gate.is_valid():
