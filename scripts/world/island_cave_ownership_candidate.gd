@@ -92,6 +92,8 @@ static func prepared_current(stream,plan:Dictionary)->bool:
 	var handoff:Dictionary=stream.owner_handoff
 	if handoff.sections.size()!=plan.sections.size() or handoff.prepared.size()!=plan.sections.size() or handoff.data.size()!=plan.sections.size(): return false
 	var native:=NATIVE.new()
+	var mesher:=MESHER.new()
+	var store:STORE=stream.streamer.world.voxels
 	for section:Vector3i in plan.sections:
 		var key:=STORE.section_key(section.x,section.y,section.z)
 		if handoff.sections.get(key)!=section: return false
@@ -102,6 +104,8 @@ static func prepared_current(stream,plan:Dictionary)->bool:
 		if not is_instance_valid(node) or node.is_inside_tree() or not node.get_meta("physical_island_atlas",false): return false
 		var visual:=node.get_node_or_null("PhysicalVisual") as MeshInstance3D
 		var bodies:=node.find_children("*","StaticBody3D",true,false)
+		var generated:Dictionary=store.generated.get(key,{})
+		if not generated.has("island_top_tiles") or entry.data.get("island_top_tiles")!=generated.island_top_tiles or entry.data.get("island_heights")!=generated.island_heights: return false
 		var quads:Variant=entry.data.quads
 		if quads.is_empty():
 			if visual!=null or not bodies.is_empty(): return false
@@ -109,5 +113,8 @@ static func prepared_current(stream,plan:Dictionary)->bool:
 		if visual==null or visual.mesh==null or bodies.size()!=1 or not bodies[0].get_meta("voxel_tools_collision",false) or bodies[0].get_child_count()!=1: return false
 		var collider:=bodies[0].get_child(0) as CollisionShape3D
 		if collider==null or not collider.shape is ConcavePolygonShape3D or collider.disabled: return false
+		# The exact native face proof must belong to the current center
+		# and six-neighbor snapshot, not a stale prepared mesh.
+		if entry.data.get("native_collision_snapshot")!=mesher._padded(store,section.x,section.y,section.z): return false
 		if not native.exact_faces(collider.shape.get_faces(),quads): return false
 	return true
