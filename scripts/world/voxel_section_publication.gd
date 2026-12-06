@@ -290,6 +290,69 @@ func _publish_validated(entries: Array,origin: Variant) -> bool:
 			old.queue_free()
 	return true
 
+## Off-tree resources only. The caller must not use this as a live
+## garden commit: authoritative shape state and checkpoint are not wired.
+## Existing publish_batch / owner handoff APIs are intentionally unchanged.
+func prepare_garden_replacements(batch:Dictionary)->Dictionary:
+	var entries:Variant=batch.get("prepared")
+	if not entries is Dictionary or entries.is_empty() or entries.size()>4 or batch.get("origin",[])!=managed_origin: return {}
+	var prepared:Dictionary={}
+	var origin:Variant=managed_origin if not managed_origin.is_empty() else Vector3i.ZERO
+	for key:Variant in entries:
+		var data:Variant=entries[key]
+		if not key is String or not data is Dictionary or not data.get("section") is Array or data.section.size()!=3 or not data.get("revision") is int:
+			discard_owner_handoff(prepared)
+			return {}
+		var revision:int=data.revision
+		var section:Array=data.section
+		var valid:=true
+		for value:Variant in section:
+			if not value is int or absi(value)>(LOGICAL.LIMIT>>4): valid=false
+		if not valid or key!=STORE.section_key(section[0],section[1],section[2]) or int(revisions.get(key,-1))!=revision:
+			discard_owner_handoff(prepared)
+			return {}
+		var replacement:Dictionary={}
+		if data.get("mode","")=="greedy" and data.get("greedy_data") is Dictionary and data.greedy_data.get("section",[])==section and data.greedy_data.has("quads"):
+			replacement=_prepare(data.greedy_data,revision,origin)
+		elif data.get("mode","")=="mixed":
+			replacement=_prepare_mixed_garden(data,revision,origin,key)
+		if replacement.is_empty():
+			discard_owner_handoff(prepared)
+			return {}
+		prepared[key]=replacement
+	return prepared
+
+func _prepare_mixed_garden(data:Dictionary,revision:int,origin:Variant,key:String)->Dictionary:
+	var section:Array=data.section
+	var local:Vector3
+	if origin is Array:
+		local=LOGICAL.local_position([section[0]*16,section[1]*16,section[2]*16],origin)
+	else:
+		local=Vector3(section[0]*16-origin.x,section[1]*16-origin.y,section[2]*16-origin.z)
+	if not local.is_finite(): return {}
+	var resources:=preload("res://scripts/world/gardening_section_resources.gd").build(data,material,architecture)
+	if resources.is_empty(): return {}
+	var node:=Node3D.new()
+	node.name="Section_%s"%key.replace(":","_")
+	node.position=local
+	node.set_meta("mixed_shape_candidate",true)
+	if resources.mesh!=null:
+		var visual:=MeshInstance3D.new()
+		visual.name="PhysicalVisual"
+		visual.mesh=resources.mesh
+		# Preserve per-surface material, do not apply a full-cube override.
+		node.add_child(visual)
+		var body:=StaticBody3D.new()
+		body.set_meta("physical_voxel_section",true)
+		body.set_meta("voxel_tools_collision",false)
+		body.collision_layer=1
+		body.collision_mask=0
+		var collider:=CollisionShape3D.new()
+		collider.shape=resources.collision
+		body.add_child(collider)
+		node.add_child(body)
+	return {"key":key,"revision":revision,"node":node}
+
 func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 	if not data.has("section") or not data.has("quads"): return {}
 	var section: Array = data.section
