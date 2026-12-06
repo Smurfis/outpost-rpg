@@ -80,19 +80,45 @@ static func plan(start: Vector3, station_id: String, stations: Dictionary, surfa
 			output.append(Vector3(float(point.x), _ground(surface, float(point.x), float(point.y)) + 0.35, float(point.y)))
 	return output
 
+static func uses_native_route(game:Node3D,start:Vector3,target:Vector3)->bool:
+	var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	return is_instance_valid(mainland) and (mainland.native_navigation_at(mainland.world_position(start)) or mainland.native_navigation_at(mainland.world_position(target)))
+
+static func _native_plan(game:Node3D,mainland,start:Vector3,target:Vector3,reach:float)->PackedVector3Array:
+	var result:=PackedVector3Array()
+	var a_world:Vector3=mainland.world_position(start)
+	var b_world:Vector3=mainland.world_position(target)
+	var a:=Vector3i(floori(a_world.x),floori(a_world.y+0.15),floori(a_world.z))
+	var b:=Vector3i(floori(b_world.x),floori(b_world.y+0.15),floori(b_world.z))
+	var goals:Dictionary={}
+	if reach<=0.0:
+		goals[b]=true
+	else:
+		# An enemy or interactable need not occupy a walkable voxel.
+		# Consider bounded dry perimeter floors with unobstructed reach.
+		var radius:=clampi(ceili(reach),1,6)
+		for z:int in range(b.z-radius,b.z+radius+1):
+			for x:int in range(b.x-radius,b.x+radius+1):
+				for y:int in range(b.y-radius,b.y+radius+1):
+					var p:=Vector3i(x,y,z)
+					var at:Vector3=mainland.scene_position(Vector3(p)+Vector3(0.5,0.05,0.5))
+					if not at.is_finite() or at.distance_to(target)>=reach-0.15: continue
+					if not mainland.native_navigation_cell_ready(p): continue
+					var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.9,target+Vector3.UP*0.5,1,[game.hero.get_rid()])
+					if game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): goals[p]=true
+	var store:VOXEL_STORE=mainland.stream.streamer.world.voxels
+	var path:=VOXEL_NAV.new().route_to_any(store,a,goals,mainland.native_navigation_cell_ready,VOXEL_NAV.MAX_SEARCH,mainland.native_navigation_voxel_ready)
+	if path.is_empty(): return result
+	# Keep the original centred floor destination even for a same-cell
+	# click. Do not append an unchecked fractional point in a voxel wall.
+	for i:int in range(1 if path.size()>1 else 0,path.size()):
+		result.append(mainland.scene_position(Vector3(path[i])+Vector3(0.5,0.0,0.5)))
+	return result
+
 static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0) -> PackedVector3Array:
 	var mainland: Variant=game.terrain_surface.get("continental_world") if game.terrain_surface!=null else null
-	var world_start:Vector3=game.to_local(start)
-	var world_target:Vector3=game.to_local(target)
-	if is_instance_valid(mainland) and mainland.is_underground(world_start):
-		var a:=Vector3i(floori(world_start.x),floori(world_start.y+0.15),floori(world_start.z))
-		var b:=Vector3i(floori(world_target.x),floori(world_target.y+0.15),floori(world_target.z))
-		var stream: Node=mainland.stream
-		var path:=VOXEL_NAV.new().route(stream.streamer.world.voxels,a,b,func(p: Vector3i)->bool:
-			return stream.is_physics_ready(VOXEL_STORE.section_of(p)) and stream.is_physics_ready(VOXEL_STORE.section_of(p+Vector3i.DOWN)) and stream.is_physics_ready(VOXEL_STORE.section_of(p+Vector3i.UP)))
-		var underground_result:=PackedVector3Array()
-		for i in range(1,path.size()): underground_result.append(game.to_global(Vector3(path[i])+Vector3(0.5,0.0,0.5)))
-		return underground_result
+	if uses_native_route(game,start,target):
+		return _native_plan(game,mainland,start,target,reach)
 	# Use the actual carved 3D floor when both ends are within a cavern.
 	# A sky-down physics ray would otherwise pick the mountain roof.
 	var cavern: Dictionary = CAVE_PATH.try_plan(game, start, target, reach) if not is_instance_valid(mainland) or mainland.current_origin()==[0,0,0] else {}
