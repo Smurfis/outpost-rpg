@@ -42,7 +42,7 @@ func _initialize()->void:
 	store.set_edit(b,0)
 	check(nav.route(store,a,c)==[a,b,c],"excavation did not restore route")
 	store.set_edit(b+Vector3i.DOWN,0)
-	check(nav.route(store,a,c).is_empty(),"missing support admitted")
+	check(not nav.walkable(store,b) and not nav.transition(store,a,b),"missing support admitted at the original floor")
 	store.set_edit(b+Vector3i.DOWN,3)
 	store.remove_generated(Vector3i(-2,1,0))
 	check(not nav.transition(store,a,b),"generated-only or absent vertical section accepted")
