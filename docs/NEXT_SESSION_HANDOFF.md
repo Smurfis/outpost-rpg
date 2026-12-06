@@ -1,3 +1,13 @@
+## Phase 5B — physical cave ownership candidate (6 December 2026)
+
+Resume from feature/phase5b-cave-ownership; implementation checkpoint b4fa8fe7, detailed implementation trail and contract [PHASE5B_CAVE_OWNERSHIP.md](PHASE5B_CAVE_OWNERSHIP.md) at 93783cbd. Descends from 32157e8d; previous terrain/acceptance lanes and parked gardening preserved.
+
+Implemented actual RPG off-tree cave owner candidate through existing physical stream, original cave topology/atlas and native Voxel Tools exact-face validation. Checks supported dry original cave columns, signed aligned footprint, seam apron, actor clearance, protected renewable mine footprint, existing saved edits, legacy paired roof/shadow and prop identity, actual native prepared node/revision/snapshot. Explicit .owner cave-stage X Z / cave-status / cancel with development flags. No duplicate active terrain, no legacy retirement, no new save authority. Durable commit intentionally blocked. Added real original seeded cave/native extension fixture, off-tree and cancel checks, ordinary isolated physical floor raycast. All uncompiled/unrun.
+
+Owner requires a continuing development trail so Codex can see, amend, optimise and build on all work. Each phase must include concrete integration, commits, tests, exact commands and design rationale; do not substitute notes for implementation or make unverified claims. Codex should actively review and fix provisional implementations.
+
+Blocker: existing global mine-cycle binding needs coordinated renewal rebinding or per-region immutable topology identity before durable cave promotion. Original auto-renewal must remain intact. Real native visual/physical and population/props, legacy retirement, seam and save/restart parity still unverified. No Godot executable available. Keep current surface owner and excavation restrictions. See detailed doc for gates. Phase 5C excavation can proceed as a separate descendant foundation, but do not activate new cave edits until ownership and flood gates pass.
+
 ## Phase 5A — native cave presentation and picking foundation (6 December 2026)
 
 Active independent terrain lane: feature/phase5-native-cave-presentation, directly based on Phase 4B checkpoint cb540ba3. Implementation and fixture through 3fd4396f. Phase 4A/4B exact-head acceptance remains open and their branches are preserved. Gardening parked at 07e84df0. No new generation algorithm, save schema, mine renewal rules, ownership acquisition or protected-branch changes.
