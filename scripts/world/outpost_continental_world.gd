@@ -49,6 +49,7 @@ var pending_teleport := Vector3.INF
 var resume_cell:Array=[]
 var resume_seconds:float=0.0
 const ARRIVAL_TIMEOUT:float=30.0
+const ROLLBACK_TIMEOUT:float=30.0
 var arrival_recovering:bool=false
 const RELOCATION=preload("res://scripts/world/regional_relocation_policy.gd")
 # Runtime only: never checkpoint an intermediate arrival or source claim.
@@ -600,7 +601,7 @@ func _target_origin(at:Vector3)->Array:
 	if absf(at.x)<RESTORED_OCEAN_HALF and absf(at.z)<RESTORED_OCEAN_HALF: return [0,0,0]
 	return LOGICAL.region_origin([floori(at.x),0,floori(at.z)])
 
-func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=false,retire_sections:Array[Vector3i]=[])->bool:
+func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=false,retire_sections:Array[Vector3i]=[],frozen_release:Dictionary={})->bool:
 	var previous:Array=current_origin()
 	if next==previous: return true
 	if not floating_origin_preview or not active_overworld() or not stream.staged_edit.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
@@ -627,7 +628,13 @@ func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=fal
 		motion_required.clear()
 	var shift:=Vector3(next[0]-previous[0],0,next[2]-previous[2])
 	var anchors:Array[Node3D]=[]
-	if not stream.rebase_publication(previous,next,anchors,retire_sections): return false
+	if not stream.rebase_publication(previous,next,anchors,retire_sections,frozen_release): return false
+	if not frozen_release.is_empty():
+		player_sections.clear()
+		stream.cancel_pending_generation()
+		center=Vector2i(99999,99999)
+		wanted.clear()
+		motion_required.clear()
 	root.global_position=Vector3(-next[0],0,-next[2])
 	root.force_update_transform()
 	root.reset_physics_interpolation()
@@ -887,14 +894,18 @@ func queue_teleport(at: Vector3) -> bool:
 	var mode:=RELOCATION.classify(source_at,next_origin,hold,near_owner)
 	if mode==RELOCATION.REJECT: return false
 	if near_owner and not column_recovery.motion_ready(source_at,source_at,0.4): return false
+	# A distant dry departure must be reconstructible from actual terrain.
+	# Do not retire a swimming or midair source under the new contract.
+	if mode==RELOCATION.LEGACY_DISTANT:
+		if game.hero.swimming or not _verified_landing(source_at,false).is_finite(): return false
 	# Source floor pins must be real current physics receipts. No jump
 	# exception, no speculative reserve, no source deletion on rejection.
 	if not source_sections.is_empty():
 		for section:Vector3i in source_sections.values():
 			if not stream.is_physics_ready(section): return false
-		if not _reserve_player(source_sections): return false
+		if not _reserve_arrival_player(source_sections): return false
 	relocation={"source":source_at,"source_origin":current_origin().duplicate(),"source_sections":source_sections,"hold":hold,
-		"retain":mode!=RELOCATION.LEGACY_DISTANT,"recoverable":mode!=RELOCATION.LEGACY_DISTANT or source_sections.is_empty(),
+		"retain":mode!=RELOCATION.LEGACY_DISTANT,"recoverable":true,"source_detached":false,"rollback_seconds":0.0,"recovery_blocked":false,
 		"staging":mode==RELOCATION.STAGE_HOME,"final":at,"abort":false,"warned":false,"landing_hint":Vector3.INF}
 	terrain.archipelago.retain_arrival_source(source_at)
 	column_recovery.required.clear()
@@ -945,8 +956,9 @@ func _recover_arrival(message:String)->void:
 		if relocation.abort or relocation.warned: return
 		if relocation.recoverable:
 			relocation.abort=true
-			relocation_status="Restoring the retained departure floor"
-			if is_instance_valid(game.hud): game.hud.toast(message.replace("Returning to Outpost.","Keeping your departure floor."))
+			relocation.rollback_seconds=0.0
+			relocation_status="Rebuilding departure terrain" if relocation.get("source_detached",false) else "Restoring the retained departure floor"
+			if is_instance_valid(game.hud): game.hud.toast(message.replace("Returning to Outpost.","Recovering your departure position."))
 			return
 		# Existing far-mainland relocation cannot retain an incompatible
 		# source physics frame. Preserve its established safe-home fallback.
@@ -964,18 +976,21 @@ func _recover_arrival(message:String)->void:
 
 ## CODEX REVIEW: rebase while keeping the exact source window when it
 ## fits both frames. Drain only unneeded island columns using their real
-## barrier synchronization. For a distant unowned mainland departure,
-## the old frozen-hero relocation remains the fallback; no claim of
-## simultaneous collision across incompatible precision envelopes.
+## barrier synchronization. For a distant dry unowned departure, use
+## an explicit frozen-player window exchange and reconstruct on abort;
+## no simultaneous collision across incompatible precision envelopes.
 func _prepare_relocation_origin(next:Array,keep_source:bool)->bool:
 	if next==current_origin(): return true
 	if not stream.staged_edit.is_empty() or not stream.owner_handoff.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
 	var source_at:Vector3=relocation.source
 	var hold:Dictionary=relocation.hold
-	# Clear stale arrival prefetch before draining the source window.
+	# Once detached, the source's old frame cannot admit its saved
+	# sections yet. Drain the failed destination's native columns using
+	# only its existing actor/pin checks, then rebase to the source.
+	var detached:bool=relocation.get("source_detached",false)
 	column_recovery.required.clear()
 	column_recovery.request_frame=-100
-	column_recovery.tick(source_at,hold,Vector2.ZERO,hero_world_position(),0)
+	column_recovery.tick(source_at,{} if detached else hold,Vector2.ZERO,hero_world_position(),0)
 	for section:Vector3i in stream.recovery_pins.values():
 		if not keep_source or not RELOCATION.section_fits(section,next): return false
 	if keep_source:
@@ -990,7 +1005,25 @@ func _prepare_relocation_origin(next:Array,keep_source:bool)->bool:
 		var retire:Array[Vector3i]=[]
 		retire.assign(plan.retire)
 		return _shift_scene_origin(next,true,true,retire)
-	return _shift_scene_origin(next,true,keep_source)
+	# Incompatible-frame guarded transfer. The hero's existing pending
+	# arrival freezes movement/damage/gravity and checkpoint advancement.
+	# Do not clear NPC or player reservations merely to pass preflight.
+	if not game.travel_pending() or not npc_sections.is_empty() or hero_world_position().distance_to(source_at)>0.05: return false
+	if not column_recovery.adapter._current() or column_recovery.touches(source_at,source_at,0.4): return false
+	if not detached:
+		if not _arrival_sections_ready(hold) or not _home_ready(source_at,source_at) or not _verified_landing(source_at,false).is_finite(): return false
+	elif not relocation.abort:
+		return false
+	var receipt:Dictionary=stream.frozen_departure_receipt(player_sections)
+	if receipt.is_empty(): return false
+	var retire_all:Array[Vector3i]=[]
+	for section:Variant in stream.visible_sections.values():
+		if not section is Vector3i: return false
+		retire_all.append(section)
+	if not _shift_scene_origin(next,true,true,retire_all,receipt): return false
+	relocation.source_detached=true
+	relocation_status="Rebuilding departure terrain" if relocation.abort else "Preparing distant terrain; departure position held"
+	return true
 
 func _release_relocation()->void:
 	if is_instance_valid(terrain.archipelago): terrain.archipelago.release_arrival_source()
@@ -998,10 +1031,21 @@ func _release_relocation()->void:
 	relocation_status=""
 	center=Vector2i(99999,99999)
 
-func _rollback_relocation()->void:
-	if relocation.is_empty() or not relocation.abort: return
+func _rollback_relocation(delta:float)->void:
+	if relocation.is_empty() or not relocation.abort or relocation.get("recovery_blocked",false): return
+	relocation.rollback_seconds=float(relocation.get("rollback_seconds",0.0))+delta
+	if relocation.rollback_seconds>ROLLBACK_TIMEOUT:
+		# Neither an unsupported actor nor an unverified floor may resume
+		# movement or overwrite the last durable checkpoint. Explicitly
+		# stop retrying; title/reload can recover that checkpoint.
+		relocation.recovery_blocked=true
+		relocation_status="Terrain recovery blocked. Return to title and reload your last save."
+		if is_instance_valid(game.hud): game.hud.toast(relocation_status)
+		push_warning("Guarded relocation recovery timed out; last checkpoint preserved")
+		return
+	var detached:bool=relocation.get("source_detached",false)
 	if floating_origin_preview and current_origin()!=relocation.source_origin:
-		if not _prepare_relocation_origin(relocation.source_origin,true): return
+		if not _prepare_relocation_origin(relocation.source_origin,not detached): return
 		if Engine.get_physics_frames()==origin_shift_frame: return
 	var source_at:Vector3=relocation.source
 	var source_sections:Dictionary=relocation.source_sections
@@ -1015,12 +1059,13 @@ func _rollback_relocation()->void:
 	column_recovery.tick(source_at,hold,Vector2.ZERO,hero_world_position(),0)
 	if not _home_ready(source_at,source_at) or not _request_sections(source_sections,false,hold): return
 	if not _arrival_sections_ready(hold) or not _reserve_arrival_player(source_sections): return
+	if detached and not _verified_landing(source_at,false).is_finite(): return
 	pending_teleport=Vector3.INF
 	resume_cell.clear()
 	arrival_recovering=false
 	resume_seconds=0.0
 	_release_relocation()
-	if is_instance_valid(game.hud): game.hud.toast("Destination unavailable. Departure terrain retained.")
+	if is_instance_valid(game.hud): game.hud.toast("Destination unavailable. Departure terrain restored." if detached else "Destination unavailable. Departure terrain retained.")
 
 ## Guarded native island and staging arrivals must hit a real floor and
 ## have capsule clearance. Use the actual collision world, not generator
@@ -1114,6 +1159,7 @@ func _complete_guarded_arrival(target:Vector3,required:Dictionary)->bool:
 		relocation.staging=false
 		relocation.retain=RELOCATION.classify(target,_target_origin(final),relocation.hold,false)==RELOCATION.RETAIN
 		relocation.recoverable=true
+		relocation.source_detached=false
 		relocation_status="Outpost floor ready; preparing final destination"
 		_queue_teleport_core(final)
 		resume_cell=saved_resume
@@ -1640,7 +1686,7 @@ func _physics_process(delta: float) -> void:
 	if pending_teleport.is_finite():
 		if not terrain.initial_generation_complete(): return
 		if not relocation.is_empty() and relocation.abort:
-			_rollback_relocation()
+			_rollback_relocation(delta)
 			return
 		resume_seconds+=delta
 		if resume_seconds>ARRIVAL_TIMEOUT and not arrival_recovering:
@@ -1696,8 +1742,8 @@ func _physics_process(delta: float) -> void:
 					return
 			if not relocation.is_empty():
 				var landing:=target
-				if relocation.staging or arrival_recovering or column_recovery.touches(target,target,0.4):
-					landing=_verified_landing(target,relocation.staging or arrival_recovering)
+				if relocation.staging or arrival_recovering or column_recovery.touches(target,target,0.4) or (relocation.get("source_detached",false) and target.y>=SEA):
+					landing=_verified_landing(target,relocation.staging or arrival_recovering or relocation.get("source_detached",false))
 					if not landing.is_finite(): return
 				relocation["landing_hint"]=landing
 				var landing_plan:=_arrival_requirements(target,landing)
