@@ -600,7 +600,7 @@ func _target_origin(at:Vector3)->Array:
 	if absf(at.x)<RESTORED_OCEAN_HALF and absf(at.z)<RESTORED_OCEAN_HALF: return [0,0,0]
 	return LOGICAL.region_origin([floori(at.x),0,floori(at.z)])
 
-func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=false)->bool:
+func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=false,retire_sections:Array[Vector3i]=[])->bool:
 	var previous:Array=current_origin()
 	if next==previous: return true
 	if not floating_origin_preview or not active_overworld() or not stream.staged_edit.is_empty() or not stream.streamer.world.voxels.temporary_air.is_empty(): return false
@@ -627,7 +627,7 @@ func _shift_scene_origin(next:Array,relocating:bool=false,retain_source:bool=fal
 		motion_required.clear()
 	var shift:=Vector3(next[0]-previous[0],0,next[2]-previous[2])
 	var anchors:Array[Node3D]=[]
-	if not stream.rebase_publication(previous,next,anchors): return false
+	if not stream.rebase_publication(previous,next,anchors,retire_sections): return false
 	root.global_position=Vector3(-next[0],0,-next[2])
 	root.force_update_transform()
 	root.reset_physics_interpolation()
@@ -986,8 +986,9 @@ func _prepare_relocation_origin(next:Array,keep_source:bool)->bool:
 		protected.merge(stream.recovery_pins)
 		var plan:=RELOCATION.retirement_plan(stream.visible_sections,protected,next)
 		if plan.is_empty(): return false
-		for section:Vector3i in plan.retire:
-			if not stream.hide_section(section): return false
+		var retire:Array[Vector3i]=[]
+		retire.assign(plan.retire)
+		return _shift_scene_origin(next,true,true,retire)
 	return _shift_scene_origin(next,true,keep_source)
 
 func _release_relocation()->void:
