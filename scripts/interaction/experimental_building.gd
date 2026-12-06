@@ -768,18 +768,18 @@ func _deep_edit_allowed(world,cell:Vector3i,material:int,check_occupancy:bool=tr
 	for offset:Vector3i in [Vector3i.ZERO,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK,Vector3i.UP,Vector3i.DOWN]:
 		var p:=cell+offset
 		if not world.contains(p.x,p.z) or world.underground_region(Vector3(p.x,0,p.z)) or world.source.camp_overlaps(p.x,p.z,2): return false
-		if not EXCAVATION.depth_allowed(p,floori(world.surface_y_at(p.x+0.5,p.z+0.5)),true,true) and p.y<cell.y: return false
+		if p.y<EXCAVATION.SEA+1: return false
 	if not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return false
 	if not check_occupancy: return true
 	var store=world.stream.streamer.world.voxels
 	if not EXCAVATION.exposed(store,cell,material): return false
 	# An actual reachable face, not merely a close cell behind another
 	# solid wall. The rendered camera cutaway never grants physical reach.
-	var from:Vector3=game.hero.global_position+Vector3.UP*0.9
-	var to:Vector3=_scene_at(Vector3(cell)+Vector3.ONE*0.5)
-	if not to.is_finite(): return false
-	var query:=PhysicsRayQueryParameters3D.create(from,to,1,[game.hero.get_rid()])
-	var hit:=game.get_world_3d().direct_space_state.intersect_ray(query)
+	var ray_start:Vector3=game.hero.global_position+Vector3.UP*0.9
+	var ray_end:Vector3=_scene_at(Vector3(cell)+Vector3.ONE*0.5)
+	if not ray_end.is_finite(): return false
+	var query:=PhysicsRayQueryParameters3D.create(ray_start,ray_end,1,[game.hero.get_rid()])
+	var hit:Dictionary=game.get_world_3d().direct_space_state.intersect_ray(query)
 	if material>0: return hit.is_empty()
 	if hit.is_empty() or not hit.collider.get_meta("physical_voxel_section",false): return false
 	var face:=FACE_TARGET.from_face(_world_at(Vector3(hit.position)),Vector3(hit.normal))
