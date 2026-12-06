@@ -33,14 +33,13 @@ static func build(data: Dictionary) -> ArrayMesh:
 				var b:Vector3 = mesher._point(face,group.y,next,v)
 				var c:Vector3 = mesher._point(face,group.y,next,v+1)
 				var d:Vector3 = mesher._point(face,group.y,u,v+1)
-				if (b-a).cross(c-a).dot(Vector3(MESHER.NORMALS[face]))<0:
+				if (b-a).cross(c-a).dot(Vector3(MESHER.NORMALS[face]))>0:
 					var swap:=b
 					b=d
 					d=swap
 				var axes := "x" if face<2 else "top" if face<4 else "z"
-				_emit(surface,a,b,c,d,origin,tile,axes)
+				_emit(surface,a,b,c,d,origin,tile,axes,Vector3(MESHER.NORMALS[face]))
 				u = next
-	surface.generate_normals()
 	return surface.commit()
 
 static func _tile(face: int, plane: int, u: int, v: int, origin: Vector3, tiles: PackedInt32Array, heights: PackedInt32Array, edits: Dictionary) -> int:
@@ -53,10 +52,11 @@ static func _tile(face: int, plane: int, u: int, v: int, origin: Vector3, tiles:
 		return tiles[cell.z * 16 + cell.x]
 	return 4
 
-static func _emit(surface:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,origin:Vector3,tile:int,axes:String) -> void:
+static func _emit(surface:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,origin:Vector3,tile:int,axes:String,normal:Vector3) -> void:
 	for point:Vector3 in [a,b,c,a,c,d]:
 		var world := point+origin
 		var uv := Vector2(world.x,world.z) if axes=="top" else Vector2(world.z,world.y) if axes=="x" else Vector2(world.x,world.y)
+		surface.set_normal(normal)
 		surface.set_uv(uv)
 		surface.set_uv2(Vector2(tile,-9999.0 if axes=="top" else maxf(maxf(a.y,b.y),maxf(c.y,d.y))+origin.y))
 		surface.add_vertex(point)
