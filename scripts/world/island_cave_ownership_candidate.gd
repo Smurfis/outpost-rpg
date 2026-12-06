@@ -11,7 +11,7 @@ const NAV=preload("res://scripts/world/voxel_section_navigation.gd")
 const NATIVE=preload("res://scripts/world/native_section_collision.gd")
 const MARGIN:=3
 
-## Only natural (non-renewing) cave columns are eligible for preparation.
+## Require a natural cave; static stepped caves may share its footprint.
 ## A cave crossing the boundary is recorded, not silently closed. Its
 ## external air/support is checked against original generation halo.
 static func describe(source,area:Rect2i,mine_footprint:Dictionary,binding:Dictionary,limit:int)->Dictionary:
@@ -25,26 +25,30 @@ static func describe(source,area:Rect2i,mine_footprint:Dictionary,binding:Dictio
 		if not cell is Vector2i or padded.has_point(cell): return {}
 	var floors:Dictionary={}
 	var seams:Dictionary={}
+	var natural_count:=0
 	var maximum:int=ISLAND.BEDROCK
 	for z:int in range(area.position.y,area.end.y):
 		for x:int in range(area.position.x,area.end.x):
 			maximum=maxi(maximum,int(source.height_at(x,z)))
 	for cell:Vector2i in caves.floors:
 		if not padded.has_point(cell): continue
-		# Non-natural columns are part of the renewable/legacy mine.
-		if not caves.ceilings.has(cell): return {}
+		# Static stepped caves can share the same candidate footprint.
+		# Renewable mine columns are excluded by their real access
+		# footprint above, not by the absence of a natural ceiling row.
 		var floor_y:int=caves.floors[cell]
-		var ceiling:int=caves.ceilings[cell]
+		var ceiling:int=source.caves.ceiling_at(cell.x,cell.y,floor_y)
 		if floor_y<=ISLAND.BEDROCK or floor_y<=ISLAND.SEA_LEVEL+1 or ceiling<floor_y+2: return {}
 		if not source.is_solid(cell.x,floor_y-1,cell.y) or source.is_solid(cell.x,floor_y,cell.y) or source.is_solid(cell.x,floor_y+1,cell.y): return {}
 		if area.has_point(cell):
 			floors[cell]=Vector2i(floor_y,ceiling)
+			if caves.ceilings.has(cell): natural_count+=1
 			maximum=maxi(maximum,maxi(floor_y,ceiling+1))
 			for dir:Vector2i in NAV.DIRS:
 				var next:=cell+dir
 				if area.has_point(next) or not caves.floors.has(next): continue
-				seams[next]=Vector2i(caves.floors[next],caves.ceilings.get(next,-99999))
-	if floors.is_empty(): return {}
+				var next_floor:int=caves.floors[next]
+				seams[next]=Vector2i(next_floor,source.caves.ceiling_at(next.x,next.y,next_floor))
+	if natural_count==0: return {}
 	var sections:Array[Vector3i]=[]
 	for z:int in range(area.position.y>>4,area.end.y>>4):
 		for x:int in range(area.position.x>>4,area.end.x>>4):
