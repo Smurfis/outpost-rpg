@@ -978,11 +978,16 @@ func _prepare_relocation_origin(next:Array,keep_source:bool)->bool:
 	for section:Vector3i in stream.recovery_pins.values():
 		if not keep_source or not RELOCATION.section_fits(section,next): return false
 	if keep_source:
-		for key:String in stream.visible_sections.keys():
-			var section:Variant=stream.visible_sections[key]
-			if not section is Vector3i: return false
-			if not RELOCATION.section_fits(section,next):
-				if hold.has(key) or stream.actor_sections.has(key) or not stream.hide_section(section): return false
+		# Preflight the whole speculative retirement set before removing
+		# anything. A later occupied/pinned section cannot cause partial
+		# retirement merely because of dictionary iteration order.
+		var protected:Dictionary=hold.duplicate()
+		protected.merge(stream.actor_sections)
+		protected.merge(stream.recovery_pins)
+		var plan:=RELOCATION.retirement_plan(stream.visible_sections,protected,next)
+		if plan.is_empty(): return false
+		for section:Vector3i in plan.retire:
+			if not stream.hide_section(section): return false
 	return _shift_scene_origin(next,true,keep_source)
 
 func _release_relocation()->void:
