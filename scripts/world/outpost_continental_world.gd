@@ -575,7 +575,7 @@ func _poll_site() -> void:
 func request_site_destination(cmd: String) -> String:
 	if not initialized or not active_overworld() or source.underground_site==null: return "Underground city unavailable."
 	var site: Variant=source.underground_site
-	if site.plan.is_empty():
+	if site.plan.is_empty() or (cmd in [".mountain",".city-approach"] and site_access.is_empty() and (not site_requested or site_thread.is_started())):
 		if site_preparation_failed: return "City plan unavailable."
 		_start_site_plan()
 		if site_preparation_failed: return "City plan unavailable."
@@ -1246,13 +1246,14 @@ func _rollback_relocation(delta:float)->void:
 ## Guarded native island and staging arrivals must hit a real floor and
 ## have capsule clearance. Use the actual collision world, not generator
 ## height alone. A failed test never teleports into a wall.
-func _verified_landing(target:Vector3,allow_snap:bool)->Vector3:
+func _verified_landing(target:Vector3,allow_snap:bool,require_physical:bool=false)->Vector3:
 	var at:=scene_position(target)
 	if not at.is_finite(): return Vector3.INF
 	var hero:CharacterBody3D=game.hero
 	var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.8,at-Vector3.UP*1.25,hero.collision_mask,[hero.get_rid()])
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty() or hit.normal.y<0.7 or not is_instance_valid(hit.collider) or hit.collider.get_meta("visual_cut_edge",false): return Vector3.INF
+	if require_physical and not hit.collider.get_meta("physical_voxel_section",false): return Vector3.INF
 	if column_recovery!=null and column_recovery.touches(target,target,0.0) and not hit.collider.get_meta("voxel_tools_collision",false): return Vector3.INF
 	if not allow_snap and absf(hit.position.y-at.y)>0.18: return Vector3.INF
 	var landing:Vector3=hit.position+Vector3.UP*0.05
@@ -1943,7 +1944,7 @@ func _physics_process(delta: float) -> void:
 			if not relocation.is_empty():
 				var landing:=target
 				if relocation.staging or arrival_recovering or _settlement_arrival(target) or column_recovery.touches(target,target,0.4) or (relocation.get("source_detached",false) and target.y>=SEA):
-					landing=_verified_landing(target,relocation.staging or arrival_recovering or relocation.get("source_detached",false))
+					landing=_verified_landing(target,not _settlement_arrival(target) and (relocation.staging or arrival_recovering or relocation.get("source_detached",false)),_settlement_arrival(target))
 					if not landing.is_finite(): return
 				relocation["landing_hint"]=landing
 				var landing_plan:=_arrival_requirements(target,landing)
@@ -1962,7 +1963,7 @@ func _physics_process(delta: float) -> void:
 				_complete_guarded_arrival(landing,actual_required)
 				return
 			if _settlement_arrival(target):
-				var verified:=_verified_landing(target,true)
+				var verified:=_verified_landing(target,false,true)
 				if not verified.is_finite(): return
 				var actual_foot:=Vector3i(floori(verified.x),floori(verified.y+0.15),floori(verified.z))
 				if not _permanent_walk_cell(actual_foot): return
