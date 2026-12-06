@@ -569,7 +569,11 @@ func can_place(cell: Vector3i, jump_preflight:bool=false) -> bool:
 	if blocks.has(cell) or int(game.inventory.get(selected_item, 0)) < 1:
 		return false
 	var physical:Variant=_mainland()
-	if not (is_instance_valid(physical) and physical.contains(cell.x,cell.z)) and blocks.size()>=MAX_BLOCKS: return false
+	if is_instance_valid(physical) and physical.contains(cell.x,cell.z):
+		var surface:int=floori(physical.surface_y_at(cell.x+0.5,cell.z+0.5))
+		if not EXCAVATION.depth_allowed(cell,surface,OS.get_environment("OUTPOST_DEEP_EXCAVATION")=="1",true): return false
+		if EXCAVATION.extended(cell,surface) and not _deep_edit_allowed(physical,cell,int(DROPS.MATERIALS.get(selected_item,0))): return false
+	elif blocks.size()>=MAX_BLOCKS: return false
 	var dungeon: Node = game.get_node_or_null("Dungeons")
 	if dungeon != null and dungeon.get("active_instance") != null:
 		return false
@@ -645,6 +649,8 @@ func break_target_at(screen:Vector2)->Dictionary:
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
 	mining_pick_reason="protected_or_unowned"
 	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)): return {}
+	mining_pick_reason="protected_depth_or_reach"
+	if mainland.contains(cell.x,cell.z) and not _deep_edit_allowed(mainland,cell,0): return {}
 	mining_pick_reason="unsupported_material"
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
@@ -813,8 +819,13 @@ func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 		return false
 	var current:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	if material==0:
+		var tool:String=pending_terrain.get("mining_tool","")
+		if not tool.is_empty():
+			var item:String=pending_terrain.item
+			var usable:=CATALOG.available_tools(game.equipment,game.inventory,game.construction_tool_powers())
+			if not MINING_IDS.has(item) or CATALOG.power(MINING_IDS[item],tool,usable)<=1.0: return false
 		return current==int(DROPS.MATERIALS.get(pending_terrain.get("item",""),-1)) and drops.stacks.size()<DROPS.MAX_STACKS
-	return current==0 and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell,jump_preflight)
+	return current==0 and selected_item==pending_terrain.get("item","") and int(game.inventory.get(pending_terrain.get("item",""),0))>0 and can_place(cell,jump_preflight)
 
 func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool=false,mining_tool:String="")->bool:
 	if _castle_protected(cell): return false
