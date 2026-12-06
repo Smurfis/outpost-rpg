@@ -150,6 +150,11 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	if world.hero_world_position().distance_to(source)>0.1 or not world.relocation.is_empty(): return false
 	for section:Vector3i in pins.values():
 		if not world.stream.is_physics_ready(section): return false
+		if not world.stream.actor_sections.has(world._key(section)): return false
+	var rollback_ray:=PhysicsRayQueryParameters3D.create(world.scene_position(source+Vector3.UP*2),world.scene_position(source-Vector3.UP*2),1,[game.hero.get_rid()])
+	var rollback_hit:=root.world_3d.direct_space_state.intersect_ray(rollback_ray)
+	if rollback_hit.is_empty() or not rollback_hit.collider.get_meta("voxel_tools_collision",false): return false
+	if world.player_sections!=world._collect(source,source): return false
 	# Use original mountain gateway from the verified seed's GM route;
 	# its origin differs but both windows fit the same precision envelope.
 	var target:=Vector3(728.5,42.45,720.5)
@@ -181,6 +186,10 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	if world.pending_teleport.is_finite() or world.hero_world_position().distance_to(target)>1.0: return false
 	if staged and not saw_stage: return false
 	if world.current_origin()==[0,0,0]: return false
+	var landed:Vector3=world.hero_world_position()
+	var actual:Dictionary=world._collect(landed,landed)
+	for key:String in actual:
+		if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(actual[key]): return false
 	await physics_frame
 	await physics_frame
 	var at:Vector3=world.hero_world_position()
