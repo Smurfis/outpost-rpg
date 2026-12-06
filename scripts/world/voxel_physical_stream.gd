@@ -349,14 +349,37 @@ func is_physics_ready(section: Vector3i) -> bool:
 # Worker snapshots use logical section keys and local mesh vertices, so
 # pending results remain valid; their publication uses the new frame.
 # Never shift during an inventory/terrain transaction or temporary crater.
-func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D],retire_sections:Array[Vector3i]=[])->bool:
+## Exact same-boundary receipt for the sole frozen player's departure.
+## The RPG must establish its freeze and retire NPCs first. No normal
+## edit, movement or recovery operation may use this exceptional path.
+func frozen_departure_receipt(player:Dictionary)->Dictionary:
+	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or not recovery_pins.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return {}
+	if player.size()!=actor_sections.size() or publisher.retained!=actor_sections: return {}
+	var residents:Dictionary={}
+	for key:String in player:
+		var section:Variant=player[key]
+		if not section is Vector3i or _section_key(_coords(section))!=key or not actor_sections.has(key) or not is_physics_ready(section): return {}
+		var node:Node=publisher.residents.get(key)
+		if not is_instance_valid(node) or not node.is_inside_tree() or node.is_queued_for_deletion(): return {}
+		residents[key]={"id":node.get_instance_id(),"revision":versions.get(key,-1),"frame":published_frames.get(key,-1)}
+	return {"retained":actor_sections.duplicate(),"residents":residents,"frame":Engine.get_physics_frames()}
+
+func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D],retire_sections:Array[Vector3i]=[],frozen_release:Dictionary={})->bool:
 	if not initialized or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	if not frozen_release.is_empty():
+		# Entire window must be retired. The receipt is valid in this
+		# physics frame only, and only for the exact current actor set.
+		if frozen_release.get("frame",-1)!=Engine.get_physics_frames() or retire_sections.size()!=visible_sections.size(): return false
+		var player:Dictionary={}
+		for key:String in actor_sections:
+			player[key]=visible_sections.get(key)
+		if frozen_departure_receipt(player)!=frozen_release: return false
 	var retiring:Dictionary={}
 	var retire_keys:Array[String]=[]
 	for section:Vector3i in retire_sections:
 		var key:=_section_key(_coords(section))
 		if retiring.has(key) or not visible_sections.has(key) or _coords(visible_sections[key])!=_coords(section): return false
-		if recovery_pins.has(key) or actor_sections.has(key) or publisher.retained.has(key): return false
+		if recovery_pins.has(key) or ((actor_sections.has(key) or publisher.retained.has(key)) and frozen_release.is_empty()): return false
 		retiring[key]=true
 		retire_keys.append(key)
 	for key:String in visible_sections:
@@ -367,7 +390,8 @@ func rebase_publication(previous:Array,next:Array,anchors:Array[Node3D],retire_s
 		if not visible_sections.has(key): return false
 	# The publisher validates every resident and anchor, then retires and
 	# rebases in one main-thread boundary. Failure leaves all maps intact.
-	if not publisher.rebase_origin(previous,next,anchors,retire_keys): return false
+	if not publisher.rebase_origin(previous,next,anchors,retire_keys,frozen_release): return false
+	if not frozen_release.is_empty(): actor_sections.clear()
 	for key:String in retire_keys:
 		visible_sections.erase(key)
 		pending_meshes.erase(key)
