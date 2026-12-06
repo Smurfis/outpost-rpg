@@ -1018,6 +1018,7 @@ func section_handoff_coverage(area: Rect2i, stream, cave_candidate:Dictionary={}
 	if stream.streamer.world.island_source == null or stream.streamer.world.island_source.planned_roads != terrain.planned_roads: return {}
 	var retire: Array[Node] = []
 	var members_by_chunk := {}
+	var preserve_by_chunk:Dictionary={}
 	for dz in range(0,48,CHUNK):
 		for dx in range(0,48,CHUNK):
 			var key := area.position + Vector2i(dx,dz)
@@ -1028,6 +1029,8 @@ func section_handoff_coverage(area: Rect2i, stream, cave_candidate:Dictionary={}
 			var collision := false
 			var shadow := false
 			var selected: Array[Node] = []
+			var roof_mesh:MeshInstance3D=null
+			var roof_shadow:MeshInstance3D=null
 			for node: Node in _loaded[key]:
 				if not is_instance_valid(node) or node.is_queued_for_deletion(): return {}
 				var name := str(node.name)
@@ -1036,8 +1039,12 @@ func section_handoff_coverage(area: Rect2i, stream, cave_candidate:Dictionary={}
 					# Only candidate inspection: these nodes remain authoritative
 					# until an independently accepted durable exchange exists.
 					selected.append(node)
-					if name.begins_with("CaveCutaway_"): ground=true
-					else: shadow=true
+					if name.begins_with("CaveCutaway_"):
+						ground=true
+						roof_mesh=node
+					else:
+						shadow=true
+						roof_shadow=node
 				if name.begins_with("IslandRock_"): ground = node is MeshInstance3D and node.mesh != null
 				if name.begins_with("IslandShadow_"): shadow = node is MeshInstance3D and node.mesh != null
 				if name.begins_with("IslandCollision_"):
@@ -1047,6 +1054,13 @@ func section_handoff_coverage(area: Rect2i, stream, cave_candidate:Dictionary={}
 				if name.begins_with("IslandRock_") or name.begins_with("IslandShadow_") or name.begins_with("IslandCollision_"):
 					if node.get_parent() != self: return {}
 					selected.append(node)
+			if not cave_candidate.is_empty():
+				if (roof_mesh==null)!=(roof_shadow==null): return {}
+				if roof_mesh!=null and roof_shadow.mesh!=roof_mesh.mesh: return {}
+				var preserved:Array[Node]=[]
+				for member:Node in _loaded[key]:
+					if member not in selected: preserved.append(member)
+				preserve_by_chunk[key]=preserved
 			if selected.is_empty() and _empty_handoff_chunk(key): continue
 			if not ground or not shadow or not collision: return {}
 			members_by_chunk[key] = selected
@@ -1064,7 +1078,7 @@ func section_handoff_coverage(area: Rect2i, stream, cave_candidate:Dictionary={}
 		if cave_candidate.get("area")!=area: return {}
 		sections.assign(cave_candidate.sections)
 	if sections.is_empty() or sections.size() > stream.MAX_VISIBLE: return {}
-	return {"area":area,"sections":sections,"retire":retire,"members_by_chunk":members_by_chunk,"cave_candidate":cave_candidate.duplicate(true)}
+	return {"area":area,"sections":sections,"retire":retire,"members_by_chunk":members_by_chunk,"cave_candidate":cave_candidate.duplicate(true),"preserve_by_chunk":preserve_by_chunk}
 
 ## Compare node identity as well as the covered section set: a streamed-out
 ## and rebuilt legacy chunk must invalidate a previously staged candidate.
@@ -1072,6 +1086,7 @@ func section_handoff_coverage_current(plan: Dictionary, stream) -> bool:
 	if not plan.get("area") is Rect2i or not plan.get("sections") is Array or not plan.get("members_by_chunk") is Dictionary: return false
 	var current := section_handoff_coverage(plan.area,stream,plan.get("cave_candidate",{}))
 	if current.is_empty() or current.sections != plan.sections or current.members_by_chunk.size() != plan.members_by_chunk.size(): return false
+	if not plan.get("cave_candidate",{}).is_empty() and current.preserve_by_chunk!=plan.get("preserve_by_chunk",{}): return false
 	for key in plan.members_by_chunk:
 		if not current.members_by_chunk.has(key) or current.members_by_chunk[key] != plan.members_by_chunk[key]: return false
 	return true
