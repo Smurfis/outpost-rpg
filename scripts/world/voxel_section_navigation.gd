@@ -76,7 +76,7 @@ func route_local(store: STORE,start: Vector3i,goal: Vector3i,accept: Callable,bu
 	var costs: Dictionary={start:0}
 	var tested: Dictionary={start:true,goal:true}
 	var frontier: Dictionary={}
-	var first:=absi(start.x-goal.x)+absi(start.z-goal.z)+absi(start.y-goal.y)
+	var first:=maxi(absi(start.x-goal.x)+absi(start.z-goal.z),absi(start.y-goal.y))
 	frontier[first]=[start]
 	var count:=0
 	while not frontier.is_empty() and count<512 and Time.get_ticks_usec()<deadline:
@@ -103,7 +103,7 @@ func route_local(store: STORE,start: Vector3i,goal: Vector3i,accept: Callable,bu
 				if not transition(store,p,q,clearance): continue
 				previous[q]=p
 				costs[q]=cost
-				var score:=cost+absi(q.x-goal.x)+absi(q.z-goal.z)+absi(q.y-goal.y)
+				var score:=cost+maxi(absi(q.x-goal.x)+absi(q.z-goal.z),absi(q.y-goal.y))
 				if not frontier.has(score): frontier[score]=[]
 				frontier[score].append(q)
 				break
