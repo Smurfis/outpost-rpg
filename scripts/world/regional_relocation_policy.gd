@@ -62,3 +62,13 @@ static func retirement_plan(visible:Dictionary,protected:Dictionary,origin:Array
 		if protected.has(key): return {}
 		retire.append(section)
 	return {"retire":retire}
+
+## Distinguish the exact landing actor footprint from the wider prepared
+## window. A floor snap may cross a vertical section boundary; neither the
+## original request nor the population/actor/source pins can be displaced.
+static func arrival_plan(source:Dictionary,requested:Dictionary,landing:Dictionary,population:Dictionary,other:Dictionary,limit:int)->Dictionary:
+	var target:=combined(requested,landing,population,limit)
+	if target.is_empty(): return {}
+	var all:=combined(source,target.sections,other,limit)
+	if all.is_empty(): return {}
+	return {"sections":all.sections,"landing":landing.duplicate(),"population":population.duplicate()}
