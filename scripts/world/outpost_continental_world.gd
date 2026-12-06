@@ -1717,6 +1717,14 @@ func _water_section_published(section:Vector3i)->void:
 	if absi(section.x-cell.x)<=1 and absi(section.z-cell.y)<=1: flood_dirty=true
 
 func _water_edit_published(position:Vector3i,_material:int)->void:
+	# The last remembered safe floor may be edited while the hero stands
+	# elsewhere. A saved underground return must never point into new
+	# solid terrain or onto a removed support, even before physics sync.
+	if last_safe_mainland_cell.size()==3:
+		var foot:=Vector3i(last_safe_mainland_cell[0],last_safe_mainland_cell[1],last_safe_mainland_cell[2])
+		if position==foot+Vector3i.DOWN or position==foot or position==foot+Vector3i.UP:
+			last_safe_mainland_cell.clear()
+			last_safe_mainland_position.clear()
 	if position.y>-2: return
 	flood_dirty=true
 	# A sealed breach must never retain stale flood connectivity.
