@@ -26,7 +26,7 @@ func _run()->void:
 	var mine_center:Vector2i=source.islands[0].center
 	for p:Vector2i in protected:
 		if p.distance_to(mine_center)<60.0: mine[p]=protected[p]
-	if not source.caves.install_natural(source,protected,null):
+	if not source.caves.install_natural(source,mine,null):
 		check(false,"original natural cave unavailable")
 		quit(1)
 		return
@@ -94,7 +94,7 @@ func _run()->void:
 	check(stream.owner_handoff.is_empty() and stream.publisher.residents.is_empty() and stream.visible_sections.is_empty(),"cancel left candidate ownership behind")
 	# Exercise the ordinary publisher on the isolated fixture after
 	# cancellation, not a production ownership exchange. Actual native
-	# floor and ceiling raycasts must agree with the original cave.
+	# floor raycasts must agree with the original cave.
 	var cave_cell:Vector2i=plan.floors.keys()[0]
 	var cave_span:Vector2i=plan.floors[cave_cell]
 	var foot_cell:=Vector3i(cave_cell.x,cave_span.x,cave_cell.y)
