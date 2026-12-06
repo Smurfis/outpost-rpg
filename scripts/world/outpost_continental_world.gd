@@ -880,9 +880,11 @@ func queue_teleport(at: Vector3) -> bool:
 	var source_at:=hero_world_position()
 	if not source_at.is_finite(): return false
 	var source_sections:=_collect(source_at,source_at)
-	var near_owner:bool=column_recovery.touches(source_at,source_at,3.0)
+	var hold:=source_sections.duplicate()
+	hold.merge(column_recovery.arrival_population_sections(source_at))
+	var near_owner:bool=column_recovery.touches(source_at,source_at,3.0) or not hold.is_empty() and hold.size()>source_sections.size()
 	var next_origin:=_target_origin(at) if floating_origin_preview else current_origin()
-	var mode:=RELOCATION.classify(source_at,next_origin,source_sections,near_owner)
+	var mode:=RELOCATION.classify(source_at,next_origin,hold,near_owner)
 	if mode==RELOCATION.REJECT: return false
 	if near_owner and not column_recovery.motion_ready(source_at,source_at,0.4): return false
 	# Source floor pins must be real current physics receipts. No jump
@@ -891,8 +893,6 @@ func queue_teleport(at: Vector3) -> bool:
 		for section:Vector3i in source_sections.values():
 			if not stream.is_physics_ready(section): return false
 		if not _reserve_player(source_sections): return false
-	var hold:=source_sections.duplicate()
-	hold.merge(column_recovery.arrival_population_sections(source_at))
 	relocation={"source":source_at,"source_origin":current_origin().duplicate(),"source_sections":source_sections,"hold":hold,
 		"retain":mode!=RELOCATION.LEGACY_DISTANT,"recoverable":mode!=RELOCATION.LEGACY_DISTANT or source_sections.is_empty(),
 		"staging":mode==RELOCATION.STAGE_HOME,"final":at,"abort":false,"warned":false,"landing_hint":Vector3.INF}
@@ -1122,8 +1122,14 @@ func _complete_guarded_arrival(target:Vector3,required:Dictionary)->bool:
 		if not narrowed: _recover_arrival("Destination reservations changed. Returning to Outpost.")
 		return true
 	if not resume_cell.is_empty():
-		last_safe_mainland_cell=resume_cell.duplicate()
-		last_safe_mainland_position=LOGICAL.encode_position(game.hero.global_position,current_origin())
+		# Never pair a requested cell with the actual position of a
+		# different resolved floor. The ordinary safe-floor refresh can
+		# later establish a valid centre-offset checkpoint if needed.
+		var encoded:=LOGICAL.encode_position(game.hero.global_position,current_origin())
+		var actual_cell:=LOGICAL.decode_cell(encoded.get("cell",[]))
+		if actual_cell==resume_cell:
+			last_safe_mainland_cell=actual_cell
+			last_safe_mainland_position=encoded
 	pending_teleport=Vector3.INF
 	resume_cell.clear()
 	arrival_recovering=false
