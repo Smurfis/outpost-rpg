@@ -54,8 +54,9 @@ func write_oracle(data:Dictionary)->bool:
 
 func select_room()->Dictionary:
 	# Test a signed section seam; don't alter seeded terrain or authored city.
-	for z:int in range(-512,-1008,-32):
-		for x:int in range(-512,-1008,-16):
+	for z:int in range(-512,1008,32):
+		for x:int in range(-1008,1008,16):
+			if not world.contains(x,z) or world.surface_y_at(x,z)<13: continue
 			var low:=128
 			var high:=-128
 			var allowed:=true
@@ -83,6 +84,10 @@ func seed_room(foot:Vector3i)->bool:
 				var section:=STORE.section_of(p)
 				columns[STORE.section_key(section.x,section.y,section.z)]=[section.x,section.y,section.z]
 	if not cache.ensure_sections(columns.values()): return false
+	# set_edit compares against generated base occupancy. Generate the
+	# fixture's real rock first or an air edit on unknown space is erased.
+	for coords:Array in columns.values():
+		world.stream.streamer.world.ensure_section_xyz(coords[0],coords[1],coords[2])
 	for dz:int in range(-1,2):
 		for dx:int in range(-1,2):
 			for dy:int in range(0,3):
@@ -92,12 +97,14 @@ func seed_room(foot:Vector3i)->bool:
 	return true
 
 func native_face(cell:Vector3i,solid:bool)->bool:
-	var from:Vector3=game.hero.global_position+Vector3.UP*0.9
-	var to:Vector3=world.scene_position(Vector3(cell)+Vector3.ONE*0.5)
-	var ray:=PhysicsRayQueryParameters3D.create(from,to,1,[game.hero.get_rid()])
+	var ray_start:Vector3=game.hero.global_position+Vector3.UP*0.9
+	var ray_end:Vector3=world.scene_position(Vector3(cell)+Vector3.ONE*0.5)
+	var ray:=PhysicsRayQueryParameters3D.create(ray_start,ray_end,1,[game.hero.get_rid()])
 	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
 	if not solid: return hit.is_empty()
-	return not hit.is_empty() and hit.collider.get_meta("voxel_tools_collision",false)
+	if hit.is_empty() or not hit.collider.get_meta("voxel_tools_collision",false): return false
+	var face:=preload("res://scripts/world/voxel_build_target.gd").from_face(world.world_position(hit.position),hit.normal)
+	return not face.is_empty() and face.cell==cell
 
 func _run()->void:
 	if "prepare" in args and FileAccess.file_exists(PATH):
