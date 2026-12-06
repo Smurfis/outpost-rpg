@@ -144,21 +144,35 @@ func set_retained(keys: Array[String]) -> void:
 # A coordinated owner supplies every independent movable actor/camera
 # root. Validate the whole shift before touching any resident transform.
 # Logical keys, revisions, meshes, shapes and occupancy never change.
-func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D])->bool:
+# Optional speculative retirements are part of this same no-yield exchange.
+# Never remove a resident before every transform and retirement validates.
+func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D],retire_keys:Array[String]=[])->bool:
 	if not is_inside_tree() or not global_transform.is_equal_approx(Transform3D.IDENTITY): return false
 	if not LOGICAL.valid_cell(previous) or not LOGICAL.valid_cell(next): return false
 	if previous!=LOGICAL.region_origin(previous) or next!=LOGICAL.region_origin(next): return false
 	if not managed_origin.is_empty() and managed_origin!=previous: return false
+	var retiring:Dictionary={}
+	for key:String in retire_keys:
+		if retiring.has(key) or retained.has(key): return false
+		# A visible pending section can legitimately have no resident.
+		retiring[key]=true
 	var targets:Dictionary={}
+	var removed:Dictionary={}
 	for key:String in residents:
 		var node:Node3D=residents[key]
-		if not is_instance_valid(node): return false
+		if not is_instance_valid(node) or node.get_parent()!=self or node.is_queued_for_deletion(): return false
 		var parts:PackedStringArray=key.split(":")
 		if parts.size()!=3: return false
+		for part:String in parts:
+			if not part.is_valid_int() or str(int(part))!=part or absi(int(part))>(LOGICAL.LIMIT>>4): return false
 		var cell:Array=[int(parts[0])*STORE.SIZE,int(parts[1])*STORE.SIZE,int(parts[2])*STORE.SIZE]
 		var old:Vector3=LOGICAL.local_position(cell,previous)
+		if not old.is_finite() or not node.position.is_equal_approx(old): return false
+		if retiring.has(key):
+			removed[key]=node
+			continue
 		var shifted:Vector3=LOGICAL.local_position(cell,next)
-		if not old.is_finite() or not shifted.is_finite() or not node.position.is_equal_approx(old): return false
+		if not shifted.is_finite(): return false
 		targets[node]=shifted
 	for anchor:Node3D in anchors:
 		if not is_instance_valid(anchor) or not anchor.is_inside_tree() or anchor.get_world_3d()!=get_world_3d() or anchor==self or is_ancestor_of(anchor) or anchor.is_ancestor_of(self) or targets.has(anchor): return false
@@ -168,6 +182,13 @@ func rebase_origin(previous:Array,next:Array,anchors:Array[Node3D])->bool:
 		if not shifted.is_finite(): return false
 		targets[anchor]=shifted
 	_restore_screen_occlusion()
+	# Commit: no fallible checks or awaits after the first removal. The
+	# stream owns the matching metadata retirement in this same call.
+	for key:String in removed:
+		var old_node:Node3D=removed[key]
+		residents.erase(key)
+		remove_child(old_node)
+		old_node.queue_free()
 	for node:Node3D in targets:
 		node.global_position=targets[node]
 		node.reset_physics_interpolation()
