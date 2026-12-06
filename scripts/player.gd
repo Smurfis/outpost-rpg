@@ -96,15 +96,24 @@ var interaction_moving: bool = false
 var interaction_locked: bool = false
 var station_waypoints: PackedVector3Array = PackedVector3Array()
 var path_navigation: bool = false
+var native_path_navigation:=false
+var native_path_blocked:=false
+# Scene-space previous floor centre; shift it with the rest of the route.
+var native_path_anchor:=Vector3.ZERO
 
 func move_to_interaction(target: Vector3) -> void:
+	native_path_navigation=false
+	native_path_blocked=false
 	path_navigation = false
 	station_waypoints.clear()
 	interaction_target = target
 	interaction_moving = true
 
-func move_along_station_path(path: PackedVector3Array) -> void:
+func move_along_station_path(path: PackedVector3Array,native:bool=false) -> void:
 	path_navigation = true
+	native_path_navigation=native
+	native_path_blocked=false
+	native_path_anchor=global_position
 	station_waypoints = path.duplicate()
 	if station_waypoints.is_empty():
 		stop_interaction_move()
@@ -115,6 +124,7 @@ func move_along_station_path(path: PackedVector3Array) -> void:
 func rebase_interaction_route(shift:Vector3)->void:
 	if not interaction_moving: return
 	interaction_target-=shift
+	if native_path_navigation: native_path_anchor-=shift
 	for i in station_waypoints.size(): station_waypoints[i]-=shift
 
 func stop_interaction_move() -> void:
@@ -122,7 +132,19 @@ func stop_interaction_move() -> void:
 		interaction_move_stopping.emit()
 	interaction_moving = false
 	path_navigation = false
+	native_path_navigation=false
+	native_path_blocked=false
 	station_waypoints.clear()
+
+func _native_waypoint_ready(next:Vector3)->bool:
+	var world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	if not is_instance_valid(world): return false
+	var a:Vector3=world.world_position(native_path_anchor)
+	var b:Vector3=world.world_position(next)
+	if not a.is_finite() or not b.is_finite(): return false
+	var from_cell:=Vector3i(floori(a.x),floori(a.y+0.15),floori(a.z))
+	var to_cell:=Vector3i(floori(b.x),floori(b.y+0.15),floori(b.z))
+	return world.native_navigation_edge_ready(from_cell,to_cell)
 
 func setup(game_ref: Node, hud_ref: CanvasLayer, camera_ref: Camera3D) -> void:
 	game = game_ref
@@ -624,14 +646,23 @@ func _physics_process(delta: float) -> void:
 			# still use their original interaction_target / 2.4m arrival rule.
 			while station_waypoints.size() > 0:
 				var node: Vector3 = station_waypoints[0]
+				if native_path_navigation and not _native_waypoint_ready(node): break
 				if Vector2(node.x - global_position.x, node.z - global_position.z).length() > 0.25:
 					break
+				if native_path_navigation:
+					if absf(node.y-global_position.y)>0.20 or not is_on_floor(): break
+					native_path_anchor=node
 				station_waypoints.remove_at(0)
 			if station_waypoints.size() > 0:
 				interaction_target = station_waypoints[0]
 			var towards: Vector3 = interaction_target - global_position
 			towards.y = 0.0
-			if station_waypoints.is_empty() and towards.length() <= (0.25 if path_navigation else 2.4):
+			native_path_blocked=native_path_navigation and not station_waypoints.is_empty() and not _native_waypoint_ready(station_waypoints[0])
+			if native_path_blocked:
+				# Do not advance a stale route while a section is remeshed.
+				# The control layer retries the original destination.
+				direction=Vector3.ZERO
+			elif station_waypoints.is_empty() and towards.length() <= (0.25 if path_navigation else 2.4):
 				stop_interaction_move()
 				direction = Vector3.ZERO
 			else:
