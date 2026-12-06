@@ -24,6 +24,8 @@ var admission: Callable
 var release_shot: Callable
 var defeated: Callable
 var route_provider: Callable
+var route_edge_ready:Callable
+var route_anchor:Vector3i
 var home := Vector3.ZERO
 var admitted := false
 var alive := true
@@ -214,19 +216,28 @@ func _physics_process(delta: float) -> void:
 			route_goal=goal_cell
 			route_age=0.0
 			route.clear()
+			route_anchor=Vector3i(floori(global_position.x),floori(global_position.y+0.15),floori(global_position.z))
 			for cell in candidate:
 				if cell is Vector3i: route.append(cell)
 		else: route_clock=0.1
 		if not route.is_empty():
 			var first := route[0]
-			if Vector2(first.x+0.5-global_position.x,first.z+0.5-global_position.z).length()<0.25: route.pop_front()
+			if Vector2(first.x+0.5-global_position.x,first.z+0.5-global_position.z).length()<0.25 and absf(first.y-global_position.y)<0.2 and is_on_floor():
+				route_anchor=first
+				route.pop_front()
+	if not route.is_empty() and route_edge_ready.is_valid() and not route_edge_ready.call(self,route_anchor,route[0]):
+		# Do not chase stale steps while edited terrain is republished.
+		route.clear()
+		route_clock=0.0
 	if not within and not route.is_empty():
 		var cell := route[0]
 		var next := Vector3(cell.x+0.5,cell.y,cell.z+0.5)
 		var direction := next-global_position
 		direction.y = 0.0
 		if direction.length() < 0.12:
-			if absf(next.y-global_position.y) < 0.2: route.pop_front()
+			if absf(next.y-global_position.y) < 0.2 and is_on_floor():
+				route_anchor=cell
+				route.pop_front()
 		else:
 			motion = direction.limit_length(move_speed*delta)
 	if not motion.is_zero_approx() and not bool(admission.call(self,motion)): motion = Vector3.ZERO
