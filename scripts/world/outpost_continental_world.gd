@@ -826,8 +826,11 @@ func native_navigation_voxel_ready(p:Vector3i)->bool:
 	elif not stream.is_physics_ready(STORE.section_of(p)): return false
 	return not stream.streamer.world.voxels.has_temporary(p)
 
+var native_navigation_solver:=NAV.new()
+
 func native_navigation_cell_ready(p:Vector3i)->bool:
-	if not NAV.new().walkable(stream.streamer.world.voxels,p): return false
+	if not initialized or not active_overworld() or not is_instance_valid(stream): return false
+	if not native_navigation_solver.walkable(stream.streamer.world.voxels,p): return false
 	for q:Vector3i in [p+Vector3i.DOWN,p,p+Vector3i.UP]:
 		if not native_navigation_voxel_ready(q): return false
 	# Below the sea plane the existing flood system is authoritative for
@@ -839,7 +842,7 @@ func native_navigation_cell_ready(p:Vector3i)->bool:
 func native_navigation_edge_ready(a:Vector3i,b:Vector3i)->bool:
 	if not native_navigation_cell_ready(a) or not native_navigation_cell_ready(b): return false
 	if a==b: return true
-	return NAV.new().transition(stream.streamer.world.voxels,a,b,native_navigation_voxel_ready)
+	return native_navigation_solver.transition(stream.streamer.world.voxels,a,b,native_navigation_voxel_ready)
 
 func city_floor_at(at: Vector3) -> float:
 	var store: STORE=stream.streamer.world.voxels
