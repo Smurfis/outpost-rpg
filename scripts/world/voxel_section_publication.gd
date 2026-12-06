@@ -369,6 +369,7 @@ func _prepare(data: Dictionary, revision: int, origin: Variant) -> Dictionary:
 	if mesh != null and shape == null: return {}
 	var replacement := Node3D.new()
 	replacement.name = "Section_%s" % key.replace(":","_")
+	replacement.set_meta("physical_island_atlas",data.has("island_top_tiles"))
 	if data.has("visibility"): replacement.set_meta("physical_visibility",data.visibility)
 	if data.has("city_view") and data.city_view.has("visibility"): replacement.set_meta("city_visibility",data.city_view.visibility)
 	replacement.position = local
