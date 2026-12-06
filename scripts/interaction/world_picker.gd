@@ -111,10 +111,11 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 		archipelago = game.terrain_surface.get("archipelago")
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 	var native_owner:bool=is_instance_valid(mainland) and mainland.native_cave_owner_at(mainland.hero_world_position())
+	if native_owner and mainland.native_cave_active and not mainland.native_cave_pick_current(): return {}
 	var sliced: bool = is_instance_valid(mainland) and (mainland.native_cave_active or mainland.is_underground(mainland.hero_world_position()))
 	var cave_fallback := {}
 	var mask := 1 | 2 | 8 | PICK_LAYER
-	if archipelago != null and archipelago.section_active:
+	if archipelago != null and archipelago.section_active and not native_owner:
 		excluded.append_array(archipelago.section_excluded)
 		mask |= archipelago.SECTION_PICK
 	elif not native_owner:
@@ -175,7 +176,7 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 		# A cut face or another ground collider below the cave may return
 		# an upward normal inside rock. Only an exposed physical surface
 		# can be a ground target. Entities have already resolved above.
-		if archipelago != null and archipelago.section_active and hit.normal.y > 0.7:
+		if archipelago != null and archipelago.section_active and not native_owner and hit.normal.y > 0.7:
 			var air := Vector3i((Vector3(hit.position) + Vector3.UP*0.01).floor())
 			if archipelago.terrain.is_solid(air.x,air.y,air.z):
 				return {}
