@@ -19,8 +19,14 @@ func check(ok:bool,message:String)->void:
 
 func _run()->void:
 	var source:=ISLAND.new(64012,true)
-	var mine:Dictionary=source.caves.floors.duplicate()
-	if not source.caves.install_natural(source,mine,null):
+	var protected:Dictionary=source.caves.floors.duplicate()
+	var mine:Dictionary={}
+	# The original physical renewing mine is on island zero. The other
+	# original stepped caves are static and may share the candidate.
+	var mine_center:Vector2i=source.islands[0].center
+	for p:Vector2i in protected:
+		if p.distance_to(mine_center)<60.0: mine[p]=protected[p]
+	if not source.caves.install_natural(source,protected,null):
 		check(false,"original natural cave unavailable")
 		quit(1)
 		return
@@ -86,6 +92,32 @@ func _run()->void:
 		store.set_edit(foot,before)
 	stream.cancel_owner_handoff()
 	check(stream.owner_handoff.is_empty() and stream.publisher.residents.is_empty() and stream.visible_sections.is_empty(),"cancel left candidate ownership behind")
+	# Exercise the ordinary publisher on the isolated fixture after
+	# cancellation, not a production ownership exchange. Actual native
+	# floor and ceiling raycasts must agree with the original cave.
+	var cave_cell:Vector2i=plan.floors.keys()[0]
+	var cave_span:Vector2i=plan.floors[cave_cell]
+	var foot_cell:=Vector3i(cave_cell.x,cave_span.x,cave_cell.y)
+	var needed:Dictionary={}
+	for p:Vector3i in [foot_cell+Vector3i.DOWN,foot_cell,foot_cell+Vector3i.UP]:
+		var section:=STORE.section_of(p)
+		needed[STORE.section_key(section.x,section.y,section.z)]=section
+	for section:Vector3i in needed.values():
+		check(stream.show_section(section,1000),"isolated physical floor admission failed")
+	var synced:=false
+	deadline=Time.get_ticks_msec()+90000
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		synced=true
+		for section:Vector3i in needed.values():
+			if not stream.is_physics_ready(section): synced=false
+		if synced: break
+	check(synced,"isolated native floor not synchronized")
+	if synced:
+		var feet:=Vector3(foot_cell)+Vector3(0.5,0.0,0.5)
+		var ray:=PhysicsRayQueryParameters3D.create(feet+Vector3.UP*0.8,feet-Vector3.UP*0.2,1)
+		var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+		check(not hit.is_empty() and absf(hit.position.y-feet.y)<0.001 and hit.collider.get_meta("voxel_tools_collision",false),"real native cave floor raycast mismatch")
 	print("PHASE5B CAVE: ",failures," failures; area=",area," sections=",plan.sections.size()," native accepted=",native.accepted)
 	stream.queue_free()
 	await process_frame
