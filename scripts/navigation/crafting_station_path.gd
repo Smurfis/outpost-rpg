@@ -84,7 +84,20 @@ static func uses_native_route(game:Node3D,start:Vector3,target:Vector3)->bool:
 	var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 	return is_instance_valid(mainland) and (mainland.native_navigation_at(mainland.world_position(start)) or mainland.native_navigation_at(mainland.world_position(target)))
 
-static func _native_plan(game:Node3D,mainland,start:Vector3,target:Vector3,reach:float)->PackedVector3Array:
+## Shared physical line-of-sight for planning AND actual interaction.
+## A resource's own body can terminate the ray; a solid terrain face,
+## other prop or unrelated actor cannot. Never use camera cutaway rays.
+static func interaction_visible(game:Node3D,start:Vector3,point:Vector3,entity:Node3D=null)->bool:
+	if not start.is_finite() or not point.is_finite() or not is_instance_valid(game.hero): return false
+	var ray:=PhysicsRayQueryParameters3D.create(start+Vector3.UP*0.9,point+Vector3.UP*0.5,1,[game.hero.get_rid()])
+	var hit:Dictionary=game.get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty(): return true
+	var body:Node=hit.get("collider")
+	if not is_instance_valid(body) or not is_instance_valid(entity): return false
+	if body.get_meta("physical_voxel_section",false) or body.get_meta("visual_cut_edge",false): return false
+	return body==entity or entity.is_ancestor_of(body) or body.get_meta("world_target",null)==entity
+
+static func _native_plan(game:Node3D,mainland,start:Vector3,target:Vector3,reach:float,entity:Node3D=null)->PackedVector3Array:
 	var result:=PackedVector3Array()
 	var a_world:Vector3=mainland.world_position(start)
 	var b_world:Vector3=mainland.world_position(target)
@@ -104,8 +117,7 @@ static func _native_plan(game:Node3D,mainland,start:Vector3,target:Vector3,reach
 					var at:Vector3=mainland.scene_position(Vector3(p)+Vector3(0.5,0.05,0.5))
 					if not at.is_finite() or at.distance_to(target)>=reach-0.15: continue
 					if not mainland.native_navigation_cell_ready(p): continue
-					var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.9,target+Vector3.UP*0.5,1,[game.hero.get_rid()])
-					if game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): goals[p]=true
+					if interaction_visible(game,at,target,entity): goals[p]=true
 	var store:VOXEL_STORE=mainland.stream.streamer.world.voxels
 	var path:=VOXEL_NAV.new().route_to_any(store,a,goals,mainland.native_navigation_cell_ready,VOXEL_NAV.MAX_SEARCH,mainland.native_navigation_voxel_ready)
 	if path.is_empty(): return result
@@ -115,11 +127,11 @@ static func _native_plan(game:Node3D,mainland,start:Vector3,target:Vector3,reach
 		result.append(mainland.scene_position(Vector3(path[i])+Vector3(0.5,0.0,0.5)))
 	return result
 
-static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0, force_native:bool=false) -> PackedVector3Array:
+static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: float = 0.0, force_native:bool=false,entity:Node3D=null) -> PackedVector3Array:
 	var mainland: Variant=game.terrain_surface.get("continental_world") if game.terrain_surface!=null else null
 	if force_native or uses_native_route(game,start,target):
 		if not is_instance_valid(mainland): return PackedVector3Array()
-		return _native_plan(game,mainland,start,target,reach)
+		return _native_plan(game,mainland,start,target,reach,entity)
 	# Use the actual carved 3D floor when both ends are within a cavern.
 	# A sky-down physics ray would otherwise pick the mountain roof.
 	var cavern: Dictionary = CAVE_PATH.try_plan(game, start, target, reach) if not is_instance_valid(mainland) or mainland.current_origin()==[0,0,0] else {}
