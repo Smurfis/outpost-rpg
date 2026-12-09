@@ -35,13 +35,18 @@ func set_posts(rows: Array) -> void:
 		for p: Vector3i in marker.get("impact_cells",[]): allowed[p]=true
 
 func _clearance(p: Vector3i,_remove: bool) -> bool:
-	# Protect feet, support, body and a motion margin. Rechecked by streamer
-	# just before publishing; no permanent edits while a crater is active.
-	var actors: Array=get_tree().get_nodes_in_group("enemies")
+	return permanent_actor_clearance(world,game,p)
+
+## Also used by player excavation. Turning off Goblin encounters must
+## not turn off mining or remove its actor/support safety contract.
+static func permanent_actor_clearance(world,game:Node,p:Vector3i)->bool:
+	if not is_instance_valid(world) or not is_instance_valid(game) or not game.is_inside_tree() or not is_instance_valid(game.hero): return false
+	var actors: Array=game.get_tree().get_nodes_in_group("enemies")
 	if is_instance_valid(game.hero): actors.append(game.hero)
 	for body in actors:
 		if not is_instance_valid(body) or not body is CharacterBody3D or not body.is_inside_tree(): continue
 		var at: Vector3=world.world_position(body.global_position)
+		if not at.is_finite(): return false
 		var raw: Variant=body.get("body_radius") if "body_radius" in body else null
 		var radius:=maxf(0.5,float(raw)) if raw!=null else 0.5
 		var raw_h: Variant=body.get("body_height") if "body_height" in body else null
