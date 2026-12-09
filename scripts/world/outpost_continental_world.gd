@@ -81,6 +81,9 @@ var aperture: APERTURE
 var native_cave_active:=false
 var native_cave_sections:Dictionary={}
 var native_cave_stamp:int=-1
+var mainland_cave_sections:Dictionary={}
+var mainland_cave_stamp:int=0
+var mainland_cave_active:=false
 var site_thread:=Thread.new()
 var site_preparation_failed:=false
 var site_requested:=false
@@ -939,10 +942,26 @@ func _update_native_cave(at:Vector3)->bool:
 	else: _close_native_cave()
 	return enabled
 
+func _mainland_cave_ready_sections()->Dictionary:
+	var ready:Dictionary={}
+	for key:String in stream.visible_sections:
+		var section:Variant=stream.visible_sections[key]
+		if not section is Vector3i or not contains(section.x*16+8,section.z*16+8): continue
+		if stream.is_physics_ready(section): ready[key]=stream.versions.get(key,-1)
+	return ready
+
+func _mainland_cave_cell_ready(p:Vector3i)->bool:
+	return contains(p.x,p.z) and mainland_cave_sections.has(_key(STORE.section_of(p)))
+
+func mainland_cave_pick_current()->bool:
+	return mainland_cave_active and aperture!=null and not aperture.mask.is_empty() and mainland_cave_sections==_mainland_cave_ready_sections()
+
 func update_cutaway(at: Vector3) -> bool:
 	if not initialized or source.profile!=DATA.UNDERGROUND_PROFILE: return false
 	var material:ShaderMaterial=stream.publisher.material
 	if native_cave_owner_at(at):
+		mainland_cave_active=false
+		mainland_cave_sections.clear()
 		# Native island atlas is separate from mainland and legacy art.
 		# Never use the city view or a second collider for an island cave.
 		material.set_shader_parameter("underground_cutaway",false)
@@ -951,11 +970,17 @@ func update_cutaway(at: Vector3) -> bool:
 		stream.publisher.sync_cutaway_culling(false,INF)
 		return _update_native_cave(at)
 	_close_native_cave()
-	var enabled:bool=is_underground(at) and not bool(game.hero.swimming)
+	var enabled:bool=is_underground(at) and not bool(game.hero.swimming) and not pending_teleport.is_finite()
 	if enabled:
-		enabled=aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,stream.publisher.published_sections)
+		var ready:=_mainland_cave_ready_sections()
+		if ready!=mainland_cave_sections:
+			aperture.close()
+			mainland_cave_sections=ready
+			mainland_cave_stamp+=1
+		enabled=aperture.refresh(stream.streamer.world.voxels,material,Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z)),game.camera_angle,mainland_cave_stamp,_mainland_cave_cell_ready)
+	mainland_cave_active=enabled
 	var floor_height:=city_floor_at(at) if enabled else INF
-	city_view_active=enabled and is_finite(floor_height) and at.y>=floor_height-1.5 and at.y<=floor_height+3.0
+	city_view_active=enabled and is_finite(floor_height) and at.y>=floor_height-1.5 and at.y<=floor_height+3.0 and OS.get_environment("OUTPOST_PHYSICAL_CITY_VIEW")!="1"
 	stream.publisher.set_city_view(city_view_active)
 	material.set_shader_parameter("underground_cutaway",enabled)
 	if enabled:
@@ -965,6 +990,7 @@ func update_cutaway(at: Vector3) -> bool:
 		material.set_shader_parameter("mask_origin",scene_position(Vector3(aperture.origin)))
 	else:
 		aperture.close()
+		mainland_cave_sections.clear()
 	# The local opening can retain rock at any elevation.
 	stream.publisher.sync_cutaway_culling(false,INF)
 	return enabled
@@ -973,7 +999,9 @@ func update_cutaway(at: Vector3) -> bool:
 func cutaway_hides_hit(point: Vector3,normal: Vector3=Vector3.ZERO,island_atlas:bool=false) -> bool:
 	if island_atlas:
 		if not native_cave_active or not native_cave_owner_at(hero_world_position()) or not column_recovery.adapter._current(): return false
-	elif native_cave_active or not is_underground(hero_world_position()): return false
+	elif native_cave_active or not mainland_cave_active or not is_underground(hero_world_position()): return false
+	# In the optional full physical view, the room mask is identical for
+	# rendering and picking. Legacy capped city visuals are unchanged.
 	return aperture!=null and aperture.hides(world_position(point),normal)
 
 func focus_for_stream(at: Vector3) -> Vector3:
