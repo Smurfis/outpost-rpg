@@ -1731,6 +1731,9 @@ func _discard_flood()->void:
 	flood_receipt.clear()
 	flood_receipt_center=Vector2i.MAX
 	flood_dirty=true
+	if last_safe_mainland_cell.size()==3 and int(last_safe_mainland_cell[1])<SEA:
+		last_safe_mainland_cell.clear()
+		last_safe_mainland_position.clear()
 	_clear_flood_visual()
 
 # Unknown is not a dry floor. Apply this gate to saved resume and
@@ -1739,7 +1742,9 @@ func water_floor_classified(p:Vector3i)->bool:
 	if not connected_water_preview() or p.y>=SEA: return true
 	if not flood.complete or flood_dirty or flood_receipt_center==Vector2i.MAX: return false
 	if not flood._inside(p) or not flood_receipt.has(_key(STORE.section_of(p))): return false
-	return flood_receipt==_water_ready_receipt(flood_receipt_center)
+	if flood_receipt!=_water_ready_receipt(flood_receipt_center): return false
+	return flood.wet.has(p) or flood.dry_proven(p,func(q:Vector3i)->bool:
+		return contains(q.x,q.z) and flood_receipt.has(_key(STORE.section_of(q))))
 
 func _ocean_column(x:int,z:int)->bool:
 	return contains(x,z) and surface_y_at(x,z)<=SEA and _flood_air(Vector3i(x,-3,z)) and _flood_air(Vector3i(x,-2,z))
@@ -1748,7 +1753,9 @@ func flooded_at(point:Vector3)->bool:
 	if not initialized or not active_overworld() or point.y>=SEA or not _flood_air(Vector3i(point.floor())): return false
 	# Open ocean near the surface is responsive even before the bounded
 	# interior flood fill has finished. Deep or roofed air uses connectivity.
-	return (point.y>=SEA-1.2 and _ocean_column(floori(point.x),floori(point.z))) or flood.contains(point)
+	if point.y>=SEA-1.2 and _ocean_column(floori(point.x),floori(point.z)): return true
+	if connected_water_preview() and (not flood.complete or flood_dirty or flood_receipt_center==Vector2i.MAX or flood_receipt!=_water_ready_receipt(flood_receipt_center)): return false
+	return flood.contains(point)
 
 func flood_float_target(point:Vector3)->float:
 	if _ocean_column(floori(point.x),floori(point.z)): return SEA-0.78
