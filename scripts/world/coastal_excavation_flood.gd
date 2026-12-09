@@ -117,7 +117,8 @@ func dry_proven(p:Vector3i,known:Callable)->bool:
 # resets horizontal reach; horizontal flow cannot climb or create sources.
 func cell_height(p:Vector3i)->float:
 	if not levels.has(p): return 0.0
-	if connected_preview or wet.has(p+Vector3i.UP): return 1.0
+	if connected_preview: return 0.18 if p.y==SEA_Y else 1.0
+	if wet.has(p+Vector3i.UP): return 1.0
 	var full:float=0.18 if p.y==SEA_Y else 1.0
 	return full*(1.0-float(levels[p])/float(MAX_SPREAD+1))
 
@@ -139,7 +140,7 @@ func surface_at(point:Vector3)->float:
 	return p.y+preload("res://scripts/world/voxel_shape_mesh.gd").top_height(corners,local.x,local.z)
 
 func contains(point:Vector3)->bool:
-	return point.y<(-2.0 if connected_preview else -2.82) and point.y<surface_at(point)
+	return point.y<-2.82 and point.y<surface_at(point)
 
 func current_at(point:Vector3)->Vector3:
 	if not contains(point): return Vector3.ZERO
