@@ -109,7 +109,10 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 		room_cells=ROOM.collect(store,seed,RADIUS,4,ROOM_BUDGET,accept)
 		room_seed=seed
 		room_revision=revision
-	var queue:Array[Vector3i]=room_cells
+	# The shader stores only one air interval per X/Z. Choose the
+	# connected floor nearest the occupied stratum, never whichever
+	# stacked floor happened to be visited last by BFS.
+	var queue:Array[Vector3i]=stratum_cells(room_cells,seed)
 	if queue.is_empty():
 		close()
 		return false
@@ -185,13 +188,23 @@ func refresh(store: Store, material: ShaderMaterial, foot: Vector3i, yaw: float,
 	else: texture.update(img)
 	material.set_shader_parameter("room_mask",texture)
 	material.set_shader_parameter("mask_origin",Vector3(origin))
-	if build_edges: _rebuild_edges(store,solid_tops,shell)
+	if build_edges: _rebuild_edges(store,solid_tops,shell,accept)
 	else:
 		edges.mesh=null
 		shape.shape=null
 	rebuilds+=1
 	peak_usec=maxi(peak_usec,Time.get_ticks_usec()-started)
 	return true
+
+static func stratum_cells(cells:Array[Vector3i],seed:Vector3i)->Array[Vector3i]:
+	var chosen:Dictionary={}
+	for p:Vector3i in cells:
+		var column:=Vector2i(p.x,p.z)
+		if not chosen.has(column) or absi(p.y-seed.y)<absi(int(chosen[column].y)-seed.y):
+			chosen[column]=p
+	var result:Array[Vector3i]=[]
+	for p:Vector3i in chosen.values(): result.append(p)
+	return result
 
 func _quad(surface: SurfaceTool,p: Vector3,n: Vector3,a: Vector3,b: Vector3) -> void:
 	var grain := float(posmod(hash(Vector3i(p.floor())),9))/180.0
@@ -202,7 +215,7 @@ func _quad(surface: SurfaceTool,p: Vector3,n: Vector3,a: Vector3,b: Vector3) -> 
 		surface.set_normal(n)
 		surface.add_vertex(corner)
 
-func _rebuild_edges(store: Store,solid_tops: Dictionary,bases: Dictionary) -> void:
+func _rebuild_edges(store: Store,solid_tops: Dictionary,bases: Dictionary,accept:Callable=Callable()) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var faces := 0
@@ -210,7 +223,7 @@ func _rebuild_edges(store: Store,solid_tops: Dictionary,bases: Dictionary) -> vo
 		var h := int(mask[i])
 		if h==NONE: continue
 		var p := origin+Vector3i(i%SIZE,h,i/SIZE)
-		if int(solid_tops.get(i,0))>h and store.voxel_at(p)!=0 and store.voxel_at(p+Vector3i.DOWN)!=0:
+		if int(solid_tops.get(i,0))>h and store.voxel_at(p)!=0 and store.voxel_at(p+Vector3i.DOWN)!=0 and (not accept.is_valid() or (accept.call(p) and accept.call(p+Vector3i.DOWN))):
 			_quad(surface,Vector3(p),Vector3.UP,Vector3.BACK,Vector3.RIGHT)
 			faces+=1
 		for d: Vector2i in DIRECTIONS:
@@ -223,6 +236,7 @@ func _rebuild_edges(store: Store,solid_tops: Dictionary,bases: Dictionary) -> vo
 			for y in range(maxi(h,int(bases.get(j,h))),neighbour):
 				q.y=origin.y+y
 				if store.voxel_at(q)==0 or store.voxel_at(q+Vector3i(d.x,0,d.y))==0: continue
+				if accept.is_valid() and (not accept.call(q) or not accept.call(q+Vector3i(d.x,0,d.y))): continue
 				var start := Vector3(q)+Vector3(0.5,0,0.5)-normal*0.5-tangent*0.5
 				_quad(surface,start,normal,tangent,Vector3.UP)
 				faces+=1
