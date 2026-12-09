@@ -17,6 +17,8 @@ var center:=Vector2i.MAX
 var running:=false
 var air:Callable
 var ocean:Callable
+var connected_preview:=false
+var complete:=false
 
 func clear()->void:
 	wet={}
@@ -27,8 +29,10 @@ func clear()->void:
 	cursor=0
 	center=Vector2i.MAX
 	running=false
+	complete=false
 
-func begin(at:Vector2i,air_cell:Callable,ocean_column:Callable)->void:
+func begin(at:Vector2i,air_cell:Callable,ocean_column:Callable,connected:bool=false)->void:
+	connected_preview=connected
 	center=at
 	air=air_cell
 	ocean=ocean_column
@@ -37,6 +41,7 @@ func begin(at:Vector2i,air_cell:Callable,ocean_column:Callable)->void:
 	queue=[]
 	cursor=0
 	running=true
+	complete=false
 	for z:int in range(at.y-RADIUS,at.y+RADIUS+1):
 		for x:int in range(at.x-RADIUS,at.x+RADIUS+1):
 			var p:=Vector3i(x,SEA_Y,z)
@@ -56,13 +61,15 @@ func advance()->bool:
 	while cursor<stop:
 		var p:Vector3i=queue[cursor]
 		cursor+=1
-		for step:Vector3i in DIRECTIONS:
+		var steps:Array[Vector3i]=DIRECTIONS
+		if connected_preview: steps=[Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK,Vector3i.UP]
+		for step:Vector3i in steps:
 			var target:=p+step
-			var level:int=0 if step==Vector3i.DOWN else int(next_levels[p])+1
+			var level:int=0 if connected_preview or step==Vector3i.DOWN else int(next_levels[p])+1
 			if level>MAX_SPREAD or not _inside(target) or not air.call(target): continue
 			if next_levels.has(target) and int(next_levels[target])<=level: continue
 			next_levels[target]=level
-			next_wet[target]=Vector3(step)
+			next_wet[target]=Vector3.ZERO if connected_preview else Vector3(step)
 			queue.append(target)
 	if cursor<queue.size(): return false
 	wet=next_wet
@@ -71,13 +78,14 @@ func advance()->bool:
 	next_levels={}
 	queue.clear()
 	running=false
+	complete=true
 	return true
 
 # Water uses fractional heights, not solid ramp IDs. A falling column
 # resets horizontal reach; horizontal flow cannot climb or create sources.
 func cell_height(p:Vector3i)->float:
 	if not levels.has(p): return 0.0
-	if wet.has(p+Vector3i.UP): return 1.0
+	if connected_preview or wet.has(p+Vector3i.UP): return 1.0
 	var full:float=0.18 if p.y==SEA_Y else 1.0
 	return full*(1.0-float(levels[p])/float(MAX_SPREAD+1))
 
@@ -99,7 +107,7 @@ func surface_at(point:Vector3)->float:
 	return p.y+preload("res://scripts/world/voxel_shape_mesh.gd").top_height(corners,local.x,local.z)
 
 func contains(point:Vector3)->bool:
-	return point.y<-2.82 and point.y<surface_at(point)
+	return point.y<(-2.0 if connected_preview else -2.82) and point.y<surface_at(point)
 
 func current_at(point:Vector3)->Vector3:
 	if not contains(point): return Vector3.ZERO
