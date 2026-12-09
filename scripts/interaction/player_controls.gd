@@ -343,7 +343,7 @@ func approach(clicked: Node3D) -> bool:
 func _plan(reach: float, retry_native:bool=false) -> bool:
 	var started := Time.get_ticks_usec() if profile_mine_frames else 0
 	var native:bool=retry_native or PATH.uses_native_route(game,game.hero.global_position,destination)
-	var path: PackedVector3Array = PATH.plan_world(game, game.hero.global_position, destination, reach,native)
+	var path: PackedVector3Array = PATH.plan_world(game, game.hero.global_position, destination, reach,native,target if is_instance_valid(target) else null)
 	if profile_mine_frames:
 		path_usec += Time.get_ticks_usec()-started
 	if trace_movement:
