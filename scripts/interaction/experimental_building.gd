@@ -553,6 +553,20 @@ func _editable_island_cell(cell:Vector3i) -> bool:
 # CODEX REVIEW: preflight may omit ONLY the hero capsule for an explicitly
 # requested native jump edit. All other occupancy and ownership checks run.
 # The authoritative publication guard always uses the ordinary full check.
+# Experimental shallow mainland reseal from a dry, reachable position.
+# No submerged player construction, authored cave acquisition or new
+# deep wet allowance. Existing physics and inventory guards still apply.
+func _dry_side_reseal(world,cell:Vector3i)->bool:
+	if not world.connected_water_preview() or game.hero.swimming or world.pending_teleport.is_finite() or _reserved_island_cell(cell) or world.underground_region(Vector3(cell)): return false
+	var store=world.stream.streamer.world.voxels
+	if not EXCAVATION.exposed(store,cell,int(DROPS.MATERIALS.get(selected_item,0))): return false
+	if world.flooded_scene_at(game.hero.global_position+Vector3.UP*0.1): return false
+	var start:Vector3=game.hero.global_position+Vector3.UP*0.9
+	var end:Vector3=_scene_at(Vector3(cell)+Vector3.ONE*0.5)
+	if not end.is_finite() or start.distance_to(end)>MAX_REACH: return false
+	var ray:=PhysicsRayQueryParameters3D.create(start,end,1,[game.hero.get_rid()])
+	return game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
 func can_place(cell: Vector3i, jump_preflight:bool=false) -> bool:
 	if jump_preflight and not _native_jump_candidate(cell): return false
 	if _reserved_island_cell(cell) and not _editable_island_cell(cell): return false
@@ -561,7 +575,10 @@ func can_place(cell: Vector3i, jump_preflight:bool=false) -> bool:
 		if game.hero.swimming: return false
 		var mainland:Variant=_mainland()
 		if is_instance_valid(mainland) and mainland.contains(cell.x,cell.z):
-			if mainland.flooded_at(Vector3(cell)+Vector3(0.5,0.05,0.5)): return false
+			var wet:bool=mainland.flooded_at(Vector3(cell)+Vector3(0.5,0.05,0.5))
+			if wet or (mainland.connected_water_preview() and cell.y<-2):
+				if jump_preflight or not _dry_side_reseal(mainland,cell): return false
+				if not mainland.water_floor_classified(cell) and not (pending_terrain.get("cell")==cell and pending_terrain.get("water_classified",false)): return false
 		elif cell.y+0.05<-2.82 and game.terrain_surface!=null and game.terrain_surface.surface_y_at(cell.x+0.5,cell.z+0.5)<-2.82:
 			return false
 
@@ -855,7 +872,7 @@ func _request_terrain(cell:Vector3i,material:int,item:String,jump_placement:bool
 	if material==0 and MINING_IDS.has(item):
 		var usable:=CATALOG.available_tools(game.equipment,game.inventory,game.construction_tool_powers())
 		if CATALOG.power(MINING_IDS[item],mining_tool,usable)>1.0: tool_receipt=mining_tool
-	pending_terrain={"cell":cell,"material":material,"item":item,"mining_tool":tool_receipt,"before":mainland.stream.streamer.world.voxels.voxel_at(cell),"origin":mainland.current_origin().duplicate()}
+	pending_terrain={"cell":cell,"material":material,"item":item,"mining_tool":tool_receipt,"before":mainland.stream.streamer.world.voxels.voxel_at(cell),"origin":mainland.current_origin().duplicate(),"water_classified":mainland.water_floor_classified(cell)}
 	if not mainland.stream.player_edit_finished.is_connected(_terrain_finished):
 		mainland.stream.player_edit_finished.connect(_terrain_finished)
 	var accepted:bool=false
