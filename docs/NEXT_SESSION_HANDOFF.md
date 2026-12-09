@@ -1,3 +1,15 @@
+## Phase 5F–H — remaining integration and acceptance handoff (9 December 2026)
+
+Resume feature/phase5fgh-water-presentation-acceptance, directly descended from 71a3607b. Detailed commit trail, flags, decisions and acceptance requirements: [PHASE5FGH_COMPLETION.md](PHASE5FGH_COMPLETION.md). Remaining implementation through 011fce5f; Windows acceptance runner c5a03a8b; detailed documentation 72d8ee1a.
+
+5F: optional OUTPOST_CONNECTED_WATER=1 local hydrostatic submerged connectivity with original -2.82 sea plane, committed section revision receipts, sealed dry proof (unknown boundary cannot certify dryness), safe checkpoint invalidation and shallow dry-side reseal through existing construction transaction. Default legacy flow and original island ocean preserved. No underwater construction/deep wet expansion or original cave ownership promotion. Pure flood regression fixture added; live breach/reseal and buoyancy/restart gates remain.
+
+5G: current mainland cave mask tied to physical revision receipts, same step clearance as navigation, one occupied stratum per column, guarded rim, stale pick rejection, native map discovery requires current permanent physical floor. Optional OUTPOST_PHYSICAL_CITY_VIEW=1 full physical view for comparison; preserve default capped city and original diorama, atlas, ocean, HUD and camera. No visual acceptance/optimisation claims.
+
+5H: tools/run_phase5_acceptance.ps1 orchestrates isolated policy, live, full city and crash-pair fixtures, saves logs/results. All code uncompiled and tests unrun here (Godot/PowerShell absent). Phase 5 implementation lane ready for Codex compile/fix/acceptance, NOT release-ready. Critical 5B durable original cave owner remains blocked by mine-cycle binding; native water parity and final 4A/4B acceptance remain outstanding. Preserve original world and do not promote experimental flags or release branches. Codex has explicit permission to correct, optimise and replace provisional code while maintaining accepted behavior; review earlier 5A–E APIs and fixtures, not only this branch. See release matrix in detailed doc.
+
+Next: execute exact-head acceptance, repair failures, then reconcile the consolidated terrain and remaining UI/performance/Android lanes. No protected release merges.
+
 ## Phase 5E — original underground settlement integration (6 December 2026)
 
 Resume feature/phase5e-underground-settlements, directly descended from aba163c1. Implementation/fixtures through 648e5c3b. Detailed commit trail and acceptance [PHASE5E_UNDERGROUND_SETTLEMENTS.md](PHASE5E_UNDERGROUND_SETTLEMENTS.md) at 150ea309. All prior checkpoints preserved.
