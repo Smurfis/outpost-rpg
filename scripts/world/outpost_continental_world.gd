@@ -65,6 +65,8 @@ const FLOOD=preload("res://scripts/world/coastal_excavation_flood.gd")
 var flood:FLOOD=FLOOD.new()
 var flood_clock:float=0.0
 var flood_dirty:bool=true
+var flood_receipt:Dictionary={}
+var flood_receipt_center:=Vector2i.MAX
 var flood_visual:MeshInstance3D
 const WATER_SHAPE=preload("res://scripts/world/voxel_shape_mesh.gd")
 
@@ -858,7 +860,7 @@ func native_navigation_cell_ready(p:Vector3i)->bool:
 	# Below the sea plane the existing flood system is authoritative for
 	# mainland movement. Keep unverified island wet-floor routing closed.
 	var at:=Vector3(p)+Vector3(0.5,0.1,0.5)
-	if flooded_at(at) or (not contains(p.x,p.z) and at.y<SEA): return false
+	if not water_floor_classified(p) or flooded_at(at) or (not contains(p.x,p.z) and at.y<SEA): return false
 	return true
 
 func native_navigation_edge_ready(a:Vector3i,b:Vector3i)->bool:
@@ -1008,7 +1010,7 @@ func _refresh_safe_mainland_cell()->void:
 	if absi(foot.y)>128 or absi(foot.x)>=half_extent-2 or absi(foot.z)>=half_extent-2: return
 	if absf(at.y-float(foot.y))>0.18 or not _permanent_walk_cell(foot): return
 	# Do not record submerged floors as dry resume points.
-	if flooded_at(Vector3(foot)+Vector3(0.5,0.1,0.5)): return
+	if not water_floor_classified(foot) or flooded_at(Vector3(foot)+Vector3(0.5,0.1,0.5)): return
 	last_safe_mainland_cell=cell
 	# Only preserve an offset whose body fits within the admitted column.
 	# Near an edge, use the established safe cell-centre landing instead.
@@ -1702,8 +1704,42 @@ func _sync_mainland_portals(at:Vector3)->void:
 			mainland_portals[key]=site
 			return
 
+func connected_water_preview()->bool:
+	return restoration_checkpoint and OS.get_environment("OUTPOST_CONNECTED_WATER")=="1"
+
 func _flood_air(cell:Vector3i)->bool:
-	return contains(cell.x,cell.z) and stream.is_physics_ready(STORE.section_of(cell)) and stream.streamer.world.voxels.voxel_at(cell)==STORE.AIR
+	if not contains(cell.x,cell.z) or not stream.is_physics_ready(STORE.section_of(cell)): return false
+	var store:STORE=stream.streamer.world.voxels
+	return not store.has_temporary(cell) and store.voxel_at(cell)==STORE.AIR
+
+# A small immutable revision receipt, not a second terrain cache. All
+# sections intersecting the bounded search, including the source cap.
+func _water_ready_receipt(at:Vector2i)->Dictionary:
+	var result:Dictionary={}
+	for z:int in range((at.y-FLOOD.RADIUS)>>4,((at.y+FLOOD.RADIUS)>>4)+1):
+		for x:int in range((at.x-FLOOD.RADIUS)>>4,((at.x+FLOOD.RADIUS)>>4)+1):
+			for y:int in range((FLOOD.SEA_Y-FLOOD.DEPTH)>>4,((-2)>>4)+1):
+				var section:=Vector3i(x,y,z)
+				var key:=_key(section)
+				if stream.is_physics_ready(section): result[key]=stream.versions.get(key,-1)
+	return result
+
+func _discard_flood()->void:
+	for p:Vector3i in flood.wet:
+		if p.y==FLOOD.SEA_Y: _invalidate_water_column(Vector2i(p.x>>4,p.z>>4))
+	flood.clear()
+	flood_receipt.clear()
+	flood_receipt_center=Vector2i.MAX
+	flood_dirty=true
+	_clear_flood_visual()
+
+# Unknown is not a dry floor. Apply this gate to saved resume and
+# automatic navigation in the experimental connected-water profile.
+func water_floor_classified(p:Vector3i)->bool:
+	if not connected_water_preview() or p.y>=SEA: return true
+	if not flood.complete or flood_dirty or flood_receipt_center==Vector2i.MAX: return false
+	if not flood._inside(p) or not flood_receipt.has(_key(STORE.section_of(p))): return false
+	return flood_receipt==_water_ready_receipt(flood_receipt_center)
 
 func _ocean_column(x:int,z:int)->bool:
 	return contains(x,z) and surface_y_at(x,z)<=SEA and _flood_air(Vector3i(x,-3,z)) and _flood_air(Vector3i(x,-2,z))
@@ -1782,7 +1818,10 @@ func _water_section_published(section:Vector3i)->void:
 	var at:Vector3=focus_for_stream(hero_world_position())
 	if at.y>SEA+1.0: return
 	var cell:=Vector2i(floori(at.x)>>4,floori(at.z)>>4)
-	if absi(section.x-cell.x)<=1 and absi(section.z-cell.y)<=1: flood_dirty=true
+	if absi(section.x-cell.x)<=1 and absi(section.z-cell.y)<=1:
+		if connected_water_preview(): _discard_flood()
+		else: flood_dirty=true
+		_invalidate_water_column(Vector2i(section.x,section.z))
 
 func _water_edit_published(position:Vector3i,_material:int)->void:
 	# The last remembered safe floor may be edited while the hero stands
@@ -1794,6 +1833,10 @@ func _water_edit_published(position:Vector3i,_material:int)->void:
 			last_safe_mainland_cell.clear()
 			last_safe_mainland_position.clear()
 	if position.y>-2: return
+	if connected_water_preview():
+		_discard_flood()
+		_invalidate_water_column(Vector2i(position.x>>4,position.z>>4))
+		return
 	flood_dirty=true
 	# A sealed breach must never retain stale flood connectivity.
 	var old_wet:Dictionary=flood.wet
@@ -1815,8 +1858,14 @@ func _tick_flood(at:Vector3,delta:float)->void:
 		return
 	flood_clock+=delta
 	var cell:=Vector2i(floori(at.x),floori(at.z))
-	if not flood.running and (flood_dirty or flood_clock>=2.0 or (flood.center-cell).length_squared()>9):
-		flood.begin(cell,_flood_air,_ocean_column)
+	if connected_water_preview() and flood_receipt_center!=Vector2i.MAX:
+		if flood_receipt!=_water_ready_receipt(flood_receipt_center) or (flood_receipt_center-cell).length_squared()>9:
+			_discard_flood()
+	if not flood.running and (flood_dirty or (not connected_water_preview() and flood_clock>=2.0) or (flood.center-cell).length_squared()>9):
+		if connected_water_preview():
+			flood_receipt_center=cell
+			flood_receipt=_water_ready_receipt(cell)
+		flood.begin(cell,_flood_air,_ocean_column,connected_water_preview())
 		flood_clock=0.0
 		flood_dirty=false
 	if flood.running:
@@ -1835,9 +1884,11 @@ func _sync_water() -> void:
 	# which cells are flooded, so it cannot cover dry terrain.
 	for cell: Vector2i in water.keys():
 		var section := Vector3i(cell.x,-1,cell.y)
-		if not stream.visible_sections.has(_key(section)):
+		if not stream.visible_sections.has(_key(section)) or not stream.is_physics_ready(section):
 			var old: Variant = water[cell]
-			if is_instance_valid(old): old.queue_free()
+			if is_instance_valid(old):
+				old.hide()
+				old.queue_free()
 			water.erase(cell)
 	for section: Vector3i in stream.visible_sections.values():
 		if section.y != -1 or not stream.is_physics_ready(section): continue
@@ -1937,7 +1988,7 @@ func _physics_process(delta: float) -> void:
 				var foot:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
 				# Wait for the local ocean-connectivity result before admitting
 				# a saved underground floor near/below sea level.
-				if not resume_cell.is_empty() and target.y<SEA and (flood.running or flood_dirty or flood.center!=Vector2i(floori(target.x),floori(target.z))): return
+				if not resume_cell.is_empty() and target.y<SEA and (flood.running or flood_dirty or flood.center!=Vector2i(floori(target.x),floori(target.z)) or not water_floor_classified(foot)): return
 				if not _permanent_walk_cell(foot) or (not resume_cell.is_empty() and flooded_at(target)):
 					_recover_arrival("Destination floor no longer available. Returning to Outpost.")
 					return
