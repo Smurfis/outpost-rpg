@@ -59,11 +59,11 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
         $marker = if ($extra -contains "resume") { "PHASE5E RESUME PASS" } elseif ($extra -contains "population") { "PHASE5E POPULATION PASS" } else { "PHASE5E WALK PASS" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
-        $ok = ($ok -and $output -match '(?m)^PHASE5[^\r\n]*:\s*0 failures\b')
+        $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
     }
     # A zero-failure summary with a semicolon (5B) is valid.
     # Reject script errors even when Godot exits zero.
-    if ($output -match 'SCRIPT ERROR|Parse Error|Failed to load script|PHASE5[^\r\n]*:\s*[1-9][0-9]* failures\b') { $ok = $false }
+    if ($output -match 'SCRIPT ERROR|Parse Error|Failed to load script|PHASE[56][^\r\n]*:\s*[1-9][0-9]* failures\b') { $ok = $false }
     $clock.Stop()
     $results.Add([pscustomobject]@{name=$name;script=$script;arguments=$extra;exit=$code;pass=$ok;timedOut=$timedOut;seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);log=$log;stderr=$err;slot=$env:APPDATA})
     Write-Host "$name exit=$code pass=$ok timedOut=$timedOut"
@@ -78,6 +78,7 @@ try {
     Run-Test "5e-access" "phase5e_settlement_access_test.gd"
     Run-Test "5f-water" "phase5f_connected_water_test.gd"
     Run-Test "5g-stratum" "phase5g_cave_stratum_test.gd"
+    Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd"
     Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
     Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
     if ($Live -or $CrashPairs) {
