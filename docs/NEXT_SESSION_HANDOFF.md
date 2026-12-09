@@ -1,3 +1,7 @@
+## 9 December 2026 — Phase 6A integrated acceptance preparation
+
+Resume `fix/phase6a-integrated-acceptance`, descendant of Phase 5 checkpoint `6614fe5c`. Implementation through `e2574f09`; [Phase 6A integration, tests and Codex review](PHASE6A_INTEGRATED_ACCEPTANCE.md) at `8bbc84fa`. Corrected shared actor/support safety so disabling encounters does not disable mining; shared native physical interaction LOS for approach and actual action, including own-target collider allowance; added physics fixture. Hardened acceptance runner with exact HEAD and engine metadata, intentional kill vs timeout and explicit pass markers. All new code uncompiled/unrun: no Godot or PowerShell runtime here. Actual Phase 4–5 acceptance and 5B durable cave promotion remain open. Next Phase 6B: original HUD/XP/wallet/portrait/diorama and PC/mobile controls reconciliation; preserve existing world and protected branches. Codex may improve or replace provisional code; verify original behaviour rather than bypassing acceptance gates.
+
 ## Phase 5F–H — remaining integration and acceptance handoff (9 December 2026)
 
 Resume feature/phase5fgh-water-presentation-acceptance, directly descended from 71a3607b. Detailed commit trail, flags, decisions and acceptance requirements: [PHASE5FGH_COMPLETION.md](PHASE5FGH_COMPLETION.md). Remaining implementation through 011fce5f; Windows acceptance runner c5a03a8b; detailed documentation 72d8ee1a.
