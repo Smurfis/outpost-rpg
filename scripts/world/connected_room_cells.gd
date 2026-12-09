@@ -18,12 +18,12 @@ static func collect(store:STORE,seed:Vector3i,radius:int,vertical:int,budget:int
 			for dy:int in [0,1,-1]:
 				var q:=p+Vector3i(d.x,dy,d.y)
 				if Vector2i(q.x-seed.x,q.z-seed.z).length_squared()>radius*radius or absi(q.y-seed.y)>vertical: continue
-				if seen.has(q): break
+				if seen.has(q): continue
 				if not nav.walkable(store,q) or (accept.is_valid() and not accept.call(q)): continue
-				if dy==1 and (not nav.loaded(store,p+Vector3i.UP*2) or store.voxel_at(p+Vector3i.UP*2)!=0): continue
-				if dy==-1 and (not nav.loaded(store,q+Vector3i.UP*2) or store.voxel_at(q+Vector3i.UP*2)!=0): continue
+				if not nav.transition(store,p,q,accept): continue
 				seen[q]=true
 				queue.append(q)
+				if queue.size()>=budget: break
 				break
 			if queue.size()>=budget: break
 	return queue
