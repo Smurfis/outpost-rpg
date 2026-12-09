@@ -93,6 +93,8 @@ func underground_active() -> bool:
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 		if game.hero.swimming: return false
 		var islands:Variant=biome.get("archipelago") if is_instance_valid(biome) else null
+		if is_instance_valid(world) and world.native_cave_owner_at(at):
+			return is_instance_valid(islands) and at.y<float(islands.height_at(floori(at.x),floori(at.z)))-1.8
 		if is_instance_valid(islands) and islands.has_chunk_at(at.x,at.z) and islands.terrain.caves.has_cave(floori(at.x),floori(at.z)):
 			if at.y<islands.height_at(floori(at.x),floori(at.z))-0.8: return true
 	return is_instance_valid(world) and world.is_underground(at)
@@ -107,7 +109,13 @@ func observe_player() -> void:
 		var discovered_floor:bool=false
 		if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
 			if game.hero.is_on_floor():
-				discovered_floor=underground_map.record_visited(Vector3i(floori(point.x),floori(point.y+0.15),floori(point.z)))
+				var foot:=Vector3i(floori(point.x),floori(point.y+0.15),floori(point.z))
+				var world:Variant=biome.get("continental_world")
+				# Preserve legacy cave discovery, but a transferred/native
+				# floor requires current permanent physical readiness.
+				var physical:bool=is_instance_valid(world) and (world.contains(point.x,point.z) or world.native_cave_owner_at(point))
+				if not physical or world.native_navigation_cell_ready(foot):
+					discovered_floor=underground_map.record_visited(foot)
 		else:
 			discovered_floor=underground_map.observe(biome.continental_world,point)
 		if discovered_floor:
