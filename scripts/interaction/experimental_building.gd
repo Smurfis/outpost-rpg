@@ -830,9 +830,7 @@ func _terrain_guard(cell:Vector3i,material:int,jump_preflight:bool=false)->bool:
 	# Excavation keeps the conservative support/actor protection used by
 	# craters. Additions instead use can_place at request AND publication;
 	# the crater's extra horizontal and underfoot margins block bridges.
-	if not is_instance_valid(mainland.craters):
-		return false
-	if material==0 and not mainland.craters._clearance(cell,true):
+	if material==0 and not preload("res://scripts/world/continental_cyclops_craters.gd").permanent_actor_clearance(mainland,game,cell):
 		return false
 	var current:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	if material==0:
