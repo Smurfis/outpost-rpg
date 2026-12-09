@@ -112,13 +112,15 @@ static func resolve(game: Node3D, screen: Vector2) -> Dictionary:
 	var mainland: Variant = game.terrain_surface.get("continental_world") if game.terrain_surface != null else null
 	var native_owner:bool=is_instance_valid(mainland) and mainland.native_cave_owner_at(mainland.hero_world_position())
 	if native_owner and mainland.native_cave_active and not mainland.native_cave_pick_current(): return {}
-	var sliced: bool = is_instance_valid(mainland) and (mainland.native_cave_active or mainland.is_underground(mainland.hero_world_position()))
+	if is_instance_valid(mainland) and mainland.mainland_cave_active and not mainland.mainland_cave_pick_current(): return {}
+	var mainland_cave:bool=is_instance_valid(mainland) and mainland.is_underground(mainland.hero_world_position())
+	var sliced:bool=is_instance_valid(mainland) and (mainland.native_cave_active or mainland.mainland_cave_active)
 	var cave_fallback := {}
 	var mask := 1 | 2 | 8 | PICK_LAYER
 	if archipelago != null and archipelago.section_active and not native_owner:
 		excluded.append_array(archipelago.section_excluded)
 		mask |= archipelago.SECTION_PICK
-	elif not native_owner:
+	elif not native_owner and not mainland_cave:
 		cave_fallback = _cave_screen_pick(game, screen, archipelago, origin, end)
 	# Gameplay colliders stay solid when a roof is culled visually.
 	# Continue the *same* click ray past only the clipped roof triangles;
