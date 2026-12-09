@@ -16,6 +16,8 @@ func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_DEEP_EXCAVATION","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
+	# Excavation must work without the optional encounter controller.
+	OS.set_environment("OUTPOST_GOBLIN_ENCOUNTERS","0")
 	root.set_meta("outpost_classic_restoration",true)
 	root.set_meta("outpost_new_adventure","prepare" in args)
 	call_deferred("_run")
