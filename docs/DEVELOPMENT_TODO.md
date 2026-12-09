@@ -1,3 +1,7 @@
+## 9 December 2026 — Phase 6A integrated acceptance preparation
+
+Resume `fix/phase6a-integrated-acceptance`, descendant of Phase 5 checkpoint `6614fe5c`. Implementation through `e2574f09`; [Phase 6A integration, tests and Codex review](PHASE6A_INTEGRATED_ACCEPTANCE.md) at `8bbc84fa`. Corrected shared actor/support safety so disabling encounters does not disable mining; shared native physical interaction LOS for approach and actual action, including own-target collider allowance; added physics fixture. Hardened acceptance runner with exact HEAD and engine metadata, intentional kill vs timeout and explicit pass markers. All new code uncompiled/unrun: no Godot or PowerShell runtime here. Actual Phase 4–5 acceptance and 5B durable cave promotion remain open. Next Phase 6B: original HUD/XP/wallet/portrait/diorama and PC/mobile controls reconciliation; preserve existing world and protected branches. Codex may improve or replace provisional code; verify original behaviour rather than bypassing acceptance gates.
+
 ## Phase 4B — guarded regional relocation candidate (5 December 2026)
 
 Active relocation lane: feature/phase4b-guarded-regional-relocation, based on live ownership 774920d5. Read [PHASE4B_GUARDED_REGIONAL_RELOCATION.md](PHASE4B_GUARDED_REGIONAL_RELOCATION.md).
