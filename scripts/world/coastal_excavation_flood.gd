@@ -19,6 +19,7 @@ var air:Callable
 var ocean:Callable
 var connected_preview:=false
 var complete:=false
+var dry_cache:Dictionary={}
 
 func clear()->void:
 	wet={}
@@ -30,6 +31,7 @@ func clear()->void:
 	center=Vector2i.MAX
 	running=false
 	complete=false
+	dry_cache.clear()
 
 func begin(at:Vector2i,air_cell:Callable,ocean_column:Callable,connected:bool=false)->void:
 	connected_preview=connected
@@ -42,6 +44,7 @@ func begin(at:Vector2i,air_cell:Callable,ocean_column:Callable,connected:bool=fa
 	cursor=0
 	running=true
 	complete=false
+	dry_cache.clear()
 	for z:int in range(at.y-RADIUS,at.y+RADIUS+1):
 		for x:int in range(at.x-RADIUS,at.x+RADIUS+1):
 			var p:=Vector3i(x,SEA_Y,z)
@@ -80,6 +83,35 @@ func advance()->bool:
 	running=false
 	complete=true
 	return true
+
+## Prove a dry component is sealed from the unknown search boundary.
+## A completed local water fill alone does not prove dry air if an
+## unadmitted section or a distant sea connection could enter it.
+func dry_proven(p:Vector3i,known:Callable)->bool:
+	if not complete or not connected_preview or not _inside(p) or not known.call(p) or not air.call(p) or wet.has(p): return false
+	if dry_cache.has(p): return dry_cache[p]
+	var pending:Array[Vector3i]=[p]
+	var seen:Dictionary={p:true}
+	var i:=0
+	var sealed:=true
+	while i<pending.size() and i<4096:
+		var cell:Vector3i=pending[i]
+		i+=1
+		for step:Vector3i in [Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK,Vector3i.UP]:
+			var q:=cell+step
+			if q.y>SEA_Y or seen.has(q): continue
+			if not known.call(q):
+				sealed=false
+				continue
+			if not air.call(q): continue
+			if not _inside(q) or wet.has(q):
+				sealed=false
+				continue
+			seen[q]=true
+			pending.append(q)
+	if i<pending.size(): sealed=false
+	for cell:Vector3i in seen: dry_cache[cell]=sealed
+	return sealed
 
 # Water uses fractional heights, not solid ramp IDs. A falling column
 # resets horizontal reach; horizontal flow cannot climb or create sources.
