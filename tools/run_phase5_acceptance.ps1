@@ -13,8 +13,16 @@ $Repo = (Resolve-Path $Repo).Path
 $run = Join-Path ([System.IO.Path]::GetTempPath()) ("outpost-phase5-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $run | Out-Null
 # An exact-head report is not valid if the tested working tree changes.
-$head = (& git -C $Repo rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}
+$head = (& git -C $Repo rev-parse HEAD | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { throw "Cannot identify repository HEAD" }
+$dirty = @(git -C $Repo status --porcelain --untracked-files=no)
+if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
+if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
+$engineVersion = (& $Godot --version | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
+$oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
 $oldXdg = $env:XDG_DATA_HOME
 $oldFlags = @{}
