@@ -27,7 +27,7 @@ $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
 $oldXdg = $env:XDG_DATA_HOME
 $oldFlags = @{}
-$flags = @("OUTPOST_CONNECTED_WATER","OUTPOST_PHYSICAL_CITY_VIEW","OUTPOST_NATIVE_SECTION_COLLISION","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_DEEP_EXCAVATION","OUTPOST_REGIONAL_SAVES","OUTPOST_MULTI_OWNER_ACQUIRE","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_CAVE_OWNER_CANDIDATE","OUTPOST_GOBLIN_ENCOUNTERS")
+$flags = @("OUTPOST_CONNECTED_WATER","OUTPOST_PHYSICAL_CITY_VIEW","OUTPOST_NATIVE_SECTION_COLLISION","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_DEEP_EXCAVATION","OUTPOST_REGIONAL_SAVES","OUTPOST_MULTI_OWNER_ACQUIRE","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_CAVE_OWNER_CANDIDATE","OUTPOST_GOBLIN_ENCOUNTERS","OUTPOST_REGIONAL_OWNER_MIGRATION")
 foreach ($flag in $flags) { $oldFlags[$flag] = [Environment]::GetEnvironmentVariable($flag,"Process") }
 $results = [System.Collections.Generic.List[object]]::new()
 function Slot([string]$name) {
@@ -91,6 +91,7 @@ try {
     Run-Test "5g-stratum" "phase5g_cave_stratum_test.gd"
     Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd"
     Run-Test "6-regional-topology" "phase6_regional_topology_test.gd"
+    Run-Test "6-regional-migration" "phase6_regional_migration_test.gd"
     Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd"
     Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
     Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
