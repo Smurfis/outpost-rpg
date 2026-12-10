@@ -99,6 +99,14 @@ static func recover(path:String)->Dictionary:
 	var pending:Dictionary=state.pending
 	if pending.is_empty(): return state.ledger
 	var payload:String=pending.checkpoint
+	if pending.get("scope",false):
+		# A lost marker must not replay over a newer scoped gameplay save.
+		# Before the marker, the only possible scoped bytes are the intent.
+		for destination:String in [path,path+".bak"]:
+			if not FileAccess.file_exists(destination): continue
+			var existing:=FileAccess.get_file_as_string(destination)
+			var claimed:Variant=JSON.parse_string(existing)
+			if claimed is Dictionary and claimed.get("island_ownership") is Dictionary and claimed.island_ownership.get("version")==3 and existing!=payload: return {}
 	var raw:Variant=JSON.parse_string(payload)
 	if not raw is Dictionary or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
 	for destination:String in [path+".bak",path]:
