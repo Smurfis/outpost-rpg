@@ -45,7 +45,9 @@ static func from_record(raw:Variant)->Dictionary:
 	if int(raw.version)==3:
 		var receipts:Array=[]
 		for proof:Dictionary in raw.receipts:
-			receipts.append({"version":1,"world_seed":int(proof.world_seed),"generator_version":int(proof.generator_version),"apron":16,"area":[int(proof.area[0]),int(proof.area[1])],"digest":proof.digest})
+			var normalized:Dictionary={"version":int(proof.version),"world_seed":int(proof.world_seed),"generator_version":int(proof.generator_version),"apron":16,"area":[int(proof.area[0]),int(proof.area[1])],"digest":proof.digest}
+			if int(proof.version)==2: normalized["kind"]=proof.kind
+			receipts.append(normalized)
 		return {"version":REGIONAL_VERSION,"binding":{"version":3,"world_seed":int(raw.world_seed),"generator_version":int(raw.generator_version),"receipts":receipts},"areas":_sorted_areas(parsed.areas)}
 	return {"version":VERSION,"binding":_binding(raw),"areas":_sorted_areas(parsed.areas)}
 
@@ -77,7 +79,9 @@ static func digest(ledger:Variant)->String:
 	if clean.version==REGIONAL_VERSION:
 		var rows:Array=[]
 		for proof:Dictionary in b.receipts:
-			rows.append([proof.version,proof.world_seed,proof.generator_version,proof.apron,proof.area,proof.digest])
+			var row:Array=[proof.version,proof.world_seed,proof.generator_version,proof.apron,proof.area,proof.digest]
+			if proof.version==2: row.append(proof.kind)
+			rows.append(row)
 		return JSON.stringify([REGIONAL_VERSION,b.version,b.world_seed,b.generator_version,clean.areas,rows]).sha256_text()
 	var identity:Array=[VERSION,b.version,b.world_seed,b.site_id,b.cycle,b.layout_seed,b.generator_version,b.topology_digest,b.roads_digest,clean.areas]
 	return JSON.stringify(identity).sha256_text()
@@ -133,7 +137,7 @@ static func transition_valid(previous:Variant,next:Variant)->bool:
 static func migration_valid(previous:Variant,next:Variant)->bool:
 	var a:=decode(previous)
 	var b:=decode(next)
-	return not a.is_empty() and not b.is_empty() and a.version==VERSION and b.version==REGIONAL_VERSION and a.areas==b.areas and a.binding.world_seed==b.binding.world_seed and a.binding.generator_version==b.binding.generator_version
+	return not a.is_empty() and not b.is_empty() and a.version==VERSION and b.version==REGIONAL_VERSION and a.areas==b.areas and not RESERVATIONS.has_cave_receipts(to_record(b)) and a.binding.world_seed==b.binding.world_seed and a.binding.generator_version==b.binding.generator_version
 
 ## CODEX REVIEW: this is a pure intent envelope for the *existing* regional
 ## progress checkpoint. It is deliberately not a second authoritative save.
