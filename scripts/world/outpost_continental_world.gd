@@ -360,9 +360,14 @@ func stage_additional_owner(area:Rect2i)->bool:
 		for col:Vector2i in column_recovery.adapter.model.columns:
 			if column_recovery.adapter.model.state(col)!=COLUMN_BRIDGE.ADAPTER.RESIDENCY.CLOSED: return false
 	var ledger:=COLUMN_BRIDGE.LEDGER.from_record(game.island_recovery_record)
-	var next:=COLUMN_BRIDGE.LEDGER.propose_add(ledger,area)
-	if next.is_empty(): return false
 	var island=terrain.archipelago
+	var next:Dictionary={}
+	if game.island_recovery_record.get("version")==3:
+		if not stream.island_topology_current(): return false
+		next=REGIONAL_TOPOLOGY.propose_scoped_add(island.terrain,stream.streamer.world.island_source,game.island_recovery_record,stream.island_topology_binding,area)
+	else:
+		next=COLUMN_BRIDGE.LEDGER.propose_add(ledger,area)
+	if next.is_empty(): return false
 	var adjacent:=false
 	for owned:Rect2i in island.owned_areas:
 		var d:=area.position-owned.position
@@ -403,6 +408,9 @@ func publish_additional_owner()->bool:
 		if bodies[0].get_child_count()!=1 or bodies[0].get_child(0).shape==null: return false
 	var old_record:Dictionary=game.island_recovery_record.duplicate(true)
 	var new_record:=COLUMN_BRIDGE.LEDGER.to_record(extension_plan.next)
+	if new_record.get("version")==3:
+		var fresh:=REGIONAL_TOPOLOGY.propose_scoped_add(island.terrain,stream.streamer.world.island_source,old_record,stream.island_topology_binding,area)
+		if COLUMN_BRIDGE.LEDGER.digest(fresh)!=COLUMN_BRIDGE.LEDGER.digest(extension_plan.next): return false
 	var progress=preload("res://scripts/world/continental_progress.gd")
 	var sidecars_before:PackedStringArray=progress.extension_files(game.save_path)
 	sidecars_before.sort()
