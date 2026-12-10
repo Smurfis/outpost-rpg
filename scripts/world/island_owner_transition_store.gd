@@ -23,6 +23,14 @@ static func _scope_intent(path:String)->String:
 static func _scope_marker(path:String)->String:
 	return path+".owner.add.scope.commit"
 
+# Separate scoped append namespace preserves all existing numeric legacy
+# intent names. Older readers fail closed on unfamiliar suffixes.
+static func _scoped_add_intent(path:String,count:int)->String:
+	return "%s.owner.add.scope.%d.intent"%[path,count]
+
+static func _scoped_add_marker(path:String,count:int)->String:
+	return "%s.owner.add.scope.%d.commit"%[path,count]
+
 static func _scope_envelope(previous:Dictionary,next:Dictionary,bytes:String)->Dictionary:
 	if not LEDGER.migration_valid(previous,next): return {}
 	var raw:Variant=JSON.parse_string(bytes)
@@ -42,6 +50,9 @@ static func inspect(path:String)->Dictionary:
 	for suffix:String in PROGRESS.extension_files(path):
 		if suffix in ["scope.intent","scope.commit"]: continue
 		var parts:=suffix.split(".")
+		if parts.size()==3 and parts[0]=="scope":
+			if not parts[1].is_valid_int() or str(int(parts[1]))!=parts[1] or int(parts[1])<2 or int(parts[1])>LEDGER.RESERVATIONS.MAX_AREAS or parts[2] not in ["intent","commit"]: return {}
+			continue
 		if parts.size()!=2 or not parts[0].is_valid_int(): return {}
 		var count:int=int(parts[0])
 		if str(count)!=parts[0] or count<2 or count>LEDGER.RESERVATIONS.MAX_AREAS or parts[1] not in ["intent","commit"]: return {}
@@ -87,6 +98,32 @@ static func inspect(path:String)->Dictionary:
 			previous=ledger
 			pending={"scope":true,"intent_hash":bytes.sha256_text(),"checkpoint":envelope.checkpoint}
 		ledger=next
+	# Scoped additions are possible only after the same-area migration
+	# was marked. Validate every suffix against the actual starting count.
+	var start_count:int=ledger.areas.size()
+	var scoped_gap:=false
+	for count:int in range(2,LEDGER.RESERVATIONS.MAX_AREAS+1):
+		var intent_path:=_scoped_add_intent(path,count)
+		var marker_path:=_scoped_add_marker(path,count)
+		var has_intent:=FileAccess.file_exists(intent_path)
+		var has_marker:=FileAccess.file_exists(marker_path)
+		if count<=start_count:
+			if has_intent or has_marker: return {}
+			continue
+		if not has_intent and not has_marker:
+			scoped_gap=true
+			continue
+		if not scoped_marker or ledger.version!=LEDGER.REGIONAL_VERSION or scoped_gap or not pending.is_empty() or not has_intent: return {}
+		var bytes:=FileAccess.get_file_as_string(intent_path)
+		var envelope:Variant=JSON.parse_string(bytes)
+		var transition:=LEDGER.validate_intent(envelope,ledger)
+		if transition.is_empty() or transition.ledger.areas.size()!=count or envelope!=LEDGER.make_intent(ledger,transition.ledger,envelope.checkpoint): return {}
+		if has_marker:
+			if FileAccess.get_file_as_string(marker_path)!=bytes.sha256_text(): return {}
+		else:
+			previous=ledger
+			pending={"scoped_add":true,"count":count,"intent_hash":bytes.sha256_text(),"checkpoint":envelope.checkpoint}
+		ledger=transition.ledger
 	return {"ledger":ledger,"pending":pending,"previous":previous}
 
 ## Replay only the newest unmarked intent. An already marked transition
@@ -99,19 +136,22 @@ static func recover(path:String)->Dictionary:
 	var pending:Dictionary=state.pending
 	if pending.is_empty(): return state.ledger
 	var payload:String=pending.checkpoint
-	if pending.get("scope",false):
+	if pending.get("scope",false) or pending.get("scoped_add",false):
 		# A lost marker must not replay over a newer scoped gameplay save.
 		# Before the marker, the only possible scoped bytes are the intent.
 		for destination:String in [path,path+".bak"]:
 			if not FileAccess.file_exists(destination): continue
 			var existing:=FileAccess.get_file_as_string(destination)
 			var claimed:Variant=JSON.parse_string(existing)
-			if claimed is Dictionary and claimed.get("island_ownership") is Dictionary and claimed.island_ownership.get("version")==3 and existing!=payload: return {}
+			if claimed is Dictionary and LEDGER.digest(LEDGER.from_record(claimed.get("island_ownership")))==LEDGER.digest(state.ledger) and existing!=payload: return {}
 	var raw:Variant=JSON.parse_string(payload)
 	if not raw is Dictionary or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
 	for destination:String in [path+".bak",path]:
 		if not PROGRESS._publish_bytes(destination,payload): return {}
-	var marker_path:=_scope_marker(path) if pending.get("scope",false) else _marker(path,int(pending.count))
+	var marker_path:String
+	if pending.get("scope",false): marker_path=_scope_marker(path)
+	elif pending.get("scoped_add",false): marker_path=_scoped_add_marker(path,int(pending.count))
+	else: marker_path=_marker(path,int(pending.count))
 	if not PROGRESS._publish_bytes(marker_path,str(pending.intent_hash)): return {}
 	return state.ledger
 
@@ -182,8 +222,10 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String)->Dicti
 	if envelope.is_empty() or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty():
 		return {"ok":false,"durable_pending":false}
 	var count:int=next.areas.size()
-	var target:=_intent(path,count)
-	if FileAccess.file_exists(target) or FileAccess.file_exists(_marker(path,count)): return {"ok":false,"durable_pending":true}
+	var scoped:bool=current.version==LEDGER.REGIONAL_VERSION
+	var target:=_scoped_add_intent(path,count) if scoped else _intent(path,count)
+	var marker:=_scoped_add_marker(path,count) if scoped else _marker(path,count)
+	if FileAccess.file_exists(target) or FileAccess.file_exists(marker): return {"ok":false,"durable_pending":true}
 	if not PROGRESS._publish_bytes(target,JSON.stringify(envelope)):
 		return {"ok":false,"durable_pending":FileAccess.file_exists(target)}
 	var recovered:=recover(path)
