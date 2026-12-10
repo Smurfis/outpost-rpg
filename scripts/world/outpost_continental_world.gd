@@ -352,6 +352,14 @@ func publish_live_island_handoff() -> bool:
 ## CODEX REVIEW: the initial implementation deliberately activates the
 ## new catalogue on restart. A future live catalogue replacement must
 ## preserve every occupied column and the exact durable transition.
+func _scoped_owner_set_current()->bool:
+	var decoded:=REGIONAL_TOPOLOGY.RES.decode(game.island_recovery_record)
+	var island=terrain.archipelago
+	if not decoded.ok or decoded.areas.size()!=island.owned_areas.size() or decoded.areas.size()!=game.island_recovery_areas.size(): return false
+	for area:Rect2i in decoded.areas:
+		if area not in island.owned_areas or area not in game.island_recovery_areas: return false
+	return true
+
 func stage_additional_owner(area:Rect2i)->bool:
 	if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": return false
 	if extension_restart_required or not extension_plan.is_empty() or not island_handoff_plan.is_empty() or not game.island_recovery_validated or island_recovery_native_ready or not stream.recovery_pins.is_empty(): return false
@@ -363,7 +371,7 @@ func stage_additional_owner(area:Rect2i)->bool:
 	var island=terrain.archipelago
 	var next:Dictionary={}
 	if game.island_recovery_record.get("version")==3:
-		if not stream.island_topology_current(): return false
+		if not stream.island_topology_current() or not _scoped_owner_set_current(): return false
 		next=REGIONAL_TOPOLOGY.propose_scoped_add(island.terrain,stream.streamer.world.island_source,game.island_recovery_record,stream.island_topology_binding,area)
 	else:
 		next=COLUMN_BRIDGE.LEDGER.propose_add(ledger,area)
@@ -409,6 +417,7 @@ func publish_additional_owner()->bool:
 	var old_record:Dictionary=game.island_recovery_record.duplicate(true)
 	var new_record:=COLUMN_BRIDGE.LEDGER.to_record(extension_plan.next)
 	if new_record.get("version")==3:
+		if not _scoped_owner_set_current(): return false
 		var fresh:=REGIONAL_TOPOLOGY.propose_scoped_add(island.terrain,stream.streamer.world.island_source,old_record,stream.island_topology_binding,area)
 		if COLUMN_BRIDGE.LEDGER.digest(fresh)!=COLUMN_BRIDGE.LEDGER.digest(extension_plan.next): return false
 	var progress=preload("res://scripts/world/continental_progress.gd")
