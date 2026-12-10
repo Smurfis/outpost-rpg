@@ -135,6 +135,7 @@ func _initialize()->void:
 		return
 	var flags:Array[String]=["OUTPOST_DURABLE_CAVE_PREVIEW","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_CAVE_OWNER_CANDIDATE"]
 	var old_flags:Dictionary={}
+	for flag:String in flags: old_flags[flag]=OS.get_environment(flag)
 	# A valid ordinary multi-owner ledger is separately gated from
 	# cave activation. This is a boot-policy test, not a source proof.
 	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","0")
@@ -142,7 +143,6 @@ func _initialize()->void:
 	check(not ACTIVATION.boot_allowed(LEDGER.to_record(surface_bypass)),"ordinary multi-owner boot admitted without column flag")
 	check(not ACTIVATION.boot_allowed(record),"cave boot admitted without column flag")
 	for flag:String in flags:
-		old_flags[flag]=OS.get_environment(flag)
 		OS.set_environment(flag,"1")
 	payload.island_ownership=record
 	var auth:Dictionary={"previous":LEDGER.digest(ledger),"next":LEDGER.digest(next),"receipt":proof,"source":source,"mine":mine}
