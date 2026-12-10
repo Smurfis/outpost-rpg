@@ -209,7 +209,7 @@ static func save_matching(path:String,checkpoint_bytes:String)->bool:
 ## stale copy of the original intent. All referenced pages must already
 ## be immutable and valid. This is the point of no return, before live
 ## publication. On an ambiguous failure, keep barriers installed.
-static func acquire(path:String,previous:Variant,checkpoint_bytes:String)->Dictionary:
+static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_source=null,scope_binding:Dictionary={})->Dictionary:
 	var current:=recover(path)
 	# A caller with a stale predecessor must reload, never roll back a
 	# newer or ambiguous durable decision.
@@ -218,6 +218,8 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String)->Dicti
 	var raw:Variant=JSON.parse_string(checkpoint_bytes)
 	if not raw is Dictionary: return {"ok":false,"durable_pending":false}
 	var next:=LEDGER.from_record(raw.get("island_ownership"))
+	if current.version==LEDGER.REGIONAL_VERSION:
+		if not REGIONAL.matches_record(scope_source,LEDGER.to_record(current),scope_binding) or not REGIONAL.matches_record(scope_source,LEDGER.to_record(next),scope_binding): return {"ok":false,"durable_pending":false}
 	var envelope:=LEDGER.make_intent(current,next,checkpoint_bytes)
 	if envelope.is_empty() or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty():
 		return {"ok":false,"durable_pending":false}
