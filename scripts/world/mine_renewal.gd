@@ -152,6 +152,10 @@ static func advance(island, game) -> String:
 				var owner:Dictionary=game.island_recovery_record
 				if owner.get("version")!=3 or not game.island_recovery_validated or not bound:
 					return "busy: regional ownership migration required"
+				var decoded:=REGIONAL.RES.decode(owner)
+				if not decoded.ok or decoded.areas.size()!=island.owned_areas.size(): return "protected: owner set mismatch"
+				for area:Rect2i in decoded.areas:
+					if area not in island.owned_areas or area not in game.island_recovery_areas: return "protected: owner set mismatch"
 				if not REGIONAL.matches_record(island.terrain,owner,physical.island_topology_binding) or not REGIONAL.matches_record(physical.streamer.world.island_source,owner,physical.island_topology_binding):
 					return "protected: owned source mismatch"
 			if bound:
