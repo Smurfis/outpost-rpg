@@ -7,7 +7,8 @@ param(
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
     [switch]$AllowDirty,
-    [switch]$CollectPolicyFailures
+    [switch]$CollectPolicyFailures,
+    [switch]$CollectLiveFailures
 )
 $ErrorActionPreference = "Stop"
 $Godot = (Resolve-Path $Godot).Path
@@ -31,6 +32,7 @@ $oldFlags = @{}
 $flags = @("OUTPOST_CONNECTED_WATER","OUTPOST_PHYSICAL_CITY_VIEW","OUTPOST_NATIVE_SECTION_COLLISION","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_DEEP_EXCAVATION","OUTPOST_REGIONAL_SAVES","OUTPOST_MULTI_OWNER_ACQUIRE","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_CAVE_OWNER_CANDIDATE","OUTPOST_GOBLIN_ENCOUNTERS","OUTPOST_REGIONAL_OWNER_MIGRATION","OUTPOST_DURABLE_CAVE_PREVIEW")
 foreach ($flag in $flags) { $oldFlags[$flag] = [Environment]::GetEnvironmentVariable($flag,"Process") }
 $results = [System.Collections.Generic.List[object]]::new()
+$laneFailures = [System.Collections.Generic.List[string]]::new()
 function Slot([string]$name) {
     $slot = Join-Path $run $name
     New-Item -ItemType Directory -Force -Path $slot | Out-Null
@@ -105,6 +107,13 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
         if (-not ($IndependentPolicy -and $CollectPolicyFailures)) { throw "Acceptance failed: $name. See $log and $err" }
     }
 }
+function Run-Lane([string]$name,[scriptblock]$body) {
+    try { & $body } catch {
+        $laneFailures.Add($name)
+        Write-Host "LIVE LANE FAILED: $name : $_"
+        if (-not $CollectLiveFailures) { throw }
+    }
+}
 try {
     foreach ($flag in $flags) { [Environment]::SetEnvironmentVariable($flag,$null,"Process") }
     $env:OUTPOST_NATIVE_SECTION_COLLISION="1"
@@ -141,8 +150,10 @@ try {
     $failedPolicies = @($results | Where-Object { -not $_.pass })
     if ($failedPolicies.Count -gt 0) { throw ("Independent policy acceptance failed: " + (($failedPolicies | ForEach-Object { $_.name }) -join ", ")) }
     if ($Live -or $Desktop) {
-        Slot "hud-headless"
-        Run-Test "6b-hud" "phase6b_restoration_hud_test.gd"
+        Run-Lane "hud" {
+            Slot "hud-headless"
+            Run-Test "6b-hud" "phase6b_restoration_hud_test.gd"
+        }
     }
     if ($Desktop) {
         foreach ($renderer in @("gl_compatibility","mobile")) {
@@ -153,22 +164,35 @@ try {
         }
     }
     if ($Live -or $CrashPairs) {
-        Slot "excavation-nav"
-        Run-Test "5c-prepare" "phase5c_excavation_live.gd" @("prepare")
-        Run-Test "5d-live" "phase5c_excavation_live.gd" @("navigate")
-        Slot "excavation-stations"
-        Run-Test "6-station-prepare" "phase5c_excavation_live.gd" @("prepare")
-        Run-Test "6-station-live" "phase5c_excavation_live.gd" @("stations")
-        Slot "city-short"
-        Run-Test "5e-entrance" "phase5e_settlement_live.gd"
-        Slot "city-population"
-        Run-Test "5e-population" "phase5e_settlement_live.gd" @("population")
-        Slot "combined-preview"
-        $env:OUTPOST_CONNECTED_WATER="1"
-        $env:OUTPOST_PHYSICAL_CITY_VIEW="1"
-        Run-Test "5fg-combined-city" "phase5e_settlement_live.gd"
-        $env:OUTPOST_CONNECTED_WATER="0"
-        $env:OUTPOST_PHYSICAL_CITY_VIEW="0"
+
+        Run-Lane "excavation-navigation" {
+            Slot "excavation-nav"
+            Run-Test "5c-prepare" "phase5c_excavation_live.gd" @("prepare")
+            Run-Test "5d-live" "phase5c_excavation_live.gd" @("navigate")
+        }
+        Run-Lane "excavation-stations" {
+            Slot "excavation-stations"
+            Run-Test "6-station-prepare" "phase5c_excavation_live.gd" @("prepare")
+            Run-Test "6-station-live" "phase5c_excavation_live.gd" @("stations")
+        }
+        Run-Lane "city-entrance" {
+            Slot "city-short"
+            Run-Test "5e-entrance" "phase5e_settlement_live.gd"
+        }
+        Run-Lane "city-population" {
+            Slot "city-population"
+            Run-Test "5e-population" "phase5e_settlement_live.gd" @("population")
+        }
+        Run-Lane "combined-city-preview" {
+            Slot "combined-preview"
+            $env:OUTPOST_CONNECTED_WATER="1"
+            $env:OUTPOST_PHYSICAL_CITY_VIEW="1"
+            try { Run-Test "5fg-combined-city" "phase5e_settlement_live.gd" }
+            finally {
+                $env:OUTPOST_CONNECTED_WATER="0"
+                $env:OUTPOST_PHYSICAL_CITY_VIEW="0"
+            }
+        }
     }
     if ($FullCity) {
         Slot "city-full"
@@ -178,21 +202,28 @@ try {
         Run-Test "5e-return" "phase5e_settlement_live.gd" @("full","return")
     }
     if ($CrashPairs) {
-        Slot "excavation-crash"
-        Run-Test "crash-prepare" "phase5c_excavation_live.gd" @("prepare")
-        foreach ($op in @("break","place")) {
-            Run-Test "$op-timeout" "phase5c_excavation_live.gd" @($op,"timeout")
-            foreach ($stage in @("staged","published","after")) {
-                Run-Test "$op-$stage" "phase5c_excavation_live.gd" @($op,$stage) -Killed
-                Run-Test "$op-$stage-verify" "phase5c_excavation_live.gd" @($op,"verify",$stage)
+
+        # The committed break is the prerequisite for the place sequence.
+        # A failed pair must not be followed by a dependent mutation.
+        Run-Lane "excavation-crash-pairs" {
+            Slot "excavation-crash"
+            Run-Test "crash-prepare" "phase5c_excavation_live.gd" @("prepare")
+            foreach ($op in @("break","place")) {
+                Run-Test "$op-timeout" "phase5c_excavation_live.gd" @($op,"timeout")
+                foreach ($stage in @("staged","published","after")) {
+                    Run-Test "$op-$stage" "phase5c_excavation_live.gd" @($op,$stage) -Killed
+                    Run-Test "$op-$stage-verify" "phase5c_excavation_live.gd" @($op,"verify",$stage)
+                }
             }
         }
     }
+    if ($laneFailures.Count -gt 0) { throw ("Live acceptance lanes failed: " + ($laneFailures -join ", ")) }
 } finally {
     $env:APPDATA=$oldAppData
     $env:LOCALAPPDATA=$oldLocal
     $env:XDG_DATA_HOME=$oldXdg
     foreach ($flag in $flags) { [Environment]::SetEnvironmentVariable($flag,$oldFlags[$flag],"Process") }
+    $manifest.liveLaneFailures=@($laneFailures.ToArray())
     $manifest.finished=[DateTime]::UtcNow.ToString("o")
     $manifest.endHead=(& git -C $Repo rev-parse HEAD).Trim()
     $manifest.endTrackedDirty=(@(git -C $Repo status --porcelain --untracked-files=no).Count -gt 0)

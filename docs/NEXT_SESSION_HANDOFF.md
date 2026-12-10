@@ -1,3 +1,6 @@
+## 10 December — focused terrain acceptance green, live acceptance next
+Verified focused baseline `d8720974` ([CI run 48591937801](https://github.com/Smurfis/outpost-rpg/actions/runs/48591937801)): all 15 independent fixtures and native collision/origin checks passed on pinned Linux Godot with recorded native addon overlay. Continue `fix/phase6-integrated-terrain-acceptance`, now running Live + CrashPairs on branch push. Do not promote to release or claim live/Windows/Android acceptance yet. See [integrated terrain evidence](PHASE6_INTEGRATED_TERRAIN_ACCEPTANCE.md).
+
 ## 10 December 2026 — integrated terrain acceptance repair lane
 
 Resume `fix/phase6-integrated-terrain-acceptance` from durable-cave checkpoint `d48bf563`. Source repairs `e63df596`: fixed malformed restored boot indentation and separated multi-owner streaming gate from cave permit; regression fixtures for ordinary/cave records and actual blocked startup, prior cave-aware actor clearance for surface extension. [Acceptance notes](PHASE6_INTEGRATED_TERRAIN_ACCEPTANCE.md). Runtime unverified; exact-head native compile, full integrated acceptance, real cave acquisition/restart/crash pairs and graphical/device tests pending. No protected release changes. Codex may improve.

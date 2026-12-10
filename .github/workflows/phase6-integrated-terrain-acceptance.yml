@@ -17,7 +17,7 @@ jobs:
   native-policy:
     if: github.ref == 'refs/heads/fix/phase6-integrated-terrain-acceptance'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,14 +76,14 @@ jobs:
       - name: Run shared Phase 5 and 6 acceptance runner
         shell: pwsh
         env:
-          PHASE6_LIVE: ${{ inputs.live || false }}
+          PHASE6_LIVE: ${{ github.event_name == 'push' || inputs.live }}
         run: |
           $ErrorActionPreference = 'Stop'
           # The recorded upstream runtime overlay is expected on Linux.
           # AllowDirty here is diagnostic only; manifest records dirty
           # source and cannot be mistaken for clean Windows acceptance.
           $argsForRunner = @{ Godot=$env:PHASE6_ENGINE; Repo=$env:GITHUB_WORKSPACE; AllowDirty=$true; CollectPolicyFailures=$true; TimeoutSeconds=300 }
-          if ($env:PHASE6_LIVE -eq 'true') { $argsForRunner.Live=$true; $argsForRunner.CrashPairs=$true }
+          if ($env:PHASE6_LIVE -eq 'true') { $argsForRunner.Live=$true; $argsForRunner.CrashPairs=$true; $argsForRunner.CollectLiveFailures=$true; $argsForRunner.TimeoutSeconds=600 }
           try {
             & ./tools/run_phase5_acceptance.ps1 @argsForRunner
           } finally {
