@@ -1,3 +1,7 @@
+## 10 December — Phase 4A Windows results
+
+At a9de4cc1 headless building, jumping, bridging, automatic steps and 12/12 crash-restart pairs passed. The intermittent graphical protected/unowned pick and physical Android input remain open. Regional policy/rebase passed separately at 348ad6d0; full gameplay arrival/rollback remains unverified. See [NEXT_SESSION_HANDOFF.md](NEXT_SESSION_HANDOFF.md) for checkpoints, failed tests, evidence directories and next steps.
+
 ## Phase 4A regression recovery — 5 December 2026 (latest)
 
 Resume from the HEAD of fix/phase4a-regression-recovery-dec05, directly based on the recovered Windows acceptance implementation 50a87786. Master inventory preserved from e5976c4b in docs/CODEX_FEATURE_INVENTORY.md; earlier audit documentation 3199d1b3 is preserved below. Never revert the WIP or merge its ancestors separately.
