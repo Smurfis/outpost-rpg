@@ -1,0 +1,33 @@
+# Phase 6B–G — restoration, reconciliation and acceptance candidate
+
+Base: 3a8862b4 (Phase 6A). All work is on feature/phase6-integrated-restoration. No Alpha/main/stable merge, no APK or release. Keep the continuous Codex implementation trail; Codex may correct, optimise or replace provisional code, subject to original behavior and save/ownership contracts.
+
+## 6B — original HUD and Diorama
+- a40af09c, 45496752: restored transparent expandable wallet using the existing top-chrome input router. Default expanded (gold/silver/copper/gems); collapsed retains gems and Wallet >. Real balances/tooltip exact values unchanged. Original circular face portrait, numerical bottom XP strip, Bag, Menu and radial controls retained. 16:9/20:9 intended; narrow fallback placement provisional.
+- 63026bfa, f67d7b35: live world map uses existing classic explored-passage component on restoration, not the older incompatible depth view. Logical hero/marker/camera projection, scene conversion only before movement; bounded nearby cave minimap lookup, current native floor checks; disable map updates during travel. Original tilted M Diorama, GM teleport off by default. No new underground peer-in design.
+- efec2d2b: actual RPG HUD fixture with isolated save, portrait shape, real XP and exact wallet balance, 16:9/20:9 geometry, centrally routed touch/mouse and synthetic echo, optional graphical screenshot.
+
+## 6C — selective reconciliation
+GitHub comparison at the new branch verified accepted codexbackup-pointend-november is an ancestor (0 unique commits); feature/portal-dungeon-wallet-polish had one unique documentation-only change, not a completed portal implementation; feature/gardening-terrain-adapter had 31 unique commits and diverging game/stream/publisher files. Gardening remains explicitly deferred, not silently merged. The two unique wip/low-sacrifice-perf-20261203 commits were ported selectively onto current code, not merged wholesale. Remaining independent gameplay/UI branches need source-level parity review; don't claim all 142 historical refs integrated or that redesigned dungeon cards/inventory exist.
+
+## 6D — rendering and optimisation
+- cdd246d6, 231839dd, a96f1962, 8ca599a9, ab92b419, ca4cea20: restore 90/95% 3D scales, local harvestable foliage visual-only switch and surface foliage peer-in switch; keep original collision, regrowth, harvesting, current shadow bias/sun/water and native cave cutaway. Off switches are diagnostic, not default gameplay or a solution to rendering seams. Decorative grass and distant LOD vegetation not covered.
+- 7978dccb: avoid redundant static mini relief viewport renders while stationary; invalidate on current map discovery/geometry publication, motion/yaw and travel transitions. Marker canvas remains responsive. Measure actual GPU cost and texture alignment; mini_render_requests is available for diagnostics.
+- 9c25ef55: recovered original diagnostic fixture (scale, local foliage, actual resource regrowth and collision, real cutaway setter).
+- No FPS claims. 60 standard / 144 low are targets, not measured results; earlier shadow, mountain downward terrain lines and LOD fixes still require graphical evidence.
+
+## 6E — desktop acceptance tooling
+- 2cd70ee8, cdfdfbf2, 7e392729: repaired earlier malformed PowerShell runner header and missing final manifest, added Phase 6B/6D fixtures, optional -Desktop launches real graphical gl_compatibility and mobile renderer for HUD capture and original city entrance movement. Headless runs are not renderer acceptance. Exact HEAD/version/executable hash and log evidence, explicit pass markers and timeout; no installation or native import.
+- Start with clean worktree, project import, matching installed native extension:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\run_phase5_acceptance.ps1 -Godot "D:\path\Godot_console.exe"
+```
+- Then add -Live; -Desktop (with consent to open graphical windows); -FullCity; -CrashPairs in order as relevant. Preserve actual logs, native extension SHA256 and PNGs under isolated user data. Older passive-wallet tests may need updated assertions against the approved expandable contract, not deletion. Test both actual mouse and Android touch input; fixture uses direct HUD router rather than OS events. All uncompiled/unrun here. Existing Phase 4 acceptance and live coastal breach/reseal still required.
+
+## 6F — Android evidence support
+- cf4816f7: optional custom export feature outpost_phase6_probe (or environment OUTPOST_PHASE6_PROBE=1 for local desktop), records admitted classic gameplay once actual initial terrain/hero/HUD/map ready, then 30 accumulated admitted gameplay seconds. Uses existing local bounded startup trace, no auto launch, gameplay flags, player-save modifications or identifiers.
+- 6fb0e3d0: read-only tools/collect_phase6_android_evidence.ps1 accepts explicit ADB, serial, package and optional local APK. Records selected device model/OS/ABI, app version, package-scoped exit-info and current process log markers. Does not install, clear data, force stop, launch app or clear global logs. A local APK hash is not proof of installed identity. Missing marker is not a diagnosis. No device connected or APK exported here.
+- Codex: use existing test export workflow with matching ARM64 native extension and probe feature, separate test package/slot; never overwrite owner's saves. Manually launch intro/title/Play/Continue, record probe and actual 30s survival, touch wallet/camera/tap movement/joystick/build hold and jump/swim, original map, inventory and crafting. Check GL startup, native crash trace and frame times. Real Android acceptance only after verified device checks.
+
+## 6G — release candidate gate (OPEN)
+Combined integration branch is a code candidate for compile/fix/acceptance, not a verified playable build. All previous terrain checkpoints preserved; no protected release branch touched. Before merge: exact-head Godot compile/import, Phase4A/4B ownership/relocation/crash and input regressions, all Phase5 fixtures and actual water/settlement traversal, Phase5B durable original cave ownership (global mine-cycle binding still blocked), original-world/visual parity, live PC and Android and measured frame times. Keep native cave acquisition and wet/deep previews gated. Resolve failures in separate commits, record evidence and re-run at final exact head. Do not release on fixture existence, a startup marker or policy-only pass. No new gardening, dungeon UI or MMORPG feature claimed. Next task: actual compile/acceptance and targeted fixes by Codex in installed runtime, then reconcile remaining independent features under their existing handoffs.
