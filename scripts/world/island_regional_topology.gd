@@ -54,7 +54,7 @@ static func matches(source,receipt:Variant)->bool:
 ## already hydrated source. Never infer/migrate a record after mismatch.
 static func capture_legacy(source,record:Variant,binding:Dictionary)->Array[Dictionary]:
 	var result:Array[Dictionary]=[]
-	if source==null or not record is Dictionary or not RES.matches_binding(record,binding,source.planned_roads): return result
+	if source==null or not record is Dictionary or not RES._integer(record.get("surface_trial")) or int(record.surface_trial)!=1 or not RES.matches_binding(record,binding,source.planned_roads): return result
 	var live_caves:Dictionary=preload("res://scripts/world/island_section_snapshot.gd").capture_caves(source)
 	if source.seed!=binding.get("world_seed") or live_caves!=binding.get("caves"): return result
 	var parsed:=RES.decode(record)
@@ -65,6 +65,25 @@ static func capture_legacy(source,record:Variant,binding:Dictionary)->Array[Dict
 	result.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		return int(a.area[0])<int(b.area[0]) or (int(a.area[0])==int(b.area[0]) and int(a.area[1])<int(b.area[1])))
 	return result
+
+## Verify the complete existing owner set against already captured proofs.
+## Does not authorize migration: the caller must first establish that the
+## receipts came from an exactly validated old record, then durably commit
+## the receipt set in the same player checkpoint as its ownership record.
+static func matches_owner_set(source,record:Variant,receipts:Variant)->bool:
+	if source==null or not record is Dictionary or not receipts is Array or not RES._integer(record.get("surface_trial")) or int(record.surface_trial)!=1: return false
+	var parsed:=RES.decode(record)
+	if not parsed.ok or int(record.version)!=2 or parsed.areas.is_empty() or receipts.size()!=parsed.areas.size(): return false
+	var expected:Dictionary={}
+	for area:Rect2i in parsed.areas: expected[area.position]=true
+	var seen:Dictionary={}
+	for raw:Variant in receipts:
+		var receipt:=decode(raw)
+		if receipt.is_empty(): return false
+		var key:=Vector2i(int(receipt.area[0]),int(receipt.area[1]))
+		if not expected.has(key) or seen.has(key) or not matches(source,receipt): return false
+		seen[key]=true
+	return seen.size()==expected.size()
 
 ## Compare an actual candidate against all existing owner source proofs.
 ## The changed-column test protects the generation apron even if a change
