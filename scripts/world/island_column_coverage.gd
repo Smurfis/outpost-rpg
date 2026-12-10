@@ -58,7 +58,7 @@ static func from_stream(stream:STREAM,ledger:Variant)->Dictionary:
 	var source=stream.streamer.world.island_source
 	if source==null: return {}
 	var record:=LEDGER.to_record(clean)
-	if not LEDGER.RESERVATIONS.matches_binding(record,stream.island_topology_binding,source.planned_roads): return {}
+	if not preload("res://scripts/world/island_regional_topology.gd").matches_record(source,record,stream.island_topology_binding): return {}
 	# Admit the complete horizontal area plus its face halo before reading
 	# the edit catalogue. Cache is bounded; failure keeps everything closed.
 	var sections:Array=[]
