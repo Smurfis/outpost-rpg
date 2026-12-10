@@ -92,6 +92,7 @@ try {
     Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd"
     Run-Test "6-regional-topology" "phase6_regional_topology_test.gd"
     Run-Test "6-regional-migration" "phase6_regional_migration_test.gd"
+    Run-Test "6-live-topology-refresh" "phase6_live_topology_refresh_test.gd"
     Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd"
     Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
     Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
