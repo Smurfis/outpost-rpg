@@ -10,6 +10,9 @@ var encounter_id: String
 var ore_id: String
 var pending := false
 var last_cell := Vector3i.MAX
+var guard_actor:Variant
+var ore_actor:Variant
+var ore_pending:=false
 
 func configure(island) -> void:
 	var cave = island.terrain.caves.natural
@@ -21,31 +24,69 @@ func configure(island) -> void:
 	encounter_id = prefix+"goblin_0"
 	ore_id = prefix+"iron_0"
 
+## Preserve original placement and loot ID. Native support must be current,
+## not merely a generated halo. This check also guards direct interaction.
+func support_ready(island,key:Vector2i,at:Vector3)->bool:
+	if not is_instance_valid(island) or not island._loaded.has(key): return false
+	if not island._recovery_blocks_chunk(key): return true
+	if not island.column_population_gate.is_valid() or not island.column_population_gate.call(key): return false
+	var world:Variant=island.get_parent().get("continental_world")
+	if not is_instance_valid(world) or not world.native_navigation_cell_ready(Vector3i(at.floor())): return false
+	var feet:Vector3=island.to_global(at)
+	var ray:=PhysicsRayQueryParameters3D.create(feet+Vector3.UP*0.45,feet-Vector3.UP*0.25,1)
+	var hit:Dictionary=island.get_world_3d().direct_space_state.intersect_ray(ray)
+	return not hit.is_empty() and absf(hit.position.y-feet.y)<0.19 and hit.normal.y>0.78 and hit.collider.get_meta("physical_voxel_section",false)
+
+func _ore_ready(island)->bool:
+	return support_ready(island,ore_key,ore_at)
+
 func populate(island, game, key: Vector2i, members: Array) -> void:
-	if key == ore_key:
+	if key==ore_key: ore_pending=true
+	if key == ore_key and not is_instance_valid(ore_actor) and _ore_ready(island):
 		var ore := OBJECT.new()
 		island.add_child(ore)
 		ore.position = ore_at
 		var art := PROPS.rock("iron")
 		art.scale = Vector3.ONE*0.6
 		ore.setup(game, ore_id, "Cave iron", "loot", art, {"iron":3})
+		ore.support_guard=_ore_ready.bind(island)
 		ore.visible = not ore.remaining().is_empty()
 		members.append(ore)
+		ore_actor=ore
+		ore_pending=false
 	if key == guard_key and game.natural_cave_encounters.get(encounter_id, 1.0) > 0:
 		pending = true
 		last_cell = Vector3i.MAX
 		try_spawn(island, game)
 
+## Retry only the original ore placement; never create a second loot ID
+## or grant contents as a side effect of streaming.
+func tick_ore(island,game)->void:
+	if not island._loaded.has(ore_key): return
+	if is_instance_valid(ore_actor):
+		ore_actor.visible=_ore_ready(island) and not ore_actor.remaining().is_empty()
+		return
+	if ore_pending: populate(island,game,ore_key,island._loaded[ore_key])
+
+func unload(key:Vector2i)->void:
+	if key==ore_key:
+		ore_pending=false
+	if key==guard_key:
+		pending=false
+		last_cell=Vector3i.MAX
+		if is_instance_valid(guard_actor):
+			guard_actor.set_physics_process(false)
+			guard_actor._release_native()
+
 func try_spawn(island, game) -> void:
-	if not pending or not island._loaded.has(guard_key):
+	if not pending or not island._loaded.has(guard_key) or is_instance_valid(guard_actor):
 		return
 	# A deferred guard spawn must not outlive its column admission.
 	# Check the actual current support before caching a visibility sample.
 	# Keep legacy cave behavior for chunks outside native ownership.
 	if island._recovery_blocks_chunk(guard_key):
 		if not island.column_population_gate.is_valid() or not island.column_population_gate.call(guard_key): return
-		var world:Variant=island.get_parent().get("continental_world")
-		if not is_instance_valid(world) or not world.native_navigation_cell_ready(Vector3i(guard_at.floor())): return
+		if not support_ready(island,guard_key,guard_at): return
 	var hero: Vector3 = island.to_local(game.hero.global_position)
 	var cell := Vector3i(hero.floor())
 	if last_cell == cell:
@@ -70,13 +111,21 @@ func try_spawn(island, game) -> void:
 		# chunk owner belongs in the streamer's visual/collision member list.
 		var group := Node3D.new()
 		island.add_child(group)
-		island._loaded[guard_key].append(group)
 		var goblin := GUARD.new()
 		goblin.encounter_id = encounter_id
 		goblin.terrain = terrain
+		goblin.island_root=island
+		goblin.native_world=island.get_parent().get("continental_world")
 		group.add_child(goblin)
 		goblin.setup(game.hero,null,0,guard_at,"goblin")
 		goblin.display_name = "Cave goblin"
 		goblin.hp = game.natural_cave_encounters.get(encounter_id,goblin.max_hp)
+		if not goblin.admit_guardian_motion(Vector3.ZERO):
+			goblin.set_physics_process(false)
+			group.queue_free()
+			last_cell=Vector3i.MAX
+			return
+		island._loaded[guard_key].append(group)
+		guard_actor=goblin
 		pending = false
 		return
