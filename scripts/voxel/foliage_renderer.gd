@@ -35,6 +35,8 @@ static var _peer_material:ShaderMaterial
 static var _meshes: Dictionary = {}
 static var _peer_pick_faces: Dictionary = {}
 static var _peer_enabled: bool = false
+static var diagnostic_foliage_visible:=true
+static var diagnostic_cutaway_enabled:=true
 static var _peer_foot: Vector3 = Vector3.ZERO
 static var _peer_direction: Vector3 = Vector3.BACK
 static var _peer_distance: float = 0.0
