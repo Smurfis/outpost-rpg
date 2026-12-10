@@ -516,6 +516,9 @@ func publish_cave_owner()->bool:
 	# swap after mutating the old column catalogue. Restart is mandatory.
 	extension_restart_required=true
 	game.process_mode=Node.PROCESS_MODE_DISABLED
+	# Dispose only the unpublished off-tree candidate, not legacy nodes.
+	stream.cancel_owner_handoff()
+	island_handoff_plan.clear()
 	game.call_deferred("_return_after_owner_extension")
 	return saved
 
@@ -550,7 +553,7 @@ func owner_extension_command(words:PackedStringArray)->String:
 		"commit","cancel":
 			if words.size()!=2: return usage
 			if extension_restart_required or not extension_command.is_empty() or (extension_plan.is_empty() and island_handoff_plan.get("cave_candidate",{}).is_empty()): return "No available staged extension."
-			if words[1]=="commit" and not island_handoff_plan.get("cave_candidate",{}).is_empty(): return "Cave candidate is validation-only; durable promotion is not enabled."
+			if words[1]=="commit" and not island_handoff_plan.get("cave_candidate",{}).is_empty(): return "Use explicit .owner cave-commit for the disposable debug dry cave preview."
 			extension_command={"op":words[1]}
 			return "Checking durable ownership and returning to title if committed." if words[1]=="commit" else "Cancelling staged extension."
 	return usage

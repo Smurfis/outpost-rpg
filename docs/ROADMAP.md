@@ -1,3 +1,7 @@
+## 10 December 2026 — durable dry cave activation preview
+
+Resume `feature/phase6-durable-cave-activation`, directly descended from `072c69a6`. Initial implementation `9673d713`. [Durable cave activation and exact acceptance](PHASE6_DURABLE_CAVE_ACTIVATION.md). Explicit debug-only disposable permit and .owner cave-commit route exact staged dry cave receipt through existing scoped writer, freeze/return to title after durable decision, preserve original live nodes until restart. Startup revalidates original and worker proof, mine exclusion and dry policy before existing closed-column bridge. Existing fixture adds positive gated disk transaction/replay and rejection cases. Uncompiled/unrun; no runtime parity claim. Next exact-head compilation, real live cave acquisition, restart/process-kill, population/water/presentation and full integrated acceptance. No protected release changes. Codex may correct/optimise.
+
 ## 10 December 2026 — Phase 6B–G integrated restoration and acceptance candidate
 
 Resume `feature/phase6-integrated-restoration`, directly descended from `3a8862b4`. Detailed implementation trail and acceptance: [PHASE6_INTEGRATED_RESTORATION.md](PHASE6_INTEGRATED_RESTORATION.md) at `31fd1212`. Code implementation through `7e392729`.

@@ -1,7 +1,7 @@
 extends RefCounted
-## Phase 5B preparation only. No second generator, owner, save or collider.
-## CODEX REVIEW: current global mine-cycle binding prevents durable cave
-## ownership promotion until renewal and native population parity are tested.
+## Original cave preparation. No second generator, owner, save or collider.
+## CODEX REVIEW: scoped debug acquisition consumes these receipts only at
+## the guarded restart transaction; runtime population/water parity unverified.
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const ISLAND=preload("res://scripts/world/fractal_archipelago_data.gd")
 const MESHER=preload("res://scripts/world/voxel_section_mesher.gd")
