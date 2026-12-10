@@ -535,6 +535,9 @@ func _editable_island_cell(cell:Vector3i) -> bool:
 	else:
 		if not world.island_recovery_native_ready or not world.island_recovery_area.grow(-1).has_point(Vector2i(cell.x,cell.z)): return false
 	var island = world.terrain.archipelago
+	# No below-sea breach, reseal or submerged edit is supported by the
+	# island dry-owner policy. The existing coast and cave buffer stays
+	# intact at both request and publication, including jump placement.
 	if cell.y <= island.terrain.SEA_LEVEL + 1 or island.terrain.height_at(cell.x,cell.z) <= island.terrain.SEA_LEVEL + 1: return false
 	if blocks.has(cell+Vector3i.UP): return false
 	if island.terrain.caves.has_cave(cell.x,cell.z) or not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return false
