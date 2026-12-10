@@ -1380,6 +1380,7 @@ func target_available(target: Node3D) -> bool:
 	if travel_pending(): return false
 	if not is_instance_valid(target) or not target.is_inside_tree() or not target.is_visible_in_tree():
 		return false
+	if target.has_method("population_target_ready") and not target.population_target_ready(): return false
 	if target.is_in_group("resources"):
 		return target.active
 	if target.is_in_group("enemies"):
