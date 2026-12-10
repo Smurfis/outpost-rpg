@@ -223,5 +223,31 @@ func stop() -> void:
 	if worker.is_started():
 		worker.wait_to_finish()
 
+## Main-thread source refresh. The caller has already proved that every
+## retained section and mesh dependency is unaffected. Join at most the
+## current occupancy job; never replace the authoritative world/store.
+## Pending requests are speculative and will be reissued by the existing
+## physical window. Do not retain old prepared bytes or wake tokens.
+func replace_island_snapshot(source,snapshot:Dictionary,discard:Array[String])->bool:
+	if Engine.is_in_physics_frame() or world==null or not island_sections_enabled or source==null or source.seed!=seed_value or not source.expanded: return false
+	if ISLAND_SNAPSHOT.capture_caves(source)!=snapshot or source.planned_roads!=island_roads: return false
+	for key:String in discard:
+		if retained.has(key) or world.voxels.edits.has(key) or world.voxels.temporary_air.has(key): return false
+		var parts:=key.split(":")
+		if parts.size()!=3: return false
+	stop()
+	# The joined worker cannot publish a late result into this epoch.
+	epoch+=1
+	wake=Semaphore.new()
+	worker=Thread.new()
+	world.island_source=source
+	island_cave_snapshot=snapshot.duplicate(true)
+	for key:String in discard:
+		var parts:=key.split(":")
+		world.voxels.remove_generated_xyz(int(parts[0]),int(parts[1]),int(parts[2]))
+		recent.erase(key)
+	stopping=false
+	return true
+
 func _exit_tree() -> void:
 	stop()
