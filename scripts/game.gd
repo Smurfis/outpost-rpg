@@ -208,12 +208,10 @@ func _enter_tree() -> void:
 					else:
 						island_recovery_areas.assign(decoded.areas)
 						island_recovery_record=restoration_boot_progress.island_ownership.duplicate(true)
-					# Cave slots without the explicit disposable debug permit stay
-					# reserved and closed. Never drop an existing cave receipt.
-					if preload("res://scripts/world/island_ownership_reservations.gd").has_cave_receipts(island_recovery_record) and not preload("res://scripts/world/island_cave_activation.gd").enabled(): island_recovery_invalid=true
-						# Extended slots cannot boot into an older single-owner
-						# runtime. Leave their save untouched unless explicitly enabled.
-						if island_recovery_areas.size()>1 and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": island_recovery_invalid=true
+						# Extended and cave-specific slots have independent boot
+						# gates. Never fall back to the single-owner runtime.
+						if not preload("res://scripts/world/island_cave_activation.gd").boot_allowed(island_recovery_record):
+							island_recovery_invalid=true
 				restoration_camps_enabled=restoration_boot_progress.get("procedural_camps_version",0)==1
 				restoration_coast_blend=restoration_boot_progress.get("archipelago_coast_version",0)==1
 			else:

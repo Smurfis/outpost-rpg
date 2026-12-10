@@ -391,7 +391,9 @@ func stage_additional_owner(area:Rect2i)->bool:
 	for owned:Rect2i in island.owned_areas:
 		var d:=area.position-owned.position
 		if (absi(d.x)==48 and d.y==0) or (d.x==0 and absi(d.y)==48): adjacent=true
-		if not island_handoff_actor_safe(owned): return false
+		# Prior cave receipts are already durable. Retain actor clearance,
+		# but do not apply the new-surface cave prohibition to them.
+		if not island_handoff_actor_safe(owned,REGIONAL_TOPOLOGY.RES.cave_area_at(game.island_recovery_record,owned.position.x,owned.position.y)): return false
 	if not adjacent or not island_handoff_actor_safe(area): return false
 	# Reclaim only ordinary speculative sections, never actor/edit pins
 	# or terrain needed by the existing native owner.
@@ -415,7 +417,9 @@ func publish_additional_owner()->bool:
 	var island=terrain.archipelago
 	if area!=plan.area or not stream.recovery_pins.is_empty(): return false
 	for owned:Rect2i in island.owned_areas:
-		if not island_handoff_actor_safe(owned): return false
+		# Prior cave receipts are already durable. Retain actor clearance,
+		# but do not apply the new-surface cave prohibition to them.
+		if not island_handoff_actor_safe(owned,REGIONAL_TOPOLOGY.RES.cave_area_at(game.island_recovery_record,owned.position.x,owned.position.y)): return false
 	if COLUMN_BRIDGE.LEDGER.digest(COLUMN_BRIDGE.LEDGER.from_record(game.island_recovery_record))!=COLUMN_BRIDGE.LEDGER.digest(extension_plan.previous): return false
 	for section:Vector3i in plan.sections:
 		var item:Dictionary=stream.owner_handoff.prepared.get(_key(section),{})

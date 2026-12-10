@@ -135,11 +135,19 @@ func _initialize()->void:
 		return
 	var flags:Array[String]=["OUTPOST_DURABLE_CAVE_PREVIEW","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_CAVE_OWNER_CANDIDATE"]
 	var old_flags:Dictionary={}
+	# A valid ordinary multi-owner ledger is separately gated from
+	# cave activation. This is a boot-policy test, not a source proof.
+	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","0")
+	check(ACTIVATION.boot_allowed(migrated),"single-owner recovery blocked without multi-owner flag")
+	check(not ACTIVATION.boot_allowed(LEDGER.to_record(surface_bypass)),"ordinary multi-owner boot admitted without column flag")
+	check(not ACTIVATION.boot_allowed(record),"cave boot admitted without column flag")
 	for flag:String in flags:
 		old_flags[flag]=OS.get_environment(flag)
 		OS.set_environment(flag,"1")
 	payload.island_ownership=record
 	var auth:Dictionary={"previous":LEDGER.digest(ledger),"next":LEDGER.digest(next),"receipt":proof,"source":source,"mine":mine}
+	check(ACTIVATION.boot_allowed(LEDGER.to_record(surface_bypass)),"ordinary multi-owner boot requires cave permit")
+	check(not ACTIVATION.boot_allowed(record),"cave boot admitted without permit")
 	check(not PROGRESS.save_progress(path,payload,true,true,private_source,binding,auth),"missing disposable permit accepted")
 	var permit:=FileAccess.open(ACTIVATION.PERMIT_PATH,FileAccess.WRITE)
 	if permit==null:
@@ -148,7 +156,7 @@ func _initialize()->void:
 		return
 	permit.store_string(ACTIVATION.PERMIT_TEXT)
 	permit.close()
-	check(ACTIVATION.enabled(),"explicit preview permit not enabled")
+	check(ACTIVATION.enabled() and ACTIVATION.boot_allowed(record),"explicit preview permit not enabled")
 	check(ACTIVATION.record_ready(source,record,binding,mine),"original source recovery proof rejected")
 	check(ACTIVATION.record_ready(private_source,record,binding,mine),"private recovery proof rejected")
 	check(not ACTIVATION.record_ready(source,record,binding,blocked),"mine conflict recovery admitted")
@@ -170,7 +178,7 @@ func _initialize()->void:
 		var replayed:=PROGRESS.load_progress(path)
 		check(LEDGER.digest(LEDGER.from_record(replayed.get("island_ownership")))==LEDGER.digest(next) and FileAccess.file_exists(marker),"exact cave checkpoint recovery failed")
 		OS.set_environment("OUTPOST_DURABLE_CAVE_PREVIEW","0")
-		check(not ACTIVATION.record_ready(source,record,binding,mine),"flag-off cave startup admitted")
+		check(not ACTIVATION.boot_allowed(record) and not ACTIVATION.record_ready(source,record,binding,mine),"flag-off cave startup admitted")
 		check(LEDGER.digest(LEDGER.from_record(PROGRESS.load_progress(path,false).get("island_ownership")))==LEDGER.digest(next),"flag-off disk read downgraded ownership")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ACTIVATION.PERMIT_PATH))
 	for flag:String in flags: OS.set_environment(flag,old_flags[flag])

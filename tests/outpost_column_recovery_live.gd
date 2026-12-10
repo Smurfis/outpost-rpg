@@ -11,6 +11,7 @@ func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","1")
+	if "blocked" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","0")
 	if "cave" in OS.get_cmdline_user_args():
 		# The disposable permit must already exist; never manufacture it
 		# on a prepared adventure slot. This lane is recovery, not acquisition.
@@ -40,10 +41,22 @@ func _run()->void:
 	var multi:bool="multi" in OS.get_cmdline_user_args()
 	if multi and owner.areas.size()<2:
 		_fail("Prepare a second committed owner using the staged handoff"); return
+	var blocked:bool="blocked" in OS.get_cmdline_user_args()
+	if blocked and owner.areas.size()<2:
+		_fail("Blocked startup lane requires a committed multi-owner slot"); return
+	var before:=FileAccess.get_file_as_string(PATH)
 	var game=load("res://scenes/main.tscn").instantiate()
 	game.save_path=PATH
 	game.get_node("Dungeons").save_path="user://recovery-v2-dungeons.json"
 	root.add_child(game)
+	if blocked:
+		if not game.island_recovery_invalid or is_instance_valid(game.terrain_surface) or FileAccess.get_file_as_string(PATH)!=before:
+			_fail("Flag-off multi-owner startup was not closed"); return
+		print("LIVE MULTI OWNER BLOCKED PASS")
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	if game.island_recovery_invalid or not game.island_recovery_validated:
 		_fail("Startup did not validate durable ownership"); return
 	var island=game.terrain_surface.archipelago

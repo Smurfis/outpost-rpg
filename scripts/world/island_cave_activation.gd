@@ -10,6 +10,15 @@ const PERMIT_TEXT:="OUTPOST_DISPOSABLE_CAVE_PREVIEW_V1"
 static func enabled()->bool:
 	return OS.is_debug_build() and OS.get_environment("OUTPOST_DURABLE_CAVE_PREVIEW")=="1" and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")=="1" and OS.get_environment("OUTPOST_NATIVE_CAVE_PRESENTATION")=="1" and FileAccess.file_exists(PERMIT_PATH) and FileAccess.get_file_as_string(PERMIT_PATH).strip_edges()==PERMIT_TEXT
 
+## Used before world construction. Ordinary single owners retain their
+## historical recovery path; every extended slot requires column streaming.
+## Cave receipts additionally require the debug-only disposable permit.
+static func boot_allowed(record:Dictionary)->bool:
+	var decoded:=LEDGER.RESERVATIONS.decode(record)
+	if not decoded.ok or decoded.areas.is_empty(): return false
+	if decoded.areas.size()>1 and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": return false
+	return not LEDGER.RESERVATIONS.has_cave_receipts(record) or enabled()
+
 static func record_ready(source,record:Dictionary,binding:Dictionary,mine:Dictionary)->bool:
 	if not enabled() or mine.is_empty() or not REGIONAL.matches_record(source,record,binding): return false
 	for receipt:Dictionary in record.get("receipts",[]):
