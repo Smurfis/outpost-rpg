@@ -153,6 +153,10 @@ var gather_delay: float = 0.0
 var world_time: float = 0.0
 var restoration_survival:=0.0
 var restoration_survival_reported:=false
+var phase6_probe_enabled:=false
+var phase6_probe_started:=false
+var phase6_probe_reported:=false
+var phase6_probe_seconds:=0.0
 var status_refresh_clock:=0.1
 var day_night
 var night_quote_seen: bool = false
@@ -222,8 +226,9 @@ func _restore_mark(stage:String)->void:
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)): RESTORE_TRACE.mark("classic "+stage)
 
 func _ready() -> void:
-	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_foliage_visible=true
-	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_cutaway_enabled=true
+	phase6_probe_enabled=OS.has_feature("outpost_phase6_probe") or OS.get_environment("OUTPOST_PHASE6_PROBE")=="1"
+	FOLIAGE.diagnostic_foliage_visible=true
+	FOLIAGE.diagnostic_cutaway_enabled=true
 	if island_recovery_invalid:
 		push_error("Restored world checkpoint or island ownership record is invalid; world construction stopped and save preserved.")
 		set_process(false)
@@ -495,7 +500,23 @@ func travel_pending()->bool:
 func _hero_logical_position()->Vector3:
 	return to_local(hero.global_position)
 
+# Local-only acceptance evidence. The probe never enables experimental
+# terrain, skips title/Play, grants resources or writes player progress.
+func _phase6_device_probe(delta:float)->void:
+	if not phase6_probe_enabled or phase6_probe_reported or not bool(get_tree().root.get_meta("outpost_classic_restoration",false)): return
+	if get_tree().current_scene!=self or not visible or not is_instance_valid(hero) or not is_instance_valid(hud) or not is_instance_valid(terrain_surface): return
+	if travel_pending() or not terrain_surface.initial_generation_complete() or not is_instance_valid(world_map): return
+	if not phase6_probe_started:
+		if not hero.is_on_floor() or not hud.xp_bar.visible or not hud.xp_level_label.visible or not hud.hero_portrait_art.visible or not hud.wallet_currency_rows["gems"].visible: return
+		phase6_probe_started=true
+		RESTORE_TRACE.mark("PHASE6 ADMITTED PLAY | renderer=%s | desktop=%s"%[RenderingServer.get_current_rendering_method(),str(hud.desktop_mode)])
+	phase6_probe_seconds+=delta
+	if phase6_probe_seconds>=30.0:
+		phase6_probe_reported=true
+		RESTORE_TRACE.mark("PHASE6 ADMITTED PLAY 30 SECONDS | renderer=%s | desktop=%s"%[RenderingServer.get_current_rendering_method(),str(hud.desktop_mode)])
+
 func _process(delta: float) -> void:
+	_phase6_device_probe(delta)
 	if OS.has_feature("voxel_classic_emulator_probe") and not restoration_survival_reported and get_tree().current_scene==self and visible and is_instance_valid(hero) and is_instance_valid(hud):
 		restoration_survival+=delta
 		if restoration_survival>=30.0:
@@ -642,10 +663,10 @@ func _camera(delta: float) -> void:
 	camera.global_position = raised_focus + orbit
 	camera.look_at(raised_focus, Vector3.UP)
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
-		preload("res://scripts/voxel/foliage_renderer.gd").update_peer(hero.global_position,camera.global_position,camera.global_basis.z,preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_cutaway_enabled and not underground and ($Dungeons.active_instance==null))
+		FOLIAGE.update_peer(hero.global_position,camera.global_position,camera.global_basis.z,FOLIAGE.diagnostic_cutaway_enabled and not underground and ($Dungeons.active_instance==null))
 
 func set_foliage_diagnostic(enabled:bool)->void:
-	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_foliage_visible=enabled
+	FOLIAGE.diagnostic_foliage_visible=enabled
 	for resource in get_tree().get_nodes_in_group("resources"):
 		if is_instance_valid(resource) and resource.has_method("set_diagnostic_foliage_visible"):
 			resource.set_diagnostic_foliage_visible(enabled)
@@ -653,8 +674,8 @@ func set_foliage_diagnostic(enabled:bool)->void:
 func set_cutaway_diagnostic(enabled:bool)->void:
 	# This switch measures surface foliage peer-in only. Native cave
 	# presentation and its matching physical pick contract stay active.
-	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_cutaway_enabled=enabled
-	if not enabled: preload("res://scripts/voxel/foliage_renderer.gd").update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
+	FOLIAGE.diagnostic_cutaway_enabled=enabled
+	if not enabled: FOLIAGE.update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
 
 func _camera_clearance_rise(destination: Vector3) -> float:
 	if _camera_clearance_query == null:
