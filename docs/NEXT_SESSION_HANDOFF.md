@@ -1,3 +1,7 @@
+## 10 December 2026 — Phase 6 acceptance blocker repairs
+
+Resume `fix/phase6-acceptance-blockers`, descendant of `075c10d1`. Implementation through `663788ee`. [Detailed repair and Codex acceptance notes](PHASE6_ACCEPTANCE_BLOCKER_REPAIRS.md). Fixed native cave crafting station proximity, shared actual interaction/approach and completion access check. Added native room station fixture and repaired malformed duplicated PowerShell runner tail. Refetched runner; structural and marker source checks complete, no compile or runtime claims. Preserve original surface station route and review universal completion proximity guard against accepted crafting behavior. No protected release changes. Next compile/run and repair exact-head acceptance; original island cave durable acquisition/renewal-safe binding still blocked.
+
 ## 10 December 2026 — Phase 6B–G integrated restoration and acceptance candidate
 
 Resume `feature/phase6-integrated-restoration`, directly descended from `3a8862b4`. Detailed implementation trail and acceptance: [PHASE6_INTEGRATED_RESTORATION.md](PHASE6_INTEGRATED_RESTORATION.md) at `31fd1212`. Code implementation through `7e392729`.
