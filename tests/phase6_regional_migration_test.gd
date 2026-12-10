@@ -52,6 +52,8 @@ func run_slot(path:String,source,renewed,binding:Dictionary,renewed_binding:Dict
 	var old_bytes:=FileAccess.get_file_as_string(path)
 	var old_raw:=read_raw(path)
 	var old_ledger:=LEDGER.from_record(record)
+	var proposed:=PROOF.migrate_record(source,record,binding)
+	check(LEDGER.migration_valid(old_ledger,LEDGER.from_record(proposed)),"source migration proposal invalid before disk publication")
 	OS.set_environment("OUTPOST_REGIONAL_OWNER_MIGRATION","0")
 	check(PROGRESS.migrate_regional_owner(path,record,source,binding).is_empty(),"flag-off migration accepted")
 	OS.set_environment("OUTPOST_REGIONAL_OWNER_MIGRATION","1")
@@ -59,11 +61,22 @@ func run_slot(path:String,source,renewed,binding:Dictionary,renewed_binding:Dict
 	check(not FileAccess.file_exists(TRANS._scope_intent(path)),"failed migration published intent")
 	var scoped:=PROGRESS.migrate_regional_owner(path,record,source,binding)
 	if scoped.is_empty():
-		check(false,"durable scope migration failed")
+		check(false,"durable scope migration failed; intent=%s marker=%s inspected=%s"%[str(FileAccess.file_exists(TRANS._scope_intent(path))),str(FileAccess.file_exists(TRANS._scope_marker(path))),str(not TRANS.inspect(path).is_empty())])
 		return
 	var new_ledger:=LEDGER.from_record(scoped)
 	var new_bytes:=FileAccess.get_file_as_string(path)
 	var new_raw:=read_raw(path)
+	var envelope:=TRANS._scope_envelope(old_ledger,new_ledger,new_bytes)
+	var decoded_envelope:Dictionary=JSON.parse_string(JSON.stringify(envelope))
+	check(TRANS._same_envelope(decoded_envelope,envelope),"scope envelope rejected JSON roundtrip")
+	decoded_envelope.version=1.5
+	check(not TRANS._same_envelope(decoded_envelope,envelope),"fractional version accepted")
+	decoded_envelope.version=1.0
+	decoded_envelope["extra"]=true
+	check(not TRANS._same_envelope(decoded_envelope,envelope),"unknown scope field accepted")
+	decoded_envelope.erase("extra")
+	decoded_envelope.checkpoint_digest="0".repeat(64)
+	check(not TRANS._same_envelope(decoded_envelope,envelope),"changed checkpoint hash accepted")
 	check(LEDGER.migration_valid(old_ledger,new_ledger),"migration changed owner set")
 	check(same_progress(old_raw,new_raw),"migration changed non-owner checkpoint fields")
 	check(PROOF.matches_record(renewed,scoped,renewed_binding),"independent renewed source rejected")
@@ -76,7 +89,7 @@ func run_slot(path:String,source,renewed,binding:Dictionary,renewed_binding:Dict
 	var marker_bytes:=FileAccess.get_file_as_string(marker)
 	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(marker))==OK,"fixture could not remove marker")
 	check(PROGRESS._publish_bytes(path,old_bytes),"fixture could not restore predecessor main")
-	check(PROGRESS.load_progress(path,false).get("island_ownership")==scoped,"pending migration did not recover")
+	check(LEDGER.digest(LEDGER.from_record(PROGRESS.load_progress(path,false).get("island_ownership")))==LEDGER.digest(new_ledger),"pending migration did not recover")
 	check(FileAccess.get_file_as_string(path)==new_bytes and FileAccess.get_file_as_string(path+".bak")==new_bytes,"recovery changed intended bytes")
 	check(FileAccess.get_file_as_string(marker)==marker_bytes,"recovery marker differs")
 	# Recovery and ordinary save must not require migration activation.
@@ -133,7 +146,7 @@ func run_slot(path:String,source,renewed,binding:Dictionary,renewed_binding:Dict
 	check(LEDGER.digest(TRANS.recover(path))==LEDGER.digest(addition),"scoped chain recovery failed")
 	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(add_marker))==OK,"fixture append interruption failed")
 	check(PROGRESS._publish_bytes(path,before_add),"fixture predecessor main restore failed")
-	check(PROGRESS.load_progress(path,false).get("island_ownership")==next_record,"interrupted scoped append not recovered")
+	check(LEDGER.digest(LEDGER.from_record(PROGRESS.load_progress(path,false).get("island_ownership")))==LEDGER.digest(addition),"interrupted scoped append not recovered")
 	check(FileAccess.get_file_as_string(path)==add_bytes and FileAccess.get_file_as_string(path+".bak")==add_bytes,"scoped replay bytes differ")
 	check(FileAccess.get_file_as_string(add_marker)==add_hash,"scoped replay marker differs")
 	var advance:=PROGRESS.load_progress(path,true)

@@ -6,7 +6,8 @@ param(
     [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    [switch]$CollectPolicyFailures
 )
 $ErrorActionPreference = "Stop"
 $Godot = (Resolve-Path $Godot).Path
@@ -37,7 +38,7 @@ function Slot([string]$name) {
     $env:LOCALAPPDATA = $slot
     $env:XDG_DATA_HOME = $slot
 }
-function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Killed,[ValidateSet("","gl_compatibility","mobile")][string]$Renderer="") {
+function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Killed,[switch]$IndependentPolicy,[ValidateSet("","gl_compatibility","mobile")][string]$Renderer="") {
     $log = Join-Path $run ($name + ".log")
     $err = Join-Path $run ($name + ".stderr.log")
     $argv = @("--path",$Repo,"--script","res://tests/$script")
@@ -78,27 +79,48 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     $clock.Stop()
     $results.Add([pscustomobject]@{name=$name;script=$script;arguments=$extra;renderer=$Renderer;exit=$code;pass=$ok;timedOut=$timedOut;seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);log=$log;stderr=$err;slot=$env:APPDATA})
     Write-Host "$name exit=$code pass=$ok timedOut=$timedOut"
-    if (-not $ok) { throw "Acceptance failed: $name. See $log and $err" }
+    if (-not $ok) {
+        # Keep exact engine failure visible in CI job logs as well as artifacts.
+        Get-Content $log -Tail 80 | Write-Host
+        Get-Content $err -Tail 120 | Write-Host
+        if (-not ($IndependentPolicy -and $CollectPolicyFailures)) { throw "Acceptance failed: $name. See $log and $err" }
+    }
 }
 try {
     foreach ($flag in $flags) { [Environment]::SetEnvironmentVariable($flag,$null,"Process") }
     $env:OUTPOST_NATIVE_SECTION_COLLISION="1"
-    Slot "policy"
-    Run-Test "5c-policy" "phase5c_excavation_policy_test.gd"
-    Run-Test "5d-nav" "phase5d_native_navigation_test.gd"
-    Run-Test "5e-access" "phase5e_settlement_access_test.gd"
-    Run-Test "5f-water" "phase5f_connected_water_test.gd"
-    Run-Test "5g-stratum" "phase5g_cave_stratum_test.gd"
-    Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd"
-    Run-Test "6-regional-topology" "phase6_regional_topology_test.gd"
-    Run-Test "6-regional-migration" "phase6_regional_migration_test.gd"
-    Run-Test "6-live-topology-refresh" "phase6_live_topology_refresh_test.gd"
-    Run-Test "6-native-cave-policy" "phase6_native_cave_policy_test.gd"
-    Run-Test "6-cave-population" "phase6_cave_population_test.gd"
-    Run-Test "6-island-water" "phase6_island_water_test.gd"
-    Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd"
-    Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
-    Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
+    Slot "policy-5c-policy"
+    Run-Test "5c-policy" "phase5c_excavation_policy_test.gd" -IndependentPolicy
+    Slot "policy-5d-nav"
+    Run-Test "5d-nav" "phase5d_native_navigation_test.gd" -IndependentPolicy
+    Slot "policy-5e-access"
+    Run-Test "5e-access" "phase5e_settlement_access_test.gd" -IndependentPolicy
+    Slot "policy-5f-water"
+    Run-Test "5f-water" "phase5f_connected_water_test.gd" -IndependentPolicy
+    Slot "policy-5g-stratum"
+    Run-Test "5g-stratum" "phase5g_cave_stratum_test.gd" -IndependentPolicy
+    Slot "policy-6a-physical-reach"
+    Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd" -IndependentPolicy
+    Slot "policy-6-regional-topology"
+    Run-Test "6-regional-topology" "phase6_regional_topology_test.gd" -IndependentPolicy
+    Slot "policy-6-regional-migration"
+    Run-Test "6-regional-migration" "phase6_regional_migration_test.gd" -IndependentPolicy
+    Slot "policy-6-live-topology-refresh"
+    Run-Test "6-live-topology-refresh" "phase6_live_topology_refresh_test.gd" -IndependentPolicy
+    Slot "policy-6-native-cave-policy"
+    Run-Test "6-native-cave-policy" "phase6_native_cave_policy_test.gd" -IndependentPolicy
+    Slot "policy-6-cave-population"
+    Run-Test "6-cave-population" "phase6_cave_population_test.gd" -IndependentPolicy
+    Slot "policy-6-island-water"
+    Run-Test "6-island-water" "phase6_island_water_test.gd" -IndependentPolicy
+    Slot "policy-6d-render-diagnostics"
+    Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd" -IndependentPolicy
+    Slot "policy-5a-cave"
+    Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd" -IndependentPolicy
+    Slot "policy-5b-owner-candidate"
+    Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd" -IndependentPolicy
+    $failedPolicies = @($results | Where-Object { -not $_.pass })
+    if ($failedPolicies.Count -gt 0) { throw ("Independent policy acceptance failed: " + (($failedPolicies | ForEach-Object { $_.name }) -join ", ")) }
     if ($Live -or $Desktop) {
         Slot "hud-headless"
         Run-Test "6b-hud" "phase6b_restoration_hud_test.gd"

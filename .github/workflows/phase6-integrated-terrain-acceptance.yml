@@ -82,7 +82,7 @@ jobs:
           # The recorded upstream runtime overlay is expected on Linux.
           # AllowDirty here is diagnostic only; manifest records dirty
           # source and cannot be mistaken for clean Windows acceptance.
-          $argsForRunner = @{ Godot=$env:PHASE6_ENGINE; Repo=$env:GITHUB_WORKSPACE; AllowDirty=$true; TimeoutSeconds=300 }
+          $argsForRunner = @{ Godot=$env:PHASE6_ENGINE; Repo=$env:GITHUB_WORKSPACE; AllowDirty=$true; CollectPolicyFailures=$true; TimeoutSeconds=300 }
           if ($env:PHASE6_LIVE -eq 'true') { $argsForRunner.Live=$true; $argsForRunner.CrashPairs=$true }
           try {
             & ./tools/run_phase5_acceptance.ps1 @argsForRunner

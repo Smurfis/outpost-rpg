@@ -39,6 +39,17 @@ static func _scope_envelope(previous:Dictionary,next:Dictionary,bytes:String)->D
 	if LEDGER.digest(LEDGER.from_record(raw.get("island_ownership")))!=LEDGER.digest(next): return {}
 	return {"version":1,"kind":"regional_scope","previous":LEDGER.digest(previous),"next":LEDGER.digest(next),"checkpoint":bytes,"checkpoint_digest":bytes.sha256_text()}
 
+## JSON numbers may deserialize as floats. Compare the exact allowed
+## envelope schema and normalized version, not Variant dictionary identity.
+## Never normalize the checkpoint string, receipt digests or marker bytes.
+static func _same_envelope(raw:Variant,expected:Dictionary)->bool:
+	if not raw is Dictionary or expected.is_empty() or raw.size()!=expected.size(): return false
+	if not LEDGER.RESERVATIONS._integer(raw.get("version")) or int(raw.version)!=int(expected.version): return false
+	for field:String in expected:
+		if field=="version": continue
+		if not raw.get(field) is String or raw[field]!=expected[field]: return false
+	return true
+
 static func has_extensions(path:String)->bool:
 	return not PROGRESS.extension_files(path).is_empty()
 
@@ -92,7 +103,7 @@ static func inspect(path:String)->Dictionary:
 		if not raw is Dictionary: return {}
 		var next:=LEDGER.from_record(raw.get("island_ownership"))
 		var verified:=_scope_envelope(ledger,next,envelope.checkpoint)
-		if verified.is_empty() or envelope!=verified: return {}
+		if not _same_envelope(envelope,verified): return {}
 		if scoped_marker:
 			if FileAccess.get_file_as_string(_scope_marker(path))!=bytes.sha256_text(): return {}
 		else:
@@ -118,7 +129,7 @@ static func inspect(path:String)->Dictionary:
 		var bytes:=FileAccess.get_file_as_string(intent_path)
 		var envelope:Variant=JSON.parse_string(bytes)
 		var transition:=LEDGER.validate_intent(envelope,ledger)
-		if transition.is_empty() or transition.ledger.areas.size()!=count or envelope!=LEDGER.make_intent(ledger,transition.ledger,envelope.checkpoint): return {}
+		if transition.is_empty() or transition.ledger.areas.size()!=count or not _same_envelope(envelope,LEDGER.make_intent(ledger,transition.ledger,envelope.checkpoint)): return {}
 		if has_marker:
 			if FileAccess.get_file_as_string(marker_path)!=bytes.sha256_text(): return {}
 		else:
@@ -251,25 +262,37 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_s
 static func migrate_scope(path:String,expected:Dictionary,source,binding:Dictionary)->Dictionary:
 	if not path.begins_with("user://") or not FileAccess.file_exists(path+".owner.commit") or FileAccess.file_exists(_scope_intent(path)) or FileAccess.file_exists(_scope_marker(path)): return {}
 	var current:=recover(path)
-	if current.is_empty() or current.version!=LEDGER.VERSION or LEDGER.digest(current)!=LEDGER.digest(LEDGER.from_record(expected)): return {}
+	if current.is_empty() or current.version!=LEDGER.VERSION or LEDGER.digest(current)!=LEDGER.digest(LEDGER.from_record(expected)):
+		push_warning("Regional migration rejected: predecessor chain mismatch")
+		return {}
 	var next_record:=REGIONAL.migrate_record(source,expected,binding)
 	var next:=LEDGER.from_record(next_record)
-	if not LEDGER.migration_valid(current,next): return {}
+	if not LEDGER.migration_valid(current,next):
+		push_warning("Regional migration rejected: source proof or migration identity mismatch")
+		return {}
 	var raw:Variant=null
 	for candidate:String in [path,path+".bak"]:
 		if not _matches(PROGRESS._read(candidate,path+".regions",false),current): continue
 		raw=JSON.parse_string(FileAccess.get_file_as_string(candidate))
 		if raw is Dictionary and raw.get("version")==6 and not raw.has("player_voxel_edits"): break
 		raw=null
-	if not raw is Dictionary or not _matches(raw,current): return {}
-	if PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
+	if not raw is Dictionary or not _matches(raw,current):
+		push_warning("Regional migration rejected: no matching current v6 checkpoint")
+		return {}
+	if PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty():
+		push_warning("Regional migration rejected: invalid edit page manifest")
+		return {}
 	raw["island_ownership"]=LEDGER.to_record(next)
 	var bytes:=JSON.stringify(raw)
 	var envelope:=_scope_envelope(current,next,bytes)
-	if envelope.is_empty(): return {}
+	if envelope.is_empty():
+		push_warning("Regional migration rejected: invalid intent payload")
+		return {}
 	# The intent rename is the point of no return. An ambiguous failure
 	# requires restart/recovery; never delete an intent to resume old saves.
 	if not PROGRESS._publish_bytes(_scope_intent(path),JSON.stringify(envelope)): return {}
 	var recovered:=recover(path)
-	if LEDGER.digest(recovered)!=LEDGER.digest(next): return {}
+	if LEDGER.digest(recovered)!=LEDGER.digest(next):
+		push_warning("Regional migration pending: durable intent requires recovery")
+		return {}
 	return LEDGER.to_record(recovered)

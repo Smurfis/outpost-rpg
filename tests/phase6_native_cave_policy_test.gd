@@ -126,7 +126,7 @@ func _initialize()->void:
 	var after:=PROGRESS.extension_files(path)
 	after.sort()
 	check(sidecars==after and FileAccess.get_file_as_string(path)==before,"rejected cave publication modified checkpoint/chain")
-	check(PROGRESS.load_progress(path,false).get("island_ownership")==migrated,"original surface checkpoint no longer readable")
+	check(LEDGER.digest(LEDGER.from_record(PROGRESS.load_progress(path,false).get("island_ownership")))==LEDGER.digest(ledger),"original surface checkpoint no longer readable")
 	# Exercise the actual existing scoped writer with an explicit debug
 	# permit on this isolated fixture slot. Never overwrite a real permit.
 	if FileAccess.file_exists(ACTIVATION.PERMIT_PATH) or not OS.is_debug_build():
