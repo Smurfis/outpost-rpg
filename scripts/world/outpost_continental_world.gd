@@ -92,6 +92,7 @@ var site_prefetch:Dictionary={}
 var queued_site_command:=""
 var island_handoff_plan: Dictionary = {}
 const CAVE_OWNER=preload("res://scripts/world/island_cave_ownership_candidate.gd")
+const REGIONAL_TOPOLOGY=preload("res://scripts/world/island_regional_topology.gd")
 var cave_candidate_status:String=""
 var island_recovery_pages_ready: Dictionary = {}
 var island_recovery_coverage: Dictionary = {}
@@ -254,6 +255,11 @@ func stage_cave_owner_candidate(area:Rect2i)->bool:
 	if candidate.is_empty(): return false
 	var coverage:Dictionary=island.section_handoff_coverage(area,stream,candidate)
 	if coverage.is_empty(): return false
+	# Source identity is separate from the off-tree native collision
+	# receipt. Capture only once when staging, compare at validation.
+	var regional:=REGIONAL_TOPOLOGY.describe(island.terrain,area)
+	if regional.is_empty() or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional): return false
+	coverage["regional_topology"]=regional
 	# No eviction of occupied/visible legacy or native terrain to make
 	# a debug candidate fit. Caller must approach an admissible window.
 	if stream.visible_sections.size()+coverage.sections.size()>stream.MAX_VISIBLE: return false
@@ -269,6 +275,8 @@ func cave_owner_candidate_ready()->bool:
 	if not island_handoff_actor_safe(plan.area,true) or not terrain.archipelago.section_handoff_coverage_current(island_handoff_plan,stream): return false
 	var fresh:=CAVE_OWNER.describe(island.terrain,plan.area,island.mine.access.footprint,stream.island_topology_binding,stream.MAX_VISIBLE)
 	if fresh!=plan: return false
+	var regional:Variant=island_handoff_plan.get("regional_topology")
+	if not REGIONAL_TOPOLOGY.matches(island.terrain,regional) or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional): return false
 	return CAVE_OWNER.occupancy_current(island.terrain,stream.streamer.world.voxels,plan) and CAVE_OWNER.prepared_current(stream,plan)
 
 func begin_island_handoff(area: Rect2i) -> bool:
