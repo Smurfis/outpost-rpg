@@ -41,6 +41,13 @@ func _initialize()->void:
 	var legacy:Dictionary={"version":2,"surface_trial":1,"world_seed":seed,"site_id":site,"cycle":0,"layout_seed":cycle0,"generator_version":RES.REGISTRY.GENERATOR_VERSION,"topology_digest":RES.topology_digest(before),"roads_digest":RES.roads_digest(old.planned_roads),"areas":[[288,-192],[-240,-96]]}
 	var migrated:=PROOF.capture_legacy(old,legacy,binding)
 	check(migrated.size()==2 and migrated[0].area==[-240,-96],"exact legacy source capture failed or not canonical")
+	check(PROOF.matches_owner_set(renewed,legacy,migrated),"complete independently renewed owner set rejected")
+	check(not PROOF.matches_owner_set(renewed,legacy,[]),"missing receipt set accepted")
+	if migrated.size()==2:
+		check(not PROOF.matches_owner_set(renewed,legacy,[migrated[0],migrated[0]]),"duplicate receipt set accepted")
+		var broken:Dictionary=migrated[1].duplicate(true)
+		broken.digest="0".repeat(64)
+		check(not PROOF.matches_owner_set(renewed,legacy,[migrated[0],broken]),"tampered regional receipt accepted")
 	check(PROOF.capture_legacy(renewed,legacy,binding).is_empty(),"mismatched historical binding allowed capture")
 	var tampered:=legacy.duplicate(true)
 	tampered.topology_digest="0".repeat(64)
