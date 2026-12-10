@@ -122,13 +122,23 @@ func _run()->void:
 	var cell:Vector3i
 	var foot:Vector3i
 	if "prepare" in args:
+		# New-game washed-ashore travel is intentionally preserved. The
+		# real checkpoint must reject pending travel; wait for admission
+		# rather than forcing a save or replacing the startup destination.
+		var startup_deadline:=Time.get_ticks_msec()+120000
+		while (game.travel_pending() or not game.terrain_surface.initial_generation_complete()) and Time.get_ticks_msec()<startup_deadline:
+			await physics_frame
+		if game.travel_pending() or not game.terrain_surface.initial_generation_complete():
+			fail("startup admission did not complete before excavation fixture: "+world.arrival_status()); return
 		var room:=select_room()
 		if room.is_empty():
 			fail("no dry signed seam in seeded search; inspect test bounds"); return
 		cell=room.cell
 		foot=room.foot
-		if not seed_room(foot) or not game._save(false):
-			fail("fixture baseline page save failed"); return
+		if not seed_room(foot):
+			fail("fixture could not seed isolated regional edit page"); return
+		if not game._save(false):
+			fail("fixture baseline checkpoint rejected: travel=%s edit_rejected=%s owner_invalid=%s staged=%s"%[str(game.travel_pending()),str(world.edit_checkpoint_rejected),str(game.island_recovery_invalid),str(not world.stream.staged_edit.is_empty())]); return
 		if not world.queue_saved_surface_cell(LOGICAL.encode_cell([foot.x,foot.y,foot.z])):
 			fail("fixture cave arrival rejected"); return
 	else:
@@ -139,7 +149,7 @@ func _run()->void:
 		cell=Vector3i(int(oracle.cell[0]),int(oracle.cell[1]),int(oracle.cell[2]))
 		foot=Vector3i(int(oracle.foot[0]),int(oracle.foot[1]),int(oracle.foot[2]))
 	if not await wait_arrival(foot):
-		fail("actual saved cave arrival failed"); return
+		fail("actual saved cave arrival failed: target=%s actual=%s %s"%[str(foot),str(world.hero_world_position()),world.arrival_status()]); return
 	if not await wait_halo(cell):
 		fail("physical edit halo not ready"); return
 	var store:STORE=world.stream.streamer.world.voxels

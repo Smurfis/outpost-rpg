@@ -1,3 +1,6 @@
+## 10 December — first live run evidence
+At `7e322cd5`, [run 48592952194](https://github.com/Smurfis/outpost-rpg/actions/runs/48592952194) confirmed all 15 independent cases, actual restored HUD and settlement population. The excavation fixture failed during initial checkpoint; city traversal blocked at route index 13. Continue latest acceptance branch with startup wait and route diagnostics. No crash pair or full route accepted. See integrated acceptance notes.
+
 ## 10 December — focused terrain acceptance green, live acceptance next
 Verified focused baseline `d8720974` ([CI run 48591937801](https://github.com/Smurfis/outpost-rpg/actions/runs/48591937801)): all 15 independent fixtures and native collision/origin checks passed on pinned Linux Godot with recorded native addon overlay. Continue `fix/phase6-integrated-terrain-acceptance`, now running Live + CrashPairs on branch push. Do not promote to release or claim live/Windows/Android acceptance yet. See [integrated terrain evidence](PHASE6_INTEGRATED_TERRAIN_ACCEPTANCE.md).
 

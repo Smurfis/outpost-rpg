@@ -448,7 +448,13 @@ func _physics_process(delta: float) -> void:
 			if target != null:
 				_fail_route("target approach ended outside interaction range")
 			else:
+				# A completed ground route must not carry its timeout and
+				# streaming budget into the next independent ground command.
 				navigating = false
+				route_age=0.0
+				stalled=0.0
+				stream_wait=0.0
+				native_repath_wait=0.0
 		elif game.hero.global_position.distance_to(last_position) > 0.15:
 			last_position = game.hero.global_position
 			stalled = 0.0

@@ -41,12 +41,27 @@ func await_floor(cell:Vector3i,seconds:float)->bool:
 
 func walk_to(cell:Vector3i)->bool:
 	var deadline:=Time.get_ticks_msec()+30000
+	var next_report:=Time.get_ticks_msec()
+	var planned:=false
+	print("PHASE5E WALK REQUEST from=",world.hero_world_position()," target=",cell)
 	while Time.get_ticks_msec()<deadline:
 		if world.hero_world_position().distance_to(feet(cell))<0.35 and game.hero.is_on_floor() and floor_ready(cell): return true
 		if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		if Time.get_ticks_msec()>=next_report:
+			next_report=Time.get_ticks_msec()+1000
+			var at:Vector3=world.hero_world_position()
+			var current:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+			var contacts:Array=[]
+			for i:int in range(game.hero.get_slide_collision_count()):
+				var hit:KinematicCollision3D=game.hero.get_slide_collision(i)
+				contacts.append([str(hit.get_collider()),hit.get_normal(),world.world_position(hit.get_position())])
+			print("PHASE5E ROUTE state at=",at," current=",current," goal=",cell," current_ready=",world.native_navigation_cell_ready(current)," goal_ready=",world.native_navigation_cell_ready(cell)," on_floor=",game.hero.is_on_floor()," native=",game.hero.native_path_navigation," blocked=",game.hero.native_path_blocked," waypoint=",world.world_position(game.hero.interaction_target)," navigating=",game.controls.navigating," planned=",planned," age=",game.controls.route_age," stalled=",game.controls.stalled," visible=",world.stream.visible_sections.size()," prefetch=",world.site_prefetch.size()," admission_wait=",Engine.get_physics_frames()-world.movement_wait_frame," contacts=",contacts)
 		if not game.controls.navigating:
+			# Same new-command lifecycle as primary_at; don't inherit a
+			# completed route's elapsed time or selected interaction target.
+			game.controls.cancel()
 			game.controls.destination=world.scene_position(feet(cell))
-			game.controls._plan(0.0)
+			planned=game.controls._plan(0.0)
 			# Wait for the actual physical window; do not force admission or
 			# assign position when a planned edge has not published yet.
 			await create_timer(0.35).timeout
