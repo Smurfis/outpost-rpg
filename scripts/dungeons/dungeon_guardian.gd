@@ -167,6 +167,11 @@ func pursuit_direction(to_player: Vector3) -> Vector3:
 func melee_visible() -> bool:
 	return true
 
+## Optional physical-world admission hooks. Existing dungeon/mine
+## guardians retain their exact original movement unless overridden.
+func admit_guardian_motion(_motion:Vector3)->bool:
+	return true
+
 func _physics_process(delta: float) -> void:
 	if not alive:
 		if death_left > 0.0:
@@ -197,10 +202,16 @@ func _physics_process(delta: float) -> void:
 		velocity.y = clampf((hero.global_position.y + flight_height - global_position.y) * 2.5, -4.0, 4.0)
 	else:
 		velocity.y = -0.1 if grounded else velocity.y - 18.0 * delta
+	# A rejected sweep is not permission to fall into unloaded terrain.
+	# Cancel attacks until the body is again safely admitted.
+	if not admit_guardian_motion(velocity*delta):
+		velocity=Vector3.ZERO
+		_cancel_heavy_attack()
+		return
 	move_and_slide()
 	if not can_fly and grounded and is_on_wall() and direction.length_squared() > 0.01:
 		var before: Vector3 = global_position
-		if VOXEL_STEP.try_step(self, direction * (2.0 + float(quality) * 0.24) * speed_multiplier * delta, max_climb_height) > 0.0:
+		if VOXEL_STEP.try_step(self, direction * (2.0 + float(quality) * 0.24) * speed_multiplier * delta, max_climb_height,admit_guardian_motion) > 0.0:
 			visual_step_offset += before - global_position
 			visual_step_offset = visual_step_offset.limit_length(1.4)
 	visual_step_offset = visual_step_offset.lerp(Vector3.ZERO, 1.0 - exp(-10.0 * delta))
