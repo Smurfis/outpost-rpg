@@ -30,6 +30,10 @@ func start(owner:Node)->bool:
 	world=owner
 	island=world.terrain.archipelago
 	record=game.island_recovery_record.duplicate(true)
+	if RES.has_cave_receipts(record):
+		var activation=preload("res://scripts/world/island_cave_activation.gd")
+		if island.natural_population==null or island.mine==null or island.mine.access==null or world.aperture==null: return false
+		if not activation.record_ready(island.terrain,record,world.stream.island_topology_binding,island.mine.access.footprint) or not activation.record_ready(world.stream.streamer.world.island_source,record,world.stream.island_topology_binding,island.mine.access.footprint): return false
 	if not _owner_current() or not is_instance_valid(island.recovery_barrier) or island.recovery_areas.size()!=island.owned_areas.size(): return false
 	for area:Rect2i in island.owned_areas:
 		if area not in island.recovery_areas: return false

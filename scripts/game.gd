@@ -208,10 +208,9 @@ func _enter_tree() -> void:
 					else:
 						island_recovery_areas.assign(decoded.areas)
 						island_recovery_record=restoration_boot_progress.island_ownership.duplicate(true)
-					# Future cave-policy records remain reserved/closed until
-					# native encounter, water and live recovery acceptance.
-					# Never fall back to a legacy owner or drop the receipt.
-					if preload("res://scripts/world/island_ownership_reservations.gd").has_cave_receipts(island_recovery_record): island_recovery_invalid=true
+					# Cave slots without the explicit disposable debug permit stay
+					# reserved and closed. Never drop an existing cave receipt.
+					if preload("res://scripts/world/island_ownership_reservations.gd").has_cave_receipts(island_recovery_record) and not preload("res://scripts/world/island_cave_activation.gd").enabled(): island_recovery_invalid=true
 						# Extended slots cannot boot into an older single-owner
 						# runtime. Leave their save untouched unless explicitly enabled.
 						if island_recovery_areas.size()>1 and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": island_recovery_invalid=true
@@ -349,6 +348,10 @@ func _ready() -> void:
 		var binding: Dictionary = island.capture_section_topology(get_node_or_null("Dungeons"))
 		var regional=preload("res://scripts/world/island_regional_topology.gd")
 		island_recovery_validated=not island_recovery_invalid and regional.matches_record(island.terrain,island_recovery_record,binding)
+		if regional.RES.has_cave_receipts(island_recovery_record):
+			if island.natural_population==null or island.mine==null or island.mine.access==null or not preload("res://scripts/world/island_cave_activation.gd").record_ready(island.terrain,island_recovery_record,binding,island.mine.access.footprint):
+				island_recovery_validated=false
+				island_recovery_invalid=true
 		# Only change the durable record before attaching the stream. The
 		# migration writer copies the exact checkpoint, not live game state.
 		if island_recovery_validated and int(island_recovery_record.version)==2 and OS.get_environment("OUTPOST_REGIONAL_OWNER_MIGRATION")=="1":
@@ -2538,7 +2541,7 @@ func _return_after_owner_extension()->void:
 	var result:=get_tree().change_scene_to_file("res://scenes/ui/native_outpost_title.tscn")
 	if result!=OK: push_error("Owner extension committed or pending; restart manually. No further saves allowed.")
 
-func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
+func _save(include_resume:bool=true, acquire_owner:bool=false,cave_authorization:Dictionary={}) -> bool:
 	var owner_world:Variant=terrain_surface.get("continental_world") if is_instance_valid(terrain_surface) else null
 	if is_instance_valid(owner_world) and owner_world.extension_restart_required: return false
 	# Existing extended slots must not advance from an unbound recovery scene.
@@ -2593,7 +2596,7 @@ func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 		if acquire_owner and island_recovery_record.get("version")==3:
 			scope_source=mainland.stream.streamer.world.island_source
 			scope_binding=mainland.stream.island_topology_binding
-		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional,acquire_owner,scope_source,scope_binding):
+		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional,acquire_owner,scope_source,scope_binding,cave_authorization):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
 			return true

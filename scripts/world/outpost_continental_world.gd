@@ -94,6 +94,7 @@ var island_handoff_plan: Dictionary = {}
 const CAVE_OWNER=preload("res://scripts/world/island_cave_ownership_candidate.gd")
 const REGIONAL_TOPOLOGY=preload("res://scripts/world/island_regional_topology.gd")
 const ISLAND_WATER=preload("res://scripts/world/island_native_water.gd")
+const CAVE_ACTIVATION=preload("res://scripts/world/island_cave_activation.gd")
 var cave_candidate_status:String=""
 var island_recovery_pages_ready: Dictionary = {}
 var island_recovery_coverage: Dictionary = {}
@@ -468,11 +469,61 @@ func publish_additional_owner()->bool:
 	game.call_deferred("_return_after_owner_extension")
 	return saved and retired
 
+## CODEX REVIEW: restart-only cave acquisition; never retire the staged
+## legacy collider in the occupied scene. On durable success or ambiguous
+## failure freeze gameplay immediately; startup rebuilds closed columns.
+func publish_cave_owner()->bool:
+	if not CAVE_ACTIVATION.enabled() or extension_restart_required or not extension_plan.is_empty() or not game.island_recovery_validated: return false
+	if game.island_recovery_record.get("version")!=3 or not _scoped_owner_set_current() or not cave_owner_candidate_ready(): return false
+	if column_recovery==null or not column_recovery.active or not column_recovery._owner_current() or not stream.recovery_pins.is_empty(): return false
+	if not stream.staged_edit.is_empty() or stream.region_cache==null or aperture==null: return false
+	for col:Vector2i in column_recovery.adapter.model.columns:
+		if column_recovery.adapter.model.state(col)!=COLUMN_BRIDGE.ADAPTER.RESIDENCY.CLOSED: return false
+	var island=terrain.archipelago
+	if island.natural_population==null or island.mine==null or island.mine.access==null: return false
+	for owned:Rect2i in island.owned_areas:
+		if not island_handoff_actor_safe(owned,true): return false
+	var area:Rect2i=island_handoff_plan.area
+	var old_record:Dictionary=game.island_recovery_record.duplicate(true)
+	var previous:=COLUMN_BRIDGE.LEDGER.from_record(old_record)
+	var next:Dictionary=island_handoff_plan.get("prospective_cave_ledger",{})
+	if not COLUMN_BRIDGE.LEDGER.transition_valid(previous,next): return false
+	var new_record:=COLUMN_BRIDGE.LEDGER.to_record(next)
+	var authorization:Dictionary={"previous":COLUMN_BRIDGE.LEDGER.digest(previous),"next":COLUMN_BRIDGE.LEDGER.digest(next),"receipt":island_handoff_plan.regional_topology.duplicate(true),"source":island.terrain,"mine":island.mine.access.footprint.duplicate(true)}
+	if not CAVE_ACTIVATION.authorizes(previous,next,stream.streamer.world.island_source,stream.island_topology_binding,authorization): return false
+	var progress=preload("res://scripts/world/continental_progress.gd")
+	var before:PackedStringArray=progress.extension_files(game.save_path)
+	before.sort()
+	# No frame between reservation installation and exclusive checkpoint.
+	game.island_recovery_record=new_record
+	game.island_recovery_areas.append(area)
+	island.owned_areas.append(area)
+	island.recovery_areas.append(area)
+	island._install_recovery_barrier()
+	var saved:bool=game._save(true,true,authorization)
+	if not saved:
+		var after:PackedStringArray=progress.extension_files(game.save_path)
+		after.sort()
+		if before==after:
+			game.island_recovery_record=old_record
+			game.island_recovery_areas.erase(area)
+			island.owned_areas.erase(area)
+			island.recovery_areas.erase(area)
+			island._install_recovery_barrier()
+			cancel_island_handoff()
+			return false
+	# Leave every original node untouched. Do not run a legacy/native
+	# swap after mutating the old column catalogue. Restart is mandatory.
+	extension_restart_required=true
+	game.process_mode=Node.PROCESS_MODE_DISABLED
+	game.call_deferred("_return_after_owner_extension")
+	return saved
+
 # Explicit GM requests are consumed at the same world physics boundary as
 # the original handoff. The read-only status does not trigger generation.
 func owner_extension_command(words:PackedStringArray)->String:
 	if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": return "Experimental ownership disabled."
-	var usage:="Usage: .owner status | stage X Z | cave-stage X Z | cave-status | commit | cancel"
+	var usage:="Usage: .owner status | stage X Z | cave-stage X Z | cave-status | cave-commit | commit | cancel"
 	if words.size()<2: return usage
 	match words[1]:
 		"status":
@@ -490,6 +541,12 @@ func owner_extension_command(words:PackedStringArray)->String:
 			if extension_restart_required or not extension_command.is_empty(): return "Another ownership decision is pending."
 			extension_command={"op":words[1],"area":Rect2i(x,z,48,48)}
 			return "Checking original island coverage and preparing the candidate."
+		"cave-commit":
+			if words.size()!=2: return usage
+			if not CAVE_ACTIVATION.enabled(): return "Dry cave preview requires debug build, explicit flags and disposable user-data permit."
+			if extension_restart_required or not extension_command.is_empty() or island_handoff_plan.get("cave_candidate",{}).is_empty(): return "No staged cave candidate available."
+			extension_command={"op":"cave-commit"}
+			return "Checking scoped dry cave transaction. Restart is required after publication."
 		"commit","cancel":
 			if words.size()!=2: return usage
 			if extension_restart_required or not extension_command.is_empty() or (extension_plan.is_empty() and island_handoff_plan.get("cave_candidate",{}).is_empty()): return "No available staged extension."
@@ -508,6 +565,10 @@ func _consume_owner_extension_command()->void:
 			if stage_cave_owner_candidate(request.area): message="Preparing native cave candidate. Check .owner cave-status."
 		"stage":
 			if stage_additional_owner(request.area): message="Preparing native replacement. Check .owner status."
+		"cave-commit":
+			if publish_cave_owner(): message="Dry cave ownership committed. Continue from title to recover closed columns."
+			elif extension_restart_required: message="Dry cave ownership recovery required. Continue from title."
+			else: message="Dry cave preview rejected; check candidate, flags and closed owner columns."
 		"commit":
 			if publish_additional_owner(): message="Ownership committed. Continue from title to recover both regions."
 			elif extension_restart_required: message="Ownership recovery required. Continue from title."
@@ -2026,7 +2087,7 @@ func _physics_process(delta: float) -> void:
 		if stream.owner_handoff.is_empty() or not island_handoff_actor_safe(island_handoff_plan.area,cave_candidate):
 			cancel_island_handoff()
 		elif cave_candidate and stream.owner_handoff_ready() and cave_candidate_status.begins_with("Preparing"):
-			cave_candidate_status="Native cave candidate and dry policy validated; legacy owner retained; population/water acceptance required" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
+			cave_candidate_status="Native cave candidate and dry policy validated; legacy owner retained; debug preview may use .owner cave-commit; runtime acceptance required" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		_clear_flood_visual()
 		if flood.running or not flood.wet.is_empty(): flood.clear()

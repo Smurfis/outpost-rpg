@@ -181,7 +181,7 @@ static func _regional_payload(path:String,data:Dictionary)->Dictionary:
 ## explicitly requests acquisition; ordinary gameplay can only save the
 ## committed owner set. No environment gate may prevent existing slots
 ## from saving/recovering their already committed identity.
-static func _save_extended(path:String,data:Dictionary,acquire_owner:bool,scope_source=null,scope_binding:Dictionary={})->bool:
+static func _save_extended(path:String,data:Dictionary,acquire_owner:bool,scope_source=null,scope_binding:Dictionary={},cave_authorization:Dictionary={})->bool:
 	var transitions:Variant=_transition_store()
 	if transitions==null: return false
 	var ledger:Dictionary=transitions.recover(path)
@@ -197,7 +197,7 @@ static func _save_extended(path:String,data:Dictionary,acquire_owner:bool,scope_
 	payload["island_ownership"]=LEDGER.to_record(next)
 	var bytes:=JSON.stringify(payload)
 	if acquire_owner:
-		var result:Dictionary=transitions.acquire(path,ledger,bytes,scope_source,scope_binding)
+		var result:Dictionary=transitions.acquire(path,ledger,bytes,scope_source,scope_binding,cave_authorization)
 		return bool(result.get("ok",false))
 	return transitions.save_matching(path,bytes)
 
@@ -208,10 +208,10 @@ static func migrate_regional_owner(path:String,record:Dictionary,source,binding:
 	var transitions:Variant=_transition_store()
 	return transitions.migrate_scope(path,record,source,binding) if transitions!=null else {}
 
-static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false,scope_source=null,scope_binding:Dictionary={})->bool:
+static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false,scope_source=null,scope_binding:Dictionary={},cave_authorization:Dictionary={})->bool:
 	if not path.begins_with("user://"): return false
 	if not extension_files(path).is_empty() or (acquire_owner and ownership_pending_or_committed(path)):
-		return _save_extended(path,data,acquire_owner,scope_source,scope_binding)
+		return _save_extended(path,data,acquire_owner,scope_source,scope_binding,cave_authorization)
 	if _unanchored_multi_owner(data) or _disk_has_multi_owner(path) or _disk_has_multi_owner(path+".bak"): return false
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,false)

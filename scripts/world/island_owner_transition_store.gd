@@ -8,6 +8,7 @@ extends RefCounted
 const PROGRESS=preload("res://scripts/world/continental_progress.gd")
 const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
 const REGIONAL=preload("res://scripts/world/island_regional_topology.gd")
+const CAVE_ACTIVATION=preload("res://scripts/world/island_cave_activation.gd")
 
 static func _intent(path:String,count:int)->String:
 	return "%s.owner.add.%d.intent" % [path,count]
@@ -209,7 +210,7 @@ static func save_matching(path:String,checkpoint_bytes:String)->bool:
 ## stale copy of the original intent. All referenced pages must already
 ## be immutable and valid. This is the point of no return, before live
 ## publication. On an ambiguous failure, keep barriers installed.
-static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_source=null,scope_binding:Dictionary={})->Dictionary:
+static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_source=null,scope_binding:Dictionary={},cave_authorization:Dictionary={})->Dictionary:
 	var current:=recover(path)
 	# A caller with a stale predecessor must reload, never roll back a
 	# newer or ambiguous durable decision.
@@ -218,16 +219,17 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_s
 	var raw:Variant=JSON.parse_string(checkpoint_bytes)
 	if not raw is Dictionary: return {"ok":false,"durable_pending":false}
 	var next:=LEDGER.from_record(raw.get("island_ownership"))
+	if not LEDGER.transition_valid(current,next): return {"ok":false,"durable_pending":false}
 	if current.version==LEDGER.REGIONAL_VERSION:
 		if not REGIONAL.matches_record(scope_source,LEDGER.to_record(current),scope_binding) or not REGIONAL.matches_record(scope_source,LEDGER.to_record(next),scope_binding): return {"ok":false,"durable_pending":false}
-		# Do not allow a caller to bypass the live candidate policy with a
-		# forged surface-labelled cave or an unaccepted cave receipt. The
-		# scoped chain can represent cave ownership, but irreversible
-		# publication is deliberately disabled pending population/water.
+		# Never treat a surface receipt as cave authority. Explicit debug
+		# preview must re-prove the exact scoped addition from both sources.
 		for receipt:Dictionary in next.binding.receipts:
 			if receipt in current.binding.receipts: continue
 			var area:=Rect2i(int(receipt.area[0]),int(receipt.area[1]),48,48)
-			if receipt.version!=1 or REGIONAL.intersects_natural_cave(scope_source,area): return {"ok":false,"durable_pending":false}
+			if receipt.version==REGIONAL.CAVE_VERSION:
+				if not CAVE_ACTIVATION.authorizes(current,next,scope_source,scope_binding,cave_authorization): return {"ok":false,"durable_pending":false}
+			elif receipt.version!=1 or not cave_authorization.is_empty() or REGIONAL.intersects_natural_cave(scope_source,area): return {"ok":false,"durable_pending":false}
 	var envelope:=LEDGER.make_intent(current,next,checkpoint_bytes)
 	if envelope.is_empty() or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty():
 		return {"ok":false,"durable_pending":false}
