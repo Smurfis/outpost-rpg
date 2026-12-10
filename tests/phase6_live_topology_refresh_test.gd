@@ -7,6 +7,8 @@ const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const ISLAND=preload("res://scripts/world/fractal_archipelago_data.gd")
 const SNAP=preload("res://scripts/world/island_section_snapshot.gd")
 const REGISTRY=preload("res://scripts/dungeons/world_site_registry.gd")
+const CACHE=preload("res://scripts/world/voxel_region_cache.gd")
+const PROGRESS=preload("res://scripts/world/continental_progress.gd")
 var failures:=0
 var committed:Dictionary={}
 
@@ -77,6 +79,20 @@ func _run()->void:
 		check(false,"unaffected collision not synchronized")
 		quit(1)
 		return
+	# A separate edit cache verifies the disk-only conflict path without
+	# changing this live stream's store or page residency.
+	var page_store:=STORE.new()
+	var cache:=CACHE.new()
+	var slot:="user://phase6-refresh-conflict.json"
+	var manifest:=PROGRESS._write_region_manifest(slot+".regions",[[affected.x,affected.y,affected.z,0,3]])
+	if manifest.is_empty() or not cache.configure(slot,page_store,manifest):
+		check(false,"conflict page fixture failed")
+	else:
+		var col:=Vector2i(affected.x,affected.z)
+		check(cache.resident.is_empty() and page_store.serialise_edits().is_empty(),"fixture unexpectedly resident")
+		check(not cache.columns_edit_free({col:true}),"nonresident saved edit missed")
+		check(cache.columns_edit_free({Vector2i(far.x,far.z):true}),"disjoint saved edit rejected")
+		check(cache.resident.is_empty() and page_store.serialise_edits().is_empty(),"preflight admitted an edit page")
 	var actor_sections:Array[Vector3i]=[far]
 	check(stream.set_actor_sections(actor_sections),"unaffected actor retention failed")
 	var resident:Node=stream.publisher.residents.get(far_key)
