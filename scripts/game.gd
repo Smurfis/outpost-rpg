@@ -2542,7 +2542,7 @@ func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	# Mesh publication signals precede the inventory/drop callback in the same tick.
 	if island_recovery_invalid: return false
 	if (island_recovery_areas.size()>1 or island_recovery_record.get("version")==3) and not island_recovery_validated: return false
-	if island_recovery_record.get("version")==3 and (not is_instance_valid(owner_world) or not is_instance_valid(owner_world.stream) or not owner_world.stream.island_topology_current()): return false
+	if island_recovery_record.get("version")==3 and (not is_instance_valid(owner_world) or not is_instance_valid(owner_world.stream) or owner_world.stream.island_topology_binding.is_empty() or not owner_world.stream.island_topology_current()): return false
 	if is_instance_valid(building) and not building.pending_terrain.is_empty(): return false
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
