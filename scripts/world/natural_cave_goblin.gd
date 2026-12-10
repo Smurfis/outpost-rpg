@@ -2,8 +2,8 @@ extends "res://scripts/world/mine_goblin.gd"
 ## Combat, pursuit and death effects are shared with the physical mine.
 var encounter_id: String
 const NATIVE_NAV=preload("res://scripts/world/voxel_section_navigation.gd")
-var native_world:Node
-var island_root:Node3D
+var native_world:Variant
+var island_root:Variant
 # Match the original Guardian capsule, rather than underestimating it.
 var body_radius:float=0.46
 var body_height:float=1.56
@@ -20,7 +20,8 @@ func _native_at(at:Vector3)->bool:
 	return is_instance_valid(native_world) and native_world.native_cave_owner_at(at)
 
 func _touches_owner(at:Vector3,to:Vector3)->bool:
-	return is_instance_valid(native_world) and native_world.column_recovery!=null and native_world.column_recovery.touches(at,to,body_radius)
+	if not is_instance_valid(island_root): return false
+	return preload("res://scripts/world/island_ownership_reservations.gd").blocks_motion(island_root.owned_areas,at,to,body_radius)
 
 func _foot(at:Vector3)->Vector3i:
 	return Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
@@ -46,10 +47,10 @@ func admit_guardian_motion(motion:Vector3)->bool:
 	return true
 
 func _underground()->bool:
-	if not is_instance_valid(hero): return false
+	if not is_instance_valid(hero) or terrain==null: return false
 	var p:=_logical(hero.global_position)
 	if _native_at(p):
-		return _ready_cell(_foot(p)) and native_world.is_underground(p)
+		return _ready_cell(_foot(p)) and p.y+1<terrain.height_at(floori(p.x),floori(p.z))
 	var cell:=Vector2i(floori(p.x),floori(p.z))
 	var floor_y:int=terrain.caves.floor_at(cell.x,cell.y)
 	return absf(p.y-floor_y)<1.75 and p.y+1<terrain.height_at(cell.x,cell.y)
