@@ -38,6 +38,10 @@ var dragging: bool = false
 var rotating: bool = false
 var press_at := Vector2.ZERO
 var mini_clock: float = 0.0
+var mini_dirty:=true
+var mini_last_focus:=Vector3.INF
+var mini_last_yaw:=INF
+var mini_render_requests:=0
 var schedule_clock: float = 0.0
 var last_schedule := Vector3.INF
 var dirty: bool = true
@@ -87,7 +91,10 @@ func setup(owner_game: Node, source: Node) -> void:
 	mini_viewport.add_child(mini_camera)
 	mini_camera.current = true
 	_build_ui()
-	service.changed.connect(func(): dirty = true; _search(search_box.text))
+	service.changed.connect(func():
+		dirty=true
+		mini_dirty=true
+		if is_open(): _search(search_box.text))
 	game.hero.combat_state_changed.connect(func(active: bool):
 		if active: close_map())
 	get_viewport().size_changed.connect(_resize)
@@ -335,11 +342,13 @@ func _process(delta: float) -> void:
 	if service.biome == null or game.hero == null:
 		return
 	if game.has_method("travel_pending") and game.travel_pending():
+		mini_dirty=true
 		if is_open(): close_map()
 		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		return
 	if not service.in_overworld():
+		mini_dirty=true
 		if is_open(): close_map()
 		game.hud.map_expand_button.hide()
 		mini_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -347,6 +356,7 @@ func _process(delta: float) -> void:
 	game.hud.map_expand_button.visible = game.hud.minimap.visible
 	game.hud.map_expand_button.disabled = game.hero.in_combat
 	if service.underground_active():
+		mini_dirty=true
 		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		if is_open() and not underground_panel.visible:
@@ -367,14 +377,25 @@ func _process(delta: float) -> void:
 		last_schedule = at
 		relief.schedule(at)
 	var built: bool = relief.tick()
+	if built: mini_dirty=true
 	mini_clock += delta
 	if mini_clock >= 0.12:
 		mini_clock = 0
-		_update_camera(mini_camera, service.hero_world_position(), game.camera_angle, 72.0)
-		mini_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		var hero_at:Vector3=service.hero_world_position()
+		var yaw:float=game.camera_angle
+		# Terrain relief is static between mesh publications. Moving hero
+		# and entity markers are separate canvas drawings; avoid redundant
+		# GPU minimap renders while standing still. Restore after travel.
+		if hero_at.is_finite() and (mini_dirty or not mini_last_focus.is_finite() or mini_last_focus.distance_to(hero_at)>0.15 or not is_finite(mini_last_yaw) or absf(angle_difference(mini_last_yaw,yaw))>0.005):
+			_update_camera(mini_camera,hero_at,yaw,72.0)
+			mini_viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+			mini_last_focus=hero_at
+			mini_last_yaw=yaw
+			mini_dirty=false
+			mini_render_requests+=1
 		if is_open():
 			marker_layer.queue_redraw()
-			dirty = true # Updates visibility shading, without rebuilding meshes.
+			dirty=true # Keep canvas visibility current without changing relief.
 	if is_open() and (dirty or built or moving):
 		map_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		marker_layer.queue_redraw()
