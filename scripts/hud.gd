@@ -146,7 +146,7 @@ var mana_numbers: Label
 var xp_level_badge: Label
 var wallet_frame: Panel
 var wallet_collapse: Button
-var wallet_open: bool = false
+var wallet_open: bool = true
 var wallet_bag: Button
 var wallet_coin: Label
 var wallet_popup_title: Label
@@ -497,7 +497,7 @@ func _ready() -> void:
 	wallet_collapse = Button.new()
 	wallet_collapse.name = "WalletCollapse"
 	wallet_collapse.text = "◈ WALLET ▾"
-	wallet_collapse.tooltip_text = "Currency totals appear directly in the horizontal wallet readout"
+	wallet_collapse.tooltip_text = "Show or hide gold, silver and copper"
 	SKIN.apply_translucent_button(wallet_collapse, "wood")
 	wallet_collapse.focus_mode = Control.FOCUS_NONE
 	wallet_collapse.visible = false
@@ -1307,28 +1307,26 @@ func _handle_loot_tooltip_input(event: InputEvent) -> bool:
 	return false
 
 func _toggle_wallet() -> void:
-	# Backward-compatible call: the user approved a passive horizontal
-	# currency strip. Tapping the old Wallet button never opens a flyout.
+	wallet_open=not wallet_open
 	_apply_wallet_layout()
 
-
 func _apply_wallet_layout() -> void:
-	wallet_open = false
-	# Keep the original mobile currency artwork and real amounts, but
-	# never restore the old dark rectangular backing on layout changes.
-	wallet_frame.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	# Keep the currency art transparent. Gem balance remains visible
+	# in either state; this is a presentation toggle, not an inventory edit.
 	wallet_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	wallet_frame.visible = true
-	wallet_popup_title.visible = false
-	wallet_collapse.visible = false
-	wallet_collapse.disabled = true
-	wallet_coin.visible = false
-	wallet_resource_icon.visible = false
-	wallet_resource_count.visible = false
+	wallet_frame.visible=true
+	wallet_popup_title.visible=false
+	wallet_collapse.visible=true
+	wallet_collapse.disabled=false
+	wallet_collapse.text="<" if wallet_open else "Wallet >"
+	wallet_collapse.tooltip_text="Collapse wallet" if wallet_open else "Expand wallet"
+	wallet_coin.visible=false
+	wallet_resource_icon.visible=false
+	wallet_resource_count.visible=false
 	for key in wallet_currency_rows:
-		(wallet_currency_rows[key] as Label).visible = key in ["gold", "silver", "copper", "gems"]
+		(wallet_currency_rows[key] as Label).visible=key=="gems" or (wallet_open and key in ["gold","silver","copper"])
 	for key in wallet_currency_icons:
-		(wallet_currency_icons[key] as TextureRect).visible = key in ["gold", "silver", "copper", "gems"]
+		(wallet_currency_icons[key] as TextureRect).visible=key=="gems" or (wallet_open and key in ["gold","silver","copper"])
 	_layout_player_chrome()
 
 func _short_currency(value: int) -> String:
@@ -2594,9 +2592,17 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 	var map_side: float = minf(screen.y * 0.285, minf(228.0 * unit, screen.x * 0.23))
 	var map_left_base: float = (screen.x - 18.0 * unit - map_side) / unit
 	var currency_right: float = map_left_base - 172.0
-	var wallet_width: float = minf(404.0, maxf(0.0, currency_right - 354.0))
-	var currency_start: float = currency_right - wallet_width
-	var currency_cell: float = wallet_width / 4.0
+	var available:float=maxf(0.0,currency_right-354.0)
+	var toggle_width:float=44.0 if wallet_open else 84.0
+	var second_row:bool=available<300.0
+	# Landscape 16:9 and 20:9 keep one line. Narrower windows move the
+	# wallet below the top controls instead of overlapping portrait/BAG.
+	var wallet_right:float=currency_right if not second_row else maxf(220.0,screen.x/unit-18.0)
+	var wallet_width:float=minf(404.0,maxf(100.0,(available if not second_row else wallet_right-16.0)-toggle_width-8.0))
+	if not wallet_open: wallet_width=minf(wallet_width,100.0)
+	var currency_start:float=wallet_right-wallet_width
+	var currency_cell:float=wallet_width/(4.0 if wallet_open else 1.0)
+	var wallet_y:float=12.0 if not second_row else 124.0
 	var currency_icon_size: float = clampf(currency_cell * 0.29, 17.0, 25.0)
 	var rects: Dictionary = {
 		"status": Rect2(16, 15, 326, 108),
@@ -2612,8 +2618,8 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 		"mana_text": Rect2(109, 76, 226, 17),
 		"weapon": Rect2(117, 78, 220, 22),
 		"effects": Rect2(117, 99, 220, 22),
-		"wallet": Rect2(currency_start - 7.0, 12.0, wallet_width + 14.0, 56.0),
-		"wallet_toggle": Rect2(map_left_base - 300.0, 17, 130, 50),
+		"wallet": Rect2(currency_start-7.0,wallet_y,wallet_width+14.0,56.0),
+		"wallet_toggle": Rect2(currency_start-toggle_width-6.0,wallet_y+5.0,toggle_width,43.0),
 		"popup_title": Rect2(currency_start, 83, 245, 28),
 		"coins": Rect2(currency_start, 17.0, 72.0, 43.0),
 		"resource_icon": Rect2(currency_start + 20, 278, 26, 26),
@@ -2664,16 +2670,16 @@ func _layout_player_chrome_for_size(screen: Vector2, scale: float) -> void:
 			_place_px(control, screen, Rect2(bounds.position * unit, bounds.size * unit))
 	for i in range(4):
 		var key: String = ["gold", "silver", "copper", "gems"][i]
-		var x: float = currency_start + currency_cell * float(i)
+		var x: float = currency_start + currency_cell * float(i if wallet_open else 0)
 		var icon: TextureRect = wallet_currency_icons[key] as TextureRect
-		_place_px(icon, screen, Rect2(Vector2(x + 2.0, 27.0) * unit,
+		_place_px(icon, screen, Rect2(Vector2(x + 2.0, wallet_y+15.0) * unit,
 				Vector2(currency_icon_size, currency_icon_size) * unit))
 		var line: Label = wallet_currency_rows[key] as Label
 		# Scale the number with the available cell, not the terrain or
 		# the previous desktop layout. Keep outlined zero balances visible.
 		var number_width:float=maxf(10.0,currency_cell-currency_icon_size-6.0)*unit
 		line.add_theme_font_size_override("font_size",clampi(floori(minf(14.0*unit,number_width/3.0)),8,18))
-		_place_px(line, screen, Rect2(Vector2(x + currency_icon_size + 4.0, 17.0) * unit,
+		_place_px(line, screen, Rect2(Vector2(x + currency_icon_size + 4.0, wallet_y+5.0) * unit,
 				Vector2(maxf(10.0, currency_cell - currency_icon_size - 6.0), 43.0) * unit))
 
 func _meter(left: float, top: float, right: float, bottom: float, front: Color) -> ProgressBar:
@@ -3648,7 +3654,7 @@ func _center() -> Vector2:
 	return joystick.get_global_rect().get_center()
 
 func _top_chrome_button_at(pos: Vector2) -> Button:
-	for control in [menu_button, wallet_bag]:
+	for control in [menu_button, wallet_bag, wallet_collapse]:
 		if control != null and control.visible and not control.disabled and control.get_global_rect().has_point(pos):
 			return control
 	return null
