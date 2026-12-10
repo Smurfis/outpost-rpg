@@ -42,7 +42,10 @@ static func decode(record: Variant) -> Dictionary:
 				var prev:Rect2i=areas[i-1]
 				if prev.position.x>area.position.x or (prev.position.x==area.position.x and prev.position.y>=area.position.y): return {"ok":false}
 			var receipt:Variant=record.receipts[i]
-			if not receipt is Dictionary or receipt.size()!=6 or not _integer(receipt.get("version")) or int(receipt.version)!=1 or not _integer(receipt.get("world_seed")) or int(receipt.world_seed)!=WORLD_SEED or not _integer(receipt.get("generator_version")) or int(receipt.generator_version)!=REGISTRY.GENERATOR_VERSION or not _integer(receipt.get("apron")) or int(receipt.apron)!=16: return {"ok":false}
+			if not receipt is Dictionary or not _integer(receipt.get("version")) or int(receipt.version) not in [1,2]: return {"ok":false}
+			if int(receipt.version)==1 and receipt.size()!=6: return {"ok":false}
+			if int(receipt.version)==2 and (receipt.size()!=7 or receipt.get("kind")!="dry_natural_cave"): return {"ok":false}
+			if not _integer(receipt.get("world_seed")) or int(receipt.world_seed)!=WORLD_SEED or not _integer(receipt.get("generator_version")) or int(receipt.generator_version)!=REGISTRY.GENERATOR_VERSION or not _integer(receipt.get("apron")) or int(receipt.apron)!=16: return {"ok":false}
 			if not receipt.get("area") is Array or receipt.area.size()!=2 or not _integer(receipt.area[0]) or not _integer(receipt.area[1]) or int(receipt.area[0])!=area.position.x or int(receipt.area[1])!=area.position.y: return {"ok":false}
 			if not receipt.get("digest") is String or receipt.digest.length()!=64: return {"ok":false}
 			for ch in receipt.digest:
@@ -84,4 +87,20 @@ static func blocks_motion(areas: Array, from: Vector3, to: Vector3, margin := 0.
 		var q := padded.end
 		for edge in [[p,Vector2(q.x,p.y)],[Vector2(q.x,p.y),q],[q,Vector2(p.x,q.y)],[Vector2(p.x,q.y),p]]:
 			if Geometry2D.segment_intersects_segment(a,b,edge[0],edge[1]) != null: return true
+	return false
+
+## Explicit policy discriminator. Surface receipts must never be treated
+## as evidence that natural cave population or water parity was accepted.
+static func has_cave_receipts(record:Variant)->bool:
+	if not record is Dictionary or record.get("version")!=3 or not record.get("receipts") is Array: return false
+	for receipt:Variant in record.receipts:
+		if receipt is Dictionary and receipt.get("version")==2: return true
+	return false
+
+static func cave_area_at(record:Variant,x:int,z:int)->bool:
+	if not record is Dictionary or record.get("version")!=3 or not record.get("receipts") is Array: return false
+	for receipt:Variant in record.receipts:
+		if not receipt is Dictionary or receipt.get("version")!=2 or receipt.get("kind")!="dry_natural_cave": continue
+		var row:Variant=receipt.get("area")
+		if row is Array and row.size()==2 and _integer(row[0]) and _integer(row[1]) and x>=int(row[0]) and x<int(row[0])+48 and z>=int(row[1]) and z<int(row[1])+48: return true
 	return false
