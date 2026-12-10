@@ -257,6 +257,7 @@ func stage_cave_owner_candidate(area:Rect2i)->bool:
 	if coverage.is_empty(): return false
 	# Source identity is separate from the off-tree native collision
 	# receipt. Capture only once when staging, compare at validation.
+	if not ISLAND_WATER.dry_cave_source(island.terrain,area,REGIONAL_TOPOLOGY.APRON) or not ISLAND_WATER.dry_cave_source(stream.streamer.world.island_source,area,REGIONAL_TOPOLOGY.APRON): return false
 	var regional:=REGIONAL_TOPOLOGY.describe_cave(island.terrain,area)
 	if regional.is_empty() or not REGIONAL_TOPOLOGY.renewal_clear([area],island.mine.access.footprint) or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional): return false
 	coverage["regional_topology"]=regional
@@ -279,6 +280,7 @@ func cave_owner_candidate_ready()->bool:
 	if not island_handoff_actor_safe(plan.area,true) or not terrain.archipelago.section_handoff_coverage_current(island_handoff_plan,stream): return false
 	var fresh:=CAVE_OWNER.describe(island.terrain,plan.area,island.mine.access.footprint,stream.island_topology_binding,stream.MAX_VISIBLE)
 	if fresh!=plan: return false
+	if not ISLAND_WATER.dry_cave_source(island.terrain,plan.area,REGIONAL_TOPOLOGY.APRON) or not ISLAND_WATER.dry_cave_source(stream.streamer.world.island_source,plan.area,REGIONAL_TOPOLOGY.APRON): return false
 	var regional:Variant=island_handoff_plan.get("regional_topology")
 	if not REGIONAL_TOPOLOGY.matches(island.terrain,regional) or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional) or not REGIONAL_TOPOLOGY.renewal_clear([plan.area],island.mine.access.footprint): return false
 	if island_handoff_plan.has("prospective_cave_ledger"):
