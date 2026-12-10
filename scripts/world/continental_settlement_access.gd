@@ -83,6 +83,23 @@ func build(source:DATA)->Dictionary:
 	sample_world=null
 	return {"gateway":gateway,"gateway_valid":gateway_valid,"approach":approach,"route":combined,"index":index,"invalid_edge":invalid_edge,"marker_failures":marker_failures,"keep":site.plan.keep}
 
+## Reserve the existing exterior route's capsule corridor, not the
+## woodland above the entire underground descent.
+static func approach_conflicts(access:Dictionary,at:Vector3,radius:float)->bool:
+	if access.is_empty() or not access.get("gateway_valid",false) or int(access.get("invalid_edge",0))>=0 or not at.is_finite() or radius<0.0: return false
+	var approach:Array=access.get("approach",[])
+	if approach.is_empty(): return false
+	var point:=Vector2(at.x,at.z)
+	var clearance:=radius+0.55
+	var previous:=Vector2(approach[0].x+0.5,approach[0].z+0.5)
+	if point.distance_squared_to(previous)<clearance*clearance: return true
+	for cell:Vector3i in approach:
+		var next:=Vector2(cell.x+0.5,cell.z+0.5)
+		var closest:=Geometry2D.get_closest_point_to_segment(point,previous,next) if previous!=next else next
+		if point.distance_squared_to(closest)<clearance*clearance: return true
+		previous=next
+	return false
+
 static func near_index(access:Dictionary,at:Vector3)->int:
 	if access.is_empty() or not at.is_finite(): return -1
 	var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))

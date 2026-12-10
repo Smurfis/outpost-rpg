@@ -29,6 +29,17 @@ func _initialize()->void:
 		check(access.keep==site.plan.keep and access.gateway==site.plan.gateway,"settlement identity changed")
 		check(access.route.back()==site.plan.keep,"route lost original keep")
 		check(access.marker_failures.is_empty(),"original inhabitant floor failures: "+str(access.marker_failures))
+		# Actual blocked approach from the fifth live CI run.
+		check(ACCESS.approach_conflicts(access,Vector3(730.5,40,723.5),1.15),"known resource obstruction not reserved")
+		for foot:Vector3i in access.approach:
+			check(ACCESS.approach_conflicts(access,Vector3(foot)+Vector3(0.5,0,0.5),0.0),"exterior route centre not protected")
+		check(not ACCESS.approach_conflicts(access,Vector3(1000,40,1000),3.0),"remote ecology excluded")
+		check(not ACCESS.approach_conflicts({},Vector3(730,40,723),3.0),"unpublished access excluded ecology")
+		# A short synthetic segment verifies radius and swept corridor
+		# without depending on the direction of the real seeded approach.
+		var segment:Dictionary={"gateway_valid":true,"invalid_edge":-1,"approach":[Vector3i(0,4,0),Vector3i(1,5,0)]}
+		check(ACCESS.approach_conflicts(segment,Vector3(1,4,1.5),0.5),"capsule edge not protected")
+		check(not ACCESS.approach_conflicts(segment,Vector3(1,4,2.5),0.5),"unrelated scenery excluded")
 		for i:int in range(0,access.route.size(),7):
 			var p:Vector3i=access.route[i]
 			var at:=Vector3(p)+Vector3(0.5,0,0.5)

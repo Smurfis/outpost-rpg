@@ -187,7 +187,10 @@ func _run()->void:
 		return
 	if store.voxel_at(cell)!=(0 if placing else 3):
 		fail("wrong starting voxel for requested operation"); return
-	if not game._save() or not write_oracle({"cell":[cell.x,cell.y,cell.z],"foot":[foot.x,foot.y,foot.z],"voxel":store.voxel_at(cell),"total":total(),"wear":game.construction_tool_remaining("pickaxe")}):
+	# Refresh both the in-memory and durable baseline for each operation.
+	# Placement follows a committed break; the prior oracle is stale.
+	oracle={"cell":[cell.x,cell.y,cell.z],"foot":[foot.x,foot.y,foot.z],"voxel":store.voxel_at(cell),"total":total(),"wear":game.construction_tool_remaining("pickaxe")}
+	if not game._save() or not write_oracle(oracle):
 		fail("pre-edit checkpoint failed"); return
 	OS.set_environment("OUTPOST_DEEP_EXCAVATION","0")
 	if game.building._request_terrain(cell,material,"stone"):
@@ -208,7 +211,7 @@ func _run()->void:
 			await physics_frame
 			if game.building.pending_terrain.is_empty(): break
 		if not game.building.pending_terrain.is_empty() or not world.stream.staged_edit.is_empty() or store.voxel_at(cell)!=int(oracle.voxel) or total()!=int(oracle.total) or game.construction_tool_remaining("pickaxe")!=int(oracle.wear):
-			fail("timed-out transaction changed terrain or accounting"); return
+			fail("timed-out transaction mismatch: pending=%s staged=%s voxel=%d/%d total=%d/%d wear=%d/%d"%[str(not game.building.pending_terrain.is_empty()),str(not world.stream.staged_edit.is_empty()),store.voxel_at(cell),int(oracle.voxel),total(),int(oracle.total),game.construction_tool_remaining("pickaxe"),int(oracle.wear)]); return
 		if not await wait_halo(cell) or not native_face(cell,int(oracle.voxel)!=0):
 			fail("timeout failed to restore original physical terrain"); return
 		print("PHASE5C TIMEOUT PASS ",args)

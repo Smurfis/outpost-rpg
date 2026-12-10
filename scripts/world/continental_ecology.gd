@@ -7,6 +7,7 @@ const RESOURCE = preload("res://scripts/resource_node.gd")
 const STORE = preload("res://scripts/world/voxel_section_store.gd")
 const PLACEMENT = preload("res://scripts/world/prop_placement.gd")
 const STATE = preload("res://scripts/world/continental_harvest_state.gd")
+const ACCESS = preload("res://scripts/world/continental_settlement_access.gd")
 const MAX_HISTORY := STATE.LIMIT
 const RADIUS := 1
 var mainland
@@ -37,6 +38,10 @@ func _retire(key: Vector2i) -> void:
 	parent.queue_free()
 	columns.erase(key)
 
+# Share the same reservation for new and late-planned scenery.
+func _approach_conflict(at:Vector3,kind:String,size:float)->bool:
+	return ACCESS.approach_conflicts(mainland.site_access,at,PLACEMENT.radius_for(kind)*maxf(1.0,size))
+
 func _prune_unloaded() -> void:
 	# An ecology column may outlive a vertical section when the hero moves
 	# uphill or the stream reaches capacity. Retire any unsupported prop
@@ -50,7 +55,8 @@ func _prune_unloaded() -> void:
 			# A trail can finish planning after nearby resources were streamed.
 			# Retire conflicting natural scenery only out of interaction range;
 			# preserve harvest state and retry the candidate on future visits.
-			if is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(node.kind))) and node.global_position.distance_to(game.hero.global_position)>8.0:
+			var trail_conflict:bool=is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(node.kind)))
+			if (trail_conflict or _approach_conflict(at,str(node.kind),float(node.environment_size))) and node.global_position.distance_to(game.hero.global_position)>8.0:
 				_remember(node)
 				parent.remove_child(node)
 				node.queue_free()
@@ -101,6 +107,7 @@ func _spawn(entry: Dictionary,candidate: Dictionary) -> void:
 func _candidate_state(candidate: Dictionary,hero: CharacterBody3D) -> int:
 	# 0 wait, 1 spawn, -1 unsuitable. Do not trust unloaded cells as air.
 	var at: Vector3 = candidate.position
+	if _approach_conflict(at,str(candidate.kind),float(candidate.size)): return -1
 	if is_instance_valid(mainland.trails) and mainland.trails.conflicts(at,PLACEMENT.radius_for(str(candidate.kind))): return -1
 	var feet := Vector3i(floori(at.x),roundi(at.y),floori(at.z))
 	var stream = mainland.stream
