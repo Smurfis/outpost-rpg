@@ -73,7 +73,7 @@ static func capture_legacy(source,record:Variant,binding:Dictionary)->Array[Dict
 static func matches_owner_set(source,record:Variant,receipts:Variant)->bool:
 	if source==null or not record is Dictionary or not receipts is Array or not RES._integer(record.get("surface_trial")) or int(record.surface_trial)!=1: return false
 	var parsed:=RES.decode(record)
-	if not parsed.ok or int(record.version)!=2 or parsed.areas.is_empty() or receipts.size()!=parsed.areas.size(): return false
+	if not parsed.ok or int(record.version) not in [2,3] or parsed.areas.is_empty() or receipts.size()!=parsed.areas.size(): return false
 	var expected:Dictionary={}
 	for area:Rect2i in parsed.areas: expected[area.position]=true
 	var seen:Dictionary={}
@@ -102,3 +102,21 @@ static func renewal_equivalent(previous,candidate,areas:Array,protected_columns:
 		var receipt:=describe(previous,area)
 		if receipt.is_empty() or not matches(candidate,receipt): return false
 	return true
+
+## Runtime/startup source check. Scoped saves never fall back to global
+## matching; old global saves must still match their exact old binding.
+static func matches_record(source,record:Dictionary,binding:Dictionary)->bool:
+	if source==null or binding.is_empty() or not RES.decode(record).ok: return false
+	if source.seed!=binding.get("world_seed") or preload("res://scripts/world/island_section_snapshot.gd").capture_caves(source)!=binding.get("caves"): return false
+	if int(record.version)==3:
+		return matches_owner_set(source,record,record.receipts)
+	return RES.matches_binding(record,binding,source.planned_roads)
+
+static func migrate_record(source,record:Dictionary,binding:Dictionary)->Dictionary:
+	var receipts:=capture_legacy(source,record,binding)
+	if receipts.is_empty(): return {}
+	var areas:Array=[]
+	for receipt:Dictionary in receipts: areas.append(receipt.area.duplicate())
+	var next:Dictionary={"version":3,"world_seed":RES.WORLD_SEED,"generator_version":RES.REGISTRY.GENERATOR_VERSION,"surface_trial":1,"areas":areas,"receipts":receipts}
+	if not RES.decode(next).ok or not matches_record(source,next,binding): return {}
+	return next
