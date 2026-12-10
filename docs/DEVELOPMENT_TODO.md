@@ -1,3 +1,7 @@
+## Construction closeout e9ddeda8
+
+Exact mining rejection receipts and boundary regression passed headless. The graphical repro and seeded live relocation remain open. See [the closeout handoff](NEXT_SESSION_HANDOFF.md) for files, evidence and acceptance steps.
+
 ## 10 December — Phase 4A Windows results
 
 At a9de4cc1 headless building, jumping, bridging, automatic steps and 12/12 crash-restart pairs passed. The intermittent graphical protected/unowned pick and physical Android input remain open. Regional policy/rebase passed separately at 348ad6d0; full gameplay arrival/rollback remains unverified. See [NEXT_SESSION_HANDOFF.md](NEXT_SESSION_HANDOFF.md) for checkpoints, failed tests, evidence directories and next steps.
