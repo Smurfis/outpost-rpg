@@ -206,8 +206,7 @@ func island_recovery_coverage_current() -> bool:
 	if not initialized or not is_instance_valid(game) or not game.island_recovery_validated or not is_instance_valid(stream) or not is_instance_valid(terrain.archipelago): return false
 	var island = terrain.archipelago
 	if island_recovery_area not in island.recovery_areas or not is_instance_valid(island.recovery_barrier): return false
-	var reservations = preload("res://scripts/world/island_ownership_reservations.gd")
-	if not reservations.matches_binding(game.island_recovery_record, stream.island_topology_binding, island.terrain.planned_roads): return false
+	if not REGIONAL_TOPOLOGY.matches_record(island.terrain,game.island_recovery_record,stream.island_topology_binding): return false
 	var required := island_recovery_sections(island_recovery_area)
 	if required.is_empty() or required.size() != island_recovery_coverage.size() or required.size() != stream.recovery_pins.size(): return false
 	for section: Vector3i in required:
