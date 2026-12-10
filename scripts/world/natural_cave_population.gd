@@ -108,8 +108,13 @@ func try_spawn(island, game) -> void:
 	# Sample original rock: unloaded collision bodies cannot provide LOS.
 	for i in range(1, ceili(distance*2)):
 		var p := Vector3i((hero+Vector3.UP+sight.normalized()*i*0.5).floor())
-		if not terrain.is_solid(p.x,p.y,p.z):
-			continue
+		var world:Variant=island.get_parent().get("continental_world")
+		var solid:bool=terrain.is_solid(p.x,p.y,p.z)
+		if island._recovery_blocks_chunk(island._cell_at(Vector3(p))):
+			# Unknown native occupancy cannot establish a concealed spawn.
+			if not is_instance_valid(world) or not world.native_navigation_voxel_ready(p): continue
+			solid=world.stream.streamer.world.voxels.voxel_at(p)!=0
+		if not solid: continue
 		# The goblin frees itself after its death animation. Only the stable
 		# chunk owner belongs in the streamer's visual/collision member list.
 		var group := Node3D.new()
