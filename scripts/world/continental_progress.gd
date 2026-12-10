@@ -181,7 +181,7 @@ static func _regional_payload(path:String,data:Dictionary)->Dictionary:
 ## explicitly requests acquisition; ordinary gameplay can only save the
 ## committed owner set. No environment gate may prevent existing slots
 ## from saving/recovering their already committed identity.
-static func _save_extended(path:String,data:Dictionary,acquire_owner:bool)->bool:
+static func _save_extended(path:String,data:Dictionary,acquire_owner:bool,scope_source=null,scope_binding:Dictionary={})->bool:
 	var transitions:Variant=_transition_store()
 	if transitions==null: return false
 	var ledger:Dictionary=transitions.recover(path)
@@ -190,6 +190,9 @@ static func _save_extended(path:String,data:Dictionary,acquire_owner:bool)->bool
 	if next.is_empty(): return false
 	if acquire_owner:
 		if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or not LEDGER.transition_valid(ledger,next): return false
+		if ledger.version==LEDGER.REGIONAL_VERSION:
+			var regional=preload("res://scripts/world/island_regional_topology.gd")
+			if not regional.matches_record(scope_source,LEDGER.to_record(ledger),scope_binding) or not regional.matches_record(scope_source,LEDGER.to_record(next),scope_binding): return false
 	elif LEDGER.digest(ledger)!=LEDGER.digest(next): return false
 	var payload:=_regional_payload(path,data)
 	if payload.is_empty() or not payload.get("inventory") is Dictionary: return false
@@ -207,10 +210,10 @@ static func migrate_regional_owner(path:String,record:Dictionary,source,binding:
 	var transitions:Variant=_transition_store()
 	return transitions.migrate_scope(path,record,source,binding) if transitions!=null else {}
 
-static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false)->bool:
+static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false,scope_source=null,scope_binding:Dictionary={})->bool:
 	if not path.begins_with("user://"): return false
 	if not extension_files(path).is_empty() or (acquire_owner and ownership_pending_or_committed(path)):
-		return _save_extended(path,data,acquire_owner)
+		return _save_extended(path,data,acquire_owner,scope_source,scope_binding)
 	if _unanchored_multi_owner(data) or _disk_has_multi_owner(path) or _disk_has_multi_owner(path+".bak"): return false
 	var directory:String=path+".regions"
 	var main:=_read(path,directory,false)
