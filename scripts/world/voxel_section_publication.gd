@@ -20,6 +20,7 @@ var native_island_material: ShaderMaterial
 func island_material()->ShaderMaterial:
 	if native_island_material==null:
 		native_island_material=preload("res://scripts/voxel/greedy_mesher.gd").material().duplicate() as ShaderMaterial
+		native_island_material.set_shader_parameter("native_room_enabled",false)
 	return native_island_material
 var architecture := ""
 var city_view_active:=false

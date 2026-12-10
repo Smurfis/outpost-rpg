@@ -1873,7 +1873,7 @@ func _water_ready_receipt(at:Vector2i)->Dictionary:
 	var result:Dictionary={}
 	for z:int in range((at.y-FLOOD.RADIUS)>>4,((at.y+FLOOD.RADIUS)>>4)+1):
 		for x:int in range((at.x-FLOOD.RADIUS)>>4,((at.x+FLOOD.RADIUS)>>4)+1):
-			for y:int in range((FLOOD.SEA_Y-FLOOD.DEPTH)>>4,((-2)>>4)+1):
+			for y:int in range(STORE.section_coord(FLOOD.SEA_Y-FLOOD.DEPTH),STORE.section_coord(-2)+1):
 				var section:=Vector3i(x,y,z)
 				var key:=_key(section)
 				if stream.is_physics_ready(section): result[key]=stream.versions.get(key,-1)

@@ -52,7 +52,7 @@ static func describe(source,area:Rect2i,mine_footprint:Dictionary,binding:Dictio
 	var sections:Array[Vector3i]=[]
 	for z:int in range(area.position.y>>4,area.end.y>>4):
 		for x:int in range(area.position.x>>4,area.end.x>>4):
-			for y:int in range(ISLAND.BEDROCK>>4,((maximum-1)>>4)+1):
+			for y:int in range(STORE.section_coord(ISLAND.BEDROCK),STORE.section_coord(maximum-1)+1):
 				sections.append(Vector3i(x,y,z))
 	if sections.is_empty() or sections.size()>limit: return {}
 	return {"area":area,"floors":floors,"seams":seams,"sections":sections,"digest":RES.topology_digest(caves)}

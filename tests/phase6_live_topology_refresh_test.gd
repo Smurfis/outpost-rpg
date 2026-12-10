@@ -37,11 +37,13 @@ func _run()->void:
 	var binding:Dictionary={"revision":2,"world_seed":64012,"site_id":site,"cycle":1,"layout_seed":seed1,"caves":SNAP.capture_caves(next)}
 	var union:Dictionary=committed.caves.floors.duplicate()
 	union.merge(binding.caves.floors)
+	union.merge(committed.caves.ceilings)
+	union.merge(binding.caves.ceilings)
 	var changed:Dictionary={}
 	var cell:=Vector3i.ZERO
 	var found:=false
 	for p:Vector2i in union:
-		if committed.caves.floors.get(p)==binding.caves.floors.get(p): continue
+		if committed.caves.floors.get(p)==binding.caves.floors.get(p) and committed.caves.ceilings.get(p)==binding.caves.ceilings.get(p): continue
 		changed[p]=true
 		if not found:
 			for y:int in range(ISLAND.BEDROCK,maxi(old.height_at(p.x,p.y),next.height_at(p.x,p.y))+5):
@@ -110,7 +112,10 @@ func _run()->void:
 	check(stream.prepare_island_refresh(old,next,{},binding).is_empty(),"unreported changes accepted")
 	store.set_edit(cell,1 if store.voxel_at(cell)!=1 else 3)
 	check(stream.prepare_island_refresh(old,next,changed,binding).is_empty(),"changed column edit accepted")
-	store.set_edit(cell,store.base_at_xyz(cell.x,cell.y,cell.z))
+	# base_at_xyz includes player edits; only generated_at restores the
+	# actual unedited source. Do not relax the runtime edit-conflict veto.
+	store.set_edit(cell,store.generated_at(cell))
+	check(not store.edits.has(affected_key) and store.serialise_edits()==edits,"fixture did not clear only its conflicting edit")
 	# Protect an affected generated neighbour from eviction; preflight
 	# must reject even when no visible mesh exists.
 	stream.streamer.retained[affected_key]=true

@@ -18,6 +18,8 @@ static func material() -> ShaderMaterial:
 	result.set_shader_parameter("atlas_texture", PIXELS.get_material().albedo_texture)
 	result.set_shader_parameter("coast_texture", PIXELS.coast_texture())
 	result.set_shader_parameter("gardening_texture", GARDEN_ATLAS)
+	# Explicit initial state also survives the headless rendering backend.
+	result.set_shader_parameter("native_room_enabled", false)
 	_material = result
 	return result
 

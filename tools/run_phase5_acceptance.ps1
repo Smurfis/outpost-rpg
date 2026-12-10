@@ -50,6 +50,25 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
         if ($arg.Contains('"') -or $arg.Contains([char]10) -or $arg.Contains([char]13)) { throw "Invalid test argument" }
     }
     $argLine = ($argv | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    # Compile the actual script and dependencies before running it: editor
+    # import alone does not catch every preload failure. A broken script
+    # can otherwise leave a SceneTree alive until the full timeout.
+    $compileLog = Join-Path $run ($name + ".compile.log")
+    $compileErr = Join-Path $run ($name + ".compile.stderr.log")
+    $compileArgs = @("--headless","--path",$Repo,"--script","res://tests/$script","--check-only")
+    $compileLine = ($compileArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $compiler = Start-Process -FilePath $Godot -ArgumentList $compileLine -WorkingDirectory $Repo -PassThru -NoNewWindow -RedirectStandardOutput $compileLog -RedirectStandardError $compileErr
+    $compileTimeout = -not $compiler.WaitForExit(60000)
+    if ($compileTimeout) { try { $compiler.Kill() } catch { }; $compiler.WaitForExit() }
+    $compileOutput = (Get-Content $compileLog -Raw) + "`n" + (Get-Content $compileErr -Raw)
+    if ($compileTimeout -or $compiler.ExitCode -ne 0 -or $compileOutput -match 'SCRIPT ERROR|Parse Error|Failed to load script|Compile Error') {
+        $results.Add([pscustomobject]@{name=$name;script=$script;arguments=$extra;renderer=$Renderer;exit=$compiler.ExitCode;pass=$false;timedOut=$compileTimeout;stage="compile";log=$compileLog;stderr=$compileErr;slot=$env:APPDATA})
+        Write-Host "$name compile failed"
+        Get-Content $compileLog -Tail 80 | Write-Host
+        Get-Content $compileErr -Tail 120 | Write-Host
+        if (-not ($IndependentPolicy -and $CollectPolicyFailures)) { throw "Compilation failed: $name" }
+        return
+    }
     $limit = if ($name -in @("5e-full","5e-return")) { [Math]::Max($TimeoutSeconds,3600) } else { $TimeoutSeconds }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process -FilePath $Godot -ArgumentList $argLine -WorkingDirectory $Repo -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError $err
