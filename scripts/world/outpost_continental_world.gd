@@ -2089,8 +2089,12 @@ func _physics_process(delta: float) -> void:
 		var cave_candidate:bool=not island_handoff_plan.get("cave_candidate",{}).is_empty()
 		if stream.owner_handoff.is_empty() or not island_handoff_actor_safe(island_handoff_plan.area,cave_candidate):
 			cancel_island_handoff()
-		elif cave_candidate and stream.owner_handoff_ready() and cave_candidate_status.begins_with("Preparing"):
-			cave_candidate_status="Native cave candidate and dry policy validated; legacy owner retained; debug preview may use .owner cave-commit; runtime acceptance required" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
+		elif cave_candidate and cave_candidate_status.begins_with("Preparing"):
+			# owner_handoff_ready means at least one prepared section, not
+			# complete coverage. Wait for all expected section receipts.
+			var handoff:Dictionary=stream.owner_handoff
+			if stream.owner_handoff_ready() and handoff.prepared.size()==handoff.sections.size() and handoff.data.size()==handoff.sections.size():
+				cave_candidate_status="Native cave candidate and dry policy validated; legacy owner retained; debug preview may use .owner cave-commit; runtime acceptance required" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		_clear_flood_visual()
 		if flood.running or not flood.wet.is_empty(): flood.clear()
