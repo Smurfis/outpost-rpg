@@ -64,6 +64,7 @@ func populate(island, game, key: Vector2i, members: Array) -> void:
 func tick_ore(island,game)->void:
 	if not island._loaded.has(ore_key): return
 	if is_instance_valid(ore_actor):
+		if ore_actor.is_queued_for_deletion(): return
 		ore_actor.visible=_ore_ready(island) and not ore_actor.remaining().is_empty()
 		return
 	if ore_pending: populate(island,game,ore_key,island._loaded[ore_key])
@@ -71,11 +72,13 @@ func tick_ore(island,game)->void:
 func unload(key:Vector2i)->void:
 	if key==ore_key:
 		ore_pending=false
+		if is_instance_valid(ore_actor): ore_actor.hide()
 	if key==guard_key:
 		pending=false
 		last_cell=Vector3i.MAX
 		if is_instance_valid(guard_actor):
 			guard_actor.set_physics_process(false)
+			guard_actor._cancel_heavy_attack()
 			guard_actor._release_native()
 
 func try_spawn(island, game) -> void:
