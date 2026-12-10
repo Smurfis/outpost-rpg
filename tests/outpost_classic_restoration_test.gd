@@ -1077,8 +1077,8 @@ func _physics_process(delta:float)->bool:
 			print("CLASSIC ORIGINAL MOVEMENT JOYSTICK PASS")
 			# The mobile wallet must use the approved unframed pixel icons,
 			# not the old dark strip or a second native-lab HUD.
-			if not hud.wallet_frame.get_theme_stylebox("panel") is StyleBoxEmpty or hud.wallet_frame.mouse_filter!=Control.MOUSE_FILTER_IGNORE or hud.wallet_collapse.visible:
-				_fail("Original mobile transparent currency backing regressed")
+			if not hud.wallet_frame.get_theme_stylebox("panel") is StyleBoxEmpty or hud.wallet_frame.mouse_filter!=Control.MOUSE_FILTER_IGNORE or not hud.wallet_collapse.visible or hud.wallet_collapse.disabled or not hud.wallet_open or hud.wallet_collapse.text!="<":
+				_fail("Original mobile transparent currency backing or expanded toggle regressed")
 				return false
 			for currency:String in ["gold","silver","copper","gems"]:
 				var number:Label=hud.wallet_currency_rows[currency]

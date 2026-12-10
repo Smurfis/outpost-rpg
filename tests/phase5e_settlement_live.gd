@@ -72,10 +72,19 @@ func walk_to(cell:Vector3i)->bool:
 
 # Read the durable v6 checkpoint, not just the in-memory safe cell.
 func checkpoint_matches(cell:Vector3i)->bool:
+	# The public loader normalizes v6 to its legacy v5 in-memory API.
+	# Verify primary disk envelope separately and validate referenced pages.
+	var raw:Variant=JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	if not raw is Dictionary or int(raw.get("version",0))!=6 or not raw.has("player_voxel_region_manifest") or raw.has("player_voxel_edits"):
+		print("PHASE5E CHECKPOINT invalid primary v6 envelope")
+		return false
 	var data:Dictionary=PROGRESS.load_progress(PATH,false)
 	var expected:Array=LOGICAL.encode_cell([cell.x,cell.y,cell.z])
 	var exact:Dictionary=LOGICAL.decode_position(data.get("mainland_logical_position"))
-	return int(data.get("version",0))==6 and data.has("player_voxel_region_manifest") and data.get("mainland_surface_cell")==expected and exact.get("cell")==[cell.x,cell.y,cell.z]
+	var ok:bool=int(data.get("version",0))==5 and data.get("player_voxel_region_manifest")==raw.player_voxel_region_manifest and data.get("mainland_surface_cell")==expected and raw.get("mainland_surface_cell")==expected and data.get("mainland_logical_position")==raw.get("mainland_logical_position") and exact.get("cell")==[cell.x,cell.y,cell.z]
+	if not ok:
+		print("PHASE5E CHECKPOINT expected=",expected," raw cell=",raw.get("mainland_surface_cell")," loaded cell=",data.get("mainland_surface_cell")," exact=",exact," loaded version=",data.get("version"))
+	return ok
 
 func walk_return(route:Array)->bool:
 	for i:int in range(route.size()-2,-1,-4):

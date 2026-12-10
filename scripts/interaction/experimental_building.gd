@@ -524,34 +524,43 @@ func _reserved_island_cell(cell:Vector3i) -> bool:
 # Only edit where all six face neighbours belong to this recovered owner.
 # The stream itself checks collider readiness before staging the edit.
 func _editable_island_cell(cell:Vector3i) -> bool:
+	return _island_edit_blocker(cell)==&""
+
+# One evaluation of the authoritative guard, with a diagnostic reason.
+func _island_edit_blocker(cell:Vector3i)->StringName:
 	var world = _mainland()
-	if not _reserved_island_cell(cell) or not game.island_recovery_record.get("surface_trial",false) or not world.stream.island_topology_current(): return false
+	if not _reserved_island_cell(cell): return &"outside_owner"
+	if not game.island_recovery_record.get("surface_trial",false): return &"unsupported_owner"
+	if not world.stream.island_topology_current(): return &"stale_topology"
 	# CODEX REVIEW: only the opt-in multi-owner path can admit a seam
 	# edit, and only when the complete native halo is pinned. Original
 	# singleton recovery keeps its one-block perimeter restriction.
 	var column_mode:bool=world.column_recovery!=null
 	if column_mode:
-		if not world.column_recovery.edit_coverage_current(cell): return false
+		if not world.column_recovery.edit_coverage_current(cell): return &"column_coverage"
 	else:
-		if not world.island_recovery_native_ready or not world.island_recovery_area.grow(-1).has_point(Vector2i(cell.x,cell.z)): return false
+		if not world.island_recovery_native_ready: return &"owner_recovering"
+		if not world.island_recovery_area.grow(-1).has_point(Vector2i(cell.x,cell.z)): return &"owner_boundary"
 	var island = world.terrain.archipelago
 	# No below-sea breach, reseal or submerged edit is supported by the
 	# island dry-owner policy. The existing coast and cave buffer stays
 	# intact at both request and publication, including jump placement.
-	if cell.y <= island.terrain.SEA_LEVEL + 1 or island.terrain.height_at(cell.x,cell.z) <= island.terrain.SEA_LEVEL + 1: return false
-	if blocks.has(cell+Vector3i.UP): return false
-	if island.terrain.caves.has_cave(cell.x,cell.z) or not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return false
+	if cell.y <= island.terrain.SEA_LEVEL + 1 or island.terrain.height_at(cell.x,cell.z) <= island.terrain.SEA_LEVEL + 1: return &"shoreline"
+	if blocks.has(cell+Vector3i.UP): return &"supporting_block"
+	if island.terrain.caves.has_cave(cell.x,cell.z): return &"cave"
+	if not game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4): return &"prop_footprint"
 	if not column_mode:
 		for offset in [Vector3i.ZERO,Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
 			var section := preload("res://scripts/world/voxel_section_store.gd").section_of(cell+offset)
-			if not world.island_recovery_coverage.has(world._key(section)): return false
+			if not world.island_recovery_coverage.has(world._key(section)): return &"missing_section_coverage"
 	else:
 		# Do not open cave/water/prop footprints at the opposite edge of
 		# the newly permitted seam. Both ownership and surface policy hold.
 		for offset:Vector3i in [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
 			var adjacent:=cell+offset
-			if island.terrain.height_at(adjacent.x,adjacent.z)<=island.terrain.SEA_LEVEL+1 or island.terrain.caves.has_cave(adjacent.x,adjacent.z): return false
-	return true
+			if island.terrain.height_at(adjacent.x,adjacent.z)<=island.terrain.SEA_LEVEL+1: return &"adjacent_shoreline"
+			if island.terrain.caves.has_cave(adjacent.x,adjacent.z): return &"adjacent_cave"
+	return &""
 
 # CODEX REVIEW: preflight may omit ONLY the hero capsule for an explicitly
 # requested native jump edit. All other occupancy and ownership checks run.
@@ -667,8 +676,18 @@ func break_target_at(screen:Vector2)->Dictionary:
 	mining_pick_reason="native_section_not_ready"
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
-	mining_pick_reason="protected_or_unowned"
-	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)): return {}
+	var blocker:StringName=&""
+	if _castle_protected(cell): blocker=&"protected_castle"
+	elif _reserved_island_cell(cell): blocker=_island_edit_blocker(cell)
+	if blocker!=&"":
+		mining_pick_reason=String(blocker)
+		if not mining_target.is_empty() and OS.get_environment("OUTPOST_TRACE_MINING")=="1":
+			print("PROTECTED PICK reason=",blocker," cell=",cell," target=",mining_target.cell," hit=",hit.position," normal=",hit.normal)
+			if blocker==&"prop_footprint":
+				for row in game.prop_placement.entries:
+					if Vector2(cell.x+0.5,cell.z+0.5).distance_to(row.at)<row.radius+0.7:
+						print("FOOTPRINT ",row.at," ",row.radius," owner=",row.owner.get_ref() if row.owner!=null else null)
+		return {}
 	mining_pick_reason="protected_depth_or_reach"
 	if mainland.contains(cell.x,cell.z) and not _deep_edit_allowed(mainland,cell,0): return {}
 	mining_pick_reason="unsupported_material"

@@ -96,6 +96,8 @@ func _run() -> void:
 		var visible_count: int = mainland.stream.visible_sections.size()
 		if not game.building._reserved_island_cell(border) or game.building._reserved_island_cell(border+Vector3i.LEFT) or game.building.can_place(border) or game.building._request_terrain(border,0,"stone") or mainland.stream.visible_sections.size()!=visible_count:
 			_fail("Reserved edge admitted legacy placement or requested foreign sections"); return
+		if game.building._island_edit_blocker(border+Vector3i.LEFT)!=&"outside_owner" or game.building._island_edit_blocker(border)!=(&"column_coverage" if mainland.column_recovery!=null else &"owner_boundary"):
+			_fail("Ownership rejection receipt did not identify the actual boundary"); return
 		if "build_controls" in OS.get_cmdline_user_args():
 			if not await _build_controls(game): _fail("Build mode / wheel input failed"); return
 		if "build_touch" in OS.get_cmdline_user_args():
