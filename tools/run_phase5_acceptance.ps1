@@ -89,7 +89,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
         $marker = if ($extra -contains "prepare") { "PHASE5C PREPARE PASS" } elseif ($extra -contains "navigate") { "PHASE5D LIVE NAVIGATION PASS" } elseif ($extra -contains "stations") { "PHASE6 STATION PASS" } elseif ($extra -contains "verify") { "PHASE5C VERIFY PASS" } elseif ($extra -contains "timeout") { "PHASE5C TIMEOUT PASS" } else { "PHASE5C COMMIT PASS" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } elseif ($script -eq "phase5e_settlement_live.gd") {
-        $marker = if ($extra -contains "resume") { "PHASE5E RESUME PASS" } elseif ($extra -contains "population") { "PHASE5E POPULATION PASS" } else { "PHASE5E WALK PASS" }
+        $marker = if ($extra -contains "return") { "PHASE5E RETURN PASS" } elseif ($extra -contains "resume") { "PHASE5E RESUME PASS" } elseif ($extra -contains "population") { "PHASE5E POPULATION PASS" } elseif ($extra -contains "full") { "PHASE5E FULL DESCENT PASS" } else { "PHASE5E WALK PASS" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
         $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
@@ -195,11 +195,12 @@ try {
         }
     }
     if ($FullCity) {
+        # One continuous logical journey across independent processes.
+        # Only the first process travels to the exterior via site command.
         Slot "city-full"
         Run-Test "5e-full" "phase5e_settlement_live.gd" @("full")
         Run-Test "5e-resume" "phase5e_settlement_live.gd" @("resume")
-        Slot "city-return"
-        Run-Test "5e-return" "phase5e_settlement_live.gd" @("full","return")
+        Run-Test "5e-return" "phase5e_settlement_live.gd" @("resume","return")
     }
     if ($CrashPairs) {
 

@@ -4,6 +4,8 @@ extends SceneTree
 ## subsequent descent and return use the existing click/tap route planner.
 const PATH:="user://phase5e-settlement-player.json"
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
+const PROGRESS=preload("res://scripts/world/continental_progress.gd")
+const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
 var game:Node
 var world
 var args:PackedStringArray
@@ -68,9 +70,26 @@ func walk_to(cell:Vector3i)->bool:
 		else: await physics_frame
 	return false
 
+# Read the durable v6 checkpoint, not just the in-memory safe cell.
+func checkpoint_matches(cell:Vector3i)->bool:
+	var data:Dictionary=PROGRESS.load_progress(PATH,false)
+	var expected:Array=LOGICAL.encode_cell([cell.x,cell.y,cell.z])
+	var exact:Dictionary=LOGICAL.decode_position(data.get("mainland_logical_position"))
+	return int(data.get("version",0))==6 and data.has("player_voxel_region_manifest") and data.get("mainland_surface_cell")==expected and exact.get("cell")==[cell.x,cell.y,cell.z]
+
+func walk_return(route:Array)->bool:
+	for i:int in range(route.size()-2,-1,-4):
+		if not await walk_to(route[i]):
+			fail("physical return blocked at index %d cell %s"%[i,str(route[i])]); return false
+	if not await walk_to(route[0]):
+		fail("exterior return failed"); return false
+	return true
+
 func _run()->void:
 	if not ("resume" in args) and FileAccess.file_exists(PATH):
 		fail("use a fresh isolated APPDATA for a new run"); return
+	if "resume" in args and not FileAccess.file_exists(PATH):
+		fail("resume requires the actual full-descent checkpoint"); return
 	game=load("res://scenes/main.tscn").instantiate()
 	game.save_path=PATH
 	game.get_node("Dungeons").save_path="user://phase5e-settlement-dungeons.json"
@@ -89,9 +108,16 @@ func _run()->void:
 	if not access.gateway_valid or access.invalid_edge>=0 or access.approach.is_empty():
 		fail("original terrain lacks validated exterior-to-keep route"); return
 	if "resume" in args:
+		if not checkpoint_matches(access.keep):
+			fail("durable keep checkpoint does not contain the exact regional cell"); return
 		if not await await_floor(access.keep,60.0):
 			fail("saved physical city floor not recovered"); return
 		print("PHASE5E RESUME PASS")
+		if "return" in args:
+			if not await walk_return(access.route): return
+			if not game._save() or not checkpoint_matches(access.route.front()):
+				fail("exterior return checkpoint failed"); return
+			print("PHASE5E RETURN PASS ",access.route.size()," cells")
 		quit(0)
 		return
 	if "population" in args:
@@ -128,13 +154,13 @@ func _run()->void:
 	if not await walk_to(route[end]):
 		fail("final route cell unreachable"); return
 	if "full" in args:
-		if not game._save():
-			fail("keep checkpoint failed"); return
+		if not game._save() or not checkpoint_matches(access.keep):
+			fail("keep regional checkpoint failed"); return
+		print("PHASE5E FULL DESCENT PASS ",route.size()," cells")
 		if "return" in args:
-			for i:int in range(end-1,-1,-4):
-				if not await walk_to(route[i]):
-					fail("physical return blocked at index %d" % i); return
-			if not await walk_to(route[0]):
-				fail("exterior return failed"); return
+			if not await walk_return(route): return
+			if not game._save() or not checkpoint_matches(route.front()):
+				fail("exterior return checkpoint failed"); return
+			print("PHASE5E RETURN PASS ",route.size()," cells")
 	print("PHASE5E WALK PASS ",end,"/",route.size()-1)
 	quit(0)
