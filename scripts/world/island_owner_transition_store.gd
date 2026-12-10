@@ -220,6 +220,14 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_s
 	var next:=LEDGER.from_record(raw.get("island_ownership"))
 	if current.version==LEDGER.REGIONAL_VERSION:
 		if not REGIONAL.matches_record(scope_source,LEDGER.to_record(current),scope_binding) or not REGIONAL.matches_record(scope_source,LEDGER.to_record(next),scope_binding): return {"ok":false,"durable_pending":false}
+		# Do not allow a caller to bypass the live candidate policy with a
+		# forged surface-labelled cave or an unaccepted cave receipt. The
+		# scoped chain can represent cave ownership, but irreversible
+		# publication is deliberately disabled pending population/water.
+		for receipt:Dictionary in next.binding.receipts:
+			if receipt in current.binding.receipts: continue
+			var area:=Rect2i(int(receipt.area[0]),int(receipt.area[1]),48,48)
+			if receipt.version!=1 or REGIONAL.intersects_natural_cave(scope_source,area): return {"ok":false,"durable_pending":false}
 	var envelope:=LEDGER.make_intent(current,next,checkpoint_bytes)
 	if envelope.is_empty() or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty():
 		return {"ok":false,"durable_pending":false}
