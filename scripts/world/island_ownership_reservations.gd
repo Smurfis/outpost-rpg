@@ -9,7 +9,7 @@ static func _integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and absf(float(value)) <= 9007199254740991.0 and value == int(value)
 
 static func decode(record: Variant) -> Dictionary:
-	if not record is Dictionary or not _integer(record.get("version")) or int(record.version) not in [1,2] or not _integer(record.get("world_seed")) or int(record.world_seed) != WORLD_SEED or not record.get("areas") is Array: return {"ok":false}
+	if not record is Dictionary or not _integer(record.get("version")) or int(record.version) not in [1,2,3] or not _integer(record.get("world_seed")) or int(record.world_seed) != WORLD_SEED or not record.get("areas") is Array: return {"ok":false}
 	if int(record.version) == 2:
 		var site := "fractal_physical_goblin_mine_1_%d" % WORLD_SEED
 		if record.get("site_id") != site or not _integer(record.get("cycle")) or not _integer(record.get("layout_seed")) or not _integer(record.get("generator_version")): return {"ok":false}
@@ -31,6 +31,22 @@ static func decode(record: Variant) -> Dictionary:
 		if area.intersects(Rect2i(-96,-96,192,192)) or seen.has(area.position): return {"ok":false}
 		seen[area.position]=true
 		areas.append(area)
+	if int(record.version)==3:
+		# Regional surface-trial record. No global cycle identity and no
+		# optional/unrecognised fields that could change its meaning.
+		if record.size()!=6 or not _integer(record.get("surface_trial")) or int(record.surface_trial)!=1 or not _integer(record.get("generator_version")) or int(record.generator_version)!=REGISTRY.GENERATOR_VERSION or areas.is_empty(): return {"ok":false}
+		if not record.get("receipts") is Array or record.receipts.size()!=areas.size(): return {"ok":false}
+		for i:int in range(areas.size()):
+			var area:Rect2i=areas[i]
+			if i>0:
+				var prev:Rect2i=areas[i-1]
+				if prev.position.x>area.position.x or (prev.position.x==area.position.x and prev.position.y>=area.position.y): return {"ok":false}
+			var receipt:Variant=record.receipts[i]
+			if not receipt is Dictionary or receipt.size()!=6 or not _integer(receipt.get("version")) or int(receipt.version)!=1 or not _integer(receipt.get("world_seed")) or int(receipt.world_seed)!=WORLD_SEED or not _integer(receipt.get("generator_version")) or int(receipt.generator_version)!=REGISTRY.GENERATOR_VERSION or not _integer(receipt.get("apron")) or int(receipt.apron)!=16: return {"ok":false}
+			if not receipt.get("area") is Array or receipt.area.size()!=2 or not _integer(receipt.area[0]) or not _integer(receipt.area[1]) or int(receipt.area[0])!=area.position.x or int(receipt.area[1])!=area.position.y: return {"ok":false}
+			if not receipt.get("digest") is String or receipt.digest.length()!=64: return {"ok":false}
+			for ch in receipt.digest:
+				if ch not in "0123456789abcdef": return {"ok":false}
 	return {"ok":true,"areas":areas}
 
 ## Stable across Dictionary iteration and independent Godot processes.
