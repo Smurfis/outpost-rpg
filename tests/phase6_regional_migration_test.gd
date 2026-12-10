@@ -68,7 +68,7 @@ func run_slot(path:String,source,renewed,binding:Dictionary,renewed_binding:Dict
 	check(same_progress(old_raw,new_raw),"migration changed non-owner checkpoint fields")
 	check(PROOF.matches_record(renewed,scoped,renewed_binding),"independent renewed source rejected")
 	check(not PROOF.matches_record(renewed,record,renewed_binding),"legacy global guard weakened")
-	check(LEDGER.propose_add(new_ledger,Rect2i(192,-192,48,48)).is_empty(),"unimplemented scoped acquisition admitted")
+	check(LEDGER.propose_add(new_ledger,Rect2i(192,-192,48,48)).is_empty(),"legacy append without scoped proof admitted")
 	check(PROGRESS.migrate_regional_owner(path,record,source,binding).is_empty(),"second migration accepted")
 	# Simulate interruption after only backup was published. No marker
 	# means the immutable intent must finish the exact same transaction.
@@ -98,6 +98,69 @@ func run_slot(path:String,source,renewed,binding:Dictionary,renewed_binding:Dict
 	var unanchored:=path+".unanchored"
 	check(PROGRESS._publish_bytes(unanchored,new_bytes),"fixture unanchored write failed")
 	check(PROGRESS.load_progress(unanchored,false).is_empty(),"unanchored scoped record accepted")
+	# Extend the actual migrated checkpoint after an unrelated mine
+	# cycle. The immutable original scoped proofs must not change.
+	var base_count:int=new_ledger.areas.size()
+	var before_add:=FileAccess.get_file_as_string(path)
+	var area:=Rect2i(288-base_count*48,-192,48,48)
+	var addition:=PROOF.propose_scoped_add(renewed,renewed,scoped,renewed_binding,area)
+	if addition.is_empty():
+		check(false,"source-backed scoped addition failed")
+		return
+	var next_record:=LEDGER.to_record(addition)
+	check(LEDGER.transition_valid(new_ledger,addition),"scoped monotonic transition rejected")
+	var tampered:=next_record.duplicate(true)
+	for receipt:Dictionary in tampered.receipts:
+		if receipt.area!=[area.position.x,area.position.y]:
+			receipt.digest="0".repeat(64)
+			break
+	check(not LEDGER.transition_valid(new_ledger,LEDGER.from_record(tampered)),"existing proof replacement admitted")
+	var expanded:=PROGRESS.load_progress(path,true)
+	expanded.island_ownership=next_record
+	expanded.inventory.stone=23
+	check(not PROGRESS.save_progress(path,expanded,true,true),"proof-free disk append admitted")
+	var forged:=expanded.duplicate(true)
+	for receipt:Dictionary in forged.island_ownership.receipts:
+		if receipt.area==[area.position.x,area.position.y]: receipt.digest="0".repeat(64)
+	check(not PROGRESS.save_progress(path,forged,true,true,renewed,renewed_binding),"invented new proof admitted")
+	if not PROGRESS.save_progress(path,expanded,true,true,renewed,renewed_binding):
+		check(false,"durable scoped append failed")
+		return
+	var add_bytes:=FileAccess.get_file_as_string(path)
+	var add_marker:=TRANS._scoped_add_marker(path,base_count+1)
+	var add_hash:=FileAccess.get_file_as_string(add_marker)
+	check(not add_hash.is_empty(),"scoped append marker missing")
+	check(LEDGER.digest(TRANS.recover(path))==LEDGER.digest(addition),"scoped chain recovery failed")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(add_marker))==OK,"fixture append interruption failed")
+	check(PROGRESS._publish_bytes(path,before_add),"fixture predecessor main restore failed")
+	check(PROGRESS.load_progress(path,false).get("island_ownership")==next_record,"interrupted scoped append not recovered")
+	check(FileAccess.get_file_as_string(path)==add_bytes and FileAccess.get_file_as_string(path+".bak")==add_bytes,"scoped replay bytes differ")
+	check(FileAccess.get_file_as_string(add_marker)==add_hash,"scoped replay marker differs")
+	var advance:=PROGRESS.load_progress(path,true)
+	check(advance.get("player_voxel_edits",[])==[[18,0,-12,17,3]],"scoped append lost edit page")
+	advance.inventory.stone=29
+	check(PROGRESS.save_progress(path,advance,true),"post-append ordinary checkpoint rejected")
+	check(int(PROGRESS.load_progress(path,false).get("inventory",{}).get("stone",-1))==29,"marked scoped append replayed stale inventory")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(add_marker))==OK,"fixture lost append marker failed")
+	var newest:=FileAccess.get_file_as_string(path)
+	check(PROGRESS.load_progress(path,false).is_empty(),"lost scoped append marker accepted newer progress")
+	check(FileAccess.get_file_as_string(path)==newest,"lost append marker rolled back progress")
+	check(PROGRESS._publish_bytes(add_marker,add_hash),"append marker restoration failed")
+	# A second append must extend the first, not replay migration.
+	var second_area:=Rect2i(area.position.x-48,area.position.y,48,48)
+	var second:=PROOF.propose_scoped_add(renewed,renewed,next_record,renewed_binding,second_area)
+	if second.is_empty():
+		check(false,"second scoped addition proof failed")
+		return
+	advance.island_ownership=LEDGER.to_record(second)
+	check(PROGRESS.save_progress(path,advance,true,true,renewed,renewed_binding),"second scoped append failed")
+	check(LEDGER.digest(TRANS.recover(path))==LEDGER.digest(second),"second scoped append chain mismatch")
+	var first_intent:=TRANS._scoped_add_intent(path,base_count+1)
+	var first_bytes:=FileAccess.get_file_as_string(first_intent)
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(first_intent))==OK,"fixture missing chain link failed")
+	check(PROGRESS.load_progress(path,false).is_empty(),"missing historical scoped append accepted")
+	check(PROGRESS._publish_bytes(first_intent,first_bytes),"fixture restore chain failed")
+	check(LEDGER.digest(TRANS.recover(path))==LEDGER.digest(second),"restored scoped append chain rejected")
 
 func _initialize()->void:
 	OS.set_environment("OUTPOST_MULTI_OWNER_ACQUIRE","1")
