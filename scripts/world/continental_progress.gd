@@ -101,7 +101,7 @@ static func ownership_pending_or_committed(path:String) -> bool:
 
 static func _unanchored_multi_owner(raw:Dictionary)->bool:
 	var owner:Variant=raw.get("island_ownership")
-	return owner is Dictionary and owner.get("version")==2 and owner.get("areas",[]) is Array and owner.areas.size()>1
+	return owner is Dictionary and (owner.get("version")==3 or (owner.get("version")==2 and owner.get("areas",[]) is Array and owner.areas.size()>1))
 
 # Dynamic load avoids a static preload cycle: transition store uses our
 # existing byte publication and page-validation helpers.
@@ -199,6 +199,13 @@ static func _save_extended(path:String,data:Dictionary,acquire_owner:bool)->bool
 		var result:Dictionary=transitions.acquire(path,ledger,bytes)
 		return bool(result.get("ok",false))
 	return transitions.save_matching(path,bytes)
+
+## Explicit opt-in migration, only at validated startup before any live
+## native publication. Existing scoped slots always recover without flag.
+static func migrate_regional_owner(path:String,record:Dictionary,source,binding:Dictionary)->Dictionary:
+	if OS.get_environment("OUTPOST_REGIONAL_OWNER_MIGRATION")!="1" or not path.begins_with("user://"): return {}
+	var transitions:Variant=_transition_store()
+	return transitions.migrate_scope(path,record,source,binding) if transitions!=null else {}
 
 static func save_progress(path:String,data:Dictionary,regional:bool=false, acquire_owner:bool=false)->bool:
 	if not path.begins_with("user://"): return false
