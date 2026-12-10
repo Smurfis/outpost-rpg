@@ -7,6 +7,8 @@ const RES=preload("res://scripts/world/island_ownership_reservations.gd")
 const STORE=preload("res://scripts/world/voxel_section_store.gd")
 const ISLAND=preload("res://scripts/world/fractal_archipelago_data.gd")
 const VERSION:=1
+const CAVE_VERSION:=2
+const CAVE_KIND:="dry_natural_cave"
 const APRON:=STORE.SIZE
 const AREA_SIZE:=48
 
@@ -39,16 +41,52 @@ static func _is_digest(value:Variant)->bool:
 	return true
 
 static func decode(raw:Variant)->Dictionary:
-	if not raw is Dictionary or raw.size()!=6 or not RES._integer(raw.get("version")) or int(raw.version)!=VERSION or not RES._integer(raw.get("generator_version")) or int(raw.generator_version)!=RES.REGISTRY.GENERATOR_VERSION or not RES._integer(raw.get("world_seed")) or int(raw.world_seed)!=RES.WORLD_SEED or not RES._integer(raw.get("apron")) or int(raw.apron)!=APRON or not _is_digest(raw.get("digest")): return {}
+	if not raw is Dictionary or not RES._integer(raw.get("version")) or int(raw.version) not in [VERSION,CAVE_VERSION]: return {}
+	if int(raw.version)==VERSION and raw.size()!=6: return {}
+	if int(raw.version)==CAVE_VERSION and (raw.size()!=7 or raw.get("kind")!=CAVE_KIND): return {}
+	if not RES._integer(raw.get("generator_version")) or int(raw.generator_version)!=RES.REGISTRY.GENERATOR_VERSION or not RES._integer(raw.get("world_seed")) or int(raw.world_seed)!=RES.WORLD_SEED or not RES._integer(raw.get("apron")) or int(raw.apron)!=APRON or not _is_digest(raw.get("digest")): return {}
 	if not raw.get("area") is Array or raw.area.size()!=2 or not RES._integer(raw.area[0]) or not RES._integer(raw.area[1]): return {}
 	var area:=Rect2i(int(raw.area[0]),int(raw.area[1]),AREA_SIZE,AREA_SIZE)
 	if not _valid_area(area): return {}
-	return {"version":VERSION,"generator_version":RES.REGISTRY.GENERATOR_VERSION,"world_seed":RES.WORLD_SEED,"area":[area.position.x,area.position.y],"apron":APRON,"digest":raw.digest}
+	var clean:Dictionary={"version":int(raw.version),"generator_version":RES.REGISTRY.GENERATOR_VERSION,"world_seed":RES.WORLD_SEED,"area":[area.position.x,area.position.y],"apron":APRON,"digest":raw.digest}
+	if clean.version==CAVE_VERSION: clean["kind"]=CAVE_KIND
+	return clean
 
 static func matches(source,receipt:Variant)->bool:
 	var clean:=decode(receipt)
 	if clean.is_empty(): return false
-	return describe(source,Rect2i(int(clean.area[0]),int(clean.area[1]),AREA_SIZE,AREA_SIZE))==clean
+	var area:=Rect2i(int(clean.area[0]),int(clean.area[1]),AREA_SIZE,AREA_SIZE)
+	return (describe_cave(source,area) if clean.version==CAVE_VERSION else describe(source,area))==clean
+
+## A cave receipt is a distinct policy, not an extra name for a surface
+## proof. Same original source bytes plus a domain-separated policy digest.
+## Private workers have ceiling spans, not natural encounter metadata.
+## Check every original cave in the protected apron; never admit wet
+## or insufficiently supported passages into this first dry policy.
+static func describe_cave(source,area:Rect2i)->Dictionary:
+	if source==null or not _valid_area(area) or source.caves.natural==null: return {}
+	var padded:=area.grow(APRON)
+	var natural_count:=0
+	for cell:Vector2i in source.caves.floors:
+		if not padded.has_point(cell): continue
+		var floor_y:int=source.caves.floor_at(cell.x,cell.y)
+		var ceiling:int=source.caves.ceiling_at(cell.x,cell.y,floor_y)
+		if floor_y<=ISLAND.SEA_LEVEL+1 or floor_y<=ISLAND.BEDROCK or ceiling<floor_y+2: return {}
+		if not source.is_solid(cell.x,floor_y-1,cell.y) or source.is_solid(cell.x,floor_y,cell.y) or source.is_solid(cell.x,floor_y+1,cell.y): return {}
+		if area.has_point(cell) and source.caves.natural.ceilings.has(cell): natural_count+=1
+	if natural_count==0: return {}
+	var proof:=describe(source,area)
+	if proof.is_empty(): return {}
+	proof.version=CAVE_VERSION
+	proof["kind"]=CAVE_KIND
+	proof.digest=("outpost:dry_natural_cave:v1:"+str(proof.digest)).sha256_text()
+	return proof
+
+static func intersects_natural_cave(source,area:Rect2i)->bool:
+	if source==null or source.caves.natural==null: return false
+	for cell:Vector2i in source.caves.natural.ceilings:
+		if area.has_point(cell): return true
+	return false
 
 ## Capture only from an exactly validated old global record and the same
 ## already hydrated source. Never infer/migrate a record after mismatch.
@@ -126,7 +164,18 @@ static func migrate_record(source,record:Dictionary,binding:Dictionary)->Diction
 ## terrain; a new proof is never supplied by a GM coordinate alone.
 static func propose_scoped_add(source,private_source,previous:Dictionary,binding:Dictionary,area:Rect2i)->Dictionary:
 	if previous.get("version")!=3 or not matches_record(source,previous,binding) or not matches_record(private_source,previous,binding): return {}
+	if intersects_natural_cave(source,area) or intersects_natural_cave(private_source,area): return {}
 	var proof:=describe(source,area)
+	if proof.is_empty() or not matches(private_source,proof): return {}
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	return ledger.propose_scoped_add(ledger.from_record(previous),proof)
+
+## Prospective cave addition, not publication permission. Actual native
+## collider/roof, population and water receipts still gate durable commit.
+static func propose_cave_add(source,private_source,previous:Dictionary,binding:Dictionary,area:Rect2i,mine_footprint:Dictionary)->Dictionary:
+	if previous.get("version")!=3 or not matches_record(source,previous,binding) or not matches_record(private_source,previous,binding): return {}
+	if mine_footprint.is_empty() or not renewal_clear([area],mine_footprint): return {}
+	var proof:=describe_cave(source,area)
 	if proof.is_empty() or not matches(private_source,proof): return {}
 	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
 	return ledger.propose_scoped_add(ledger.from_record(previous),proof)
