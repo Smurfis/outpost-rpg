@@ -208,6 +208,10 @@ func _enter_tree() -> void:
 					else:
 						island_recovery_areas.assign(decoded.areas)
 						island_recovery_record=restoration_boot_progress.island_ownership.duplicate(true)
+					# Future cave-policy records remain reserved/closed until
+					# native encounter, water and live recovery acceptance.
+					# Never fall back to a legacy owner or drop the receipt.
+					if preload("res://scripts/world/island_ownership_reservations.gd").has_cave_receipts(island_recovery_record): island_recovery_invalid=true
 						# Extended slots cannot boot into an older single-owner
 						# runtime. Leave their save untouched unless explicitly enabled.
 						if island_recovery_areas.size()>1 and OS.get_environment("OUTPOST_MULTI_OWNER_STREAMING")!="1": island_recovery_invalid=true
