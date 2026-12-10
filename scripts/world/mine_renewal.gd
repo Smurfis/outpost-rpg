@@ -4,6 +4,7 @@ extends RefCounted
 const DATA = preload("res://scripts/world/fractal_archipelago_data.gd")
 const REGISTRY = preload("res://scripts/dungeons/world_site_registry.gd")
 const MINE = preload("res://scripts/world/physical_mineshaft.gd")
+const REGIONAL=preload("res://scripts/world/island_regional_topology.gd")
 
 static func advance(island, game) -> String:
 	if island.mine == null:
@@ -34,7 +35,7 @@ static func advance(island, game) -> String:
 		return "cycle_limit"
 	# Reconstruct in an isolated terrain object. Only cave data is transferred
 	# on commit so references held by unrelated island occupants remain valid.
-	var terrain = DATA.new(island.terrain.seed)
+	var terrain = DATA.new(island.terrain.seed,island.terrain.expanded)
 	terrain.planned_roads=island.terrain.planned_roads.duplicate()
 	terrain.planned_routes=island.terrain.planned_routes.duplicate()
 	terrain.road_regions=island.terrain.road_regions.duplicate()
@@ -66,6 +67,10 @@ static func advance(island, game) -> String:
 			affected[island._cell_at(Vector3(cell.x + step.x, 0, cell.y + step.y))] = true
 	if changes.is_empty() or not _walkable(terrain, next):
 		return "invalid_layout"
+	# A legacy mine must never regenerate underneath an independently
+	# reserved physical owner, including its section-generation apron.
+	if not REGIONAL.renewal_clear(island.owned_areas,protected_columns):
+		return "protected: native ownership apron"
 	for block: Vector3i in game.building.blocks:
 		if protected_columns.has(Vector2i(block.x, block.z)):
 			return "protected"
@@ -132,6 +137,10 @@ static func advance(island, game) -> String:
 				var name := "island_%d_%d" % [key.x,key.y]
 				if name not in updated.chunks:
 					updated.chunks.append(name)
+			# Compare exact original occupancy and atlas identity before
+			# committing a proposed renewal outside existing owners.
+			if not REGIONAL.renewal_equivalent(island.terrain,terrain,island.owned_areas,protected_columns):
+				return "protected: regional source identity changed"
 			for key: Vector2i in affected:
 				if island._loaded.has(key):
 					var nodes: Array = island._build_chunk_geometry(key,terrain)
