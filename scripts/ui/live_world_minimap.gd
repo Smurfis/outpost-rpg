@@ -237,7 +237,9 @@ func _draw_relief() -> void:
 	draw_circle(center, radius + 1, RIM)
 	var camera: Camera3D = game.world_map.mini_camera
 	var hero: Node3D = game.hero
-	var hero_pixel: Vector2 = camera.unproject_position(hero.global_position)
+	var logical_hero:Vector3=game.map_service.hero_world_position()
+	if not logical_hero.is_finite(): return
+	var hero_pixel: Vector2 = camera.unproject_position(logical_hero)
 	var points := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	for i in range(64):
@@ -260,9 +262,9 @@ func _draw_relief() -> void:
 			var tint: Color = game.map_service.RARITY.color(int(record.get("quality", 0))) if record.category == "portals" else Color("e5bb71")
 			draw_rect(Rect2(point - Vector2(3,3), Vector2(6,6)), tint)
 		if occupied.size() >= 32: break
-	var heading: Vector2 = camera.unproject_position(hero.global_position - hero.visual.global_basis.z) - camera.unproject_position(hero.global_position)
+	var heading: Vector2 = camera.unproject_position(logical_hero-hero.visual.global_basis.z)-hero_pixel
 	MARKERS.glyph(self, center, "", true, heading.angle() + PI * 0.5)
-	var north: Vector2 = (camera.unproject_position(hero.global_position + Vector3.FORWARD) - camera.unproject_position(hero.global_position)).normalized()
+	var north: Vector2 = (camera.unproject_position(logical_hero+Vector3.FORWARD)-hero_pixel).normalized()
 	draw_string(ThemeDB.fallback_font, center + north * (radius - 12) + Vector2(-4,4), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("fff3cc"))
 
 ## Same circular HUD slot, border and camera-relative orientation as the
