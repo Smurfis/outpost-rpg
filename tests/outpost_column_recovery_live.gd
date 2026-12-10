@@ -11,6 +11,11 @@ func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","1")
+	if "cave" in OS.get_cmdline_user_args():
+		# The disposable permit must already exist; never manufacture it
+		# on a prepared adventure slot. This lane is recovery, not acquisition.
+		OS.set_environment("OUTPOST_DURABLE_CAVE_PREVIEW","1")
+		OS.set_environment("OUTPOST_NATIVE_CAVE_PRESENTATION","1")
 	if "relocate" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_FLOATING_ORIGIN","1")
 	root.set_meta("outpost_classic_restoration",true)
 	root.set_meta("outpost_new_adventure",false)
@@ -52,6 +57,14 @@ func _run()->void:
 		_fail("Activation removed durable ownership or left stale area barriers"); return
 	if not await _wait(func()->bool: return game.terrain_surface.initial_generation_complete() and not world.pending_teleport.is_finite()):
 		_fail("Initial adventure arrival failed"); return
+	if "cave" in OS.get_cmdline_user_args():
+		if not await _exercise_cave_recovery(game,world,checkpoint):
+			_fail("Live native cave recovery contract failed"); return
+		print("LIVE DRY CAVE RECOVERY PASS ",owner.areas)
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	# Find a dry level seam on the real archipelago, never alter generator
 	# heights to manufacture a passing traversal. Multi requires two owners.
 	var seam:Vector2i=Vector2i.ZERO
@@ -221,3 +234,54 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	if not world.column_recovery._owner_current() or not world.relocation.is_empty(): return false
 	print("GUARDED REGIONAL RELOCATION PASS staged=",staged)
 	return true
+
+## Prepared-slot lane: requires a real committed original cave receipt,
+## not the synthetic disk policy fixture. Never manufacture geometry or
+## position the hero directly. Actual process-kill acquisition still separate.
+func _exercise_cave_recovery(game,world,checkpoint:Dictionary)->bool:
+	var record:Dictionary=checkpoint.get("island_ownership",{})
+	if not RES.has_cave_receipts(record): return false
+	var island=world.terrain.archipelago
+	var source=island.terrain
+	if island.natural_population==null or source.caves.natural==null: return false
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	var digest:String=ledger.digest(ledger.from_record(record))
+	var start:=Vector3i.ZERO
+	var finish:=Vector3i.ZERO
+	var found:=false
+	for cell:Vector2i in source.caves.natural.ceilings:
+		if not RES.cave_area_at(record,cell.x,cell.y): continue
+		var floor_y:int=source.caves.floor_at(cell.x,cell.y)
+		if floor_y<=0 or source.height_at(cell.x,cell.y)<floor_y+4: continue
+		if not source.is_solid(cell.x,floor_y-1,cell.y) or source.is_solid(cell.x,floor_y,cell.y) or source.is_solid(cell.x,floor_y+1,cell.y) or source.is_solid(cell.x,floor_y+2,cell.y): continue
+		for dir:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			var other:=cell+dir
+			if not RES.cave_area_at(record,other.x,other.y) or not source.caves.natural.ceilings.has(other): continue
+			if (cell.x>>4)!=(other.x>>4) or (cell.y>>4)!=(other.y>>4): continue
+			if source.caves.floor_at(other.x,other.y)!=floor_y or source.height_at(other.x,other.y)<floor_y+4: continue
+			if not source.is_solid(other.x,floor_y-1,other.y) or source.is_solid(other.x,floor_y,other.y) or source.is_solid(other.x,floor_y+1,other.y) or source.is_solid(other.x,floor_y+2,other.y): continue
+			start=Vector3i(cell.x,floor_y,cell.y)
+			finish=Vector3i(other.x,floor_y,other.y)
+			found=true
+			break
+		if found: break
+	if not found:
+		push_error("No qualifying natural two-cell dry cave lane in the committed footprint")
+		return false
+	var at:=Vector3(start)+Vector3(0.5,0.05,0.5)
+	var goal:=Vector3(finish)+Vector3(0.5,0.05,0.5)
+	if not world.queue_teleport(at): return false
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
+	if world.hero_world_position().distance_to(at)>0.5: return false
+	if not await _wait(func()->bool: return world.native_navigation_cell_ready(start) and world.native_navigation_edge_ready(start,finish),30.0): return false
+	if not world.native_cave_owner_at(at) or not world.water_floor_classified(start) or world.flooded_at(at) or game.hero.swimming: return false
+	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*0.6),world.scene_position(at-Vector3.UP*0.6),1,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or not hit.collider.get_meta("voxel_tools_collision",false): return false
+	if not game.controls.move_to(world.scene_position(goal)): return false
+	if not await _wait(func()->bool: return world.hero_world_position().distance_to(goal)<0.4,30.0): return false
+	game.controls.cancel()
+	if not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+	if not game._save(false): return false
+	var restored:=PROGRESS.load_progress(PATH,false)
+	return ledger.digest(ledger.from_record(restored.get("island_ownership")))==digest
