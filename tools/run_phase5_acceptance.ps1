@@ -95,6 +95,7 @@ try {
     Run-Test "6-live-topology-refresh" "phase6_live_topology_refresh_test.gd"
     Run-Test "6-native-cave-policy" "phase6_native_cave_policy_test.gd"
     Run-Test "6-cave-population" "phase6_cave_population_test.gd"
+    Run-Test "6-island-water" "phase6_island_water_test.gd"
     Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd"
     Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
     Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
