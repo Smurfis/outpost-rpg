@@ -2583,7 +2583,12 @@ func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 				data["player_voxel_region_manifest"]=manifest
 			else: data["player_voxel_edits"]=mainland.export_player_edits()
 		var regional:bool=mainland.restoration_checkpoint and (mainland.stream.region_cache!=null or _regional_saves_requested())
-		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional,acquire_owner):
+		var scope_source:Variant=null
+		var scope_binding:Dictionary={}
+		if acquire_owner and island_recovery_record.get("version")==3:
+			scope_source=mainland.stream.streamer.world.island_source
+			scope_binding=mainland.stream.island_topology_binding
+		if CONTINENTAL_PROGRESS.save_progress(save_path,data,regional,acquire_owner,scope_source,scope_binding):
 			if mainland.restoration_checkpoint: mainland.stream.journal_dirty=false
 			if map_service != null: map_service.dirty = false
 			return true
