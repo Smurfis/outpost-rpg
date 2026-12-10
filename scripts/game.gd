@@ -1014,14 +1014,22 @@ func _stations() -> void:
 		stations[station_id] = station
 
 func closest_station() -> String:
-	if hero == null:
+	if hero == null or travel_pending():
 		return ""
 	var nearest: String = ""
 	var distance: float = 4.0
 	for station_id in station_positions:
 		var pos: Vector3 = station_positions[station_id]
 		var horizontal: Vector2 = Vector2(_hero_logical_position().x - pos.x, _hero_logical_position().z - pos.z)
-		var d: float = horizontal.length()
+		var d:float=horizontal.length()
+		# Keep the original surface distance rule, but never let a
+		# station on another stratum satisfy cave crafting by X/Z alone.
+		if d>=distance: continue
+		var station:Node3D=stations.get(station_id) as Node3D
+		var scene_at:Vector3=station.global_position if is_instance_valid(station) else to_global(pos)
+		if STATION_PATH.uses_native_route(self,hero.global_position,scene_at):
+			if not is_instance_valid(station) or not target_in_range(station): continue
+			d=hero.global_position.distance_to(scene_at)
 		if d < distance:
 			distance = d
 			nearest = str(station_id)
@@ -1055,6 +1063,11 @@ func visit_crafting_station(station_id: String) -> bool:
 	# If standing beside the clicked station, open immediately. Otherwise
 	# navigate to the closest usable perimeter, never into the station mesh.
 	var target: Vector3 = station_positions[station_id]
+	var station:Node3D=stations.get(station_id) as Node3D
+	var scene_at:Vector3=station.global_position if is_instance_valid(station) else to_global(target)
+	if STATION_PATH.uses_native_route(self,hero.global_position,scene_at):
+		if not is_instance_valid(station) or not is_instance_valid(controls): return false
+		return controls.approach(station)
 	var horizontal: float = Vector2(_hero_logical_position().x - target.x, _hero_logical_position().z - target.z).length()
 	if horizontal <= 3.0 and closest_station() == station_id:
 		hero.stop_interaction_move()
@@ -1899,6 +1912,12 @@ func _try_finish_craft() -> void:
 	if stations.has(station_id):
 		stations[station_id].set_activity(0.0)
 	if recipe.is_empty():
+		return
+	# The station may have become obstructed or the player may have
+	# left its floor during the timer. Do not spend inputs at a distance.
+	if not near_station(station_id):
+		hud.toast("Craft cancelled: move to the correct crafting station.")
+		_refresh_menu()
 		return
 	# Spend ingredients only on successful completion, not on starting an
 	# interrupted task. Closing the app or cancelling never loses resources.
