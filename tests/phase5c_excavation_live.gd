@@ -160,6 +160,9 @@ func _run()->void:
 	if "navigate" in args:
 		await _navigation_case(foot)
 		return
+	if "stations" in args:
+		await _station_case(foot)
+		return
 	var placing:bool="place" in args
 	var material:int=3 if placing else 0
 	var after:bool="after" in args
@@ -259,4 +262,49 @@ func _navigation_case(foot:Vector3i)->void:
 	if game.controls.navigating or world.hero_world_position().distance_to(Vector3(alternative)+Vector3(0.5,0,0.5))>0.35 or not game.hero.is_on_floor():
 		fail("actual alternate route traversal failed"); return
 	print("PHASE5D LIVE NAVIGATION PASS")
+	quit(0)
+
+# Use the actual restored RPG and committed dry room from prepare.
+# A fixture-only station identity lets us move the interactable without
+# rewriting the original castle or its station geometry/save positions.
+class StationProbe extends Node3D:
+	var station_id: String="workbench"
+
+func _station_case(foot:Vector3i)->void:
+	var station:=StationProbe.new()
+	game.add_child(station)
+	station.add_to_group("stations")
+	game.stations["workbench"]=station
+	var logical:=Vector3(foot)+Vector3(0.5,0.05,0.5)
+	# Directly overhead: X/Z alone used to admit this station.
+	var above:=logical+Vector3.UP*4.0
+	station.global_position=world.scene_position(above)
+	game.station_positions["workbench"]=above
+	await physics_frame
+	if game.target_in_range(station) or game.near_station("workbench"):
+		fail("overhead station admitted from underground"); return
+	# The original prepared room is three cells wide. Its adjacent
+	# unexcavated wall is real native collision, not a mock ray.
+	var behind:=logical+Vector3.RIGHT*2.0
+	station.global_position=world.scene_position(behind)
+	game.station_positions["workbench"]=behind
+	await physics_frame
+	if game.target_in_range(station) or game.near_station("workbench"):
+		fail("wall-obstructed station admitted"); return
+	# Move the fixture onto an open floor in the same dry room.
+	var reachable:=logical+Vector3.BACK
+	station.global_position=world.scene_position(reachable)
+	game.station_positions["workbench"]=reachable
+	await physics_frame
+	if not game.target_in_range(station) or not game.near_station("workbench"):
+		fail("reachable native station rejected"); return
+	game.building.set_enabled(false)
+	if not game.visit_crafting_station("workbench"):
+		fail("native station visit rejected"); return
+	var deadline:=Time.get_ticks_msec()+5000
+	while Time.get_ticks_msec()<deadline and not game.menu.visible:
+		await physics_frame
+	if not game.menu.visible:
+		fail("shared native station approach failed to open crafting"); return
+	print("PHASE6 STATION PASS")
 	quit(0)
