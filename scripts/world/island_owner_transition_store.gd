@@ -7,12 +7,28 @@ extends RefCounted
 ## append-only intents contain the same complete v6 checkpoint bytes.
 const PROGRESS=preload("res://scripts/world/continental_progress.gd")
 const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
+const REGIONAL=preload("res://scripts/world/island_regional_topology.gd")
 
 static func _intent(path:String,count:int)->String:
 	return "%s.owner.add.%d.intent" % [path,count]
 
 static func _marker(path:String,count:int)->String:
 	return "%s.owner.add.%d.commit" % [path,count]
+
+# Deliberately use the existing extension namespace: older runtimes
+# fail closed on an unfamiliar non-numeric transition, even for one area.
+static func _scope_intent(path:String)->String:
+	return path+".owner.add.scope.intent"
+
+static func _scope_marker(path:String)->String:
+	return path+".owner.add.scope.commit"
+
+static func _scope_envelope(previous:Dictionary,next:Dictionary,bytes:String)->Dictionary:
+	if not LEDGER.migration_valid(previous,next): return {}
+	var raw:Variant=JSON.parse_string(bytes)
+	if not raw is Dictionary or raw.get("version")!=6 or not raw.get("inventory") is Dictionary or not raw.get("player_voxel_region_manifest") is Dictionary or raw.has("player_voxel_edits"): return {}
+	if LEDGER.digest(LEDGER.from_record(raw.get("island_ownership")))!=LEDGER.digest(next): return {}
+	return {"version":1,"kind":"regional_scope","previous":LEDGER.digest(previous),"next":LEDGER.digest(next),"checkpoint":bytes,"checkpoint_digest":bytes.sha256_text()}
 
 static func has_extensions(path:String)->bool:
 	return not PROGRESS.extension_files(path).is_empty()
@@ -24,6 +40,7 @@ static func inspect(path:String)->Dictionary:
 	if not path.begins_with("user://") or not FileAccess.file_exists(path+".owner.commit"): return {}
 	# Unknown/malformed durable sidecars must not be silently ignored.
 	for suffix:String in PROGRESS.extension_files(path):
+		if suffix in ["scope.intent","scope.commit"]: continue
 		var parts:=suffix.split(".")
 		if parts.size()!=2 or not parts[0].is_valid_int(): return {}
 		var count:int=int(parts[0])
@@ -51,7 +68,26 @@ static func inspect(path:String)->Dictionary:
 			# Do not interpret an uncommitted intent as a rollback permission.
 			pending={"count":count,"intent_hash":bytes.sha256_text(),"checkpoint":envelope.checkpoint}
 		ledger=transition.ledger
-	return {"ledger":ledger,"pending":pending}
+	var previous:Dictionary={}
+	var scoped_intent:=FileAccess.file_exists(_scope_intent(path))
+	var scoped_marker:=FileAccess.file_exists(_scope_marker(path))
+	if scoped_intent or scoped_marker:
+		if not pending.is_empty() or not scoped_intent: return {}
+		var bytes:=FileAccess.get_file_as_string(_scope_intent(path))
+		var envelope:Variant=JSON.parse_string(bytes)
+		if not envelope is Dictionary or not envelope.get("checkpoint") is String: return {}
+		var raw:Variant=JSON.parse_string(envelope.checkpoint)
+		if not raw is Dictionary: return {}
+		var next:=LEDGER.from_record(raw.get("island_ownership"))
+		var verified:=_scope_envelope(ledger,next,envelope.checkpoint)
+		if verified.is_empty() or envelope!=verified: return {}
+		if scoped_marker:
+			if FileAccess.get_file_as_string(_scope_marker(path))!=bytes.sha256_text(): return {}
+		else:
+			previous=ledger
+			pending={"scope":true,"intent_hash":bytes.sha256_text(),"checkpoint":envelope.checkpoint}
+		ledger=next
+	return {"ledger":ledger,"pending":pending,"previous":previous}
 
 ## Replay only the newest unmarked intent. An already marked transition
 ## must NEVER overwrite a later ordinary gameplay checkpoint on restart.
@@ -59,7 +95,7 @@ static func recover(path:String)->Dictionary:
 	var state:=inspect(path)
 	if state.is_empty(): return {}
 	# Check readable newer owner metadata BEFORE replay can overwrite it.
-	if _conflicts_with_chain(path,state.ledger) or _conflicts_with_chain(path+".bak",state.ledger): return {}
+	if _conflicts_with_chain(path,state.ledger,state.previous) or _conflicts_with_chain(path+".bak",state.ledger,state.previous): return {}
 	var pending:Dictionary=state.pending
 	if pending.is_empty(): return state.ledger
 	var payload:String=pending.checkpoint
@@ -67,7 +103,8 @@ static func recover(path:String)->Dictionary:
 	if not raw is Dictionary or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
 	for destination:String in [path+".bak",path]:
 		if not PROGRESS._publish_bytes(destination,payload): return {}
-	if not PROGRESS._publish_bytes(_marker(path,int(pending.count)),str(pending.intent_hash)): return {}
+	var marker_path:=_scope_marker(path) if pending.get("scope",false) else _marker(path,int(pending.count))
+	if not PROGRESS._publish_bytes(marker_path,str(pending.intent_hash)): return {}
 	return state.ledger
 
 static func _matches(raw:Dictionary,ledger:Dictionary)->bool:
@@ -77,12 +114,14 @@ static func _matches(raw:Dictionary,ledger:Dictionary)->bool:
 ## A readable checkpoint can reveal a lost tail of the sidecar chain.
 ## Even if its immutable pages are damaged, never roll back a newer
 ## owner identity to an older matching backup.
-static func _conflicts_with_chain(path:String,ledger:Dictionary)->bool:
+static func _conflicts_with_chain(path:String,ledger:Dictionary,previous:Dictionary={})->bool:
 	if not FileAccess.file_exists(path): return false
 	var raw:Variant=JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not raw is Dictionary or not raw.has("island_ownership"): return false
 	var claimed:=LEDGER.from_record(raw.island_ownership)
-	if claimed.is_empty() or claimed.binding!=ledger.binding: return true
+	if claimed.is_empty(): return true
+	if not previous.is_empty() and LEDGER.digest(claimed)==LEDGER.digest(previous): return false
+	if claimed.binding!=ledger.binding or claimed.version!=ledger.version: return true
 	for area:Array in claimed.areas:
 		if area not in ledger.areas: return true
 	return false
@@ -142,3 +181,33 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String)->Dicti
 	var recovered:=recover(path)
 	if recovered.is_empty() or LEDGER.digest(recovered)!=LEDGER.digest(next): return {"ok":false,"durable_pending":true}
 	return {"ok":true,"durable_pending":false,"ledger":recovered}
+
+## Migration copies the latest *readable matching* checkpoint on disk,
+## changing only island_ownership. No caller-provided inventory, resume
+## or page manifest can enter this transaction. Caller runs at boot,
+## before worker/actor admission, with the hydrated live source.
+static func migrate_scope(path:String,expected:Dictionary,source,binding:Dictionary)->Dictionary:
+	if not path.begins_with("user://") or not FileAccess.file_exists(path+".owner.commit") or FileAccess.file_exists(_scope_intent(path)) or FileAccess.file_exists(_scope_marker(path)): return {}
+	var current:=recover(path)
+	if current.is_empty() or current.version!=LEDGER.VERSION or LEDGER.digest(current)!=LEDGER.digest(LEDGER.from_record(expected)): return {}
+	var next_record:=REGIONAL.migrate_record(source,expected,binding)
+	var next:=LEDGER.from_record(next_record)
+	if not LEDGER.migration_valid(current,next): return {}
+	var raw:Variant=null
+	for candidate:String in [path,path+".bak"]:
+		if not _matches(PROGRESS._read(candidate,path+".regions",false),current): continue
+		raw=JSON.parse_string(FileAccess.get_file_as_string(candidate))
+		if raw is Dictionary and raw.get("version")==6 and not raw.has("player_voxel_edits"): break
+		raw=null
+	if not raw is Dictionary or not _matches(raw,current): return {}
+	if PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
+	raw["island_ownership"]=LEDGER.to_record(next)
+	var bytes:=JSON.stringify(raw)
+	var envelope:=_scope_envelope(current,next,bytes)
+	if envelope.is_empty(): return {}
+	# The intent rename is the point of no return. An ambiguous failure
+	# requires restart/recovery; never delete an intent to resume old saves.
+	if not PROGRESS._publish_bytes(_scope_intent(path),JSON.stringify(envelope)): return {}
+	var recovered:=recover(path)
+	if LEDGER.digest(recovered)!=LEDGER.digest(next): return {}
+	return LEDGER.to_record(recovered)
