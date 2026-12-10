@@ -74,7 +74,7 @@ func modal_open() -> bool:
 	return hud.build_wheel_open() or (game.chat != null and game.chat.chat_open) or (game.menu != null and game.menu.visible) or (game.coop != null and game.coop.ui != null and game.coop.ui.visible) or hud.top_menu_open or hud.control_settings_panel.visible or hud.skill_detail_panel.visible or hud.leave_menu_panel.visible or (dungeon != null and dungeon.dimmer != null and dungeon.dimmer.visible) or game.hero.interaction_locked
 
 func point_over_ui(point: Vector2) -> bool:
-	return modal_open() or _ui_at(get_tree().root, point)
+	return modal_open() or (is_instance_valid(game.hud) and game.hud._top_chrome_button_at(point)!=null) or _ui_at(get_tree().root, point)
 
 func _ui_at(node: Node, point: Vector2) -> bool:
 	if node == tooltip:
