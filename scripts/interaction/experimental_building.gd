@@ -629,7 +629,13 @@ func break_target_at(screen:Vector2)->Dictionary:
 	var mainland:Variant=_mainland()
 	if not is_instance_valid(mainland) or not mainland.stream.is_physics_ready(preload("res://scripts/world/voxel_section_store.gd").section_of(cell)): return {}
 	mining_pick_reason="protected_or_unowned"
-	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)): return {}
+	if _castle_protected(cell) or (_reserved_island_cell(cell) and not _editable_island_cell(cell)):
+		if not mining_target.is_empty() and OS.get_environment("OUTPOST_TRACE_MINING")=="1":
+			print("PROTECTED PICK cell=",cell," target=",mining_target.cell," hit=",hit.position," normal=",hit.normal," ready=",mainland.island_recovery_native_ready," topology=",mainland.stream.island_topology_current()," available=",game.prop_placement.available(Vector3(cell)+Vector3.ONE*0.5,0.4))
+			for row in game.prop_placement.entries:
+				if Vector2(cell.x+0.5,cell.z+0.5).distance_to(row.at)<row.radius+0.7:
+					print("FOOTPRINT ",row.at," ",row.radius," owner=",row.owner.get_ref() if row.owner!=null else null)
+		return {}
 	mining_pick_reason="unsupported_material"
 	var material:int=mainland.stream.streamer.world.voxels.voxel_at(cell)
 	var item:Variant=DROPS.MATERIALS.find_key(material)
