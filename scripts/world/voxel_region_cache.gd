@@ -104,3 +104,23 @@ func checkpoint_manifest()->Dictionary:
 	var pages:Array=[]
 	for key:String in keys: pages.append(references[key].duplicate())
 	return {"version":"1","pages":pages}
+
+## Read-only conflict check including non-resident immutable pages.
+## Do not admit/flush/evict unrelated edit regions during renewal preflight.
+func columns_edit_free(columns:Dictionary)->bool:
+	if store==null: return false
+	var regions:Dictionary={}
+	for col:Variant in columns:
+		if not col is Vector2i: return false
+		var region:Array=PAGES.region_for_section(col.x,col.y)
+		regions[_key(region[0],region[1])]=region
+	for row:Array in store.serialise_edits():
+		if columns.has(Vector2i(row[0],row[2])): return false
+	for key:String in regions:
+		if resident.has(key) or not references.has(key): continue
+		var region:Array=regions[key]
+		var page:=PAGES.load_page(directory,region[0],region[1],references[key][2])
+		if page.is_empty(): return false
+		for row:Array in page.records:
+			if columns.has(Vector2i(row[0],row[2])): return false
+	return true
