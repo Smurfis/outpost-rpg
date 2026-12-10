@@ -792,6 +792,7 @@ func _process(delta: float) -> void:
 		stream_usec += Time.get_ticks_usec()-started
 	if natural_population != null:
 		natural_population.try_spawn(self,game)
+		natural_population.tick_ore(self,game)
 	if mine != null:
 		mine.visit(position)
 	# Never reconstruct legacy cutaway meshes over a transferred native
@@ -1193,6 +1194,7 @@ func _sync_remote_portal(key:Vector2i,register:bool) -> void:
 			manager.unregister_chunk(id)
 
 func _unload(key: Vector2i) -> void:
+	if natural_population!=null: natural_population.unload(key)
 	_sync_remote_portal(key,false)
 	if _shown.has(key):
 		_restore_section()
