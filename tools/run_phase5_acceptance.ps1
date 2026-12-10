@@ -242,6 +242,11 @@ try {
     $env:LOCALAPPDATA=$oldLocal
     $env:XDG_DATA_HOME=$oldXdg
     foreach ($flag in $flags) { [Environment]::SetEnvironmentVariable($flag,$oldFlags[$flag],"Process") }
-    $results | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $run "results.json")
-    Write-Host "Phase 5 logs and isolated saves: $run"
+    $manifest.finished=[DateTime]::UtcNow.ToString("o")
+    $manifest.endHead=(& git -C $Repo rev-parse HEAD | Out-String).Trim()
+    $manifest.endTrackedDirty=(@(git -C $Repo status --porcelain --untracked-files=no).Count -gt 0)
+    $manifest.exactHeadEvidence=($manifest.head -eq $manifest.endHead -and -not $manifest.trackedDirty -and -not $manifest.endTrackedDirty)
+    $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
+    ConvertTo-Json -InputObject @($results.ToArray()) -Depth 4 | Out-File -Encoding utf8 (Join-Path $run "results.json")
+    Write-Host "Phase 5/6 logs and isolated saves: $run"
 }
