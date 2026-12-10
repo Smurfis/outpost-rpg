@@ -99,10 +99,31 @@ static func propose_add(previous:Variant,area:Rect2i)->Dictionary:
 	if next.is_empty() or next.areas.size()!=previous.areas.size()+1: return {}
 	return next
 
+## Scoped additions require an independently captured source receipt.
+## Structural verification here; actual source matching at stage and save.
+static func propose_scoped_add(previous:Variant,proof:Variant)->Dictionary:
+	var raw:=to_record(previous)
+	if raw.is_empty() or int(raw.version)!=3 or not proof is Dictionary or not proof.get("area") is Array or proof.area.size()!=2: return {}
+	if not RESERVATIONS._integer(proof.area[0]) or not RESERVATIONS._integer(proof.area[1]): return {}
+	raw.receipts.append(proof.duplicate(true))
+	raw.receipts.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		return int(a.area[0])<int(b.area[0]) or (int(a.area[0])==int(b.area[0]) and int(a.area[1])<int(b.area[1])))
+	raw.areas=[]
+	for receipt:Dictionary in raw.receipts: raw.areas.append(receipt.area.duplicate())
+	var next:=from_record(raw)
+	return next if transition_valid(previous,next) else {}
+
 static func transition_valid(previous:Variant,next:Variant)->bool:
 	var a:=decode(previous)
 	var b:=decode(next)
-	if a.is_empty() or b.is_empty() or a.version!=VERSION or b.version!=VERSION or a.binding!=b.binding or b.areas.size()!=a.areas.size()+1: return false
+	if a.is_empty() or b.is_empty() or a.version!=b.version or b.areas.size()!=a.areas.size()+1: return false
+	if a.version==VERSION:
+		if a.binding!=b.binding: return false
+	elif a.version==REGIONAL_VERSION:
+		if a.binding.world_seed!=b.binding.world_seed or a.binding.generator_version!=b.binding.generator_version: return false
+		for receipt:Dictionary in a.binding.receipts:
+			if receipt not in b.binding.receipts: return false
+	else: return false
 	for row:Array in a.areas:
 		if row not in b.areas: return false
 	return true
