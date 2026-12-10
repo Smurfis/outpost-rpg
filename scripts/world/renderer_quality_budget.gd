@@ -1,7 +1,7 @@
 extends RefCounted
 ## Explicit quality controls. 3D resolution never changes the viewport's
 ## logical size, camera projection, input coordinates, or physics.
-const SCALES=[50,67,75,85,100]
+const SCALES=[50,67,75,85,90,95,100]
 const ATLASES=[1024,2048,4096]
 const ATLAS_META="outpost_requested_shadow_atlas"
 
