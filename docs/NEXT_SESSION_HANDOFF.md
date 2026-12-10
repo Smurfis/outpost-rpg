@@ -1,3 +1,7 @@
+## 10 December 2026 — island water and swimming integration
+
+Resume `feature/phase6-island-water-parity`, descended from `ad3379b0`. Implementation and fixture through `6cf4448c`. [Water policy and acceptance](PHASE6_ISLAND_WATER_PARITY.md). Native owned island water queries use ready actual occupancy and original sea plane; preserve original ocean renderer, use actual shore support, pause unknown water/gravity/oxygen, disable legacy rescue teleport in native terrain. Cave candidate verifies dry source/apron; existing dry edit guard retained. Uncompiled/unrun; actual swimming, seams, fishing and visual parity unverified. Next guarded durable cave promotion, still developer-only and gated by population/water/physical/presentation acceptance. No protected release changes. Codex may correct/optimise.
+
 ## 10 December 2026 — natural cave population native admission
 
 Resume `feature/phase6-native-cave-population`, descended from `bbbb53a4`. Continued existing six commits at `51346f83`; further implementation through `02821068`. [Population integration and acceptance](PHASE6_NATIVE_CAVE_POPULATION.md). Original guard and ore use native motion/support and original chunk lifecycle; stable HP/loot identities retained. Focused fixture uncompiled/unrun; actual actor/prop/loot parity not proven. Mixed seam pursuit conservative; durable cave activation remains blocked. Next island water/shore/swimming parity and explicit dry proof, then guarded cave acquisition and actual runtime acceptance. No protected release changes. Codex may correct/optimise.
