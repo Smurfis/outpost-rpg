@@ -12,6 +12,9 @@ static func advance(island, game) -> String:
 	var manager = game.get_node("Dungeons")
 	var id: String = island.mine.site_id
 	var site: Dictionary = manager.world_sites.sites.get(id, {})
+	var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
+	var physical:Variant=mainland.stream if is_instance_valid(mainland) else null
+	var bound:bool=is_instance_valid(physical) and not physical.island_topology_binding.is_empty()
 	if not manager.world_site_save_valid or (not game.player_save_valid_for_mine and not game.mine_started_without_saves) or not site.has("world_event"):
 		return "unavailable"
 	if site.get("reopened",false) and site.get("state") == "active":
@@ -30,6 +33,7 @@ static func advance(island, game) -> String:
 	if game.station_walk_target != "":
 		return "busy: finish the current interaction"
 	if site.get("renewal_committed", false) or (site.cycle == 1 and not site.has("cycle_history")):
+		if bound and not physical.island_topology_current(): return "restart required: committed mine topology"
 		return _reopen(island,game,manager,site)
 	if site.cycle >= REGISTRY.MAX_MINE_CYCLE:
 		return "cycle_limit"
@@ -87,7 +91,7 @@ static func advance(island, game) -> String:
 	for actor in [game.hero] + game.get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(actor) or actor.is_queued_for_deletion():
 			continue
-		if not current.clear_of_player(actor.global_position) or not next.clear_of_player(actor.global_position):
+		if not current.clear_of_player(island.to_local(actor.global_position)) or not next.clear_of_player(island.to_local(actor.global_position)):
 			return "occupied"
 	# Focus pointers can outlive a defeated goblin. Live occupants and active
 	# routes are checked above; a remembered pointer cannot occupy terrain.
@@ -113,6 +117,7 @@ static func advance(island, game) -> String:
 	var updated := site.duplicate(true)
 	var phase: String = journal.get("phase", "")
 	var staged := {}
+	var refresh:Dictionary={}
 	if phase == "":
 		updated.renewal = {"phase":"prepared", "from_cycle":int(site.cycle), "generator_version":REGISTRY.GENERATOR_VERSION, "cycle":descriptor.cycle, "seed":descriptor.layout_seed, "digest":digest}
 		phase = "prepared"
@@ -141,6 +146,20 @@ static func advance(island, game) -> String:
 			# committing a proposed renewal outside existing owners.
 			if not REGIONAL.renewal_equivalent(island.terrain,terrain,island.owned_areas,protected_columns):
 				return "protected: regional source identity changed"
+			# Legacy global records cannot survive a new cycle. Require the
+			# explicit durable migration first; never silently rebind them.
+			if not island.owned_areas.is_empty():
+				var owner:Dictionary=game.island_recovery_record
+				if owner.get("version")!=3 or not game.island_recovery_validated or not bound:
+					return "busy: regional ownership migration required"
+				if not REGIONAL.matches_record(island.terrain,owner,physical.island_topology_binding) or not REGIONAL.matches_record(physical.streamer.world.island_source,owner,physical.island_topology_binding):
+					return "protected: owned source mismatch"
+			if bound:
+				if not mainland.active_overworld() or mainland.pending_teleport.is_finite() or mainland.extension_restart_required or not game.building.pending_terrain.is_empty(): return "busy: terrain transaction active"
+				var binding:Dictionary={"revision":island.cave_topology_revision+1,"world_seed":terrain.seed,"site_id":id,"cycle":descriptor.cycle,"layout_seed":descriptor.layout_seed,"caves":preload("res://scripts/world/island_section_snapshot.gd").capture_caves(terrain)}
+				refresh=physical.prepare_island_refresh(island.terrain,terrain,protected_columns,binding)
+				if refresh.is_empty(): return "busy: native terrain refresh preflight"
+				if not island.owned_areas.is_empty() and not REGIONAL.matches_record(refresh.source,game.island_recovery_record,binding): return "protected: renewed private source mismatch"
 			for key: Vector2i in affected:
 				if island._loaded.has(key):
 					var nodes: Array = island._build_chunk_geometry(key,terrain)
@@ -173,6 +192,15 @@ static func advance(island, game) -> String:
 		candidate.manager = manager
 		for key in staged:
 			island._install_chunk(key,staged[key])
+		# Registry commit is already durable. Do not roll it back if
+		# runtime publication fails; retain the closed mine and old
+		# stream guard, block saves/motion, and require restart recovery.
+		if bound:
+			var actual:Dictionary=island.capture_section_topology(manager)
+			if not physical.commit_island_refresh(refresh,actual,island.section_topology_matches_data.bind(manager)):
+				mainland.extension_restart_required=true
+				game.hud.toast("Mine renewed; restart required to recover terrain safely.")
+				return "restart required: committed mine topology"
 	return phase
 
 static func _discard(staged: Dictionary) -> void:
@@ -198,7 +226,7 @@ static func _reopen(island,game,manager,site: Dictionary) -> String:
 	for actor in [game.hero] + game.get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(actor) or actor.is_queued_for_deletion():
 			continue
-		if not mine.access.clear_of_player(actor.global_position):
+		if not mine.access.clear_of_player(island.to_local(actor.global_position)):
 			return "occupied"
 	for block: Vector3i in game.building.blocks:
 		if mine.access.footprint.has(Vector2i(block.x,block.z)):
