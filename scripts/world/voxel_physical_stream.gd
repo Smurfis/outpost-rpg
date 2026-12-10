@@ -153,6 +153,64 @@ func bind_island_topology(binding: Dictionary, guard: Callable, validate: Callab
 func island_topology_current() -> bool:
 	return island_topology_binding.is_empty() or (island_topology_guard.is_valid() and island_topology_guard.call(island_topology_binding))
 
+## Cold-path renewal preflight. No terrain, journal or collider writes.
+## Include entire changed horizontal sections and all visible mesh face
+## dependencies; a published or occupied affected section is a hard veto,
+## not permission to unload it. Independent residents keep their identity.
+func prepare_island_refresh(live_source,candidate,protected_columns:Dictionary,next_binding:Dictionary)->Dictionary:
+	if Engine.is_in_physics_frame() or not initialized or island_topology_binding.is_empty() or not island_topology_current() or not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return {}
+	var snapshot=preload("res://scripts/world/island_section_snapshot.gd")
+	var old:Dictionary=island_topology_binding
+	if live_source==null or candidate==null or not live_source.expanded or not candidate.expanded or live_source.seed!=journal_seed or candidate.seed!=journal_seed: return {}
+	if next_binding.get("world_seed")!=journal_seed or next_binding.get("site_id")!=old.site_id or next_binding.get("cycle")!=int(old.cycle)+1 or next_binding.get("revision")!=int(old.revision)+1: return {}
+	if snapshot.capture_caves(live_source)!=old.caves or snapshot.capture_caves(streamer.world.island_source)!=old.caves or streamer.island_cave_snapshot!=old.caves: return {}
+	var caves:Dictionary=snapshot.capture_caves(candidate)
+	if next_binding.get("caves")!=caves: return {}
+	var columns:Dictionary={}
+	for p:Variant in protected_columns:
+		if not p is Vector2i: return {}
+		columns[Vector2i(STORE.section_coord(p.x),STORE.section_coord(p.y))]=true
+	# Reject unreported source changes (including natural ceiling edits).
+	for field:String in ["floors","ceilings"]:
+		var all:Dictionary=old.caves[field].duplicate()
+		all.merge(caves[field])
+		for p:Vector2i in all:
+			if old.caves[field].get(p)!=caves[field].get(p) and not protected_columns.has(p): return {}
+	if columns.is_empty(): return {}
+	var affected:=func(key:String)->bool:
+		var parts:=key.split(":")
+		return parts.size()!=3 or columns.has(Vector2i(int(parts[0]),int(parts[2])))
+	for key:String in visible_sections:
+		for section:Array in _neighbours(_coords(visible_sections[key])):
+			if affected.call(_section_key(section)): return {}
+	for keys:Dictionary in [actor_sections,recovery_pins,publisher.residents,publisher.retained,streamer.retained]:
+		for key:String in keys:
+			if affected.call(key): return {}
+	if region_cache!=null:
+		if not region_cache.columns_edit_free(columns): return {}
+	else:
+		for key:String in streamer.world.voxels.edits:
+			if affected.call(key): return {}
+	var discard:Array[String]=[]
+	for key:String in streamer.world.voxels.generated:
+		if affected.call(key): discard.append(key)
+	# Prebuild private source before durable commit; worker gets the same
+	# immutable caves and original road snapshot, not mutable live terrain.
+	var source=preload("res://scripts/world/fractal_archipelago_data.gd").new(journal_seed,true)
+	source.planned_roads=streamer.island_roads.duplicate(true)
+	if not snapshot.apply_caves(source,caves): return {}
+	return {"old":old.duplicate(true),"next":next_binding.duplicate(true),"source":source,"discard":discard,"epoch":streamer.epoch}
+
+## Must follow the synchronous durable mine commit, with no await or
+## intervening frame. Full new guard must be true before any new request.
+func commit_island_refresh(plan:Dictionary,actual:Dictionary,validate:Callable)->bool:
+	if plan.is_empty() or Engine.is_in_physics_frame() or island_topology_binding!=plan.get("old") or streamer.epoch!=plan.get("epoch") or actual!=plan.get("next") or not validate.is_valid() or not validate.call(actual) or not island_topology_guard.is_valid() or not island_topology_guard.call(actual): return false
+	if not owner_handoff.is_empty() or not staged_edit.is_empty() or not streamer.world.voxels.temporary_air.is_empty(): return false
+	if not streamer.replace_island_snapshot(plan.source,actual.caves,plan.discard): return false
+	island_topology_binding=actual.duplicate(true)
+	return island_topology_current()
+
+
 ## Optional journal must be a separate user:// file. A malformed or mismatched
 ## record fails closed before any section or collider is published.
 func configure(seed_value: int, save_path: String = "", generator_version: int = 1, terrain_profile: String = "", ocean_half:int=DATA.HOME_HALF,camps:bool=false, island_sections:bool=false, island_roads:Dictionary={}, mixed_island_half:int=-1, cave_snapshot:Dictionary={}) -> bool:
