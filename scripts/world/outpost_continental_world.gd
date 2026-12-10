@@ -256,9 +256,13 @@ func stage_cave_owner_candidate(area:Rect2i)->bool:
 	if coverage.is_empty(): return false
 	# Source identity is separate from the off-tree native collision
 	# receipt. Capture only once when staging, compare at validation.
-	var regional:=REGIONAL_TOPOLOGY.describe(island.terrain,area)
-	if regional.is_empty() or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional): return false
+	var regional:=REGIONAL_TOPOLOGY.describe_cave(island.terrain,area)
+	if regional.is_empty() or not REGIONAL_TOPOLOGY.renewal_clear([area],island.mine.access.footprint) or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional): return false
 	coverage["regional_topology"]=regional
+	if game.island_recovery_record.get("version")==3:
+		var proposed:=REGIONAL_TOPOLOGY.propose_cave_add(island.terrain,stream.streamer.world.island_source,game.island_recovery_record,stream.island_topology_binding,area,island.mine.access.footprint)
+		if proposed.is_empty(): return false
+		coverage["prospective_cave_ledger"]=proposed
 	# No eviction of occupied/visible legacy or native terrain to make
 	# a debug candidate fit. Caller must approach an admissible window.
 	if stream.visible_sections.size()+coverage.sections.size()>stream.MAX_VISIBLE: return false
@@ -275,7 +279,10 @@ func cave_owner_candidate_ready()->bool:
 	var fresh:=CAVE_OWNER.describe(island.terrain,plan.area,island.mine.access.footprint,stream.island_topology_binding,stream.MAX_VISIBLE)
 	if fresh!=plan: return false
 	var regional:Variant=island_handoff_plan.get("regional_topology")
-	if not REGIONAL_TOPOLOGY.matches(island.terrain,regional) or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional): return false
+	if not REGIONAL_TOPOLOGY.matches(island.terrain,regional) or not REGIONAL_TOPOLOGY.matches(stream.streamer.world.island_source,regional) or not REGIONAL_TOPOLOGY.renewal_clear([plan.area],island.mine.access.footprint): return false
+	if island_handoff_plan.has("prospective_cave_ledger"):
+		var proposed:=REGIONAL_TOPOLOGY.propose_cave_add(island.terrain,stream.streamer.world.island_source,game.island_recovery_record,stream.island_topology_binding,plan.area,island.mine.access.footprint)
+		if proposed.is_empty() or COLUMN_BRIDGE.LEDGER.digest(proposed)!=COLUMN_BRIDGE.LEDGER.digest(island_handoff_plan.prospective_cave_ledger): return false
 	return CAVE_OWNER.occupancy_current(island.terrain,stream.streamer.world.voxels,plan) and CAVE_OWNER.prepared_current(stream,plan)
 
 func begin_island_handoff(area: Rect2i) -> bool:
@@ -1985,7 +1992,7 @@ func _physics_process(delta: float) -> void:
 		if stream.owner_handoff.is_empty() or not island_handoff_actor_safe(island_handoff_plan.area,cave_candidate):
 			cancel_island_handoff()
 		elif cave_candidate and stream.owner_handoff_ready() and cave_candidate_status.begins_with("Preparing"):
-			cave_candidate_status="Native cave candidate validated; legacy owner retained" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
+			cave_candidate_status="Native cave candidate and dry policy validated; legacy owner retained; population/water acceptance required" if cave_owner_candidate_ready() else "Native cave candidate rejected; cancel and inspect topology or collision"
 	if not initialized or not active_overworld() or not is_instance_valid(game.hero):
 		_clear_flood_visual()
 		if flood.running or not flood.wet.is_empty(): flood.clear()
