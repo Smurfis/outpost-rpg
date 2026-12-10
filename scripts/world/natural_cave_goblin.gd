@@ -99,6 +99,11 @@ func pursuit_direction(to_player:Vector3)->Vector3:
 	direction.y=0
 	return direction.normalized()
 
+func population_target_ready()->bool:
+	var at:=_logical(global_position)
+	if not _touches_owner(at,at): return true
+	return native_reserved and _ready_cell(_foot(at))
+
 func _exit_tree()->void:
 	_release_native()
 	super._exit_tree()
