@@ -222,6 +222,8 @@ func _restore_mark(stage:String)->void:
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)): RESTORE_TRACE.mark("classic "+stage)
 
 func _ready() -> void:
+	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_foliage_visible=true
+	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_cutaway_enabled=true
 	if island_recovery_invalid:
 		push_error("Restored world checkpoint or island ownership record is invalid; world construction stopped and save preserved.")
 		set_process(false)
@@ -640,7 +642,19 @@ func _camera(delta: float) -> void:
 	camera.global_position = raised_focus + orbit
 	camera.look_at(raised_focus, Vector3.UP)
 	if bool(get_tree().root.get_meta("outpost_classic_restoration",false)):
-		preload("res://scripts/voxel/foliage_renderer.gd").update_peer(hero.global_position,camera.global_position,camera.global_basis.z,not underground and ($Dungeons.active_instance==null))
+		preload("res://scripts/voxel/foliage_renderer.gd").update_peer(hero.global_position,camera.global_position,camera.global_basis.z,preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_cutaway_enabled and not underground and ($Dungeons.active_instance==null))
+
+func set_foliage_diagnostic(enabled:bool)->void:
+	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_foliage_visible=enabled
+	for resource in get_tree().get_nodes_in_group("resources"):
+		if is_instance_valid(resource) and resource.has_method("set_diagnostic_foliage_visible"):
+			resource.set_diagnostic_foliage_visible(enabled)
+
+func set_cutaway_diagnostic(enabled:bool)->void:
+	# This switch measures surface foliage peer-in only. Native cave
+	# presentation and its matching physical pick contract stay active.
+	preload("res://scripts/voxel/foliage_renderer.gd").diagnostic_cutaway_enabled=enabled
+	if not enabled: preload("res://scripts/voxel/foliage_renderer.gd").update_peer(Vector3.ZERO,Vector3.ZERO,Vector3.BACK,false)
 
 func _camera_clearance_rise(destination: Vector3) -> float:
 	if _camera_clearance_query == null:
