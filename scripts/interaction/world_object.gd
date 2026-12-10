@@ -7,6 +7,7 @@ var title: String = ""
 var action_kind: String = "inspect"
 var contents: Dictionary = {}
 var message: String = ""
+var support_guard:Callable
 
 func setup(ref: Node, id: String, label: String, kind: String, art: Node3D, loot: Dictionary = {}) -> void:
 	game = ref
@@ -27,9 +28,12 @@ func remaining() -> Dictionary:
 		return game.tombstone_contents(object_id)
 	return game.opened_world_objects.get(object_id, contents).duplicate()
 
+func population_target_ready()->bool:
+	return not support_guard.is_valid() or bool(support_guard.call())
+
 func interact(_hero: Node3D) -> void:
 	# Controller and mobile context both enter here only after range validation.
-	if not game.target_in_range(self):
+	if not population_target_ready() or not game.target_in_range(self):
 		return
 	if action_kind == "storage":
 		game.open_castle_storage()
