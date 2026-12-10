@@ -340,10 +340,24 @@ func _ready() -> void:
 	# replaying the development footprint, including launches without flags.
 	if terrain_surface != null and terrain_surface.get("archipelago") != null and (OS.get_environment("OUTPOST_SURFACE_EXCHANGE") == "1" or island_recovery_record.get("surface_trial") == 1):
 		terrain_surface.archipelago._plan_nearby_trails(Vector3(288,0,-192))
-	if not island_recovery_record.is_empty() and int(island_recovery_record.get("version",0)) == 2 and terrain_surface != null and terrain_surface.get("archipelago") != null:
+	if not island_recovery_record.is_empty() and int(island_recovery_record.get("version",0)) in [2,3] and terrain_surface != null and terrain_surface.get("archipelago") != null:
 		var island = terrain_surface.archipelago
 		var binding: Dictionary = island.capture_section_topology(get_node_or_null("Dungeons"))
-		island_recovery_validated = not binding.is_empty() and preload("res://scripts/world/island_ownership_reservations.gd").matches_binding(island_recovery_record,binding,island.terrain.planned_roads)
+		var regional=preload("res://scripts/world/island_regional_topology.gd")
+		island_recovery_validated=not island_recovery_invalid and regional.matches_record(island.terrain,island_recovery_record,binding)
+		# Only change the durable record before attaching the stream. The
+		# migration writer copies the exact checkpoint, not live game state.
+		if island_recovery_validated and int(island_recovery_record.version)==2 and OS.get_environment("OUTPOST_REGIONAL_OWNER_MIGRATION")=="1":
+			var scoped:=CONTINENTAL_PROGRESS.migrate_regional_owner(save_path,island_recovery_record,island.terrain,binding)
+			if not scoped.is_empty():
+				island_recovery_record=scoped
+				_restore_mark("regional ownership record migrated")
+			elif FileAccess.file_exists(save_path+".owner.add.scope.intent") or FileAccess.file_exists(save_path+".owner.add.scope.commit"):
+				# A durable or ambiguous intent requires restart; do not
+				# publish the old owner or permit saves over the new one.
+				island_recovery_validated=false
+				island_recovery_invalid=true
+				push_warning("Regional ownership migration needs recovery; restart required.")
 		if not island_recovery_validated:
 			push_warning("Island recovery identity or topology mismatch; reservation remains closed.")
 	if (OS.get_environment("OUTPOST_LIVE_ISLAND_OWNER") == "1" or island_recovery_validated) and terrain_surface != null and terrain_surface.get("archipelago") != null:
@@ -2527,7 +2541,8 @@ func _save(include_resume:bool=true, acquire_owner:bool=false) -> bool:
 	if island_recovery_areas.size()>1 and not acquire_owner and (not is_instance_valid(owner_world) or owner_world.column_recovery==null or not owner_world.column_recovery.active or not owner_world.column_recovery._owner_current()): return false
 	# Mesh publication signals precede the inventory/drop callback in the same tick.
 	if island_recovery_invalid: return false
-	if island_recovery_areas.size()>1 and not island_recovery_validated: return false
+	if (island_recovery_areas.size()>1 or island_recovery_record.get("version")==3) and not island_recovery_validated: return false
+	if island_recovery_record.get("version")==3 and (not is_instance_valid(owner_world) or not is_instance_valid(owner_world.stream) or not owner_world.stream.island_topology_current()): return false
 	if is_instance_valid(building) and not building.pending_terrain.is_empty(): return false
 	if continuous_world_enabled and is_instance_valid(terrain_surface):
 		var mainland: Variant=terrain_surface.get("continental_world")
