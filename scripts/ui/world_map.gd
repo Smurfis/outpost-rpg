@@ -1,5 +1,6 @@
 extends CanvasLayer
 const UNDERGROUND_VIEW = preload("res://scripts/ui/underground_map_view.gd")
+const CLASSIC_CAVE_VIEW=preload("res://scripts/ui/classic_explored_cave_view.gd")
 var underground_panel: Control
 var underground_view: Control
 const GM = preload("res://scripts/debug/gm_commands.gd")
@@ -190,7 +191,8 @@ func _build_ui() -> void:
 	screen.add_child(underground_panel)
 	underground_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	underground_panel.mouse_filter=Control.MOUSE_FILTER_STOP
-	underground_view=UNDERGROUND_VIEW.new()
+	var restored:bool=bool(get_tree().root.get_meta("outpost_classic_restoration",false))
+	underground_view=CLASSIC_CAVE_VIEW.new() if restored else UNDERGROUND_VIEW.new()
 	underground_panel.add_child(underground_view)
 	underground_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	underground_view.offset_bottom=-64
@@ -205,8 +207,9 @@ func _build_ui() -> void:
 	floor_buttons.offset_right=-12
 	floor_buttons.offset_top=-56
 	floor_buttons.offset_bottom=-8
-	_button(floor_buttons,"Lower",func(): underground_view.select_floor(-1))
-	_button(floor_buttons,"Higher",func(): underground_view.select_floor(1))
+	if not restored:
+		_button(floor_buttons,"Lower",func(): underground_view.select_floor(-1))
+		_button(floor_buttons,"Higher",func(): underground_view.select_floor(1))
 	_button(floor_buttons,"Current",func(): underground_view.follow_player())
 	_button(floor_buttons,"Close",close_map)
 	underground_panel.hide()
@@ -259,7 +262,7 @@ func set_island_circles_visible(enabled: bool) -> bool:
 	return true
 
 func centre_player() -> void:
-	target_focus = game.hero.global_position
+	target_focus = service.hero_world_position()
 	target_span = 64.0
 	dirty = true
 
@@ -331,6 +334,11 @@ func _update_camera(camera: Camera3D, at: Vector3, yaw: float, span: float) -> v
 func _process(delta: float) -> void:
 	if service.biome == null or game.hero == null:
 		return
+	if game.has_method("travel_pending") and game.travel_pending():
+		if is_open(): close_map()
+		mini_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		map_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		return
 	if not service.in_overworld():
 		if is_open(): close_map()
 		game.hud.map_expand_button.hide()
@@ -352,7 +360,7 @@ func _process(delta: float) -> void:
 		focus = focus.lerp(target_focus, blend)
 		view_span = lerpf(view_span, target_span, blend)
 		_update_camera(map_camera, focus, map_yaw, view_span)
-	var at: Vector3 = focus if is_open() else game.hero.global_position
+	var at: Vector3 = focus if is_open() else service.hero_world_position()
 	schedule_clock += delta
 	if schedule_clock > 0.5 and (relief.seen_revision != service.revision or at.distance_to(last_schedule) > 12):
 		schedule_clock = 0
@@ -362,7 +370,7 @@ func _process(delta: float) -> void:
 	mini_clock += delta
 	if mini_clock >= 0.12:
 		mini_clock = 0
-		_update_camera(mini_camera, game.hero.global_position, game.camera_angle, 72.0)
+		_update_camera(mini_camera, service.hero_world_position(), game.camera_angle, 72.0)
 		mini_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		if is_open():
 			marker_layer.queue_redraw()
@@ -457,7 +465,7 @@ func _inspect(point: Vector2) -> void:
 		return
 	var record: Dictionary = marker_layer.inspect(point)
 	if not record.is_empty():
-		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(game.hero.global_position.distance_to(record.position))]
+		footer.text = "%s | %dm" % [record.get("label", "Creature"), roundi(service.hero_world_position().distance_to(record.position))]
 	else:
 		var at := ground_at(point)
 		footer.text = "Unexplored" if service.visibility_at(at) == 0 else "Explored terrain"
@@ -496,13 +504,14 @@ func _minimap_destination(point: Vector2) -> Vector3:
 		var radius:=minf(rect.size.x,rect.size.y)*0.5-15.0
 		if radius<=0.0: return Vector3.INF
 		var delta: Vector2=(point-rect.get_center())*14.0/radius
-		var at: Vector3=game.hero.global_position
+		var at: Vector3=service.hero_world_position()
 		var offset:=delta.rotated(-game.camera_angle)
 		var xz:=Vector2(at.x,at.z)+offset
 		var best:=Vector3.INF
 		var score:=2.25
-		for p: Vector3i in service.underground_map.display_cells():
-			if service.underground_map.band(p.y)!=service.underground_map.band(floori(at.y+0.15)): continue
+		var foot:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+		for p:Vector3i in service.underground_map.nearby_cells(foot,16,1600):
+			if absi(p.y-foot.y)>1: continue
 			var distance:=Vector2(p.x+0.5,p.z+0.5).distance_squared_to(xz)
 			if distance<score:
 				score=distance
@@ -519,7 +528,7 @@ func _minimap_destination(point: Vector2) -> Vector3:
 	var direction: Vector3 = mini_camera.project_ray_normal(pixel)
 	if absf(direction.y) < 0.001:
 		return Vector3.INF
-	var land: Vector3 = origin + direction * ((game.hero.global_position.y - origin.y) / direction.y)
+	var land: Vector3 = origin + direction * ((service.hero_world_position().y - origin.y) / direction.y)
 	if not service.inside(land) or not service.biome.is_land_at(land.x, land.z):
 		return Vector3.INF
 	return land
@@ -530,6 +539,15 @@ func _minimap_move(point: Vector2) -> bool:
 	var destination: Vector3 = _minimap_destination(point)
 	if not destination.is_finite():
 		return false
+	# Relief and discovery use logical coordinates; only the existing
+	# movement planner consumes scene-local points.
+	var world:Variant=service.biome.get("continental_world")
+	if is_instance_valid(world):
+		if service.underground_active():
+			var foot:=Vector3i(destination.floor())
+			if (world.contains(foot.x,foot.z) or world.native_cave_owner_at(destination)) and not world.native_navigation_cell_ready(foot): return false
+		destination=world.scene_position(destination)
+	if not destination.is_finite(): return false
 	# Existing path planner validates solid terrain and obstacles. A failed
 	# route must not teleport, reveal map cells or switch to the map view.
 	return game.controls.move_to(destination)
