@@ -7,6 +7,7 @@ extends RefCounted
 ## rather than accepting a changed global binding on an existing save.
 const RESERVATIONS = preload("res://scripts/world/island_ownership_reservations.gd")
 const VERSION := 1
+const REGIONAL_VERSION := 2
 const SIZE := 48
 
 static func area_key(area:Rect2i)->String:
@@ -37,23 +38,28 @@ static func _sorted_areas(areas:Array)->Array:
 ## Strictly decode the surface trial only; do not silently promote v1 records,
 ## unknown policy versions, or extra malformed area coordinates.
 static func from_record(raw:Variant)->Dictionary:
-	if not raw is Dictionary or not RESERVATIONS.decode(raw).ok or int(raw.version)!=2: return {}
+	if not raw is Dictionary or not RESERVATIONS.decode(raw).ok or int(raw.version) not in [2,3]: return {}
 	if not RESERVATIONS._integer(raw.get("surface_trial")) or int(raw.surface_trial)!=1: return {}
 	var parsed:Dictionary=RESERVATIONS.decode(raw)
 	if parsed.areas.is_empty(): return {}
+	if int(raw.version)==3:
+		var receipts:Array=[]
+		for proof:Dictionary in raw.receipts:
+			receipts.append({"version":1,"world_seed":int(proof.world_seed),"generator_version":int(proof.generator_version),"apron":16,"area":[int(proof.area[0]),int(proof.area[1])],"digest":proof.digest})
+		return {"version":REGIONAL_VERSION,"binding":{"version":3,"world_seed":int(raw.world_seed),"generator_version":int(raw.generator_version),"receipts":receipts},"areas":_sorted_areas(parsed.areas)}
 	return {"version":VERSION,"binding":_binding(raw),"areas":_sorted_areas(parsed.areas)}
 
 static func to_record(ledger:Variant)->Dictionary:
-	if not ledger is Dictionary or not RESERVATIONS._integer(ledger.get("version")) or int(ledger.version)!=VERSION: return {}
+	if not ledger is Dictionary or not RESERVATIONS._integer(ledger.get("version")) or int(ledger.version) not in [VERSION,REGIONAL_VERSION]: return {}
 	if not ledger.get("binding") is Dictionary or not ledger.get("areas") is Array: return {}
 	var raw:Dictionary=ledger.binding.duplicate(true)
 	raw["surface_trial"]=1
 	raw["areas"]=ledger.areas.duplicate(true)
-	if not RESERVATIONS.decode(raw).ok or int(raw.version)!=2 or raw.areas.is_empty(): return {}
+	if not RESERVATIONS.decode(raw).ok or int(raw.version) not in [2,3] or raw.areas.is_empty(): return {}
 	# Reject noncanonical or unexpected binding fields rather than letting
 	# those fields accidentally participate in future identity.
 	var canonical:=from_record(raw)
-	if canonical.is_empty() or canonical.binding!=ledger.binding: return {}
+	if canonical.is_empty() or canonical.version!=ledger.version or canonical.binding!=ledger.binding: return {}
 	if canonical.areas!=ledger.areas: return {}
 	return raw
 
@@ -68,6 +74,11 @@ static func digest(ledger:Variant)->String:
 	# Stable explicit field ordering, independent of Dictionary key order
 	# and JSON's int/float round trip.
 	var b:Dictionary=clean.binding
+	if clean.version==REGIONAL_VERSION:
+		var rows:Array=[]
+		for proof:Dictionary in b.receipts:
+			rows.append([proof.version,proof.world_seed,proof.generator_version,proof.apron,proof.area,proof.digest])
+		return JSON.stringify([REGIONAL_VERSION,b.version,b.world_seed,b.generator_version,clean.areas,rows]).sha256_text()
 	var identity:Array=[VERSION,b.version,b.world_seed,b.site_id,b.cycle,b.layout_seed,b.generator_version,b.topology_digest,b.roads_digest,clean.areas]
 	return JSON.stringify(identity).sha256_text()
 
@@ -82,7 +93,7 @@ static func owns(ledger:Variant,x:int,z:int)->bool:
 ## identity is immutable. Ownership can never be removed to free memory.
 static func propose_add(previous:Variant,area:Rect2i)->Dictionary:
 	var raw:=to_record(previous)
-	if raw.is_empty() or area.size!=Vector2i(SIZE,SIZE): return {}
+	if raw.is_empty() or int(raw.version)!=2 or area.size!=Vector2i(SIZE,SIZE): return {}
 	raw.areas.append([area.position.x,area.position.y])
 	var next:=from_record(raw)
 	if next.is_empty() or next.areas.size()!=previous.areas.size()+1: return {}
@@ -91,10 +102,17 @@ static func propose_add(previous:Variant,area:Rect2i)->Dictionary:
 static func transition_valid(previous:Variant,next:Variant)->bool:
 	var a:=decode(previous)
 	var b:=decode(next)
-	if a.is_empty() or b.is_empty() or a.binding!=b.binding or b.areas.size()!=a.areas.size()+1: return false
+	if a.is_empty() or b.is_empty() or a.version!=VERSION or b.version!=VERSION or a.binding!=b.binding or b.areas.size()!=a.areas.size()+1: return false
 	for row:Array in a.areas:
 		if row not in b.areas: return false
 	return true
+
+## One-way format migration, not acquisition. Same exact owner set; the
+## source-backed proof capture is mandatory at the caller before publication.
+static func migration_valid(previous:Variant,next:Variant)->bool:
+	var a:=decode(previous)
+	var b:=decode(next)
+	return not a.is_empty() and not b.is_empty() and a.version==VERSION and b.version==REGIONAL_VERSION and a.areas==b.areas and a.binding.world_seed==b.binding.world_seed and a.binding.generator_version==b.binding.generator_version
 
 ## CODEX REVIEW: this is a pure intent envelope for the *existing* regional
 ## progress checkpoint. It is deliberately not a second authoritative save.
