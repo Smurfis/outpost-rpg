@@ -93,6 +93,7 @@ var queued_site_command:=""
 var island_handoff_plan: Dictionary = {}
 const CAVE_OWNER=preload("res://scripts/world/island_cave_ownership_candidate.gd")
 const REGIONAL_TOPOLOGY=preload("res://scripts/world/island_regional_topology.gd")
+const ISLAND_WATER=preload("res://scripts/world/island_native_water.gd")
 var cave_candidate_status:String=""
 var island_recovery_pages_ready: Dictionary = {}
 var island_recovery_coverage: Dictionary = {}
@@ -809,6 +810,31 @@ func admit_scene_motion(at:Vector3,to:Vector3)->bool:
 		var p:=Vector3i(section[0],section[1],section[2])
 		required[_key(p)]=p
 	return admit_motion(from_world,to_world,required)
+
+## Water ownership is independent of the presentation feature flag.
+## A closed or pending column must not fall back to legacy buoyancy.
+func owns_island_water(at:Vector3)->bool:
+	if not initialized or not at.is_finite() or not is_instance_valid(terrain.archipelago): return false
+	for area:Rect2i in terrain.archipelago.owned_areas:
+		if area.has_point(Vector2i(floori(at.x),floori(at.z))): return true
+	return false
+
+func _island_water_voxel_known(p:Vector3i)->bool:
+	if not owns_island_water(Vector3(p)) or not stream.island_topology_current() or not stream.is_physics_ready(STORE.section_of(p)): return false
+	if not _island_motion_ready(Vector3(p)+Vector3(0.5,0,0.5),Vector3(p)+Vector3(0.5,0,0.5),0.01): return false
+	return not stream.streamer.world.voxels.has_temporary(p)
+
+func _island_water_material(p:Vector3i)->int:
+	return stream.streamer.world.voxels.voxel_at(p)
+
+func island_water_state(at:Vector3)->int:
+	if not active_overworld() or not owns_island_water(at) or pending_teleport.is_finite(): return ISLAND_WATER.State.UNKNOWN
+	var height:float=terrain.archipelago.terrain.height_at(floori(at.x),floori(at.z))
+	return ISLAND_WATER.classify(at,height,_island_water_voxel_known,_island_water_material)
+
+func island_shore_target(at:Vector3,ahead:Vector3,step_height:float)->float:
+	if not owns_island_water(ahead): return SEA-0.78
+	return ISLAND_WATER.shore_target(at.y,Vector2i(floori(ahead.x),floori(ahead.z)),step_height,_island_water_voxel_known,_island_water_material)
 
 func flooded_scene_at(at:Vector3)->bool:
 	var p:Vector3=world_position(at)
@@ -1798,6 +1824,8 @@ func _discard_flood()->void:
 # Unknown is not a dry floor. Apply this gate to saved resume and
 # automatic navigation in the experimental connected-water profile.
 func water_floor_classified(p:Vector3i)->bool:
+	if owns_island_water(Vector3(p)):
+		return island_water_state(Vector3(p)+Vector3(0.5,0.1,0.5))!=ISLAND_WATER.State.UNKNOWN
 	if not connected_water_preview() or p.y>=SEA: return true
 	if not flood.complete or flood_dirty or flood_receipt_center==Vector2i.MAX: return false
 	if not flood._inside(p) or not flood_receipt.has(_key(STORE.section_of(p))): return false
@@ -1809,6 +1837,7 @@ func _ocean_column(x:int,z:int)->bool:
 	return contains(x,z) and surface_y_at(x,z)<=SEA and _flood_air(Vector3i(x,-3,z)) and _flood_air(Vector3i(x,-2,z))
 
 func flooded_at(point:Vector3)->bool:
+	if owns_island_water(point): return island_water_state(point)==ISLAND_WATER.State.WET
 	if not initialized or not active_overworld() or point.y>=SEA or not _flood_air(Vector3i(point.floor())): return false
 	# Open ocean near the surface is responsive even before the bounded
 	# interior flood fill has finished. Deep or roofed air uses connectivity.
@@ -1817,6 +1846,7 @@ func flooded_at(point:Vector3)->bool:
 	return flood.contains(point)
 
 func flood_float_target(point:Vector3)->float:
+	if owns_island_water(point): return SEA-0.78 if island_water_state(point)==ISLAND_WATER.State.WET else point.y
 	if _ocean_column(floori(point.x),floori(point.z)): return SEA-0.78
 	var surface:float=flood.surface_at(point)
 	if not is_finite(surface): return point.y
@@ -1958,6 +1988,8 @@ func _sync_water() -> void:
 			water.erase(cell)
 	for section: Vector3i in stream.visible_sections.values():
 		if section.y != -1 or not stream.is_physics_ready(section): continue
+		# Original island ocean already owns the visual surface.
+		if not contains(section.x*16+8,section.z*16+8): continue
 		var cell := Vector2i(section.x,section.z)
 		if water.has(cell): continue
 		var st := SurfaceTool.new()
