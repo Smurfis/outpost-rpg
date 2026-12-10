@@ -190,16 +190,14 @@ static func _save_extended(path:String,data:Dictionary,acquire_owner:bool,scope_
 	if next.is_empty(): return false
 	if acquire_owner:
 		if OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1" or not LEDGER.transition_valid(ledger,next): return false
-		if ledger.version==LEDGER.REGIONAL_VERSION:
-			var regional=preload("res://scripts/world/island_regional_topology.gd")
-			if not regional.matches_record(scope_source,LEDGER.to_record(ledger),scope_binding) or not regional.matches_record(scope_source,LEDGER.to_record(next),scope_binding): return false
+
 	elif LEDGER.digest(ledger)!=LEDGER.digest(next): return false
 	var payload:=_regional_payload(path,data)
 	if payload.is_empty() or not payload.get("inventory") is Dictionary: return false
 	payload["island_ownership"]=LEDGER.to_record(next)
 	var bytes:=JSON.stringify(payload)
 	if acquire_owner:
-		var result:Dictionary=transitions.acquire(path,ledger,bytes)
+		var result:Dictionary=transitions.acquire(path,ledger,bytes,scope_source,scope_binding)
 		return bool(result.get("ok",false))
 	return transitions.save_matching(path,bytes)
 
