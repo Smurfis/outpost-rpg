@@ -22,6 +22,7 @@ const CRUMBLE = preload("res://scripts/vfx/voxel_death_crumble.gd")
 const SWIM_SPLASH = preload("res://scripts/vfx/swimming_splashes.gd")
 const STEP_DUST = preload("res://scripts/vfx/step_dust.gd")
 const WHIRLWIND_TRAIL = preload("res://scripts/vfx/whirlwind_sword_trail.gd")
+const ISLAND_WATER=preload("res://scripts/world/island_native_water.gd")
 const WATER_SURFACE_Y: float = -2.82
 
 var game
@@ -437,7 +438,7 @@ func _detect_surface_swimming() -> bool:
 	if is_instance_valid(mainland):
 		if not mainland.active_overworld(): return false
 		if mainland.owns_island_water(world_at):
-			return mainland.island_water_state(world_at+Vector3.UP*0.1)==mainland.ISLAND_WATER.State.WET
+			return mainland.island_water_state(world_at+Vector3.UP*0.1)==ISLAND_WATER.State.WET
 		if mainland.contains(world_at.x,world_at.z):
 			if mainland.restoration_checkpoint: return mainland.flooded_scene_at(global_position+Vector3.UP*0.1)
 			var h: float = mainland.surface_y_at(world_at.x,world_at.z)
@@ -617,7 +618,7 @@ func _physics_process(delta: float) -> void:
 	var restored_water:bool=is_instance_valid(water_world) and water_world.restoration_checkpoint
 	var logical_at:Vector3=water_world.world_position(global_position) if is_instance_valid(water_world) else global_position
 	var native_island_water:bool=restored_water and water_world.owns_island_water(logical_at)
-	if native_island_water and water_world.island_water_state(logical_at+Vector3.UP*0.1)==water_world.ISLAND_WATER.State.UNKNOWN:
+	if native_island_water and water_world.island_water_state(logical_at+Vector3.UP*0.1)==ISLAND_WATER.State.UNKNOWN:
 		# Wait for current collision/column admission. No gravity, drowning
 		# or legacy rescue teleport against an unclassified physical cell.
 		water_world.admit_scene_motion(global_position,global_position)
@@ -628,7 +629,9 @@ func _physics_process(delta: float) -> void:
 	if restored_water:
 		var head:Vector3=global_position+Vector3.UP*1.45
 		var submerged:bool=water_world.flooded_scene_at(head) if flooded_mainland or native_island_water else swimming and head.y<WATER_SURFACE_Y
-		_update_oxygen(delta,submerged)
+		# A head sample in an unpublished section is not proof of air.
+		if not native_island_water or water_world.island_water_state(water_world.world_position(head))!=ISLAND_WATER.State.UNKNOWN:
+			_update_oxygen(delta,submerged)
 		# Environmental defeat uses the existing respawn/loot contract.
 		swimming=_detect_surface_swimming()
 		logical_at=water_world.world_position(global_position) if is_instance_valid(water_world) else global_position
