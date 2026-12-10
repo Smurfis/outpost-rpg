@@ -94,6 +94,14 @@ func setup(resource_type: String, count: int = 1) -> void:
 	PICKER.attach(self, "resource")
 	_setup_target_marker()
 	add_to_group("resources")
+	set_diagnostic_foliage_visible(FOLIAGE.diagnostic_foliage_visible)
+
+# Visual-only A/B switch. Preserve resource root, pick geometry and physics.
+func set_diagnostic_foliage_visible(enabled:bool)->void:
+	if kind not in ["wood","fiber","berries","herbs","mushrooms","reeds"]: return
+	for mesh in _mesh_scales:
+		if is_instance_valid(mesh): mesh.visible=enabled and active
+	if is_instance_valid(recovery_art): recovery_art.visible=enabled and not active
 
 func _is_voxel_skin() -> bool:
 	var node: Node = get_parent()
@@ -294,7 +302,7 @@ func show_depleted()->void:
 			palette.box(st,Vector3(-0.22,0.11,0),Vector3(0.38,0.22,0.38),4,4)
 			palette.box(st,Vector3(0.22,0.08,0.12),Vector3(0.25,0.16,0.23),4,4)
 		recovery_art.add_child(palette.as_instance(st,"RegrowthArt"))
-	recovery_art.show()
+	recovery_art.visible=FOLIAGE.diagnostic_foliage_visible if kind=="wood" else true
 
 func _process(delta: float) -> void:
 	if not active:
@@ -305,7 +313,7 @@ func _process(delta: float) -> void:
 			if is_instance_valid(pick): pick.set_deferred("collision_layer",PICKER.PICK_LAYER)
 			if is_instance_valid(recovery_art): recovery_art.hide()
 			for mesh in _mesh_scales:
-				if is_instance_valid(mesh): mesh.show()
+				if is_instance_valid(mesh): mesh.visible=FOLIAGE.diagnostic_foliage_visible if kind in ["wood","fiber","berries","herbs","mushrooms","reeds"] else true
 			if resource_body != null:
 				resource_body.set_deferred("collision_layer", 1)
 			hits_left = max_hits
