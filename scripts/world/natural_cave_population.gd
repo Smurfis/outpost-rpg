@@ -39,7 +39,14 @@ func populate(island, game, key: Vector2i, members: Array) -> void:
 func try_spawn(island, game) -> void:
 	if not pending or not island._loaded.has(guard_key):
 		return
-	var hero: Vector3 = game.to_local(game.hero.global_position)
+	# A deferred guard spawn must not outlive its column admission.
+	# Check the actual current support before caching a visibility sample.
+	# Keep legacy cave behavior for chunks outside native ownership.
+	if island._recovery_blocks_chunk(guard_key):
+		if not island.column_population_gate.is_valid() or not island.column_population_gate.call(guard_key): return
+		var world:Variant=island.get_parent().get("continental_world")
+		if not is_instance_valid(world) or not world.native_navigation_cell_ready(Vector3i(guard_at.floor())): return
+	var hero: Vector3 = island.to_local(game.hero.global_position)
 	var cell := Vector3i(hero.floor())
 	if last_cell == cell:
 		return
@@ -49,7 +56,7 @@ func try_spawn(island, game) -> void:
 	if distance < 13 or (game.hero.torch_light.visible and distance <= game.hero.torch_light.omni_range):
 		return
 	var terrain = island.terrain
-	if terrain.caves.natural.floors.has(Vector2i(cell.x,cell.z)) and game.camera.is_position_in_frustum(guard_at + Vector3.UP):
+	if terrain.caves.natural.floors.has(Vector2i(cell.x,cell.z)) and game.camera.is_position_in_frustum(island.to_global(guard_at + Vector3.UP)):
 		return # A cutaway can reveal a room even when solid rock separates the actors.
 	var foot := Vector3i(guard_at.floor())
 	if terrain.height_at(foot.x,foot.z) - terrain.caves.ceiling_at(foot.x,foot.z,foot.y) < 1:
