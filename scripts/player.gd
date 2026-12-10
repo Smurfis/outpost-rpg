@@ -436,6 +436,8 @@ func _detect_surface_swimming() -> bool:
 	if not world_at.is_finite(): return false
 	if is_instance_valid(mainland):
 		if not mainland.active_overworld(): return false
+		if mainland.owns_island_water(world_at):
+			return mainland.island_water_state(world_at+Vector3.UP*0.1)==mainland.ISLAND_WATER.State.WET
 		if mainland.contains(world_at.x,world_at.z):
 			if mainland.restoration_checkpoint: return mainland.flooded_scene_at(global_position+Vector3.UP*0.1)
 			var h: float = mainland.surface_y_at(world_at.x,world_at.z)
@@ -483,6 +485,9 @@ func _remote_shore_float_target(direction: Vector3) -> float:
 	var mainland: Variant = terrain.get("continental_world")
 	if is_instance_valid(mainland): ahead=mainland.world_position(ahead)
 	if not ahead.is_finite(): return default_depth
+	if is_instance_valid(mainland) and mainland.owns_island_water(ahead):
+		var at:Vector3=mainland.world_position(global_position)
+		return mainland.island_shore_target(at,ahead,max_auto_step_height)
 	if is_instance_valid(mainland) and mainland.contains(ahead.x,ahead.z):
 		var shore_y: float = mainland.surface_y_at(ahead.x,ahead.z)
 		var shore_rise: float = shore_y-global_position.y
@@ -608,19 +613,27 @@ func _physics_process(delta: float) -> void:
 	var modal_open: bool = game.controls.modal_open() if game.controls != null else (game.menu != null and game.menu.visible) or interaction_locked
 	if modal_open or str(game.equipment.get("offhand", "")) != "shield":
 		blocking = false
-	swimming = _detect_surface_swimming()
 	var water_world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 	var restored_water:bool=is_instance_valid(water_world) and water_world.restoration_checkpoint
 	var logical_at:Vector3=water_world.world_position(global_position) if is_instance_valid(water_world) else global_position
+	var native_island_water:bool=restored_water and water_world.owns_island_water(logical_at)
+	if native_island_water and water_world.island_water_state(logical_at+Vector3.UP*0.1)==water_world.ISLAND_WATER.State.UNKNOWN:
+		# Wait for current collision/column admission. No gravity, drowning
+		# or legacy rescue teleport against an unclassified physical cell.
+		water_world.admit_scene_motion(global_position,global_position)
+		velocity=Vector3.ZERO
+		return
+	swimming=_detect_surface_swimming()
 	var flooded_mainland:bool=restored_water and water_world.contains(logical_at.x,logical_at.z) and swimming
 	if restored_water:
 		var head:Vector3=global_position+Vector3.UP*1.45
-		var submerged:bool=water_world.flooded_scene_at(head) if flooded_mainland else swimming and head.y<WATER_SURFACE_Y
+		var submerged:bool=water_world.flooded_scene_at(head) if flooded_mainland or native_island_water else swimming and head.y<WATER_SURFACE_Y
 		_update_oxygen(delta,submerged)
 		# Environmental defeat uses the existing respawn/loot contract.
 		swimming=_detect_surface_swimming()
 		logical_at=water_world.world_position(global_position) if is_instance_valid(water_world) else global_position
 		flooded_mainland=restored_water and water_world.contains(logical_at.x,logical_at.z) and swimming
+		native_island_water=restored_water and water_world.owns_island_water(logical_at)
 	swim_preview_seconds = maxf(0.0, swim_preview_seconds - delta)
 	var control: Vector2 = Input.get_vector("outpost_left", "outpost_right", "outpost_up", "outpost_down")
 	if modal_open:
@@ -698,7 +711,7 @@ func _physics_process(delta: float) -> void:
 		# In water, stay inside the swimmable band even if the character
 		# entered fast, or an asynchronous coastal chunk had no collision yet.
 		var float_target: float = _remote_shore_float_target(direction)
-		if global_position.y < WATER_SURFACE_Y - 6.0:
+		if not native_island_water and global_position.y < WATER_SURFACE_Y - 6.0:
 			# Recovery stays at the SAME ocean coordinates rather than
 			# teleporting to camp or waiting for minutes of slow upward speed.
 			global_position.y = float_target
