@@ -120,3 +120,13 @@ static func migrate_record(source,record:Dictionary,binding:Dictionary)->Diction
 	var next:Dictionary={"version":3,"world_seed":RES.WORLD_SEED,"generator_version":RES.REGISTRY.GENERATOR_VERSION,"surface_trial":1,"areas":areas,"receipts":receipts}
 	if not RES.decode(next).ok or not matches_record(source,next,binding): return {}
 	return next
+
+## Reuse the same independently captured proof at staging and publication.
+## Existing source receipts must still match on both private and live
+## terrain; a new proof is never supplied by a GM coordinate alone.
+static func propose_scoped_add(source,private_source,previous:Dictionary,binding:Dictionary,area:Rect2i)->Dictionary:
+	if previous.get("version")!=3 or not matches_record(source,previous,binding) or not matches_record(private_source,previous,binding): return {}
+	var proof:=describe(source,area)
+	if proof.is_empty() or not matches(private_source,proof): return {}
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	return ledger.propose_scoped_add(ledger.from_record(previous),proof)
