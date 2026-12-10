@@ -90,6 +90,7 @@ try {
     Run-Test "5f-water" "phase5f_connected_water_test.gd"
     Run-Test "5g-stratum" "phase5g_cave_stratum_test.gd"
     Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd"
+    Run-Test "6-regional-topology" "phase6_regional_topology_test.gd"
     Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd"
     Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
     Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
