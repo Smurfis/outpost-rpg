@@ -3,6 +3,7 @@ param(
     [string]$Repo = (Split-Path -Parent $PSScriptRoot),
     [switch]$Live,
     [switch]$FullCity,
+    [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
     [switch]$AllowDirty
@@ -20,7 +21,7 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
 if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
 $engineVersion = (& $Godot --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
-$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
 $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
 $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
@@ -36,10 +37,12 @@ function Slot([string]$name) {
     $env:LOCALAPPDATA = $slot
     $env:XDG_DATA_HOME = $slot
 }
-function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Killed) {
+function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Killed,[ValidateSet("","gl_compatibility","mobile")][string]$Renderer="") {
     $log = Join-Path $run ($name + ".log")
     $err = Join-Path $run ($name + ".stderr.log")
-    $argv = @("--headless","--path",$Repo,"--script","res://tests/$script")
+    $argv = @("--path",$Repo,"--script","res://tests/$script")
+    if ($Renderer) { $argv = @("--rendering-method",$Renderer,"--resolution","1280x720") + $argv }
+    else { $argv = @("--headless") + $argv }
     if ($extra.Count -gt 0) { $argv += @("--"); $argv += $extra }
     # Only controlled arguments are accepted; quote paths with spaces.
     foreach ($arg in $argv) {
@@ -73,7 +76,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     # Reject script errors even when Godot exits zero.
     if ($output -match 'SCRIPT ERROR|Parse Error|Failed to load script|PHASE[56][^\r\n]*:\s*[1-9][0-9]* failures\b') { $ok = $false }
     $clock.Stop()
-    $results.Add([pscustomobject]@{name=$name;script=$script;arguments=$extra;exit=$code;pass=$ok;timedOut=$timedOut;seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);log=$log;stderr=$err;slot=$env:APPDATA})
+    $results.Add([pscustomobject]@{name=$name;script=$script;arguments=$extra;renderer=$Renderer;exit=$code;pass=$ok;timedOut=$timedOut;seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);log=$log;stderr=$err;slot=$env:APPDATA})
     Write-Host "$name exit=$code pass=$ok timedOut=$timedOut"
     if (-not $ok) { throw "Acceptance failed: $name. See $log and $err" }
 }
@@ -87,8 +90,21 @@ try {
     Run-Test "5f-water" "phase5f_connected_water_test.gd"
     Run-Test "5g-stratum" "phase5g_cave_stratum_test.gd"
     Run-Test "6a-physical-reach" "phase6a_native_interaction_test.gd"
+    Run-Test "6d-render-diagnostics" "phase6d_render_diagnostic_test.gd"
     Run-Test "5a-cave" "phase5_native_cave_presentation_test.gd"
     Run-Test "5b-owner-candidate" "phase5b_cave_ownership_test.gd"
+    if ($Live -or $Desktop) {
+        Slot "hud-headless"
+        Run-Test "6b-hud" "phase6b_restoration_hud_test.gd"
+    }
+    if ($Desktop) {
+        foreach ($renderer in @("gl_compatibility","mobile")) {
+            Slot ("hud-" + $renderer)
+            Run-Test ("6e-hud-" + $renderer) "phase6b_restoration_hud_test.gd" @("capture") -Renderer $renderer
+            Slot ("entrance-" + $renderer)
+            Run-Test ("6e-city-" + $renderer) "phase5e_settlement_live.gd" -Renderer $renderer
+        }
+    }
     if ($Live -or $CrashPairs) {
         Slot "excavation-nav"
         Run-Test "5c-prepare" "phase5c_excavation_live.gd" @("prepare")
