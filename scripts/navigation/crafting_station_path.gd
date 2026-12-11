@@ -82,7 +82,13 @@ static func plan(start: Vector3, station_id: String, stations: Dictionary, surfa
 
 static func uses_native_route(game:Node3D,start:Vector3,target:Vector3)->bool:
 	var mainland:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
-	return is_instance_valid(mainland) and (mainland.native_navigation_at(mainland.world_position(start)) or mainland.native_navigation_at(mainland.world_position(target)))
+	if not is_instance_valid(mainland): return false
+	var a:Vector3=mainland.world_position(start)
+	var b:Vector3=mainland.world_position(target)
+	# Use centered native cells between recovered surface owners, even
+	# when cave preview is disabled. Mixed legacy/native surface routes
+	# still use the original collider-based planner and admission gate.
+	return (mainland.native_surface_route_at(a) and mainland.native_surface_route_at(b)) or mainland.native_navigation_at(a) or mainland.native_navigation_at(b)
 
 ## Shared physical line-of-sight for planning AND actual interaction.
 ## A resource's own body can terminate the ray; a solid terrain face,

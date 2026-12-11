@@ -958,6 +958,21 @@ func is_underground(at: Vector3) -> bool:
 ## Navigation may read only the live physical owner. Generated halo alone
 ## does not establish an admitted route, and temporary craters are not
 ## permanent walkable space. Original island owners use the column bridge.
+# Surface ownership is independent of the cave-presentation preview.
+# Only the live column bridge can authorize voxel routes. Keep original
+# unowned terrain and cave columns on their respective existing paths.
+func native_surface_column_at(at:Vector3)->bool:
+	if not initialized or not active_overworld() or not at.is_finite() or column_recovery==null or not column_recovery.active: return false
+	if not owns_island_water(at) or not column_recovery.adapter._current(): return false
+	var island=terrain.archipelago
+	var x:=floori(at.x)
+	var z:=floori(at.z)
+	if REGIONAL_TOPOLOGY.RES.cave_area_at(game.island_recovery_record,x,z) or island.terrain.caves.has_cave(x,z): return false
+	return true
+
+func native_surface_route_at(at:Vector3)->bool:
+	return native_surface_column_at(at) and at.y>SEA
+
 func native_navigation_at(at:Vector3)->bool:
 	return initialized and active_overworld() and (is_underground(at) or native_cave_owner_at(at) or (contains(at.x,at.z) and SITE_ACCESS.near_index(site_access,at)>=0))
 
@@ -974,7 +989,7 @@ func _settlement_arrival(at:Vector3)->bool:
 func native_navigation_voxel_ready(p:Vector3i)->bool:
 	if not initialized or not active_overworld() or pending_teleport.is_finite() or not stream.island_topology_current(): return false
 	if not contains(p.x,p.z):
-		if not native_cave_owner_at(Vector3(p)) or column_recovery==null or not column_recovery.adapter._current(): return false
+		if not (native_cave_owner_at(Vector3(p)) or native_surface_column_at(Vector3(p))) or column_recovery==null or not column_recovery.adapter._current(): return false
 		if not column_recovery.motion_ready(Vector3(p)+Vector3(0.5,0,0.5),Vector3(p)+Vector3(0.5,0,0.5),0.4): return false
 		if not column_recovery.adapter._native_ready(STORE.section_of(p)): return false
 	elif not stream.is_physics_ready(STORE.section_of(p)): return false
@@ -991,6 +1006,10 @@ func native_navigation_cell_ready(p:Vector3i)->bool:
 	# mainland movement. Keep unverified island wet-floor routing closed.
 	var at:=Vector3(p)+Vector3(0.5,0.1,0.5)
 	if not water_floor_classified(p) or flooded_at(at) or (not contains(p.x,p.z) and at.y<SEA): return false
+	# Legacy props remain authoritative after the surface exchange.
+	# Do not route through their reserved footprints just because the
+	# terrain's occupancy has no knowledge of those separate bodies.
+	if native_surface_column_at(at) and not game.prop_placement.available(at,0.4): return false
 	return true
 
 func native_navigation_edge_ready(a:Vector3i,b:Vector3i)->bool:

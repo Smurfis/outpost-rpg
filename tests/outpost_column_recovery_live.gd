@@ -285,8 +285,16 @@ func _seam_walk(game,world,target:Vector3,label:String)->bool:
 	var at:Vector3=world.hero_world_position()
 	if not await _wait(func()->bool: return world._home_ready(at,target),30.0):
 		return _relocation_failed(world,label+" corridor not admitted")
+	var planner=preload("res://scripts/navigation/crafting_station_path.gd")
+	if not planner.uses_native_route(game,world.scene_position(at),world.scene_position(target)):
+		return _relocation_failed(world,label+" recovered surface owners did not select native navigation")
 	if not game.controls.move_to(world.scene_position(target)):
+		var from_cell:=Vector3i(floori(at.x),floori(at.y+0.15),floori(at.z))
+		var to_cell:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+		print("MULTI SEAM native plan refused start=",from_cell," ready=",world.native_navigation_cell_ready(from_cell)," goal=",to_cell," ready=",world.native_navigation_cell_ready(to_cell))
 		return _relocation_failed(world,label+" navigation refused")
+	if not game.hero.native_path_navigation:
+		return _relocation_failed(world,label+" planner did not install native waypoints")
 	var deadline:=Time.get_ticks_msec()+30000
 	while Time.get_ticks_msec()<deadline:
 		await physics_frame
