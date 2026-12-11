@@ -216,16 +216,40 @@ func _relocation_failed(world,reason:String)->bool:
 	print("REGIONAL RELOCATION FAILED ",reason," at=",world.hero_world_position()," pending=",world.pending_teleport," origin=",world.current_origin()," status=",world.arrival_status()," visible=",world.stream.visible_sections.size()," actor_pins=",world.stream.actor_sections.size()," relocation=",world.relocation.keys())
 	return false
 
+# A published arrival is not necessarily a grounded CharacterBody yet.
+# Observe the actual physics step, not an arbitrary two-frame delay.
+func _floor_receipt(game,world,expected:Vector3,tolerance:float)->Dictionary:
+	var at:Vector3=world.hero_world_position()
+	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*0.6),world.scene_position(at-Vector3.UP*0.6),game.hero.collision_mask,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	var native:bool=not hit.is_empty() and is_instance_valid(hit.collider) and hit.collider.get_meta("voxel_tools_collision",false) and hit.collider.get_meta("physical_voxel_section",false)
+	var height_error:float=absf(world.world_position(hit.position).y-at.y) if not hit.is_empty() else INF
+	var receipt:Dictionary={"at":at,"expected":expected,"grounded":game.hero.is_on_floor(),"swimming":game.hero.swimming,"velocity":game.hero.velocity,"native":native,"collider":str(hit.get("collider")),"normal":hit.get("normal",Vector3.ZERO),"floor_error":height_error}
+	receipt["ready"]=not world.pending_teleport.is_finite() and world.relocation.is_empty() and at.distance_to(expected)<tolerance and receipt.grounded and not receipt.swimming and native and height_error<0.18 and Vector3(receipt.normal).y>=0.7 and world._home_ready(at,at)
+	return receipt
+
+func _await_native_floor(game,world,expected:Vector3,tolerance:float,label:String)->bool:
+	var deadline:=Time.get_ticks_msec()+10000
+	var receipt:Dictionary={}
+	var consecutive:=0
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		receipt=_floor_receipt(game,world,expected,tolerance)
+		if receipt.ready:
+			consecutive+=1
+			if consecutive>=2:
+				print("REGIONAL FLOOR ",label," ",receipt)
+				return true
+		else: consecutive=0
+	print("REGIONAL FLOOR NOT SETTLED ",label," ",receipt)
+	return false
+
 func _exercise_relocation(game,world,owned:Vector3)->bool:
 	if not world.floating_origin_preview or not world.queue_teleport(owned): return _relocation_failed(world,"if not world.floating_origin_preview or not world.queue_teleport(owned)")
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite())")
 	if world.hero_world_position().distance_to(owned)>0.75: return _relocation_failed(world,"if world.hero_world_position().distance_to(owned)>0.75")
-	await physics_frame
-	await physics_frame
+	if not await _await_native_floor(game,world,owned,0.75,"source"): return _relocation_failed(world,"source capsule did not settle on native floor")
 	var source:Vector3=world.hero_world_position()
-	var source_ray:=PhysicsRayQueryParameters3D.create(world.scene_position(source+Vector3.UP*0.6),world.scene_position(source-Vector3.UP*0.6),1,[game.hero.get_rid()])
-	var source_hit:=root.world_3d.direct_space_state.intersect_ray(source_ray)
-	if not game.hero.is_on_floor() or source_hit.is_empty() or not source_hit.collider.get_meta("voxel_tools_collision",false): return _relocation_failed(world,"if not game.hero.is_on_floor() or source_hit.is_empty() or not source_hit.collider.get_meta(\"voxel_tools_collision\",false)")
 	print("REGIONAL RELOCATION native source admitted ",source)
 	var pins:Dictionary=world._collect(source,source)
 	if pins.is_empty(): return _relocation_failed(world,"if pins.is_empty()")
@@ -247,6 +271,7 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	var rollback_hit:=root.world_3d.direct_space_state.intersect_ray(rollback_ray)
 	if rollback_hit.is_empty() or not rollback_hit.collider.get_meta("voxel_tools_collision",false): return _relocation_failed(world,"if rollback_hit.is_empty() or not rollback_hit.collider.get_meta(\"voxel_tools_collision\",false)")
 	if world.player_sections!=world._collect(source,source): return _relocation_failed(world,"if world.player_sections!=world._collect(source,source)")
+	if not await _await_native_floor(game,world,source,0.1,"retained rollback"): return _relocation_failed(world,"rollback source floor did not settle")
 	print("REGIONAL RELOCATION retained-source rollback passed")
 	# Use original mountain gateway from the verified seed's GM route;
 	# its origin differs but both windows fit the same precision envelope.
@@ -283,11 +308,7 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	var actual:Dictionary=world._collect(landed,landed)
 	for key:String in actual:
 		if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(actual[key]): return _relocation_failed(world,"if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(actual[key])")
-	await physics_frame
-	await physics_frame
-	var at:Vector3=world.hero_world_position()
-	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*2),world.scene_position(at-Vector3.UP*2),1,[game.hero.get_rid()])
-	if root.world_3d.direct_space_state.intersect_ray(ray).is_empty(): return _relocation_failed(world,"if root.world_3d.direct_space_state.intersect_ray(ray).is_empty()")
+	if not await _await_native_floor(game,world,target,1.0,"destination"): return _relocation_failed(world,"destination capsule did not settle on native floor")
 	print("REGIONAL RELOCATION target admitted ",landed," origin=",world.current_origin())
 	if "distant" in OS.get_cmdline_user_args():
 		# Deliberately fail only after the incompatible mainland window
@@ -309,11 +330,13 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 			if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key]): return _relocation_failed(world,"if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key])")
 		var reconstructed:=PhysicsRayQueryParameters3D.create(world.scene_position(departure+Vector3.UP*2),world.scene_position(departure-Vector3.UP*2),1,[game.hero.get_rid()])
 		if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty(): return _relocation_failed(world,"if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty()")
+		if not await _await_native_floor(game,world,departure,0.1,"detached rollback"): return _relocation_failed(world,"reconstructed departure floor did not settle")
 	print("REGIONAL RELOCATION returning to ",owned)
 	if not world.queue_teleport(owned): return _relocation_failed(world,"if not world.queue_teleport(owned)")
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite())")
 	if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]: return _relocation_failed(world,"if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]")
 	if not world.column_recovery._owner_current() or not world.relocation.is_empty(): return _relocation_failed(world,"if not world.column_recovery._owner_current() or not world.relocation.is_empty()")
+	if not await _await_native_floor(game,world,owned,0.75,"return"): return _relocation_failed(world,"return capsule did not settle on native floor")
 	print("GUARDED REGIONAL RELOCATION PASS staged=",staged)
 	return true
 
