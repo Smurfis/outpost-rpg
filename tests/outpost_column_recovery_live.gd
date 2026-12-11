@@ -299,9 +299,16 @@ func _seam_walk(game,world,target:Vector3,label:String)->bool:
 	while Time.get_ticks_msec()<deadline:
 		await physics_frame
 		if world.pending_teleport.is_finite() or not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return _relocation_failed(world,label+" ownership/budget changed")
-		if world.hero_world_position().distance_to(target)<0.65:
-			game.controls.cancel()
-			return await _await_native_floor(game,world,target,0.75,label)
+		# Let the actual native waypoint solver finish. A 0.65-block
+		# distance alone admits the neighbouring cell and an early cancel
+		# would make the exact saved-cell assertion impossible.
+		var arrived:Vector3=world.hero_world_position()
+		var expected_cell:=Vector3i(floori(target.x),floori(target.y+0.15),floori(target.z))
+		var actual_cell:=Vector3i(floori(arrived.x),floori(arrived.y+0.15),floori(arrived.z))
+		if not game.controls.navigating and not game.hero.interaction_moving:
+			if actual_cell!=expected_cell or arrived.distance_to(target)>0.30:
+				return _relocation_failed(world,label+" route stopped outside exact destination cell")
+			return await _await_native_floor(game,world,target,0.30,label)
 	print("MULTI SEAM WALK stopped ",label," at=",world.hero_world_position()," target=",target," navigating=",game.controls.navigating)
 	return false
 
@@ -321,7 +328,10 @@ func _exercise_multi_seam(game,world,checkpoint:Dictionary,areas:Array)->bool:
 	var saved:=PROGRESS.load_progress(PATH,false)
 	if ledger.digest(ledger.from_record(saved.get("island_ownership")))!=digest: return false
 	var logical=preload("res://scripts/world/logical_world_coordinates.gd")
-	if logical.decode_cell(saved.get("mainland_surface_cell"))!=[floori(start.x),floori(start.y),floori(start.z)]: return _relocation_failed(world,"seam return saved wrong cell")
+	var expected:Array=[floori(start.x),floori(start.y),floori(start.z)]
+	if logical.decode_cell(saved.get("mainland_surface_cell"))!=expected or logical.decode_position(saved.get("mainland_logical_position")).get("cell")!=expected:
+		print("MULTI SEAM CHECKPOINT expected=",expected," surface=",saved.get("mainland_surface_cell")," logical=",saved.get("mainland_logical_position")," actual=",world.hero_world_position())
+		return _relocation_failed(world,"seam return saved wrong cell")
 	print("LIVE NATURAL STEPPED SEAM PASS ",start," -> ",finish," -> ",start)
 	return true
 
