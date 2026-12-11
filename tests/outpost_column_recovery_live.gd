@@ -116,6 +116,14 @@ func _run()->void:
 		await process_frame
 		quit(0)
 		return
+	if multi:
+		if not await _exercise_multi_seam(game,world,checkpoint,owner.areas):
+			_fail("Natural stepped multi-owner seam failed"); return
+		print("LIVE COLUMN RECOVERY PASS ",owner.areas," ",bridge.adapter.stats())
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	# Find a dry level seam on the real archipelago, never alter generator
 	# heights to manufacture a passing traversal. Multi requires two owners.
 	var seam:Vector2i=Vector2i.ZERO
@@ -191,6 +199,123 @@ func _run()->void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+# Natural surface candidates only. The original singleton flat-seam
+# fixture remains unchanged. The two-owner seam may use legal one-cell
+# steps; there is no edit to the generator, terrain or player transform.
+func _seam_cell(island,p:Vector2i)->Vector3i:
+	var h:int=island.terrain.height_at(p.x,p.y)
+	if h<1 or island.terrain.caves.has_cave(p.x,p.y): return Vector3i(p.x,-99999,p.y)
+	if not island.terrain.is_solid(p.x,h-1,p.y) or island.terrain.is_solid(p.x,h,p.y) or island.terrain.is_solid(p.x,h+1,p.y) or island.terrain.is_solid(p.x,h+2,p.y): return Vector3i(p.x,-99999,p.y)
+	return Vector3i(p.x,h,p.y)
+
+func _seam_route(game,world,areas:Array)->Array[Vector3i]:
+	var island=world.terrain.archipelago
+	var candidates:=0
+	var best:Array[Vector3i]=[]
+	var best_score:=INF
+	for area:Rect2i in areas:
+		for edge:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			var other:=Rect2i(area.position+edge*48,area.size)
+			if other not in areas: continue
+			var tangent:=Vector2i(-edge.y,edge.x)
+			var border:=area.position
+			if edge.x>0: border.x+=47
+			if edge.y>0: border.y+=47
+			if tangent.x<0: border.x+=47
+			if tangent.y<0: border.y+=47
+			# Use a narrow band of actual terrain around the shared edge.
+			# All routes start two cells inside one region and end at
+			# least two cells inside the other. BFS permits a short bend.
+			var cells:Dictionary={}
+			for along:int in range(3,45):
+				for offset:int in range(-3,5):
+					var at:=border+tangent*along+edge*offset
+					var p:=_seam_cell(island,at)
+					if p.y==-99999: continue
+					if not game.prop_placement.available(Vector3(p)+Vector3(0.5,0.05,0.5),0.4): continue
+					cells[Vector2i(offset,along)]=p
+			for along:int in range(3,45):
+				var start:=Vector2i(3,along)
+				if not cells.has(start): continue
+				var queue:Array[Vector2i]=[start]
+				var parent:Dictionary={start:start}
+				var distance:Dictionary={start:0}
+				var cursor:=0
+				while cursor<queue.size():
+					var key:Vector2i=queue[cursor]
+					cursor+=1
+					if key.x==-2:
+						var route:Array[Vector3i]=[]
+						var back:=key
+						while back!=start:
+							route.push_front(cells[back])
+							back=parent[back]
+						route.push_front(cells[start])
+						var steps:=0
+						for i:int in range(1,route.size()): steps+=absi(route[i].y-route[i-1].y)
+						var score:float=route.size()+steps*0.5
+						candidates+=1
+						if score<best_score:
+							best_score=score
+							best=route
+						break
+					if int(distance[key])>=10: continue
+					var from:Vector3i=cells[key]
+					for direction:Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN,Vector2i.RIGHT]:
+						var next:=key+direction
+						if parent.has(next) or not cells.has(next): continue
+						var dest:Vector3i=cells[next]
+						if absf(float(dest.y-from.y))>minf(1.0,game.hero.max_auto_step_height): continue
+						var high:=maxi(from.y,dest.y)
+						var clear:=true
+						for p:Vector3i in [from,dest]:
+							for y:int in range(p.y,high+2):
+								if island.terrain.is_solid(p.x,y,p.z): clear=false
+						if not clear: continue
+						parent[next]=key
+						distance[next]=int(distance[key])+1
+						queue.append(next)
+	print("MULTI SEAM candidates=",candidates," selected=",best," score=",best_score)
+	return best
+
+func _seam_walk(game,world,target:Vector3,label:String)->bool:
+	# Actual click-navigation remains authoritative. Allow the normal
+	# stream to synchronize the nearby corridor before issuing a click.
+	var at:Vector3=world.hero_world_position()
+	if not await _wait(func()->bool: return world._home_ready(at,target),30.0):
+		return _relocation_failed(world,label+" corridor not admitted")
+	if not game.controls.move_to(world.scene_position(target)):
+		return _relocation_failed(world,label+" navigation refused")
+	var deadline:=Time.get_ticks_msec()+30000
+	while Time.get_ticks_msec()<deadline:
+		await physics_frame
+		if world.pending_teleport.is_finite() or not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return _relocation_failed(world,label+" ownership/budget changed")
+		if world.hero_world_position().distance_to(target)<0.65:
+			game.controls.cancel()
+			return await _await_native_floor(game,world,target,0.75,label)
+	print("MULTI SEAM WALK stopped ",label," at=",world.hero_world_position()," target=",target," navigating=",game.controls.navigating)
+	return false
+
+func _exercise_multi_seam(game,world,checkpoint:Dictionary,areas:Array)->bool:
+	var route:=_seam_route(game,world,areas)
+	if route.is_empty(): return false
+	var start:=Vector3(route.front())+Vector3(0.5,0.05,0.5)
+	var finish:=Vector3(route.back())+Vector3(0.5,0.05,0.5)
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	var digest:String=ledger.digest(ledger.from_record(checkpoint.get("island_ownership")))
+	if not world.queue_teleport(start): return _relocation_failed(world,"seam start refused")
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
+	if not await _await_native_floor(game,world,start,0.75,"seam start"): return false
+	if not await _seam_walk(game,world,finish,"seam crossing"): return false
+	if not await _seam_walk(game,world,start,"seam return"): return false
+	if not game._save(): return _relocation_failed(world,"seam return save rejected")
+	var saved:=PROGRESS.load_progress(PATH,false)
+	if ledger.digest(ledger.from_record(saved.get("island_ownership")))!=digest: return false
+	var logical=preload("res://scripts/world/logical_world_coordinates.gd")
+	if logical.decode_cell(saved.get("mainland_surface_cell"))!=[floori(start.x),floori(start.y),floori(start.z)]: return _relocation_failed(world,"seam return saved wrong cell")
+	print("LIVE NATURAL STEPPED SEAM PASS ",start," -> ",finish," -> ",start)
+	return true
 
 # Real production acquisition, using the same stage/publish functions
 # consumed by the GM command at a physics boundary. No synthetic ledger.
