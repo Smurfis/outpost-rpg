@@ -92,6 +92,15 @@ func _run()->void:
 		await process_frame
 		quit(0)
 		return
+	if "seam_place" in OS.get_cmdline_user_args() or "seam_break" in OS.get_cmdline_user_args() or "seam_verify" in OS.get_cmdline_user_args():
+		if owner.areas.size()!=2 or not await _exercise_seam_edit(game,world,checkpoint,owner.areas):
+			_fail("Cross-owner construction transaction failed"); return
+		var operation: String="place" if "seam_place" in OS.get_cmdline_user_args() else "break" if "seam_break" in OS.get_cmdline_user_args() else "verify"
+		print("LIVE CROSS OWNER EDIT PASS ",operation," reverse=","reverse" in OS.get_cmdline_user_args())
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	# Relocation is independent of walking across an ownership seam.
 	# Codex's real acquired footprint has no eight-cell flat edge.
 	# Preserve the original seam gate below; do not manufacture terrain.
@@ -333,6 +342,128 @@ func _exercise_multi_seam(game,world,checkpoint:Dictionary,areas:Array)->bool:
 		print("MULTI SEAM CHECKPOINT expected=",expected," surface=",saved.get("mainland_surface_cell")," logical=",saved.get("mainland_logical_position")," actual=",world.hero_world_position())
 		return _relocation_failed(world,"seam return saved wrong cell")
 	print("LIVE NATURAL STEPPED SEAM PASS ",start," -> ",finish," -> ",start)
+	return true
+
+# Cross-owner edits use the real existing transaction, not direct
+# voxel writes or a synthetic save. This lane is independent of the
+# walking fixture and does not claim desktop/touch pointer acceptance.
+func _seam_material_total(game)->int:
+	var total:=int(game.inventory.get("stone",0))
+	for row in game.building.drops.stacks:
+		if row.item=="stone": total+=int(row.amount)
+	return total
+
+func _seam_owner_at(areas:Array,cell:Vector3i)->int:
+	for i:int in range(areas.size()):
+		if areas[i].has_point(Vector2i(cell.x,cell.z)): return i
+	return -1
+
+func _seam_edit_ray(world,game,cell:Vector3i,height:float)->bool:
+	var at:=Vector3(cell)+Vector3(0.5,0,0.5)
+	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*2.0),world.scene_position(at-Vector3.UP),1,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	return not hit.is_empty() and is_instance_valid(hit.collider) and hit.collider.get_meta("voxel_tools_collision",false) and hit.collider.get_meta("physical_voxel_section",false) and absf(world.world_position(hit.position).y-height)<0.02 and Vector3(hit.normal).y>0.7
+
+func _seam_edit_ready(game,world,cell:Vector3i)->bool:
+	return world.column_recovery.edit_coverage_current(cell) and game.building._island_edit_blocker(cell)==&"" and world.stream.staged_edit.is_empty() and game.building.pending_terrain.is_empty()
+
+func _seam_edit_failure(game,world,cell:Vector3i,reason:String)->bool:
+	print("CROSS OWNER EDIT FAILED ",reason," cell=",cell," blocker=",game.building._island_edit_blocker(cell)," actor=",world.hero_world_position()," pending=",game.building.pending_terrain.keys()," staged=",world.stream.staged_edit.keys()," visible=",world.stream.visible_sections.size()," inventory=",game.inventory.get("stone")," total=",_seam_material_total(game)," wear=",game.construction_tool_remaining("pickaxe"))
+	return false
+
+func _exercise_seam_edit(game,world,checkpoint:Dictionary,areas:Array)->bool:
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	var logical=preload("res://scripts/world/logical_world_coordinates.gd")
+	var digest:String=ledger.digest(ledger.from_record(checkpoint.get("island_ownership")))
+	var reverse:bool="reverse" in OS.get_cmdline_user_args()
+	var placing:bool="seam_place" in OS.get_cmdline_user_args()
+	var verifying:bool="seam_verify" in OS.get_cmdline_user_args()
+	var oracle_path: String="user://cross-owner-edit-"+("reverse" if reverse else "forward")+".json"
+	var cell:=Vector3i.ZERO
+	var foot:=Vector3i.ZERO
+	var oracle:Dictionary={}
+	var stone:int=game.building.DROPS.MATERIALS["stone"]
+	game.building.selected_item="stone"
+	var store=world.stream.streamer.world.voxels
+	if placing:
+		var route:=_seam_route(game,world,areas)
+		if route.is_empty(): return false
+		if reverse: route.reverse()
+		foot=route.front()
+		var from_owner:=_seam_owner_at(areas,foot)
+		for candidate:Vector3i in route:
+			if _seam_owner_at(areas,candidate)==from_owner: continue
+			cell=candidate
+			break
+		if cell==Vector3i.ZERO or from_owner<0: return false
+		var at:=Vector3(foot)+Vector3(0.5,0.05,0.5)
+		if not world.queue_teleport(at): return false
+		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
+		if not await _await_native_floor(game,world,at,0.30,"cross-owner edit source"): return false
+		# Only test inventory/tool provisioning. Terrain and ownership
+		# are exclusively the real previously acquired checkpoint.
+		game.inventory.stone=3
+		game.inventory.pickaxe=1
+		game.equipment.tool_mining="pickaxe"
+		game.construction_tool_condition["pickaxe"]=3
+		if not await _wait(func()->bool: return _seam_edit_ready(game,world,cell),20.0):
+			return _seam_edit_failure(game,world,cell,"placement halo not admitted")
+		if store.voxel_at(cell)!=0 or not game.building.can_place(cell) or not _seam_edit_ray(world,game,cell,float(cell.y)):
+			return _seam_edit_failure(game,world,cell,"placement preflight")
+		if not game._save(): return false
+		oracle={"cell":logical.encode_cell([cell.x,cell.y,cell.z]),"foot":logical.encode_cell([foot.x,foot.y,foot.z]),"ledger":digest,"total":_seam_material_total(game),"inventory":int(game.inventory.stone),"condition":game.construction_tool_remaining("pickaxe")}
+		var file:=FileAccess.open(oracle_path,FileAccess.WRITE)
+		if file==null: return false
+		file.store_string(JSON.stringify(oracle))
+		file.close()
+	else:
+		var raw:Variant=JSON.parse_string(FileAccess.get_file_as_string(oracle_path))
+		if not raw is Dictionary or raw.get("ledger")!=digest: return false
+		oracle=raw
+		var a:Array=logical.decode_cell(oracle.get("cell"))
+		var b:Array=logical.decode_cell(oracle.get("foot"))
+		if a.size()!=3 or b.size()!=3: return false
+		cell=Vector3i(a[0],a[1],a[2])
+		foot=Vector3i(b[0],b[1],b[2])
+		if logical.decode_cell(checkpoint.get("mainland_surface_cell"))!=b: return _seam_edit_failure(game,world,cell,"fresh process wrong saved foot cell")
+		if not await _await_native_floor(game,world,Vector3(foot)+Vector3(0.5,0.05,0.5),0.30,"cross-owner edit restart"): return false
+		if not await _wait(func()->bool: return _seam_edit_ready(game,world,cell),20.0): return _seam_edit_failure(game,world,cell,"restart halo not admitted")
+		var expected_id:int=0 if verifying else stone
+		var expected_total:int=int(oracle.total) if verifying else int(oracle.total)-1
+		var expected_wear:int=int(oracle.condition)-(1 if verifying else 0)
+		if store.voxel_at(cell)!=expected_id or _seam_material_total(game)!=expected_total or game.construction_tool_remaining("pickaxe")!=expected_wear or not _seam_edit_ray(world,game,cell,float(cell.y)+(0.0 if verifying else 1.0)):
+			return _seam_edit_failure(game,world,cell,"fresh process voxel/collider/accounting mismatch")
+		if verifying:
+			print("CROSS OWNER EDIT durable break verified cell=",cell," owner=",_seam_owner_at(areas,cell)," total=",expected_total," wear=",expected_wear)
+			return true
+	var source_owner:=_seam_owner_at(areas,foot)
+	var target_owner:=_seam_owner_at(areas,cell)
+	if source_owner<0 or target_owner<0 or source_owner==target_owner: return false
+	# The target is the first cell on the opposite side: its six-face
+	# edit halo must include the neighbour in the departure owner.
+	var shared:=false
+	for offset:Vector3i in [Vector3i.LEFT,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.BACK]:
+		if _seam_owner_at(areas,cell+offset)==source_owner: shared=true
+	if not shared: return false
+	var material:int=stone if placing else 0
+	var tool: String="" if placing else "pickaxe"
+	if not game.building._request_terrain(cell,material,"stone",false,tool):
+		return _seam_edit_failure(game,world,cell,"real edit request refused")
+	if not await _wait(func()->bool: return game.building.pending_terrain.is_empty() and world.stream.staged_edit.is_empty(),30.0):
+		return _seam_edit_failure(game,world,cell,"publication did not finish")
+	var expected_total:int=int(oracle.total)-(1 if placing else 0)
+	var expected_wear:int=int(oracle.condition)-(0 if placing else 1)
+	if store.voxel_at(cell)!=material or _seam_material_total(game)!=expected_total or game.construction_tool_remaining("pickaxe")!=expected_wear:
+		return _seam_edit_failure(game,world,cell,"committed voxel/accounting mismatch")
+	if placing and int(game.inventory.stone)!=int(oracle.inventory)-1: return _seam_edit_failure(game,world,cell,"placement debit mismatch")
+	if not await _wait(func()->bool: return _seam_edit_ray(world,game,cell,float(cell.y)+(1.0 if placing else 0.0)),10.0):
+		return _seam_edit_failure(game,world,cell,"published native collider mismatch")
+	var saved:=PROGRESS.load_progress(PATH,false)
+	if ledger.digest(ledger.from_record(saved.get("island_ownership")))!=digest or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE:
+		return _seam_edit_failure(game,world,cell,"owner or residency changed")
+	# Do not save again here. The next process must recover the
+	# original production edit checkpoint, not a fixture repair save.
+	print("CROSS OWNER EDIT committed cell=",cell," from=",source_owner," to=",target_owner," total=",expected_total," wear=",expected_wear)
 	return true
 
 # Real production acquisition, using the same stage/publish functions

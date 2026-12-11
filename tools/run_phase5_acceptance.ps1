@@ -5,6 +5,7 @@ param(
     [switch]$FullCity,
     [switch]$RegionalRelocation,
     [switch]$MultiOwner,
+    [switch]$CrossOwnerConstruction,
     [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
@@ -25,7 +26,7 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
 if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
 $engineVersion = (& $Godot --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
-$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;crossOwnerConstruction=[bool]$CrossOwnerConstruction;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
 $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
 $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
@@ -96,7 +97,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     } elseif ($script -eq "outpost_recovery_v2.gd") {
         $ok = ($ok -and $output -match 'LIVE EXCHANGE PASS')
     } elseif ($script -eq "outpost_column_recovery_live.gd") {
-        $marker = if ($extra -contains "acquire_second") { "LIVE SECOND OWNER ACQUISITION PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "multi_visit") { "LIVE TWO OWNER VISIT PASS" } elseif ($extra -contains "multi") { "LIVE COLUMN RECOVERY PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
+        $marker = if ($extra -contains "seam_place") { "LIVE CROSS OWNER EDIT PASS place" } elseif ($extra -contains "seam_break") { "LIVE CROSS OWNER EDIT PASS break" } elseif ($extra -contains "seam_verify") { "LIVE CROSS OWNER EDIT PASS verify" } elseif ($extra -contains "acquire_second") { "LIVE SECOND OWNER ACQUISITION PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "multi_visit") { "LIVE TWO OWNER VISIT PASS" } elseif ($extra -contains "multi") { "LIVE COLUMN RECOVERY PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
         $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
@@ -236,7 +237,7 @@ try {
             }
         }
     }
-    if ($MultiOwner) {
+    if ($MultiOwner -or $CrossOwnerConstruction) {
         Run-Lane "multi-owner-acquisition-and-restart" {
             Slot "multi-owner"
             $env:OUTPOST_LIVE_ISLAND_OWNER="1"
@@ -253,7 +254,18 @@ try {
                 $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
                 Run-Test "multi-blocked" "outpost_column_recovery_live.gd" @("blocked")
                 Run-Test "multi-visit" "outpost_column_recovery_live.gd" @("multi_visit")
-                Run-Test "multi-seam" "outpost_column_recovery_live.gd" @("multi")
+                if ($MultiOwner) {
+                    Run-Test "multi-seam" "outpost_column_recovery_live.gd" @("multi")
+                }
+                if ($CrossOwnerConstruction) {
+                    foreach ($direction in @("forward","reverse")) {
+                        $extra = @()
+                        if ($direction -eq "reverse") { $extra += "reverse" }
+                        Run-Test ("cross-owner-place-" + $direction) "outpost_column_recovery_live.gd" (@("seam_place") + $extra)
+                        Run-Test ("cross-owner-break-" + $direction) "outpost_column_recovery_live.gd" (@("seam_break") + $extra)
+                        Run-Test ("cross-owner-verify-" + $direction) "outpost_column_recovery_live.gd" (@("seam_verify") + $extra)
+                    }
+                }
             } finally {
                 $env:OUTPOST_LIVE_ISLAND_OWNER="0"
                 $env:OUTPOST_SURFACE_EXCHANGE="0"
