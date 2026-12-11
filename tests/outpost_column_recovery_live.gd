@@ -244,6 +244,40 @@ func _await_native_floor(game,world,expected:Vector3,tolerance:float,label:Strin
 	print("REGIONAL FLOOR NOT SETTLED ",label," ",receipt)
 	return false
 
+# Search signed regions, not a single arbitrary patch of ocean. Keep a
+# bounded deterministic probe budget and choose the candidate before
+# queueing travel. No terrain generation override or landing fallback.
+func _distant_destination(world,source:Vector3,pins:Dictionary)->Vector3:
+	var policy=preload("res://scripts/world/regional_relocation_policy.gd")
+	var tested:=0
+	var dry:=0
+	var compatible:=0
+	# Samples sit at the interior of a native section and far enough
+	# away to require staging even if the exact home origin changes.
+	for radius:int in range(12288,world.half_extent-512,4096):
+		for along:int in range(-radius,radius+1,1024):
+			for point:Vector2i in [Vector2i(radius,along),Vector2i(-radius,along),Vector2i(along,radius),Vector2i(along,-radius)]:
+				var x:int=point.x+8
+				var z:int=point.y+8
+				if not world.contains(x,z): continue
+				tested+=1
+				var h:float=world.surface_y_at(x+0.5,z+0.5)
+				if h<=1.0 or h>=100.0: continue
+				dry+=1
+				var at:=Vector3(x+0.5,h+0.05,z+0.5)
+				if policy.classify(source,world._target_origin(at),pins,true)!=policy.STAGE_HOME: continue
+				compatible+=1
+				# A level cardinal neighbour is a geography filter,
+				# not proof of collision. Runtime arrival still must
+				# pass the real capsule and grounded native receipts.
+				if absf(world.surface_y_at(x+1.5,z+0.5)-h)>=0.01: continue
+				var column:Dictionary=world.source.column(x,z)
+				if world.source.tree_at(x,z,column)>0 or world.source.camp_overlaps(x,z,3): continue
+				print("REGIONAL DISTANT candidate=",at," biome=",column.get("biome")," origin=",world._target_origin(at)," tested=",tested," dry=",dry," staged=",compatible)
+				return at
+	print("REGIONAL DISTANT rejected geography tested=",tested," dry=",dry," staged=",compatible," extent=",world.half_extent)
+	return Vector3.INF
+
 func _exercise_relocation(game,world,owned:Vector3)->bool:
 	if not world.floating_origin_preview or not world.queue_teleport(owned): return _relocation_failed(world,"if not world.floating_origin_preview or not world.queue_teleport(owned)")
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite())")
@@ -277,17 +311,8 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	# its origin differs but both windows fit the same precision envelope.
 	var target:=Vector3(728.5,42.45,720.5)
 	if "distant" in OS.get_cmdline_user_args():
-		# Find a natural dry mainland floor beyond the shared frame.
-		# This exercises the real Outpost staging leg; no fake floor.
-		target=Vector3.INF
-		for z:int in range(16384,16640,8):
-			if target.is_finite(): break
-			for x:int in range(16384,16640,8):
-				var h:float=world.surface_y_at(x+0.5,z+0.5)
-				if h>1.0 and h<100.0 and absf(world.surface_y_at(x+1.5,z+0.5)-h)<0.01:
-					target=Vector3(x+0.5,h+0.05,z+0.5)
-					break
-		if not target.is_finite(): return _relocation_failed(world,"if not target.is_finite()")
+		target=_distant_destination(world,source,pins)
+		if not target.is_finite(): return _relocation_failed(world,"no qualifying distant natural mainland landing")
 	if not world.queue_teleport(target): return _relocation_failed(world,"if not world.queue_teleport(target)")
 	var staged:bool=world.relocation.staging
 	if staged!=("distant" in OS.get_cmdline_user_args()): return _relocation_failed(world,"if staged!=(\"distant\" in OS.get_cmdline_user_args())")
