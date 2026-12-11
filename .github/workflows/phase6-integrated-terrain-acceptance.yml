@@ -1,7 +1,7 @@
 name: Phase 6 integrated terrain acceptance
 on:
   push:
-    branches: [fix/phase6-integrated-terrain-acceptance, feature/phase6-full-settlement-acceptance]
+    branches: [fix/phase6-integrated-terrain-acceptance, feature/phase6-full-settlement-acceptance, feature/phase6-live-regional-relocation]
   workflow_dispatch:
     inputs:
       live:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   native-policy:
-    if: github.ref == 'refs/heads/fix/phase6-integrated-terrain-acceptance' || github.ref == 'refs/heads/feature/phase6-full-settlement-acceptance'
+    if: github.ref == 'refs/heads/fix/phase6-integrated-terrain-acceptance' || github.ref == 'refs/heads/feature/phase6-full-settlement-acceptance' || github.ref == 'refs/heads/feature/phase6-live-regional-relocation'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -77,6 +77,7 @@ jobs:
         shell: pwsh
         env:
           PHASE6_LIVE: ${{ github.ref == 'refs/heads/fix/phase6-integrated-terrain-acceptance' && (github.event_name == 'push' || inputs.live) }}
+          PHASE6_REGIONAL: ${{ github.ref == 'refs/heads/feature/phase6-live-regional-relocation' }}
           PHASE6_FULL_CITY: ${{ github.ref == 'refs/heads/feature/phase6-full-settlement-acceptance' }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -86,6 +87,7 @@ jobs:
           $argsForRunner = @{ Godot=$env:PHASE6_ENGINE; Repo=$env:GITHUB_WORKSPACE; AllowDirty=$true; CollectPolicyFailures=$true; TimeoutSeconds=300 }
           if ($env:PHASE6_LIVE -eq 'true') { $argsForRunner.Live=$true; $argsForRunner.CrashPairs=$true; $argsForRunner.CollectLiveFailures=$true; $argsForRunner.TimeoutSeconds=600 }
           if ($env:PHASE6_FULL_CITY -eq 'true') { $argsForRunner.FullCity=$true; $argsForRunner.TimeoutSeconds=600 }
+          if ($env:PHASE6_REGIONAL -eq 'true') { $argsForRunner.RegionalRelocation=$true; $argsForRunner.CollectLiveFailures=$true; $argsForRunner.TimeoutSeconds=600 }
           try {
             & ./tools/run_phase5_acceptance.ps1 @argsForRunner
           } finally {

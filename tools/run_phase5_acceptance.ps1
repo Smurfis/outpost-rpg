@@ -3,6 +3,7 @@ param(
     [string]$Repo = (Split-Path -Parent $PSScriptRoot),
     [switch]$Live,
     [switch]$FullCity,
+    [switch]$RegionalRelocation,
     [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
@@ -23,13 +24,13 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
 if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
 $engineVersion = (& $Godot --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
-$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
 $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
 $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
 $oldXdg = $env:XDG_DATA_HOME
 $oldFlags = @{}
-$flags = @("OUTPOST_CONNECTED_WATER","OUTPOST_PHYSICAL_CITY_VIEW","OUTPOST_NATIVE_SECTION_COLLISION","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_DEEP_EXCAVATION","OUTPOST_REGIONAL_SAVES","OUTPOST_MULTI_OWNER_ACQUIRE","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_CAVE_OWNER_CANDIDATE","OUTPOST_GOBLIN_ENCOUNTERS","OUTPOST_REGIONAL_OWNER_MIGRATION","OUTPOST_DURABLE_CAVE_PREVIEW")
+$flags = @("OUTPOST_CONNECTED_WATER","OUTPOST_PHYSICAL_CITY_VIEW","OUTPOST_NATIVE_SECTION_COLLISION","OUTPOST_NATIVE_CAVE_PRESENTATION","OUTPOST_DEEP_EXCAVATION","OUTPOST_REGIONAL_SAVES","OUTPOST_MULTI_OWNER_ACQUIRE","OUTPOST_MULTI_OWNER_STREAMING","OUTPOST_CAVE_OWNER_CANDIDATE","OUTPOST_GOBLIN_ENCOUNTERS","OUTPOST_REGIONAL_OWNER_MIGRATION","OUTPOST_DURABLE_CAVE_PREVIEW","OUTPOST_LIVE_ISLAND_OWNER","OUTPOST_SURFACE_EXCHANGE","OUTPOST_RECOVERY_RELEASE","OUTPOST_FLOATING_ORIGIN")
 foreach ($flag in $flags) { $oldFlags[$flag] = [Environment]::GetEnvironmentVariable($flag,"Process") }
 $results = [System.Collections.Generic.List[object]]::new()
 $laneFailures = [System.Collections.Generic.List[string]]::new()
@@ -90,6 +91,11 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } elseif ($script -eq "phase5e_settlement_live.gd") {
         $marker = if ($extra -contains "return") { "PHASE5E RETURN PASS" } elseif ($extra -contains "resume") { "PHASE5E RESUME PASS" } elseif ($extra -contains "population") { "PHASE5E POPULATION PASS" } elseif ($extra -contains "full") { "PHASE5E FULL DESCENT PASS" } else { "PHASE5E WALK PASS" }
+        $ok = ($ok -and $output -match [regex]::Escape($marker))
+    } elseif ($script -eq "outpost_recovery_v2.gd") {
+        $ok = ($ok -and $output -match 'LIVE EXCHANGE PASS')
+    } elseif ($script -eq "outpost_column_recovery_live.gd") {
+        $marker = if ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
         $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
@@ -201,6 +207,33 @@ try {
         Run-Test "5e-full" "phase5e_settlement_live.gd" @("full")
         Run-Test "5e-resume" "phase5e_settlement_live.gd" @("resume")
         Run-Test "5e-return" "phase5e_settlement_live.gd" @("resume","return")
+    }
+    if ($RegionalRelocation) {
+        foreach ($mode in @("near","distant")) {
+            Run-Lane ("regional-" + $mode) {
+                Slot ("regional-" + $mode)
+                # Real first-owner exchange through the production handoff,
+                # never synthesize a ledger or edit the island height map.
+                $env:OUTPOST_LIVE_ISLAND_OWNER="1"
+                $env:OUTPOST_SURFACE_EXCHANGE="1"
+                $env:OUTPOST_RECOVERY_RELEASE="1"
+                $env:OUTPOST_GOBLIN_ENCOUNTERS="0"
+                try {
+                    Run-Test ("regional-prepare-" + $mode) "outpost_recovery_v2.gd" @("exchange")
+                    $env:OUTPOST_LIVE_ISLAND_OWNER="0"
+                    $env:OUTPOST_SURFACE_EXCHANGE="0"
+                    $env:OUTPOST_RECOVERY_RELEASE="0"
+                    $extra = @("relocate_only")
+                    if ($mode -eq "distant") { $extra += "distant" }
+                    Run-Test ("regional-relocate-" + $mode) "outpost_column_recovery_live.gd" $extra
+                } finally {
+                    $env:OUTPOST_LIVE_ISLAND_OWNER="0"
+                    $env:OUTPOST_SURFACE_EXCHANGE="0"
+                    $env:OUTPOST_RECOVERY_RELEASE="0"
+                    $env:OUTPOST_GOBLIN_ENCOUNTERS=$null
+                }
+            }
+        }
     }
     if ($CrashPairs) {
 

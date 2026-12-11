@@ -17,7 +17,7 @@ func _initialize()->void:
 		# on a prepared adventure slot. This lane is recovery, not acquisition.
 		OS.set_environment("OUTPOST_DURABLE_CAVE_PREVIEW","1")
 		OS.set_environment("OUTPOST_NATIVE_CAVE_PRESENTATION","1")
-	if "relocate" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_FLOATING_ORIGIN","1")
+	if "relocate" in OS.get_cmdline_user_args() or "relocate_only" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_FLOATING_ORIGIN","1")
 	root.set_meta("outpost_classic_restoration",true)
 	root.set_meta("outpost_new_adventure",false)
 	call_deferred("_run")
@@ -74,6 +74,30 @@ func _run()->void:
 		if not await _exercise_cave_recovery(game,world,checkpoint):
 			_fail("Live native cave recovery contract failed"); return
 		print("LIVE DRY CAVE RECOVERY PASS ",owner.areas)
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
+	# Relocation is independent of walking across an ownership seam.
+	# Codex's real acquired footprint has no eight-cell flat edge.
+	# Preserve the original seam gate below; do not manufacture terrain.
+	if "relocate_only" in OS.get_cmdline_user_args():
+		var source:=_relocation_source(game,world,owner.areas)
+		if not source.is_finite():
+			_fail("No dry natural interior relocation source"); return
+		print("REGIONAL RELOCATION SOURCE ",source," distant=","distant" in OS.get_cmdline_user_args())
+		if not await _exercise_relocation(game,world,source):
+			_fail("Interior guarded relocation failed: "+str(world.arrival_status())+" at "+str(world.hero_world_position())); return
+		if not game._save():
+			_fail("Relocation return checkpoint rejected"); return
+		var saved:=PROGRESS.load_progress(PATH,false)
+		var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+		if ledger.digest(ledger.from_record(saved.get("island_ownership")))!=ledger.digest(ledger.from_record(checkpoint.get("island_ownership"))):
+			_fail("Relocation changed durable ownership identity"); return
+		var logical=preload("res://scripts/world/logical_world_coordinates.gd")
+		if logical.decode_cell(saved.get("mainland_surface_cell"))!=[floori(source.x),floori(source.y),floori(source.z)]:
+			_fail("Relocation saved wrong return cell"); return
+		print("LIVE REGIONAL RELOCATION PASS distant=","distant" in OS.get_cmdline_user_args())
 		game.queue_free()
 		await process_frame
 		quit(0)
@@ -154,6 +178,25 @@ func _run()->void:
 	await process_frame
 	quit(0)
 
+# Find a real dry, level, cave-free interior landing with capsule margin.
+# Prefer the historical western approach but do not assume its heights.
+func _relocation_source(game,world,areas:Array)->Vector3:
+	var island=world.terrain.archipelago
+	for area:Rect2i in areas:
+		for x:int in range(area.position.x+4,area.end.x-4):
+			for z:int in range(area.position.y+4,area.end.y-4):
+				var h:int=island.terrain.height_at(x,z)
+				if h<1 or h>100: continue
+				var clear:=true
+				for dx:int in range(-1,2):
+					for dz:int in range(-1,2):
+						if island.terrain.height_at(x+dx,z+dz)!=h or island.terrain.caves.has_cave(x+dx,z+dz): clear=false
+				if not clear: continue
+				var at:=Vector3(x+0.5,h+0.05,z+0.5)
+				if not game.prop_placement.available(at,0.6): continue
+				return at
+	return Vector3.INF
+
 func _exercise_relocation(game,world,owned:Vector3)->bool:
 	if not world.floating_origin_preview or not world.queue_teleport(owned): return false
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
@@ -161,6 +204,10 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	await physics_frame
 	await physics_frame
 	var source:Vector3=world.hero_world_position()
+	var source_ray:=PhysicsRayQueryParameters3D.create(world.scene_position(source+Vector3.UP*0.6),world.scene_position(source-Vector3.UP*0.6),1,[game.hero.get_rid()])
+	var source_hit:=root.world_3d.direct_space_state.intersect_ray(source_ray)
+	if not game.hero.is_on_floor() or source_hit.is_empty() or not source_hit.collider.get_meta("voxel_tools_collision",false): return false
+	print("REGIONAL RELOCATION native source admitted ",source)
 	var pins:Dictionary=world._collect(source,source)
 	if pins.is_empty(): return false
 	# A deliberately invalid vertical owned destination must not remove
@@ -181,6 +228,7 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	var rollback_hit:=root.world_3d.direct_space_state.intersect_ray(rollback_ray)
 	if rollback_hit.is_empty() or not rollback_hit.collider.get_meta("voxel_tools_collision",false): return false
 	if world.player_sections!=world._collect(source,source): return false
+	print("REGIONAL RELOCATION retained-source rollback passed")
 	# Use original mountain gateway from the verified seed's GM route;
 	# its origin differs but both windows fit the same precision envelope.
 	var target:=Vector3(728.5,42.45,720.5)
@@ -221,6 +269,7 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 	var at:Vector3=world.hero_world_position()
 	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*2),world.scene_position(at-Vector3.UP*2),1,[game.hero.get_rid()])
 	if root.world_3d.direct_space_state.intersect_ray(ray).is_empty(): return false
+	print("REGIONAL RELOCATION target admitted ",landed," origin=",world.current_origin())
 	if "distant" in OS.get_cmdline_user_args():
 		# Deliberately fail only after the incompatible mainland window
 		# has actually been retired. Recovery must return to the exact
@@ -241,6 +290,7 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 			if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key]): return false
 		var reconstructed:=PhysicsRayQueryParameters3D.create(world.scene_position(departure+Vector3.UP*2),world.scene_position(departure-Vector3.UP*2),1,[game.hero.get_rid()])
 		if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty(): return false
+	print("REGIONAL RELOCATION returning to ",owned)
 	if not world.queue_teleport(owned): return false
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
 	if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]: return false
