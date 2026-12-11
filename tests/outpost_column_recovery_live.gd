@@ -201,6 +201,58 @@ func _all_columns_closed(world)->bool:
 		if adapter.model.state(col)!=adapter.RESIDENCY.CLOSED: return false
 	return true
 
+# Sample all sides, not merely the outward normal from the first
+# owner. Check that every nonempty legacy chunk fits the ordinary
+# streaming radius. Prioritize sites further from the closed owner.
+# Runtime floor/coverage/actor checks remain authoritative.
+func _second_owner_approaches(game,world,first:Rect2i,area:Rect2i)->Array[Vector3]:
+	var island=world.terrain.archipelago
+	var chunks:Array[Vector2i]=[]
+	for z:int in range(area.position.y,area.end.y,12):
+		for x:int in range(area.position.x,area.end.x,12):
+			var chunk:=Vector2i(x,z)
+			if not island._empty_handoff_chunk(chunk): chunks.append(chunk)
+	var rows:Array[Dictionary]=[]
+	var seen:Dictionary={}
+	var dry:=0
+	var covered:=0
+	var radius:int=island._active_radius()*12
+	var centre:=area.position+Vector2i(24,24)
+	for side:Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN,Vector2i.RIGHT]:
+		var tangent:=Vector2i(-side.y,side.x)
+		for distance:int in range(29,43,2):
+			for along:int in range(-22,23,2):
+				var cell:=centre+side*distance+tangent*along
+				if seen.has(cell) or area.grow(3).has_point(cell) or first.grow(3).has_point(cell): continue
+				seen[cell]=true
+				var h:int=island.terrain.height_at(cell.x,cell.y)
+				if h<1 or island.terrain.caves.has_cave(cell.x,cell.y): continue
+				if not island.terrain.is_solid(cell.x,h-1,cell.y) or island.terrain.is_solid(cell.x,h,cell.y) or island.terrain.is_solid(cell.x,h+1,cell.y) or island.terrain.is_solid(cell.x,h+2,cell.y): continue
+				dry+=1
+				var at:=Vector3(cell.x+0.5,h+0.05,cell.y+0.5)
+				var stream_centre:Vector2i=island._cell_at(at)
+				var fits:=true
+				for chunk:Vector2i in chunks:
+					var d:Vector2i=chunk-stream_centre
+					if absi(d.x)>radius or absi(d.y)>radius: fits=false; break
+				if not fits: continue
+				covered+=1
+				if not game.prop_placement.available(at,0.4): continue
+				var delta:=cell.clamp(first.position,first.end-Vector2i.ONE)-cell
+				rows.append({"at":at,"distance":delta.length_squared(),"chunk":stream_centre})
+	rows.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return a.distance>b.distance)
+	var selected:Array[Vector3]=[]
+	var selected_chunks:Dictionary={}
+	# Avoid retrying almost identical approaches. Keep at most six
+	# distinct streaming windows per candidate and a finite CI budget.
+	for row:Dictionary in rows:
+		if selected_chunks.has(row.chunk): continue
+		selected_chunks[row.chunk]=true
+		selected.append(row.at)
+		if selected.size()>=6: break
+	print("SECOND OWNER geography area=",area," dry=",dry," covered=",covered," props_clear=",rows.size()," windows=",selected.size()," nonempty_chunks=",chunks.size())
+	return selected
+
 func _acquire_second(game,world,areas:Array)->bool:
 	if areas.size()!=1 or OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1": return false
 	var island=world.terrain.archipelago
@@ -221,34 +273,31 @@ func _acquire_second(game,world,areas:Array)->bool:
 			for z:int in range(area.position.y+2,area.end.y-2,4):
 				if island.terrain.height_at(x,z)>1: dry+=1
 		if dry==0: continue
-		var tangent:=Vector2i(-edge.y,edge.x)
-		var centre:=area.position+Vector2i(24,24)
-		var approach:=Vector3.INF
-		# Outside the padded candidate, opposite the first owner, yet
-		# close enough for its actual legacy chunks to stream normally.
-		for along:int in [0,4,-4,8,-8,12,-12]:
-			var cell:=centre+edge*29+tangent*along
-			var h:int=island.terrain.height_at(cell.x,cell.y)
-			if h<1 or island.terrain.caves.has_cave(cell.x,cell.y): continue
-			var at:=Vector3(cell.x+0.5,h+0.05,cell.y+0.5)
-			if not game.prop_placement.available(at,0.4): continue
-			approach=at
+		var approaches:=_second_owner_approaches(game,world,first,area)
+		print("SECOND OWNER candidate=",area," dry_samples=",dry," approaches=",approaches)
+		var prepared:=false
+		for approach:Vector3 in approaches:
+			if not world.queue_teleport(approach):
+				print("SECOND OWNER approach refused ",approach)
+				continue
+			if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
+			if world.hero_world_position().distance_to(approach)>0.75:
+				print("SECOND OWNER approach not reached ",approach," at=",world.hero_world_position())
+				continue
+			if not await _wait(func()->bool:
+				return game.hero.is_on_floor() and not game.hero.swimming and _all_columns_closed(world) and world.island_handoff_actor_safe(first) and world.island_handoff_actor_safe(area) and not island.section_handoff_coverage(area,world.stream).is_empty(),20.0):
+				print("SECOND OWNER preflight refused ",area," approach=",approach," closed=",_all_columns_closed(world)," first_safe=",world.island_handoff_actor_safe(first)," actor_safe=",world.island_handoff_actor_safe(area)," grounded=",game.hero.is_on_floor()," coverage=",island.section_handoff_coverage(area,world.stream).keys())
+				continue
+			if not world.stage_additional_owner(area):
+				print("SECOND OWNER stage refused ",area," visible=",world.stream.visible_sections.size())
+				continue
+			if not await _wait(func()->bool: return world.island_handoff_ready_to_commit(),60.0):
+				print("SECOND OWNER preparation failed ",area," prepared=",world.stream.owner_handoff.get("prepared",{}).size())
+				world.cancel_island_handoff()
+				continue
+			prepared=true
 			break
-		print("SECOND OWNER candidate=",area," dry_samples=",dry," approach=",approach)
-		if not approach.is_finite() or not world.queue_teleport(approach): continue
-		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
-		if world.hero_world_position().distance_to(approach)>0.75: continue
-		if not await _wait(func()->bool:
-			return game.hero.is_on_floor() and not game.hero.swimming and _all_columns_closed(world) and world.island_handoff_actor_safe(first) and world.island_handoff_actor_safe(area) and not island.section_handoff_coverage(area,world.stream).is_empty(),20.0):
-			print("SECOND OWNER preflight refused ",area," closed=",_all_columns_closed(world)," actor_safe=",world.island_handoff_actor_safe(area)," coverage=",island.section_handoff_coverage(area,world.stream).keys())
-			continue
-		if not world.stage_additional_owner(area):
-			print("SECOND OWNER stage refused ",area," visible=",world.stream.visible_sections.size())
-			continue
-		if not await _wait(func()->bool: return world.island_handoff_ready_to_commit(),60.0):
-			print("SECOND OWNER preparation failed ",area," prepared=",world.stream.owner_handoff.get("prepared",{}).size())
-			world.cancel_island_handoff()
-			continue
+		if not prepared: continue
 		# The commit may deliberately freeze gameplay and return to title.
 		# Read the durable result before any subsequent frame.
 		if not world.publish_additional_owner(): return false
