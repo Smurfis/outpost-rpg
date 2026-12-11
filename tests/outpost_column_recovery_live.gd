@@ -78,6 +78,20 @@ func _run()->void:
 		await process_frame
 		quit(0)
 		return
+	if "acquire_second" in OS.get_cmdline_user_args():
+		if not await _acquire_second(game,world,owner.areas):
+			_fail("Actual second-owner acquisition failed"); return
+		print("LIVE SECOND OWNER ACQUISITION PASS")
+		quit(0)
+		return
+	if "multi_visit" in OS.get_cmdline_user_args():
+		if owner.areas.size()!=2 or not await _visit_owners(game,world,checkpoint,owner.areas):
+			_fail("Recovered two-owner travel failed"); return
+		print("LIVE TWO OWNER VISIT PASS")
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	# Relocation is independent of walking across an ownership seam.
 	# Codex's real acquired footprint has no eight-cell flat edge.
 	# Preserve the original seam gate below; do not manufacture terrain.
@@ -177,6 +191,93 @@ func _run()->void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+# Real production acquisition, using the same stage/publish functions
+# consumed by the GM command at a physics boundary. No synthetic ledger.
+func _all_columns_closed(world)->bool:
+	if world.column_recovery==null or not world.column_recovery.active or not world.stream.recovery_pins.is_empty(): return false
+	var adapter=world.column_recovery.adapter
+	for col:Vector2i in adapter.model.columns:
+		if adapter.model.state(col)!=adapter.RESIDENCY.CLOSED: return false
+	return true
+
+func _acquire_second(game,world,areas:Array)->bool:
+	if areas.size()!=1 or OS.get_environment("OUTPOST_MULTI_OWNER_ACQUIRE")!="1": return false
+	var island=world.terrain.archipelago
+	var first:Rect2i=areas[0]
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	var previous:Dictionary=ledger.from_record(game.island_recovery_record)
+	var before_files:PackedStringArray=PROGRESS.extension_files(PATH)
+	for edge:Vector2i in [Vector2i.LEFT,Vector2i.DOWN,Vector2i.UP,Vector2i.RIGHT]:
+		var area:=Rect2i(first.position+edge*48,first.size)
+		if area.position.x< -384 or area.position.y< -384 or area.end.x>384 or area.end.y>384: continue
+		if area.intersects(Rect2i(-96,-96,192,192)): continue
+		var cave_free:=true
+		for cell:Vector2i in island.terrain.caves.floors:
+			if area.grow(3).has_point(cell): cave_free=false; break
+		if not cave_free: continue
+		var dry:=0
+		for x:int in range(area.position.x+2,area.end.x-2,4):
+			for z:int in range(area.position.y+2,area.end.y-2,4):
+				if island.terrain.height_at(x,z)>1: dry+=1
+		if dry==0: continue
+		var tangent:=Vector2i(-edge.y,edge.x)
+		var centre:=area.position+Vector2i(24,24)
+		var approach:=Vector3.INF
+		# Outside the padded candidate, opposite the first owner, yet
+		# close enough for its actual legacy chunks to stream normally.
+		for along:int in [0,4,-4,8,-8,12,-12]:
+			var cell:=centre+edge*29+tangent*along
+			var h:int=island.terrain.height_at(cell.x,cell.y)
+			if h<1 or island.terrain.caves.has_cave(cell.x,cell.y): continue
+			var at:=Vector3(cell.x+0.5,h+0.05,cell.y+0.5)
+			if not game.prop_placement.available(at,0.4): continue
+			approach=at
+			break
+		print("SECOND OWNER candidate=",area," dry_samples=",dry," approach=",approach)
+		if not approach.is_finite() or not world.queue_teleport(approach): continue
+		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
+		if world.hero_world_position().distance_to(approach)>0.75: continue
+		if not await _wait(func()->bool:
+			return game.hero.is_on_floor() and not game.hero.swimming and _all_columns_closed(world) and world.island_handoff_actor_safe(first) and world.island_handoff_actor_safe(area) and not island.section_handoff_coverage(area,world.stream).is_empty(),20.0):
+			print("SECOND OWNER preflight refused ",area," closed=",_all_columns_closed(world)," actor_safe=",world.island_handoff_actor_safe(area)," coverage=",island.section_handoff_coverage(area,world.stream).keys())
+			continue
+		if not world.stage_additional_owner(area):
+			print("SECOND OWNER stage refused ",area," visible=",world.stream.visible_sections.size())
+			continue
+		if not await _wait(func()->bool: return world.island_handoff_ready_to_commit(),60.0):
+			print("SECOND OWNER preparation failed ",area," prepared=",world.stream.owner_handoff.get("prepared",{}).size())
+			world.cancel_island_handoff()
+			continue
+		# The commit may deliberately freeze gameplay and return to title.
+		# Read the durable result before any subsequent frame.
+		if not world.publish_additional_owner(): return false
+		if not world.extension_restart_required: return false
+		var saved:=PROGRESS.load_progress(PATH,false)
+		var next:Dictionary=ledger.from_record(saved.get("island_ownership"))
+		var decoded:=RES.decode(saved.get("island_ownership"))
+		if not decoded.ok or decoded.areas.size()!=2 or first not in decoded.areas or area not in decoded.areas or not ledger.transition_valid(previous,next): return false
+		if PROGRESS.extension_files(PATH).size()!=before_files.size()+2: return false
+		print("SECOND OWNER durable areas=",decoded.areas," ledger=",ledger.digest(next))
+		return true
+	print("SECOND OWNER no admissible adjacent legacy footprint")
+	return false
+
+func _visit_owners(game,world,checkpoint:Dictionary,areas:Array)->bool:
+	var ledger=preload("res://scripts/world/island_ownership_ledger.gd")
+	var digest:String=ledger.digest(ledger.from_record(checkpoint.get("island_ownership")))
+	# Recovered owners must independently admit real native collision.
+	# This is not a claim of continuous seam walking or cross-seam edits.
+	for area:Rect2i in [areas[0],areas[1],areas[0]]:
+		var at:=_relocation_source(game,world,[area])
+		if not at.is_finite() or not world.queue_teleport(at): return false
+		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
+		if not await _await_native_floor(game,world,at,0.75,"owner "+str(area.position)): return false
+		if not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		if not game._save(): return false
+		var restored:=PROGRESS.load_progress(PATH,false)
+		if ledger.digest(ledger.from_record(restored.get("island_ownership")))!=digest: return false
+	return true
 
 # A teleport uses a centered capsule and a real synchronized native ray,
 # not a flat 3x3 platform. Prefer the previously exercised west-edge
