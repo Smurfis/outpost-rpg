@@ -178,56 +178,75 @@ func _run()->void:
 	await process_frame
 	quit(0)
 
-# Find a real dry, level, cave-free interior landing with capsule margin.
-# Prefer the historical western approach but do not assume its heights.
+# A teleport uses a centered capsule and a real synchronized native ray,
+# not a flat 3x3 platform. Prefer the previously exercised west-edge
+# route, then scan other interior cells. No modification to the generator.
 func _relocation_source(game,world,areas:Array)->Vector3:
 	var island=world.terrain.archipelago
+	var dry_count:=0
+	var clear_count:=0
+	var available_count:=0
 	for area:Rect2i in areas:
-		for x:int in range(area.position.x+4,area.end.x-4):
-			for z:int in range(area.position.y+4,area.end.y-4):
+		# x=+2 is on the historical exchange crossing, while still
+		# leaving a full cell between the capsule and ownership edge.
+		for x:int in range(area.position.x+2,area.end.x-2):
+			for z:int in range(area.position.y+2,area.end.y-2):
 				var h:int=island.terrain.height_at(x,z)
 				if h<1 or h>100: continue
-				var clear:=true
-				for dx:int in range(-1,2):
-					for dz:int in range(-1,2):
-						if island.terrain.height_at(x+dx,z+dz)!=h or island.terrain.caves.has_cave(x+dx,z+dz): clear=false
-				if not clear: continue
+				dry_count+=1
+				if island.terrain.caves.has_cave(x,z): continue
+				if not island.terrain.is_solid(x,h-1,z) or island.terrain.is_solid(x,h,z) or island.terrain.is_solid(x,h+1,z) or island.terrain.is_solid(x,h+2,z): continue
+				clear_count+=1
 				var at:=Vector3(x+0.5,h+0.05,z+0.5)
-				if not game.prop_placement.available(at,0.6): continue
-				return at
+				if not game.prop_placement.available(at,0.4): continue
+				available_count+=1
+				# Prefer a flat cardinal neighbour for ordinary movement
+				# at the landing, but the actual capsule fit, collision
+				# and return are still checked by the production code.
+				for dir:Vector2i in [Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT]:
+					var neighbour:=Vector2i(x,z)+dir
+					if not area.has_point(neighbour): continue
+					if island.terrain.height_at(neighbour.x,neighbour.y)!=h or island.terrain.caves.has_cave(neighbour.x,neighbour.y): continue
+					print("REGIONAL SOURCE candidate=",at," neighbour=",neighbour," dry=",dry_count," clear=",clear_count," available=",available_count)
+					return at
+	print("REGIONAL SOURCE rejected geography dry=",dry_count," clear=",clear_count," available=",available_count," areas=",areas)
 	return Vector3.INF
 
+func _relocation_failed(world,reason:String)->bool:
+	print("REGIONAL RELOCATION FAILED ",reason," at=",world.hero_world_position()," pending=",world.pending_teleport," origin=",world.current_origin()," status=",world.arrival_status()," visible=",world.stream.visible_sections.size()," actor_pins=",world.stream.actor_sections.size()," relocation=",world.relocation.keys())
+	return false
+
 func _exercise_relocation(game,world,owned:Vector3)->bool:
-	if not world.floating_origin_preview or not world.queue_teleport(owned): return false
-	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
-	if world.hero_world_position().distance_to(owned)>0.75: return false
+	if not world.floating_origin_preview or not world.queue_teleport(owned): return _relocation_failed(world,"if not world.floating_origin_preview or not world.queue_teleport(owned)")
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite())")
+	if world.hero_world_position().distance_to(owned)>0.75: return _relocation_failed(world,"if world.hero_world_position().distance_to(owned)>0.75")
 	await physics_frame
 	await physics_frame
 	var source:Vector3=world.hero_world_position()
 	var source_ray:=PhysicsRayQueryParameters3D.create(world.scene_position(source+Vector3.UP*0.6),world.scene_position(source-Vector3.UP*0.6),1,[game.hero.get_rid()])
 	var source_hit:=root.world_3d.direct_space_state.intersect_ray(source_ray)
-	if not game.hero.is_on_floor() or source_hit.is_empty() or not source_hit.collider.get_meta("voxel_tools_collision",false): return false
+	if not game.hero.is_on_floor() or source_hit.is_empty() or not source_hit.collider.get_meta("voxel_tools_collision",false): return _relocation_failed(world,"if not game.hero.is_on_floor() or source_hit.is_empty() or not source_hit.collider.get_meta(\"voxel_tools_collision\",false)")
 	print("REGIONAL RELOCATION native source admitted ",source)
 	var pins:Dictionary=world._collect(source,source)
-	if pins.is_empty(): return false
+	if pins.is_empty(): return _relocation_failed(world,"if pins.is_empty()")
 	# A deliberately invalid vertical owned destination must not remove
 	# the occupied floor or advance the shared save. Force elapsed time
 	# only after observing the pending source reservation.
-	if not world.queue_teleport(Vector3(source.x,100.0,source.z)): return false
-	if game._save(false): return false
+	if not world.queue_teleport(Vector3(source.x,100.0,source.z)): return _relocation_failed(world,"if not world.queue_teleport(Vector3(source.x,100.0,source.z))")
+	if game._save(false): return _relocation_failed(world,"if game._save(false)")
 	for key:String in pins:
-		if not world.stream.actor_sections.has(key): return false
-		if world.stream.hide_section(pins[key]): return false
+		if not world.stream.actor_sections.has(key): return _relocation_failed(world,"if not world.stream.actor_sections.has(key)")
+		if world.stream.hide_section(pins[key]): return _relocation_failed(world,"if world.stream.hide_section(pins[key])")
 	world.resume_seconds=world.ARRIVAL_TIMEOUT+1.0
-	if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),30.0): return false
-	if world.hero_world_position().distance_to(source)>0.1 or not world.relocation.is_empty(): return false
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),30.0): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),30.0)")
+	if world.hero_world_position().distance_to(source)>0.1 or not world.relocation.is_empty(): return _relocation_failed(world,"if world.hero_world_position().distance_to(source)>0.1 or not world.relocation.is_empty()")
 	for section:Vector3i in pins.values():
-		if not world.stream.is_physics_ready(section): return false
-		if not world.stream.actor_sections.has(world._key(section)): return false
+		if not world.stream.is_physics_ready(section): return _relocation_failed(world,"if not world.stream.is_physics_ready(section)")
+		if not world.stream.actor_sections.has(world._key(section)): return _relocation_failed(world,"if not world.stream.actor_sections.has(world._key(section))")
 	var rollback_ray:=PhysicsRayQueryParameters3D.create(world.scene_position(source+Vector3.UP*2),world.scene_position(source-Vector3.UP*2),1,[game.hero.get_rid()])
 	var rollback_hit:=root.world_3d.direct_space_state.intersect_ray(rollback_ray)
-	if rollback_hit.is_empty() or not rollback_hit.collider.get_meta("voxel_tools_collision",false): return false
-	if world.player_sections!=world._collect(source,source): return false
+	if rollback_hit.is_empty() or not rollback_hit.collider.get_meta("voxel_tools_collision",false): return _relocation_failed(world,"if rollback_hit.is_empty() or not rollback_hit.collider.get_meta(\"voxel_tools_collision\",false)")
+	if world.player_sections!=world._collect(source,source): return _relocation_failed(world,"if world.player_sections!=world._collect(source,source)")
 	print("REGIONAL RELOCATION retained-source rollback passed")
 	# Use original mountain gateway from the verified seed's GM route;
 	# its origin differs but both windows fit the same precision envelope.
@@ -243,32 +262,32 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 				if h>1.0 and h<100.0 and absf(world.surface_y_at(x+1.5,z+0.5)-h)<0.01:
 					target=Vector3(x+0.5,h+0.05,z+0.5)
 					break
-		if not target.is_finite(): return false
-	if not world.queue_teleport(target): return false
+		if not target.is_finite(): return _relocation_failed(world,"if not target.is_finite()")
+	if not world.queue_teleport(target): return _relocation_failed(world,"if not world.queue_teleport(target)")
 	var staged:bool=world.relocation.staging
-	if staged!=("distant" in OS.get_cmdline_user_args()): return false
+	if staged!=("distant" in OS.get_cmdline_user_args()): return _relocation_failed(world,"if staged!=(\"distant\" in OS.get_cmdline_user_args())")
 	var deadline:=Time.get_ticks_msec()+180000
 	var saw_stage:=false
 	while world.pending_teleport.is_finite() and Time.get_ticks_msec()<deadline:
-		if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return _relocation_failed(world,"if world.stream.visible_sections.size()>world.stream.MAX_VISIBLE")
 		if world.hero_world_position().distance_to(source)<0.1:
 			for key:String in pins:
-				if not world.stream.visible_sections.has(key) or not world.stream.actor_sections.has(key): return false
+				if not world.stream.visible_sections.has(key) or not world.stream.actor_sections.has(key): return _relocation_failed(world,"if not world.stream.visible_sections.has(key) or not world.stream.actor_sections.has(key)")
 		if staged and not world.relocation.get("staging",true):
 			saw_stage=true
 		await physics_frame
-	if world.pending_teleport.is_finite() or world.hero_world_position().distance_to(target)>1.0: return false
-	if staged and not saw_stage: return false
-	if world.current_origin()==[0,0,0]: return false
+	if world.pending_teleport.is_finite() or world.hero_world_position().distance_to(target)>1.0: return _relocation_failed(world,"if world.pending_teleport.is_finite() or world.hero_world_position().distance_to(target)>1.0")
+	if staged and not saw_stage: return _relocation_failed(world,"if staged and not saw_stage")
+	if world.current_origin()==[0,0,0]: return _relocation_failed(world,"if world.current_origin()==[0,0,0]")
 	var landed:Vector3=world.hero_world_position()
 	var actual:Dictionary=world._collect(landed,landed)
 	for key:String in actual:
-		if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(actual[key]): return false
+		if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(actual[key]): return _relocation_failed(world,"if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(actual[key])")
 	await physics_frame
 	await physics_frame
 	var at:Vector3=world.hero_world_position()
 	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(at+Vector3.UP*2),world.scene_position(at-Vector3.UP*2),1,[game.hero.get_rid()])
-	if root.world_3d.direct_space_state.intersect_ray(ray).is_empty(): return false
+	if root.world_3d.direct_space_state.intersect_ray(ray).is_empty(): return _relocation_failed(world,"if root.world_3d.direct_space_state.intersect_ray(ray).is_empty()")
 	print("REGIONAL RELOCATION target admitted ",landed," origin=",world.current_origin())
 	if "distant" in OS.get_cmdline_user_args():
 		# Deliberately fail only after the incompatible mainland window
@@ -277,24 +296,24 @@ func _exercise_relocation(game,world,owned:Vector3)->bool:
 		var departure:Vector3=world.hero_world_position()
 		var departure_origin:Array=world.current_origin().duplicate()
 		var departure_pins:Dictionary=world._collect(departure,departure)
-		if departure_pins.is_empty(): return false
+		if departure_pins.is_empty(): return _relocation_failed(world,"if departure_pins.is_empty()")
 		var bad_target:=Vector3(-departure.x,120.0,-departure.z)
-		if not world.queue_teleport(bad_target) or world.relocation.retain: return false
-		if not await _wait(func()->bool: return world.relocation.get("source_detached",false),30.0): return false
-		if game._save(false) or world.hero_world_position().distance_to(departure)>0.1: return false
-		if world.current_origin()==departure_origin: return false
+		if not world.queue_teleport(bad_target) or world.relocation.retain: return _relocation_failed(world,"if not world.queue_teleport(bad_target) or world.relocation.retain")
+		if not await _wait(func()->bool: return world.relocation.get("source_detached",false),30.0): return _relocation_failed(world,"if not await _wait(func()->bool: return world.relocation.get(\"source_detached\",false),30.0)")
+		if game._save(false) or world.hero_world_position().distance_to(departure)>0.1: return _relocation_failed(world,"if game._save(false) or world.hero_world_position().distance_to(departure)>0.1")
+		if world.current_origin()==departure_origin: return _relocation_failed(world,"if world.current_origin()==departure_origin")
 		world.resume_seconds=world.ARRIVAL_TIMEOUT+1.0
-		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),45.0): return false
-		if world.current_origin()!=departure_origin or world.hero_world_position().distance_to(departure)>0.1: return false
+		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),45.0): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),45.0)")
+		if world.current_origin()!=departure_origin or world.hero_world_position().distance_to(departure)>0.1: return _relocation_failed(world,"if world.current_origin()!=departure_origin or world.hero_world_position().distance_to(departure)>0.1")
 		for key:String in departure_pins:
-			if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key]): return false
+			if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key]): return _relocation_failed(world,"if not world.stream.actor_sections.has(key) or not world.stream.is_physics_ready(departure_pins[key])")
 		var reconstructed:=PhysicsRayQueryParameters3D.create(world.scene_position(departure+Vector3.UP*2),world.scene_position(departure-Vector3.UP*2),1,[game.hero.get_rid()])
-		if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty(): return false
+		if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty(): return _relocation_failed(world,"if root.world_3d.direct_space_state.intersect_ray(reconstructed).is_empty()")
 	print("REGIONAL RELOCATION returning to ",owned)
-	if not world.queue_teleport(owned): return false
-	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return false
-	if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]: return false
-	if not world.column_recovery._owner_current() or not world.relocation.is_empty(): return false
+	if not world.queue_teleport(owned): return _relocation_failed(world,"if not world.queue_teleport(owned)")
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite()): return _relocation_failed(world,"if not await _wait(func()->bool: return not world.pending_teleport.is_finite())")
+	if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]: return _relocation_failed(world,"if world.hero_world_position().distance_to(owned)>0.75 or world.current_origin()!=[0,0,0]")
+	if not world.column_recovery._owner_current() or not world.relocation.is_empty(): return _relocation_failed(world,"if not world.column_recovery._owner_current() or not world.relocation.is_empty()")
 	print("GUARDED REGIONAL RELOCATION PASS staged=",staged)
 	return true
 
