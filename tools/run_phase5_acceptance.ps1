@@ -7,6 +7,7 @@ param(
     [switch]$MultiOwner,
     [switch]$PhysicalSeam,
     [switch]$OwnerCrash,
+    [switch]$CaveAcquisition,
     [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
@@ -27,7 +28,7 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
 if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
 $engineVersion = (& $Godot --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
-$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;physicalSeam=[bool]$PhysicalSeam;ownerCrash=[bool]$OwnerCrash;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;physicalSeam=[bool]$PhysicalSeam;ownerCrash=[bool]$OwnerCrash;caveAcquisition=[bool]$CaveAcquisition;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
 $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
 $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
@@ -98,7 +99,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     } elseif ($script -eq "outpost_recovery_v2.gd") {
         $ok = ($ok -and $output -match 'LIVE EXCHANGE PASS')
     } elseif ($script -eq "outpost_column_recovery_live.gd") {
-        $marker = if ($extra -contains "append_verify") { "LIVE OWNER APPEND RESTART PASS " + $extra[-1] } elseif ($extra -contains "acquire_surface") { "LIVE MULTI OWNER ACQUIRE PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "walk_multi") { "LIVE PHYSICAL SEAM PASS multi=true" } elseif ($extra -contains "walk_legacy") { "LIVE PHYSICAL SEAM PASS multi=false" } elseif ($extra -contains "multi_resume") { "LIVE MULTI OWNER RESUME PASS" } elseif ($extra -contains "multi_travel") { "LIVE MULTI OWNER TRAVEL PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
+        $marker = if ($extra -contains "append_verify") { "LIVE OWNER APPEND RESTART PASS " + $extra[-1] } elseif ($extra -contains "cave_acquire") { "LIVE CAVE ACQUIRE PASS" } elseif ($extra -contains "cave_blocked") { "LIVE CAVE BLOCKED PASS" } elseif ($extra -contains "cave") { "LIVE DRY CAVE RECOVERY PASS" } elseif ($extra -contains "acquire_surface") { "LIVE MULTI OWNER ACQUIRE PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "walk_multi") { "LIVE PHYSICAL SEAM PASS multi=true" } elseif ($extra -contains "walk_legacy") { "LIVE PHYSICAL SEAM PASS multi=false" } elseif ($extra -contains "multi_resume") { "LIVE MULTI OWNER RESUME PASS" } elseif ($extra -contains "multi_travel") { "LIVE MULTI OWNER TRAVEL PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
         $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
@@ -299,6 +300,42 @@ try {
                     $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
                     $env:OUTPOST_GOBLIN_ENCOUNTERS=$null
                 }
+            }
+        }
+    }
+    if ($CaveAcquisition) {
+        Run-Lane "actual-cave-acquisition-restart" {
+            Slot "cave-acquisition"
+            $env:OUTPOST_LIVE_ISLAND_OWNER="1"
+            $env:OUTPOST_SURFACE_EXCHANGE="1"
+            $env:OUTPOST_RECOVERY_RELEASE="1"
+            $env:OUTPOST_GOBLIN_ENCOUNTERS="0"
+            try {
+                Run-Test "cave-prepare" "outpost_recovery_v2.gd" @("exchange")
+                # The explicit runner owns this fresh disposable directory.
+                # Locate the actual prepared Godot slot; never touch real saves.
+                $checkpoints = @(Get-ChildItem -LiteralPath $env:APPDATA -Recurse -File -Filter "recovery-v2-player.json")
+                if ($checkpoints.Count -ne 1) { throw "Expected exactly one isolated recovery checkpoint" }
+                $permit = Join-Path $checkpoints[0].DirectoryName "outpost_cave_preview.allow"
+                if (Test-Path -LiteralPath $permit) { throw "Unexpected existing cave permit" }
+                Set-Content -LiteralPath $permit -Value "OUTPOST_DISPOSABLE_CAVE_PREVIEW_V1" -NoNewline -Encoding utf8NoBOM
+                $env:OUTPOST_LIVE_ISLAND_OWNER="0"
+                $env:OUTPOST_SURFACE_EXCHANGE="0"
+                $env:OUTPOST_RECOVERY_RELEASE="0"
+                $env:OUTPOST_REGIONAL_OWNER_MIGRATION="1"
+                $env:OUTPOST_MULTI_OWNER_ACQUIRE="1"
+                Run-Test "cave-acquire" "outpost_column_recovery_live.gd" @("cave_acquire")
+                $env:OUTPOST_REGIONAL_OWNER_MIGRATION="0"
+                $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
+                Run-Test "cave-blocked" "outpost_column_recovery_live.gd" @("cave_blocked")
+                Run-Test "cave-recover" "outpost_column_recovery_live.gd" @("cave")
+            } finally {
+                $env:OUTPOST_LIVE_ISLAND_OWNER="0"
+                $env:OUTPOST_SURFACE_EXCHANGE="0"
+                $env:OUTPOST_RECOVERY_RELEASE="0"
+                $env:OUTPOST_REGIONAL_OWNER_MIGRATION="0"
+                $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
+                $env:OUTPOST_GOBLIN_ENCOUNTERS=$null
             }
         }
     }

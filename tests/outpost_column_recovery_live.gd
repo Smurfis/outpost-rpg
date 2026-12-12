@@ -12,16 +12,22 @@ const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
 const TRANS=preload("res://scripts/world/island_owner_transition_store.gd")
 const CRASH_ORACLE:="user://owner-append-crash-oracle.json"
 const CRASH_STAGES:=["before_intent","intent","backup","primary","marker"]
+const CAVE_ACTIVATION=preload("res://scripts/world/island_cave_activation.gd")
+const CAVE_CANDIDATE=preload("res://scripts/world/island_cave_ownership_candidate.gd")
 
 func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
 	OS.set_environment("OUTPOST_NATIVE_SECTION_COLLISION","1")
 	OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","1")
 	if "blocked" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_MULTI_OWNER_STREAMING","0")
-	if "cave" in OS.get_cmdline_user_args():
+	if "cave" in OS.get_cmdline_user_args() or "cave_acquire" in OS.get_cmdline_user_args():
 		# The disposable permit must already exist; never manufacture it
 		# on a prepared adventure slot. This lane is recovery, not acquisition.
 		OS.set_environment("OUTPOST_DURABLE_CAVE_PREVIEW","1")
+		OS.set_environment("OUTPOST_NATIVE_CAVE_PRESENTATION","1")
+	if "cave_acquire" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_CAVE_OWNER_CANDIDATE","1")
+	if "cave_blocked" in OS.get_cmdline_user_args():
+		OS.set_environment("OUTPOST_DURABLE_CAVE_PREVIEW","0")
 		OS.set_environment("OUTPOST_NATIVE_CAVE_PRESENTATION","1")
 	if "relocate" in OS.get_cmdline_user_args() or "relocate_only" in OS.get_cmdline_user_args(): OS.set_environment("OUTPOST_FLOATING_ORIGIN","1")
 	root.set_meta("outpost_classic_restoration",true)
@@ -49,7 +55,7 @@ func _run()->void:
 	var multi:bool="multi" in OS.get_cmdline_user_args()
 	if multi and owner.areas.size()<2:
 		_fail("Prepare a second committed owner using the staged handoff"); return
-	var blocked:bool="blocked" in OS.get_cmdline_user_args()
+	var blocked:bool="blocked" in OS.get_cmdline_user_args() or "cave_blocked" in OS.get_cmdline_user_args()
 	if blocked and owner.areas.size()<2:
 		_fail("Blocked startup lane requires a committed multi-owner slot"); return
 	var before:=FileAccess.get_file_as_string(PATH)
@@ -60,7 +66,7 @@ func _run()->void:
 	if blocked:
 		if not game.island_recovery_invalid or is_instance_valid(game.terrain_surface) or FileAccess.get_file_as_string(PATH)!=before:
 			_fail("Flag-off multi-owner startup was not closed"); return
-		print("LIVE MULTI OWNER BLOCKED PASS")
+		print("LIVE CAVE BLOCKED PASS" if "cave_blocked" in OS.get_cmdline_user_args() else "LIVE MULTI OWNER BLOCKED PASS")
 		game.queue_free()
 		await process_frame
 		quit(0)
@@ -94,6 +100,9 @@ func _run()->void:
 		game.queue_free()
 		await process_frame
 		quit(0)
+		return
+	if "cave_acquire" in OS.get_cmdline_user_args():
+		await _acquire_cave(game,world,checkpoint)
 		return
 	if "acquire_surface" in OS.get_cmdline_user_args():
 		await _acquire_surface(game,world,checkpoint)
@@ -225,6 +234,71 @@ func _run()->void:
 # The append API needs all old columns closed and actual legacy chunks
 # resident for the new footprint. Choose a dry approach on its far edge,
 # away from both reservations. No direct hero transform or forged ledger.
+# Actual original/worker cave proposal, original loaded coverage and
+# off-tree native meshes. No manually constructed receipt or terrain.
+func _acquire_cave(game,world,checkpoint:Dictionary)->void:
+	var previous:=LEDGER.from_record(game.island_recovery_record)
+	var owner:=RES.decode(game.island_recovery_record)
+	if not owner.ok or owner.areas.size()!=1 or not LEDGER.migration_valid(LEDGER.from_record(checkpoint.get("island_ownership")),previous):
+		_fail("Cave acquisition requires actual migrated first owner"); return
+	if not CAVE_ACTIVATION.enabled():
+		_fail("Explicit isolated cave preview permit required"); return
+	var island=world.terrain.archipelago
+	if island.mine==null or island.mine.access==null or island.terrain.caves.natural==null:
+		_fail("Original cave/mine topology not hydrated"); return
+	var first:Rect2i=owner.areas[0]
+	var corners:Dictionary={}
+	for cell:Vector2i in island.terrain.caves.natural.ceilings:
+		corners[Vector2i(floori(cell.x/48.0)*48,floori(cell.y/48.0)*48)]=true
+	var ordered:Array=corners.keys()
+	ordered.sort_custom(func(a:Vector2i,b:Vector2i)->bool: return a.x<b.x if a.x!=b.x else a.y<b.y)
+	for corner:Vector2i in ordered:
+		var area:=Rect2i(corner,Vector2i(48,48))
+		if area.intersects(first): continue
+		var proposal:=TOPOLOGY.propose_cave_add(island.terrain,world.stream.streamer.world.island_source,game.island_recovery_record,world.stream.island_topology_binding,area,island.mine.access.footprint)
+		var plan:=CAVE_CANDIDATE.describe(island.terrain,area,island.mine.access.footprint,world.stream.island_topology_binding,world.stream.MAX_VISIBLE)
+		print("CAVE geography area=",area," proposal=",not proposal.is_empty()," candidate=",not plan.is_empty()," sections=",plan.get("sections",[]).size())
+		if proposal.is_empty() or plan.is_empty(): continue
+		var approaches:=_surface_approaches(game,world,first,area)
+		for at:Vector3 in approaches:
+			if not world.queue_teleport(at): continue
+			if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),60.0):
+				_fail("Cave acquisition approach timed out"); return
+			if world.hero_world_position().distance_to(at)>0.75: continue
+			game.controls.cancel()
+			if not await _wait(func()->bool:
+				if not game.hero.is_on_floor() or game.hero.swimming or not world.island_handoff_actor_safe(first) or not world.island_handoff_actor_safe(area,true) or not world.stream.recovery_pins.is_empty(): return false
+				for col:Vector2i in world.column_recovery.adapter.model.columns:
+					if world.column_recovery.adapter.model.state(col)!=world.column_recovery.ADAPTER.RESIDENCY.CLOSED: return false
+				return not island.section_handoff_coverage(area,world.stream,plan).is_empty(),12.0):
+				print("CAVE approach rejected ",at," actor_safe=",world.island_handoff_actor_safe(area,true)," coverage=",not island.section_handoff_coverage(area,world.stream,plan).is_empty()," pins=",world.stream.recovery_pins.size())
+				continue
+			if not world.stage_cave_owner_candidate(area):
+				print("CAVE stage rejected area=",area," visible=",world.stream.visible_sections.size()," candidate_sections=",plan.sections.size())
+				continue
+			if not await _wait(func()->bool: return world.cave_owner_candidate_ready(),90.0):
+				print("CAVE preparation status=",world.cave_candidate_status," prepared=",world.stream.owner_handoff.get("prepared",{}).size()," data=",world.stream.owner_handoff.get("data",{}).size()," expected=",plan.sections.size())
+				_fail("Native cave candidate failed complete occupancy/native proof"); return
+			if LEDGER.digest(LEDGER.from_record(PROGRESS.load_progress(PATH,false).get("island_ownership")))!=LEDGER.digest(previous):
+				_fail("Cave staging modified durable predecessor"); return
+			# The production cave commit leaves original scene geometry
+			# intact and freezes gameplay until restart.
+			var legacy:Array=world.island_handoff_plan.retire.duplicate()
+			if not world.publish_cave_owner():
+				_fail("Production cave publication rejected"); return
+			if not world.extension_restart_required or game._save(false):
+				_fail("Cave acquisition failed to close further saves"); return
+			for node:Node in legacy:
+				if not is_instance_valid(node) or not node.is_inside_tree() or node.is_queued_for_deletion():
+					_fail("Cave commit retired original geometry before restart"); return
+			var next:=LEDGER.from_record(PROGRESS.load_progress(PATH,false).get("island_ownership"))
+			if not LEDGER.transition_valid(previous,next) or LEDGER.digest(next)!=LEDGER.digest(proposal) or not RES.has_cave_receipts(LEDGER.to_record(next)):
+				_fail("Cave durable receipt mismatch"); return
+			print("LIVE CAVE ACQUIRE PASS area=",area," digest=",LEDGER.digest(next)," retained=",legacy.size())
+			quit(0)
+			return
+	_fail("No eligible live dry cave acquisition approach")
+
 func _acquire_surface(game,world,checkpoint:Dictionary)->void:
 	var original:=LEDGER.from_record(checkpoint.get("island_ownership"))
 	var previous:=LEDGER.from_record(game.island_recovery_record)
