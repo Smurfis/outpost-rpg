@@ -9,6 +9,9 @@ const PATH:="user://recovery-v2-player.json"
 const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
 const TOPOLOGY=preload("res://scripts/world/island_regional_topology.gd")
 const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
+const TRANS=preload("res://scripts/world/island_owner_transition_store.gd")
+const CRASH_ORACLE:="user://owner-append-crash-oracle.json"
+const CRASH_STAGES:=["before_intent","intent","backup","primary","marker"]
 
 func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
@@ -37,6 +40,8 @@ func _fail(reason:String)->void:
 	quit(1)
 
 func _run()->void:
+	if "append_verify" in OS.get_cmdline_user_args() and not _verify_append_disk():
+		_fail("Append crash disk recovery did not match actual publication boundary"); return
 	var checkpoint:=PROGRESS.load_progress(PATH,false)
 	var owner:=RES.decode(checkpoint.get("island_ownership"))
 	if not owner.ok or owner.areas.is_empty() or not PROGRESS.ownership_pending_or_committed(PATH):
@@ -73,6 +78,23 @@ func _run()->void:
 		_fail("Activation removed durable ownership or left stale area barriers"); return
 	if not await _wait(func()->bool: return game.terrain_surface.initial_generation_complete() and not world.pending_teleport.is_finite()):
 		_fail("Initial adventure arrival failed"); return
+	if "append_verify" in OS.get_cmdline_user_args():
+		if owner.areas.size()==2:
+			if not await _exercise_multi(game,world,checkpoint,owner.areas):
+				_fail("Recovered append owners did not admit travel"); return
+		else:
+			var source:=_relocation_source(game,world,owner.areas)
+			if not source.is_finite() or not world.queue_teleport(source):
+				_fail("Pre-intent owner landing rejected"); return
+			if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0) or not await _await_native_floor(game,world,source,0.75,"pre-intent owner"):
+				_fail("Pre-intent owner native floor missing"); return
+			if not game._save():
+				_fail("Pre-intent ordinary save rejected"); return
+		print("LIVE OWNER APPEND RESTART PASS ",_crash_stage()," owners=",owner.areas.size())
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	if "acquire_surface" in OS.get_cmdline_user_args():
 		await _acquire_surface(game,world,checkpoint)
 		return
@@ -254,7 +276,16 @@ func _acquire_surface(game,world,checkpoint:Dictionary)->void:
 			_fail("Staging changed durable predecessor"); return
 		# Production transaction freezes the scene and queues return to title.
 		# Inspect synchronously, before that deferred transition runs.
-		if not world.publish_additional_owner():
+		var crash:=_crash_stage()
+		if not crash.is_empty():
+			if not OS.is_debug_build() or FileAccess.file_exists(CRASH_ORACLE):
+				_fail("Crash lane requires fresh isolated debug slot"); return
+			TRANS.acquisition_test_observer=_observe_append.bind(crash)
+		var committed:bool=world.publish_additional_owner()
+		TRANS.acquisition_test_observer=Callable()
+		if not crash.is_empty():
+			_fail("Requested append termination not reached: "+crash); return
+		if not committed:
 			_fail("Production second-owner commit/retirement rejected"); return
 		if not world.extension_restart_required or game._save(false):
 			_fail("Committed extension did not freeze ordinary saves"); return
@@ -265,6 +296,67 @@ func _acquire_surface(game,world,checkpoint:Dictionary)->void:
 		quit(0)
 		return
 	_fail("No eligible adjacent natural surface footprint/approach with closed old columns")
+
+func _crash_stage()->String:
+	for stage:String in CRASH_STAGES:
+		if stage in OS.get_cmdline_user_args(): return stage
+	return ""
+
+# Observe the actual bytes chosen by production, not a reconstructed
+# checkpoint. Flush the test oracle before killing this isolated process.
+func _observe_append(stage:String,path:String,payload:String,target:String)->void:
+	if stage=="before_intent":
+		var previous:=FileAccess.get_file_as_string(path)
+		var backup:=FileAccess.get_file_as_string(path+".bak")
+		var oracle:=FileAccess.open(CRASH_ORACLE,FileAccess.WRITE)
+		if oracle==null:
+			_fail("Cannot write crash oracle"); return
+		oracle.store_string(JSON.stringify({"stage":target,"previous":previous,"backup":backup,"next":payload}))
+		oracle.flush()
+		oracle.close()
+	if stage!=target: return
+	if not FileAccess.file_exists(CRASH_ORACLE):
+		_fail("Missing crash oracle before termination"); return
+	print("LIVE OWNER APPEND TERMINATING ",stage)
+	OS.kill(OS.get_process_id())
+
+# Read raw disk state BEFORE calling any loader that can replay intent.
+# For durable boundaries, exact intent bytes must survive recovery. For
+# pre-intent, no new receipt is allowed and both old files stay unchanged.
+func _verify_append_disk()->bool:
+	var stage:=_crash_stage()
+	var oracle:Variant=JSON.parse_string(FileAccess.get_file_as_string(CRASH_ORACLE))
+	if stage.is_empty() or not oracle is Dictionary or oracle.get("stage")!=stage: return false
+	var previous:String=oracle.previous
+	var backup:String=oracle.backup
+	var payload:String=oracle.next
+	var main_now:=FileAccess.get_file_as_string(PATH)
+	var backup_now:=FileAccess.get_file_as_string(PATH+".bak")
+	var intent_path:=TRANS._scoped_add_intent(PATH,2)
+	var marker_path:=TRANS._scoped_add_marker(PATH,2)
+	var old_record:Variant=JSON.parse_string(previous)
+	var new_record:Variant=JSON.parse_string(payload)
+	if not old_record is Dictionary or not new_record is Dictionary: return false
+	var old_ledger:=LEDGER.from_record(old_record.get("island_ownership"))
+	var next_ledger:=LEDGER.from_record(new_record.get("island_ownership"))
+	if not LEDGER.transition_valid(old_ledger,next_ledger): return false
+	if stage=="before_intent":
+		if FileAccess.file_exists(intent_path) or FileAccess.file_exists(marker_path) or main_now!=previous or backup_now!=backup: return false
+		var prior:=PROGRESS.load_progress(PATH,false)
+		return LEDGER.digest(LEDGER.from_record(prior.get("island_ownership")))==LEDGER.digest(old_ledger)
+	var intent_bytes:=FileAccess.get_file_as_string(intent_path)
+	var envelope:Variant=JSON.parse_string(intent_bytes)
+	if not TRANS._same_envelope(envelope,LEDGER.make_intent(old_ledger,next_ledger,payload)): return false
+	if stage=="intent" and (main_now!=previous or backup_now!=backup): return false
+	if stage=="backup" and (main_now!=previous or backup_now!=payload): return false
+	if stage in ["primary","marker"] and (main_now!=payload or backup_now!=payload): return false
+	if FileAccess.file_exists(marker_path)!=(stage=="marker"): return false
+	if stage=="marker" and FileAccess.get_file_as_string(marker_path)!=intent_bytes.sha256_text(): return false
+	var restored:=PROGRESS.load_progress(PATH,false)
+	if LEDGER.digest(LEDGER.from_record(restored.get("island_ownership")))!=LEDGER.digest(next_ledger): return false
+	if FileAccess.get_file_as_string(PATH)!=payload or FileAccess.get_file_as_string(PATH+".bak")!=payload or FileAccess.get_file_as_string(marker_path)!=intent_bytes.sha256_text(): return false
+	print("LIVE OWNER APPEND DISK PASS ",stage," exact checkpoint and marker")
+	return true
 
 # Search the intersection of the original 12-block legacy chunk window
 # and the safe exterior of both owners. The previous west-edge-only

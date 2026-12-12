@@ -6,6 +6,7 @@ param(
     [switch]$RegionalRelocation,
     [switch]$MultiOwner,
     [switch]$PhysicalSeam,
+    [switch]$OwnerCrash,
     [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
@@ -26,7 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
 if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
 $engineVersion = (& $Godot --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
-$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;physicalSeam=[bool]$PhysicalSeam;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;physicalSeam=[bool]$PhysicalSeam;ownerCrash=[bool]$OwnerCrash;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
 $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
 $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
@@ -86,7 +87,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     $output = (Get-Content $log -Raw) + "`n" + (Get-Content $err -Raw)
     $ok = (-not $timedOut -and $code -eq 0)
     if ($Killed) {
-        $marker = if ($extra -contains "staged") { "PHASE5C INJECTED STAGED TERMINATION" } elseif ($extra -contains "published") { "PHASE5C INJECTED PUBLISHED TERMINATION" } else { "PHASE5C COMMIT PASS" }
+        $marker = if ($script -eq "outpost_column_recovery_live.gd") { "LIVE OWNER APPEND TERMINATING " + $extra[-1] } elseif ($extra -contains "staged") { "PHASE5C INJECTED STAGED TERMINATION" } elseif ($extra -contains "published") { "PHASE5C INJECTED PUBLISHED TERMINATION" } else { "PHASE5C COMMIT PASS" }
         $ok = (-not $timedOut -and $code -ne 0 -and $output -match [regex]::Escape($marker))
     } elseif ($script -eq "phase5c_excavation_live.gd") {
         $marker = if ($extra -contains "prepare") { "PHASE5C PREPARE PASS" } elseif ($extra -contains "navigate") { "PHASE5D LIVE NAVIGATION PASS" } elseif ($extra -contains "stations") { "PHASE6 STATION PASS" } elseif ($extra -contains "verify") { "PHASE5C VERIFY PASS" } elseif ($extra -contains "timeout") { "PHASE5C TIMEOUT PASS" } else { "PHASE5C COMMIT PASS" }
@@ -97,7 +98,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     } elseif ($script -eq "outpost_recovery_v2.gd") {
         $ok = ($ok -and $output -match 'LIVE EXCHANGE PASS')
     } elseif ($script -eq "outpost_column_recovery_live.gd") {
-        $marker = if ($extra -contains "acquire_surface") { "LIVE MULTI OWNER ACQUIRE PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "walk_multi") { "LIVE PHYSICAL SEAM PASS multi=true" } elseif ($extra -contains "walk_legacy") { "LIVE PHYSICAL SEAM PASS multi=false" } elseif ($extra -contains "multi_resume") { "LIVE MULTI OWNER RESUME PASS" } elseif ($extra -contains "multi_travel") { "LIVE MULTI OWNER TRAVEL PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
+        $marker = if ($extra -contains "append_verify") { "LIVE OWNER APPEND RESTART PASS " + $extra[-1] } elseif ($extra -contains "acquire_surface") { "LIVE MULTI OWNER ACQUIRE PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "walk_multi") { "LIVE PHYSICAL SEAM PASS multi=true" } elseif ($extra -contains "walk_legacy") { "LIVE PHYSICAL SEAM PASS multi=false" } elseif ($extra -contains "multi_resume") { "LIVE MULTI OWNER RESUME PASS" } elseif ($extra -contains "multi_travel") { "LIVE MULTI OWNER TRAVEL PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
         $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
@@ -268,6 +269,36 @@ try {
                 $env:OUTPOST_REGIONAL_OWNER_MIGRATION="0"
                 $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
                 $env:OUTPOST_GOBLIN_ENCOUNTERS=$null
+            }
+        }
+    }
+    if ($OwnerCrash) {
+        foreach ($stage in @("before_intent","intent","backup","primary","marker")) {
+            Run-Lane ("owner-crash-" + $stage) {
+                Slot ("owner-crash-" + $stage)
+                $env:OUTPOST_LIVE_ISLAND_OWNER="1"
+                $env:OUTPOST_SURFACE_EXCHANGE="1"
+                $env:OUTPOST_RECOVERY_RELEASE="1"
+                $env:OUTPOST_GOBLIN_ENCOUNTERS="0"
+                try {
+                    Run-Test ("append-prepare-" + $stage) "outpost_recovery_v2.gd" @("exchange")
+                    $env:OUTPOST_LIVE_ISLAND_OWNER="0"
+                    $env:OUTPOST_SURFACE_EXCHANGE="0"
+                    $env:OUTPOST_RECOVERY_RELEASE="0"
+                    $env:OUTPOST_REGIONAL_OWNER_MIGRATION="1"
+                    $env:OUTPOST_MULTI_OWNER_ACQUIRE="1"
+                    Run-Test ("append-kill-" + $stage) "outpost_column_recovery_live.gd" @("acquire_surface",$stage) -Killed
+                    $env:OUTPOST_REGIONAL_OWNER_MIGRATION="0"
+                    $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
+                    Run-Test ("append-restart-" + $stage) "outpost_column_recovery_live.gd" @("append_verify",$stage)
+                } finally {
+                    $env:OUTPOST_LIVE_ISLAND_OWNER="0"
+                    $env:OUTPOST_SURFACE_EXCHANGE="0"
+                    $env:OUTPOST_RECOVERY_RELEASE="0"
+                    $env:OUTPOST_REGIONAL_OWNER_MIGRATION="0"
+                    $env:OUTPOST_MULTI_OWNER_ACQUIRE="0"
+                    $env:OUTPOST_GOBLIN_ENCOUNTERS=$null
+                }
             }
         }
     }

@@ -10,6 +10,15 @@ const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
 const REGIONAL=preload("res://scripts/world/island_regional_topology.gd")
 const CAVE_ACTIVATION=preload("res://scripts/world/island_cave_activation.gd")
 
+# Test-only synchronous observation seam. No environment or GM command
+# installs it; only an isolated debug fixture explicitly assigns a
+# Callable. Normal gameplay has no callback and no additional I/O.
+static var acquisition_test_observer:Callable
+
+static func _observe_acquisition(stage:String,path:String,checkpoint_bytes:String)->void:
+	if OS.is_debug_build() and path=="user://recovery-v2-player.json" and acquisition_test_observer.is_valid():
+		acquisition_test_observer.call(stage,path,checkpoint_bytes)
+
 static func _intent(path:String,count:int)->String:
 	return "%s.owner.add.%d.intent" % [path,count]
 
@@ -160,11 +169,14 @@ static func recover(path:String)->Dictionary:
 	if not raw is Dictionary or PROGRESS._read_region_manifest(path+".regions",raw.get("player_voxel_region_manifest"),false).is_empty(): return {}
 	for destination:String in [path+".bak",path]:
 		if not PROGRESS._publish_bytes(destination,payload): return {}
+		if pending.get("scoped_add",false):
+			_observe_acquisition("backup" if destination==path+".bak" else "primary",path,payload)
 	var marker_path:String
 	if pending.get("scope",false): marker_path=_scope_marker(path)
 	elif pending.get("scoped_add",false): marker_path=_scoped_add_marker(path,int(pending.count))
 	else: marker_path=_marker(path,int(pending.count))
 	if not PROGRESS._publish_bytes(marker_path,str(pending.intent_hash)): return {}
+	if pending.get("scoped_add",false): _observe_acquisition("marker",path,payload)
 	return state.ledger
 
 static func _matches(raw:Dictionary,ledger:Dictionary)->bool:
@@ -249,8 +261,10 @@ static func acquire(path:String,previous:Variant,checkpoint_bytes:String,scope_s
 	var target:=_scoped_add_intent(path,count) if scoped else _intent(path,count)
 	var marker:=_scoped_add_marker(path,count) if scoped else _marker(path,count)
 	if FileAccess.file_exists(target) or FileAccess.file_exists(marker): return {"ok":false,"durable_pending":true}
+	if scoped: _observe_acquisition("before_intent",path,checkpoint_bytes)
 	if not PROGRESS._publish_bytes(target,JSON.stringify(envelope)):
 		return {"ok":false,"durable_pending":FileAccess.file_exists(target)}
+	if scoped: _observe_acquisition("intent",path,checkpoint_bytes)
 	var recovered:=recover(path)
 	if recovered.is_empty() or LEDGER.digest(recovered)!=LEDGER.digest(next): return {"ok":false,"durable_pending":true}
 	return {"ok":true,"durable_pending":false,"ledger":recovered}
