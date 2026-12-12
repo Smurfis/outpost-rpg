@@ -5,6 +5,7 @@ param(
     [switch]$FullCity,
     [switch]$RegionalRelocation,
     [switch]$MultiOwner,
+    [switch]$PhysicalSeam,
     [switch]$Desktop,
     [switch]$CrashPairs,
     [ValidateRange(30,7200)][int]$TimeoutSeconds = 900,
@@ -25,7 +26,7 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect repository status" }
 if ($dirty.Count -gt 0 -and -not $AllowDirty) { throw "Tracked working tree is dirty. Commit or use -AllowDirty for diagnostic-only evidence." }
 $engineVersion = (& $Godot --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $engineVersion) { throw "Godot version probe failed. Use the console executable." }
-$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
+$manifest = [ordered]@{head=$head;trackedDirty=($dirty.Count -gt 0);engine=$engineVersion;godot=$Godot;engineSha256=(Get-FileHash $Godot -Algorithm SHA256).Hash;repo=$Repo;started=[DateTime]::UtcNow.ToString("o");live=[bool]$Live;fullCity=[bool]$FullCity;regionalRelocation=[bool]$RegionalRelocation;multiOwner=[bool]$MultiOwner;physicalSeam=[bool]$PhysicalSeam;desktop=[bool]$Desktop;crashPairs=[bool]$CrashPairs;timeoutSeconds=$TimeoutSeconds}
 $manifest | ConvertTo-Json | Out-File -Encoding utf8 (Join-Path $run "manifest.json")
 $oldAppData = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
@@ -96,7 +97,7 @@ function Run-Test([string]$name,[string]$script,[string[]]$extra=@(),[switch]$Ki
     } elseif ($script -eq "outpost_recovery_v2.gd") {
         $ok = ($ok -and $output -match 'LIVE EXCHANGE PASS')
     } elseif ($script -eq "outpost_column_recovery_live.gd") {
-        $marker = if ($extra -contains "acquire_surface") { "LIVE MULTI OWNER ACQUIRE PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "multi_resume") { "LIVE MULTI OWNER RESUME PASS" } elseif ($extra -contains "multi_travel") { "LIVE MULTI OWNER TRAVEL PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
+        $marker = if ($extra -contains "acquire_surface") { "LIVE MULTI OWNER ACQUIRE PASS" } elseif ($extra -contains "blocked") { "LIVE MULTI OWNER BLOCKED PASS" } elseif ($extra -contains "walk_multi") { "LIVE PHYSICAL SEAM PASS multi=true" } elseif ($extra -contains "walk_legacy") { "LIVE PHYSICAL SEAM PASS multi=false" } elseif ($extra -contains "multi_resume") { "LIVE MULTI OWNER RESUME PASS" } elseif ($extra -contains "multi_travel") { "LIVE MULTI OWNER TRAVEL PASS" } elseif ($extra -contains "distant") { "LIVE REGIONAL RELOCATION PASS distant=true" } else { "LIVE REGIONAL RELOCATION PASS distant=false" }
         $ok = ($ok -and $output -match [regex]::Escape($marker))
     } else {
         $ok = ($ok -and $output -match '(?m)^PHASE[56][^\r\n]*:\s*0 failures\b')
@@ -236,7 +237,7 @@ try {
             }
         }
     }
-    if ($MultiOwner) {
+    if ($MultiOwner -or $PhysicalSeam) {
         Run-Lane "multi-owner-acquire-travel-restart" {
             Slot "multi-owner"
             $env:OUTPOST_LIVE_ISLAND_OWNER="1"
@@ -256,6 +257,10 @@ try {
                 Run-Test "multi-blocked" "outpost_column_recovery_live.gd" @("blocked")
                 Run-Test "multi-travel" "outpost_column_recovery_live.gd" @("multi_travel")
                 Run-Test "multi-resume" "outpost_column_recovery_live.gd" @("multi_resume")
+                if ($PhysicalSeam) {
+                    Run-Lane "native-native-seam" { Run-Test "walk-multi" "outpost_column_recovery_live.gd" @("walk_multi") }
+                    Run-Lane "native-legacy-seam" { Run-Test "walk-legacy" "outpost_column_recovery_live.gd" @("walk_legacy") }
+                }
             } finally {
                 $env:OUTPOST_LIVE_ISLAND_OWNER="0"
                 $env:OUTPOST_SURFACE_EXCHANGE="0"

@@ -76,6 +76,13 @@ func _run()->void:
 	if "acquire_surface" in OS.get_cmdline_user_args():
 		await _acquire_surface(game,world,checkpoint)
 		return
+	if "walk_multi" in OS.get_cmdline_user_args() or "walk_legacy" in OS.get_cmdline_user_args():
+		if owner.areas.size()!=2 or not await _walk_natural_seam(game,world,checkpoint,owner.areas,"walk_multi" in OS.get_cmdline_user_args()):
+			_fail("Physical ownership seam traversal failed"); return
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	if "multi_travel" in OS.get_cmdline_user_args() or "multi_resume" in OS.get_cmdline_user_args():
 		if owner.areas.size()!=2 or int(checkpoint.island_ownership.version)!=3:
 			_fail("Scoped two-owner checkpoint required"); return
@@ -338,6 +345,98 @@ func _surface_approach_ready(game,world,first:Rect2i,area:Rect2i)->bool:
 	for col:Vector2i in world.column_recovery.adapter.model.columns:
 		if world.column_recovery.adapter.model.state(col)!=world.column_recovery.ADAPTER.RESIDENCY.CLOSED: return false
 	return not world.terrain.archipelago.section_handoff_coverage(area,world.stream).is_empty()
+
+# Test actual short terrain-following paths, not an eight-cell flat strip.
+# A seam route has two interior and two exterior cells, with a maximum
+# one-block step and swept headroom. Prefer flat, then modest relief.
+func _seam_candidates(game,world,areas:Array,multi:bool)->Array:
+	var island=world.terrain.archipelago
+	var candidates:Array=[]
+	for area:Rect2i in areas:
+		for edge:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			var other:=Rect2i(area.position+edge*48,area.size)
+			if multi!=(other in areas): continue
+			for along:int in range(3,45):
+				var cell:=area.position+Vector2i(47 if edge.x>0 else 0,along) if edge.x!=0 else area.position+Vector2i(along,47 if edge.y>0 else 0)
+				var route:Array[Vector3]=[]
+				var relief:=0
+				var prior:=0
+				for offset:int in range(-1,3):
+					var p:=cell+edge*offset
+					var h:int=island.terrain.height_at(p.x,p.y)
+					if h<1 or island.terrain.caves.has_cave(p.x,p.y) or not island.terrain.is_solid(p.x,h-1,p.y): break
+					if island.terrain.is_solid(p.x,h,p.y) or island.terrain.is_solid(p.x,h+1,p.y) or island.terrain.is_solid(p.x,h+2,p.y): break
+					if not route.is_empty():
+						if absi(h-prior)>1: break
+						var upper:int=maxi(h,prior)
+						var prev:=p-edge
+						if island.terrain.is_solid(prev.x,upper+1,prev.y) or island.terrain.is_solid(p.x,upper+1,p.y): break
+						relief+=absi(h-prior)
+					var at:=Vector3(p.x+0.5,h+0.05,p.y+0.5)
+					if not game.prop_placement.available(at,0.5): break
+					route.append(at)
+					prior=h
+				if route.size()!=4: continue
+				candidates.append({"route":route,"relief":relief,"area":area,"edge":edge})
+	candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		if a.relief!=b.relief: return a.relief<b.relief
+		var p:Vector3=a.route[0]
+		var q:Vector3=b.route[0]
+		return p.x<q.x if p.x!=q.x else p.z<q.z)
+	return candidates
+
+func _seam_floor(game,world,at:Vector3,native:bool)->bool:
+	var actual:Vector3=world.hero_world_position()
+	if actual.distance_to(at)>0.40 or not game.hero.is_on_floor() or game.hero.swimming or world.pending_teleport.is_finite(): return false
+	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(actual+Vector3.UP*0.6),world.scene_position(actual-Vector3.UP*0.6),game.hero.collision_mask,[game.hero.get_rid()])
+	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or not is_instance_valid(hit.collider) or hit.normal.y<0.7 or absf(world.world_position(hit.position).y-actual.y)>0.18: return false
+	if native:
+		return hit.collider.get_meta("voxel_tools_collision",false) and hit.collider.get_meta("physical_voxel_section",false)
+	return str(hit.collider.name).begins_with("IslandCollision_") and not hit.collider.get_meta("voxel_tools_collision",false)
+
+func _seam_walk_leg(game,world,goal:Vector3,native:bool)->bool:
+	var deadline:=Time.get_ticks_msec()+30000
+	var repath:=0
+	while Time.get_ticks_msec()<deadline:
+		if _seam_floor(game,world,goal,native):
+			game.controls.cancel()
+			return true
+		if world.pending_teleport.is_finite() or not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
+		# Same production click planner as an ordinary player. Allow
+		# speculative streaming to finish before retrying a rejected path.
+		if not game.controls.navigating and Time.get_ticks_msec()>=repath:
+			game.controls.move_to(world.scene_position(goal))
+			repath=Time.get_ticks_msec()+350
+		await physics_frame
+	game.controls.cancel()
+	print("SEAM WALK stopped at=",world.hero_world_position()," goal=",goal," native=",native," grounded=",game.hero.is_on_floor()," status=",world.arrival_status())
+	return false
+
+func _walk_natural_seam(game,world,checkpoint:Dictionary,areas:Array,multi:bool)->bool:
+	var candidates:=_seam_candidates(game,world,areas,multi)
+	print("SEAM geography candidates=",candidates.size()," multi=",multi)
+	if candidates.is_empty(): return false
+	var selected:Dictionary=candidates[0]
+	var route:Array=selected.route
+	var start:Vector3=route[0]
+	print("SEAM selected ",selected)
+	if not world.queue_teleport(start): return false
+	if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
+	if not await _await_native_floor(game,world,start,0.40,"seam start"): return false
+	# Only the approach above may teleport. Walk the same actual cells
+	# forwards and backwards, observing a grounded receipt on each side.
+	for index:int in [1,2,3,2,1,0]:
+		var goal:Vector3=route[index]
+		var native:bool=multi or index<2
+		if not await _seam_walk_leg(game,world,goal,native): return false
+		print("SEAM WALK floor=",goal," native=",native," actual=",world.hero_world_position())
+	if not game._save(): return false
+	var saved:=PROGRESS.load_progress(PATH,false)
+	if LEDGER.digest(LEDGER.from_record(saved.get("island_ownership")))!=LEDGER.digest(LEDGER.from_record(checkpoint.get("island_ownership"))): return false
+	if LOGICAL.decode_cell(saved.get("mainland_surface_cell"))!=[floori(start.x),floori(start.y),floori(start.z)]: return false
+	print("LIVE PHYSICAL SEAM PASS multi=",multi)
+	return true
 
 func _exercise_multi(game,world,checkpoint:Dictionary,areas:Array)->bool:
 	var expected:=LEDGER.digest(LEDGER.from_record(checkpoint.get("island_ownership")))
