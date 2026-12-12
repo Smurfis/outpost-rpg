@@ -528,8 +528,9 @@ func _seam_walk_leg(game,world,goal:Vector3,native:bool)->bool:
 	var repath:=0
 	while Time.get_ticks_msec()<deadline:
 		var receipt:=_seam_floor_receipt(game,world,goal,native)
-		if receipt.ready:
-			game.controls.cancel()
+		# Require the actual click route to finish as well as the ownership
+		# receipt. Do not cancel a successful walk at first cell entry.
+		if receipt.ready and float(receipt.click_error)<0.15 and not game.controls.navigating and not game.hero.interaction_moving:
 			print("SEAM FLOOR ",receipt)
 			return true
 		if world.pending_teleport.is_finite() or not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false

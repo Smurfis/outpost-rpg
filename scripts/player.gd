@@ -98,11 +98,15 @@ var interaction_locked: bool = false
 var station_waypoints: PackedVector3Array = PackedVector3Array()
 var path_navigation: bool = false
 var native_path_navigation:=false
+# Owned-island ground clicks need to clear a full capsule at voxel seams.
+const OWNED_GROUND_ARRIVAL_RADIUS:=0.06
+var precise_ground_arrival:=false
 var native_path_blocked:=false
 # Scene-space previous floor centre; shift it with the rest of the route.
 var native_path_anchor:=Vector3.ZERO
 
 func move_to_interaction(target: Vector3) -> void:
+	precise_ground_arrival=false
 	native_path_navigation=false
 	native_path_blocked=false
 	path_navigation = false
@@ -110,8 +114,9 @@ func move_to_interaction(target: Vector3) -> void:
 	interaction_target = target
 	interaction_moving = true
 
-func move_along_station_path(path: PackedVector3Array,native:bool=false) -> void:
+func move_along_station_path(path: PackedVector3Array,native:bool=false,precise_ground:bool=false) -> void:
 	path_navigation = true
+	precise_ground_arrival=precise_ground and not native
 	native_path_navigation=native
 	native_path_blocked=false
 	native_path_anchor=global_position
@@ -132,6 +137,7 @@ func stop_interaction_move() -> void:
 	if interaction_moving:
 		interaction_move_stopping.emit()
 	interaction_moving = false
+	precise_ground_arrival=false
 	path_navigation = false
 	native_path_navigation=false
 	native_path_blocked=false
@@ -650,6 +656,7 @@ func _physics_process(delta: float) -> void:
 	right.y = 0.0
 	right = right.normalized()
 	var direction: Vector3 = (right * control.x - forward * control.y).normalized()
+	var precise_remaining:float=INF
 	if interaction_moving and not modal_open:
 		if control.length() > 0.15:
 			stop_interaction_move()
@@ -663,11 +670,14 @@ func _physics_process(delta: float) -> void:
 			while station_waypoints.size() > 0:
 				var node: Vector3 = station_waypoints[0]
 				if native_path_navigation and not _native_waypoint_ready(node): break
-				if Vector2(node.x - global_position.x, node.z - global_position.z).length() > 0.25:
+				var radius:float=OWNED_GROUND_ARRIVAL_RADIUS if precise_ground_arrival and station_waypoints.size()==1 else 0.25
+				if Vector2(node.x - global_position.x, node.z - global_position.z).length() > radius:
 					break
 				if native_path_navigation:
 					if absf(node.y-global_position.y)>0.20 or not is_on_floor(): break
 					native_path_anchor=node
+				# The final exact click may be closer than the preceding grid node.
+				if precise_ground_arrival and station_waypoints.size()==1: interaction_target=node
 				station_waypoints.remove_at(0)
 			if station_waypoints.size() > 0:
 				interaction_target = station_waypoints[0]
@@ -678,11 +688,12 @@ func _physics_process(delta: float) -> void:
 				# Do not advance a stale route while a section is remeshed.
 				# The control layer retries the original destination.
 				direction=Vector3.ZERO
-			elif station_waypoints.is_empty() and towards.length() <= (0.25 if path_navigation else 2.4):
+			elif station_waypoints.is_empty() and towards.length() <= (OWNED_GROUND_ARRIVAL_RADIUS if precise_ground_arrival else (0.25 if path_navigation else 2.4)):
 				stop_interaction_move()
 				direction = Vector3.ZERO
 			else:
 				direction = towards.normalized()
+				if precise_ground_arrival and station_waypoints.size()<=1: precise_remaining=towards.length()
 	var speed: float = 6.0 if str(game.equipment.get("back", "")) == "cloak" else 5.1
 	# Changing to a smaller bag can leave legacy inventories temporarily
 	# overloaded. Slow the character, but never silently destroy saved items.
@@ -691,6 +702,9 @@ func _physics_process(delta: float) -> void:
 	if gather_phase > 0.0:
 		speed *= 0.42
 	speed *= gm_speed_multiplier
+	# Clamp steering, not the transform, so boosted speed cannot oscillate
+	# past the final click. Existing collision and admission still apply.
+	if is_finite(precise_remaining): speed=minf(speed,precise_remaining/maxf(delta,0.0001))
 	# Separate short hit impulse from player steering. It decays rapidly,
 	# feels like voxel-sandbox combat, and cannot keep moving the character.
 	velocity.x = direction.x * speed + knockback_velocity.x
