@@ -215,33 +215,31 @@ func _acquire_surface(game,world,checkpoint:Dictionary)->void:
 		# Demand an actual dry surface inside the prospective new owner.
 		var interior:=_relocation_source(game,world,[area])
 		if not interior.is_finite(): continue
-		var tangent:=Vector2i(-edge.y,edge.x)
-		var center:=area.position+Vector2i(24,24)
+		var approaches:=_surface_approaches(game,world,first,area)
 		var found:=false
-		for distance:int in range(28,36):
-			if found: break
-			for along:int in [0,4,-4,8,-8,12,-12]:
-				var cell:=center+edge*distance+tangent*along
-				if absi(cell.x)>=384 or absi(cell.y)>=384: continue
-				var h:int=island.terrain.height_at(cell.x,cell.y)
-				if h<1 or island.terrain.caves.has_cave(cell.x,cell.y): continue
-				var at:=Vector3(cell.x+0.5,h+0.05,cell.y+0.5)
-				if not game.prop_placement.available(at,0.5): continue
-				if not world.queue_teleport(at): continue
-				if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),60.0): 
-					_fail("Candidate approach timed out"); return
-				if world.hero_world_position().distance_to(at)>0.75: continue
-				game.controls.cancel()
-				if not await _wait(func()->bool:
-					if not game.hero.is_on_floor() or not world.island_handoff_actor_safe(first) or not world.island_handoff_actor_safe(area): return false
-					if not world.stream.recovery_pins.is_empty(): return false
-					for col:Vector2i in world.column_recovery.adapter.model.columns:
-						if world.column_recovery.adapter.model.state(col)!=world.column_recovery.ADAPTER.RESIDENCY.CLOSED: return false
-					return not island.section_handoff_coverage(area,world.stream).is_empty(),8.0): continue
-				print("MULTI OWNER candidate=",area," approach=",at," visible=",world.stream.visible_sections.size())
-				if not world.stage_additional_owner(area): continue
-				found=true
-				break
+		var attempted:=0
+		for at:Vector3 in approaches:
+			if attempted>=12: break
+			attempted+=1
+			print("MULTI APPROACH attempt=",attempted," area=",area," at=",at)
+			if not world.queue_teleport(at):
+				print("MULTI APPROACH queue refused status=",world.arrival_status())
+				continue
+			if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),30.0):
+				_fail("Candidate approach timed out"); return
+			if world.hero_world_position().distance_to(at)>0.75:
+				print("MULTI APPROACH resolved elsewhere ",world.hero_world_position())
+				continue
+			game.controls.cancel()
+			if not await _wait(func()->bool: return _surface_approach_ready(game,world,first,area),8.0):
+				print("MULTI APPROACH not ready ",_surface_approach_receipt(game,world,first,area))
+				continue
+			print("MULTI OWNER candidate=",area," approach=",at," visible=",world.stream.visible_sections.size())
+			if not world.stage_additional_owner(area):
+				print("MULTI APPROACH stage rejected ",_surface_approach_receipt(game,world,first,area))
+				continue
+			found=true
+			break
 		if not found: continue
 		if not await _wait(func()->bool: return world.island_handoff_ready_to_commit(),90.0):
 			_fail("Staged second-owner native publication did not become ready"); return
@@ -260,6 +258,86 @@ func _acquire_surface(game,world,checkpoint:Dictionary)->void:
 		quit(0)
 		return
 	_fail("No eligible adjacent natural surface footprint/approach with closed old columns")
+
+# Search the intersection of the original 12-block legacy chunk window
+# and the safe exterior of both owners. The previous west-edge-only
+# strip was mostly ocean; north/south approaches are equally legitimate.
+# Existing column prefetch uses a Chebyshev radius of two 16-block columns.
+# Prefer dry positions outside that radius, not forced barrier closure.
+func _surface_approaches(game,world,first:Rect2i,area:Rect2i)->Array[Vector3]:
+	var island=world.terrain.archipelago
+	var radius:int=island._active_radius()
+	var chunk:int=island.CHUNK
+	var span:=radius*chunk
+	var last:=area.end-Vector2i(chunk,chunk)
+	var low:=last-Vector2i(span,span)
+	var high:=area.position+Vector2i(span+chunk,span+chunk)
+	var per_chunk:Dictionary={}
+	var exterior:=0
+	var dry:=0
+	var away:=0
+	var available:=0
+	for x:int in range(maxi(low.x,-384),mini(high.x,384)):
+		for z:int in range(maxi(low.y,-384),mini(high.y,384)):
+			var cell:=Vector2i(x,z)
+			if first.grow(4).has_point(cell) or area.grow(4).has_point(cell): continue
+			exterior+=1
+			var h:int=island.terrain.height_at(x,z)
+			if h<1 or island.terrain.caves.has_cave(x,z): continue
+			if not island.terrain.is_solid(x,h-1,z) or island.terrain.is_solid(x,h,z) or island.terrain.is_solid(x,h+1,z) or island.terrain.is_solid(x,h+2,z): continue
+			dry+=1
+			var col:=Vector2i(floori(x/16.0),floori(z/16.0))
+			var close:=false
+			for owned:Vector2i in world.column_recovery.adapter.model.columns:
+				if maxi(absi(col.x-owned.x),absi(col.y-owned.y))<=2:
+					close=true
+					break
+			if close: continue
+			away+=1
+			var at:=Vector3(x+0.5,h+0.05,z+0.5)
+			if not game.prop_placement.available(at,0.5): continue
+			available+=1
+			# Prefer two dry level adjacent columns for reliable footing.
+			var neighbour:=false
+			for dir:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				if island.terrain.height_at(x+dir.x,z+dir.y)==h and not island.terrain.caves.has_cave(x+dir.x,z+dir.y):
+					neighbour=true
+					break
+			if not neighbour: continue
+			var key:Vector2i=island._cell_at(at)
+			var rows:Array=per_chunk.get(key,[])
+			rows.append(at)
+			per_chunk[key]=rows
+	var result:Array[Vector3]=[]
+	# Round-robin the viable legacy chunks so a local prop or NPC
+	# cannot consume the whole bounded runtime probe budget.
+	var keys:Array=per_chunk.keys()
+	keys.sort_custom(func(a:Vector2i,b:Vector2i)->bool:
+		return a.distance_squared_to(area.get_center())<b.distance_squared_to(area.get_center()) if a.distance_squared_to(area.get_center())!=b.distance_squared_to(area.get_center()) else (a.x<b.x if a.x!=b.x else a.y<b.y))
+	for i:int in range(12):
+		for key:Vector2i in keys:
+			var rows:Array=per_chunk[key]
+			if i>=rows.size(): continue
+			# Spread samples within a chunk rather than walking one row.
+			var index:int=floori(float(i)*float(rows.size())/float(mini(rows.size(),12)))
+			result.append(rows[index])
+			if result.size()>=12: break
+		if result.size()>=12: break
+	print("MULTI APPROACH geography area=",area," window=",Rect2i(low,high-low)," exterior=",exterior," dry=",dry," outside_prefetch=",away," available=",available," viable_chunks=",keys.size()," attempts=",result.size())
+	return result
+
+func _surface_approach_receipt(game,world,first:Rect2i,area:Rect2i)->Dictionary:
+	var states:Dictionary={}
+	for col:Vector2i in world.column_recovery.adapter.model.columns:
+		states[col]=world.column_recovery.adapter.model.state(col)
+	return {"at":world.hero_world_position(),"grounded":game.hero.is_on_floor(),"swimming":game.hero.swimming,"first_safe":world.island_handoff_actor_safe(first),"second_safe":world.island_handoff_actor_safe(area),"recovery_pins":world.stream.recovery_pins.size(),"states":states,"legacy_coverage":not world.terrain.archipelago.section_handoff_coverage(area,world.stream).is_empty(),"legacy_chunks":world.terrain.archipelago.loaded_chunk_count()}
+
+func _surface_approach_ready(game,world,first:Rect2i,area:Rect2i)->bool:
+	if not game.hero.is_on_floor() or game.hero.swimming or not world.island_handoff_actor_safe(first) or not world.island_handoff_actor_safe(area): return false
+	if not world.stream.recovery_pins.is_empty(): return false
+	for col:Vector2i in world.column_recovery.adapter.model.columns:
+		if world.column_recovery.adapter.model.state(col)!=world.column_recovery.ADAPTER.RESIDENCY.CLOSED: return false
+	return not world.terrain.archipelago.section_handoff_coverage(area,world.stream).is_empty()
 
 func _exercise_multi(game,world,checkpoint:Dictionary,areas:Array)->bool:
 	var expected:=LEDGER.digest(LEDGER.from_record(checkpoint.get("island_ownership")))
