@@ -97,6 +97,12 @@ func _activate()->bool:
 func touches(at:Vector3,to:Vector3,radius:float)->bool:
 	return is_instance_valid(island) and RES.blocks_motion(island.owned_areas,at,to,radius)
 
+## Navigation-only neighbourhood: the adjacent legacy cell centre is 0.5
+## blocks from the seam, plus ordinary arrival drift. Do not use this
+## radius for physical admission, actor reservations or edit guards.
+func ground_route_near_owner(at:Vector3,to:Vector3)->bool:
+	return active and touches(at,to,1.0)
+
 func owned_sweep(at:Vector3,to:Vector3,radius:float,headroom:float=2.9)->Dictionary:
 	if not touches(at,to,radius): return {"sections":{}}
 	return adapter.model.swept_sections(at,to,radius,headroom)

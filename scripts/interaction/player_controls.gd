@@ -360,7 +360,7 @@ func _plan(reach: float, retry_native:bool=false) -> bool:
 	var precise_ground:=false
 	var world:Variant=game.terrain_surface.get("continental_world") if is_instance_valid(game.terrain_surface) else null
 	if not native and reach<=0.0 and not is_instance_valid(target) and is_instance_valid(world) and world.column_recovery!=null and world.column_recovery.active:
-		precise_ground=world.column_recovery.touches(world.world_position(game.hero.global_position),world.world_position(destination),0.4)
+		precise_ground=world.column_recovery.ground_route_near_owner(world.world_position(game.hero.global_position),world.world_position(destination))
 	game.hero.move_along_station_path(path,native,precise_ground)
 	native_repath_wait=0.0
 	stalled=0.0

@@ -147,7 +147,11 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 	# preserve the established grid for ordinary legacy/station routes.
 	var centered:=false
 	if is_instance_valid(mainland) and mainland.column_recovery!=null and mainland.column_recovery.active:
-		centered=mainland.column_recovery.touches(mainland.world_position(start),mainland.world_position(target),0.4)
+		var logical_start:Vector3=mainland.world_position(start)
+		var logical_target:Vector3=mainland.world_position(target)
+		centered=mainland.column_recovery.touches(logical_start,logical_target,0.4)
+		if reach<=0.0 and not is_instance_valid(entity):
+			centered=mainland.column_recovery.ground_route_near_owner(logical_start,logical_target)
 	var offset_xz:float=0.5 if centered else 0.0
 	var first := Vector2i(floori(start.x),floori(start.z)) if centered else Vector2i(roundi(start.x),roundi(start.z))
 	var last := Vector2i(floori(target.x),floori(target.z)) if centered else Vector2i(roundi(target.x),roundi(target.z))
