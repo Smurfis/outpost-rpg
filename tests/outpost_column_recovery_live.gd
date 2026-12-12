@@ -6,6 +6,9 @@ const PROGRESS=preload("res://scripts/world/continental_progress.gd")
 const RES=preload("res://scripts/world/island_ownership_reservations.gd")
 const GM=preload("res://scripts/debug/gm_commands.gd")
 const PATH:="user://recovery-v2-player.json"
+const LEDGER=preload("res://scripts/world/island_ownership_ledger.gd")
+const TOPOLOGY=preload("res://scripts/world/island_regional_topology.gd")
+const LOGICAL=preload("res://scripts/world/logical_world_coordinates.gd")
 
 func _initialize()->void:
 	OS.set_environment("OUTPOST_REGIONAL_SAVES","1")
@@ -70,6 +73,18 @@ func _run()->void:
 		_fail("Activation removed durable ownership or left stale area barriers"); return
 	if not await _wait(func()->bool: return game.terrain_surface.initial_generation_complete() and not world.pending_teleport.is_finite()):
 		_fail("Initial adventure arrival failed"); return
+	if "acquire_surface" in OS.get_cmdline_user_args():
+		await _acquire_surface(game,world,checkpoint)
+		return
+	if "multi_travel" in OS.get_cmdline_user_args() or "multi_resume" in OS.get_cmdline_user_args():
+		if owner.areas.size()!=2 or int(checkpoint.island_ownership.version)!=3:
+			_fail("Scoped two-owner checkpoint required"); return
+		if not await _exercise_multi(game,world,checkpoint,owner.areas):
+			_fail("Two-owner travel/restart gate failed"); return
+		game.queue_free()
+		await process_frame
+		quit(0)
+		return
 	if "cave" in OS.get_cmdline_user_args():
 		if not await _exercise_cave_recovery(game,world,checkpoint):
 			_fail("Live native cave recovery contract failed"); return
@@ -177,6 +192,102 @@ func _run()->void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+# The append API needs all old columns closed and actual legacy chunks
+# resident for the new footprint. Choose a dry approach on its far edge,
+# away from both reservations. No direct hero transform or forged ledger.
+func _acquire_surface(game,world,checkpoint:Dictionary)->void:
+	var original:=LEDGER.from_record(checkpoint.get("island_ownership"))
+	var previous:=LEDGER.from_record(game.island_recovery_record)
+	var decoded:=RES.decode(game.island_recovery_record)
+	if not decoded.ok or decoded.areas.size()!=1 or not LEDGER.migration_valid(original,previous):
+		_fail("Actual first-owner scoped migration did not complete"); return
+	var first:Rect2i=decoded.areas[0]
+	var island=world.terrain.archipelago
+	for edge:Vector2i in [Vector2i.LEFT,Vector2i.DOWN,Vector2i.UP,Vector2i.RIGHT]:
+		var area:=Rect2i(first.position+edge*48,first.size)
+		var proposal:=TOPOLOGY.propose_scoped_add(island.terrain,world.stream.streamer.world.island_source,game.island_recovery_record,world.stream.island_topology_binding,area)
+		if proposal.is_empty(): continue
+		var cave_conflict:=false
+		for cave:Vector2i in island.terrain.caves.floors:
+			if area.grow(3).has_point(cave): cave_conflict=true; break
+		if cave_conflict: continue
+		# Demand an actual dry surface inside the prospective new owner.
+		var interior:=_relocation_source(game,world,[area])
+		if not interior.is_finite(): continue
+		var tangent:=Vector2i(-edge.y,edge.x)
+		var center:=area.position+Vector2i(24,24)
+		var found:=false
+		for distance:int in range(28,36):
+			if found: break
+			for along:int in [0,4,-4,8,-8,12,-12]:
+				var cell:=center+edge*distance+tangent*along
+				if absi(cell.x)>=384 or absi(cell.y)>=384: continue
+				var h:int=island.terrain.height_at(cell.x,cell.y)
+				if h<1 or island.terrain.caves.has_cave(cell.x,cell.y): continue
+				var at:=Vector3(cell.x+0.5,h+0.05,cell.y+0.5)
+				if not game.prop_placement.available(at,0.5): continue
+				if not world.queue_teleport(at): continue
+				if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),60.0): 
+					_fail("Candidate approach timed out"); return
+				if world.hero_world_position().distance_to(at)>0.75: continue
+				game.controls.cancel()
+				if not await _wait(func()->bool:
+					if not game.hero.is_on_floor() or not world.island_handoff_actor_safe(first) or not world.island_handoff_actor_safe(area): return false
+					if not world.stream.recovery_pins.is_empty(): return false
+					for col:Vector2i in world.column_recovery.adapter.model.columns:
+						if world.column_recovery.adapter.model.state(col)!=world.column_recovery.ADAPTER.RESIDENCY.CLOSED: return false
+					return not island.section_handoff_coverage(area,world.stream).is_empty(),8.0): continue
+				print("MULTI OWNER candidate=",area," approach=",at," visible=",world.stream.visible_sections.size())
+				if not world.stage_additional_owner(area): continue
+				found=true
+				break
+		if not found: continue
+		if not await _wait(func()->bool: return world.island_handoff_ready_to_commit(),90.0):
+			_fail("Staged second-owner native publication did not become ready"); return
+		if LEDGER.digest(LEDGER.from_record(PROGRESS.load_progress(PATH,false).get("island_ownership")))!=LEDGER.digest(previous):
+			_fail("Staging changed durable predecessor"); return
+		# Production transaction freezes the scene and queues return to title.
+		# Inspect synchronously, before that deferred transition runs.
+		if not world.publish_additional_owner():
+			_fail("Production second-owner commit/retirement rejected"); return
+		if not world.extension_restart_required or game._save(false):
+			_fail("Committed extension did not freeze ordinary saves"); return
+		var next:=LEDGER.from_record(PROGRESS.load_progress(PATH,false).get("island_ownership"))
+		if not LEDGER.transition_valid(previous,next) or LEDGER.digest(next)!=LEDGER.digest(proposal):
+			_fail("Durable append did not preserve original receipt"); return
+		print("LIVE MULTI OWNER ACQUIRE PASS ",next.areas," digest=",LEDGER.digest(next))
+		quit(0)
+		return
+	_fail("No eligible adjacent natural surface footprint/approach with closed old columns")
+
+func _exercise_multi(game,world,checkpoint:Dictionary,areas:Array)->bool:
+	var expected:=LEDGER.digest(LEDGER.from_record(checkpoint.get("island_ownership")))
+	var source:=_relocation_source(game,world,[areas[0]])
+	var target:=_relocation_source(game,world,[areas[1]])
+	if not source.is_finite() or not target.is_finite():
+		return _relocation_failed(world,"missing dry landing inside one committed owner")
+	if "multi_resume" in OS.get_cmdline_user_args():
+		var saved_cell:=LOGICAL.decode_cell(checkpoint.get("mainland_surface_cell"))
+		if saved_cell.size()!=3: return _relocation_failed(world,"missing durable return cell")
+		var saved:=Vector3(saved_cell[0]+0.5,saved_cell[1]+0.05,saved_cell[2]+0.5)
+		if not areas[0].has_point(Vector2i(saved_cell[0],saved_cell[2])) or not await _await_native_floor(game,world,saved,0.75,"multi restart"):
+			return _relocation_failed(world,"saved owner did not recover native floor on boot")
+		print("LIVE MULTI OWNER RESUME PASS ",saved)
+		return true
+	for at:Vector3 in [source,target,source]:
+		if not world.queue_teleport(at): return _relocation_failed(world,"multi-owner arrival rejected")
+		if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return _relocation_failed(world,"multi-owner arrival timed out")
+		if not await _await_native_floor(game,world,at,0.75,"multi owner"): return _relocation_failed(world,"multi-owner native floor missing")
+		if not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return _relocation_failed(world,"multi-owner identity or cap changed")
+		for key:String in world._collect(at,at):
+			if not world.stream.actor_sections.has(key): return _relocation_failed(world,"multi-owner actor pin missing")
+		if not game._save(): return _relocation_failed(world,"multi-owner checkpoint rejected")
+		var disk:=PROGRESS.load_progress(PATH,false)
+		if LEDGER.digest(LEDGER.from_record(disk.get("island_ownership")))!=expected or LOGICAL.decode_cell(disk.get("mainland_surface_cell"))!=[floori(at.x),floori(at.y),floori(at.z)]:
+			return _relocation_failed(world,"multi-owner checkpoint changed receipt or cell")
+	print("LIVE MULTI OWNER TRAVEL PASS ",areas)
+	return true
 
 # A teleport uses a centered capsule and a real synchronized native ray,
 # not a flat 3x3 platform. Prefer the previously exercised west-edge
