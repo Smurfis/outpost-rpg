@@ -477,22 +477,60 @@ func _seam_candidates(game,world,areas:Array,multi:bool)->Array:
 		return p.x<q.x if p.x!=q.x else p.z<q.z)
 	return candidates
 
-func _seam_floor(game,world,at:Vector3,native:bool)->bool:
+# The seam contract is physical cell occupation, not sub-cell click
+# precision. Require the complete capsule to be inside the expected
+# ownership domain and the floor to be the exact published collider.
+# Original island chunks may ALSO use Voxel Tools collision.
+func _seam_owner_at(areas:Array,at:Vector3)->int:
+	for index:int in range(areas.size()):
+		if areas[index].has_point(Vector2i(floori(at.x),floori(at.z))): return index
+	return -1
+
+func _seam_floor_receipt(game,world,at:Vector3,native:bool)->Dictionary:
 	var actual:Vector3=world.hero_world_position()
-	if actual.distance_to(at)>0.40 or not game.hero.is_on_floor() or game.hero.swimming or world.pending_teleport.is_finite(): return false
+	var island=world.terrain.archipelago
+	var areas:Array=island.owned_areas
+	var expected_owner:=_seam_owner_at(areas,at)
+	var actual_owner:=_seam_owner_at(areas,actual)
+	var cell_match:=Vector2i(floori(actual.x),floori(actual.z))==Vector2i(floori(at.x),floori(at.z))
+	var capsule_clear:=true
+	for dx:float in [-0.4,0.4]:
+		for dz:float in [-0.4,0.4]:
+			if _seam_owner_at(areas,actual+Vector3(dx,0,dz))!=expected_owner: capsule_clear=false
 	var ray:=PhysicsRayQueryParameters3D.create(world.scene_position(actual+Vector3.UP*0.6),world.scene_position(actual-Vector3.UP*0.6),game.hero.collision_mask,[game.hero.get_rid()])
 	var hit:=root.world_3d.direct_space_state.intersect_ray(ray)
-	if hit.is_empty() or not is_instance_valid(hit.collider) or hit.normal.y<0.7 or absf(world.world_position(hit.position).y-actual.y)>0.18: return false
-	if native:
-		return hit.collider.get_meta("voxel_tools_collision",false) and hit.collider.get_meta("physical_voxel_section",false)
-	return str(hit.collider.name).begins_with("IslandCollision_") and not hit.collider.get_meta("voxel_tools_collision",false)
+	var body:Variant=hit.get("collider")
+	var correct_body:=false
+	var normal:Vector3=hit.get("normal",Vector3.ZERO)
+	var floor_error:float=absf(world.world_position(hit.position).y-actual.y) if not hit.is_empty() else INF
+	var actual_floor:=Vector3i(floori(actual.x),floori(actual.y+0.15)-1,floori(actual.z))
+	var expected_y:=absf(actual.y-at.y)<0.18
+	var physical:=false
+	var voxel_tools:=false
+	var collider_name:=""
+	if is_instance_valid(body):
+		physical=body.get_meta("physical_voxel_section",false)
+		voxel_tools=body.get_meta("voxel_tools_collision",false)
+		collider_name=str(body.name)
+		if native:
+			var section:Vector3i=world.STORE.section_of(actual_floor)
+			var key:String=world._key(section)
+			correct_body=physical and voxel_tools and world.stream.publisher.residents.get(key)==body.get_parent() and world.stream.is_physics_ready(section)
+		else:
+			var chunk:Vector2i=island._cell_at(actual)
+			correct_body=not physical and collider_name.begins_with("IslandCollision_") and body in island._loaded.get(chunk,[])
+	var receipt:Dictionary={"actual":actual,"goal":at,"click_error":actual.distance_to(at),"same_cell":cell_match,"expected_owner":expected_owner,"actual_owner":actual_owner,"capsule_clear":capsule_clear,"grounded":game.hero.is_on_floor(),"swimming":game.hero.swimming,"normal":normal,"floor_error":floor_error,"expected_y":expected_y,"collider":collider_name,"physical":physical,"voxel_tools":voxel_tools,"correct_body":correct_body}
+	receipt["ready"]=cell_match and expected_y and actual_owner==expected_owner and (expected_owner>=0)==native and capsule_clear and receipt.grounded and not receipt.swimming and not world.pending_teleport.is_finite() and normal.y>=0.7 and floor_error<0.18 and correct_body and world._home_ready(actual,actual)
+	return receipt
 
 func _seam_walk_leg(game,world,goal:Vector3,native:bool)->bool:
 	var deadline:=Time.get_ticks_msec()+30000
 	var repath:=0
 	while Time.get_ticks_msec()<deadline:
-		if _seam_floor(game,world,goal,native):
+		var receipt:=_seam_floor_receipt(game,world,goal,native)
+		if receipt.ready:
 			game.controls.cancel()
+			print("SEAM FLOOR ",receipt)
 			return true
 		if world.pending_teleport.is_finite() or not world.column_recovery._owner_current() or world.stream.visible_sections.size()>world.stream.MAX_VISIBLE: return false
 		# Same production click planner as an ordinary player. Allow
@@ -502,7 +540,7 @@ func _seam_walk_leg(game,world,goal:Vector3,native:bool)->bool:
 			repath=Time.get_ticks_msec()+350
 		await physics_frame
 	game.controls.cancel()
-	print("SEAM WALK stopped at=",world.hero_world_position()," goal=",goal," native=",native," grounded=",game.hero.is_on_floor()," status=",world.arrival_status())
+	print("SEAM WALK stopped ",_seam_floor_receipt(game,world,goal,native)," status=",world.arrival_status())
 	return false
 
 func _walk_natural_seam(game,world,checkpoint:Dictionary,areas:Array,multi:bool)->bool:
