@@ -140,8 +140,17 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 	# Reuse the station grid/perimeter model, but validate each edge against
 	# actual loaded voxel/dungeon colliders (including cliffs and walls).
 	var result := PackedVector3Array()
-	var first := Vector2i(roundi(start.x), roundi(start.z))
-	var last := Vector2i(roundi(target.x), roundi(target.z))
+	# Owned surface voxels occupy [cell,cell+1). Integer-grid rays can
+	# land exactly on a native section seam, and the rounded final node
+	# may lie in the neighbouring owner even when the click is inside.
+	# Use cell centres for routes touching durable island ownership;
+	# preserve the established grid for ordinary legacy/station routes.
+	var centered:=false
+	if is_instance_valid(mainland) and mainland.column_recovery!=null and mainland.column_recovery.active:
+		centered=mainland.column_recovery.touches(mainland.world_position(start),mainland.world_position(target),0.4)
+	var offset_xz:float=0.5 if centered else 0.0
+	var first := Vector2i(floori(start.x),floori(start.z)) if centered else Vector2i(roundi(start.x),roundi(start.z))
+	var last := Vector2i(floori(target.x),floori(target.z)) if centered else Vector2i(roundi(target.x),roundi(target.z))
 	var minimum := Vector2i(mini(first.x, last.x) - WORLD_PADDING, mini(first.y, last.y) - WORLD_PADDING)
 	var maximum := Vector2i(maxi(first.x, last.x) + WORLD_PADDING, maxi(first.y, last.y) + WORLD_PADDING)
 	if maximum.x - minimum.x > 70 or maximum.y - minimum.y > 70:
@@ -168,12 +177,12 @@ static func plan_world(game: Node3D, start: Vector3, target: Vector3, reach: flo
 			# walking node, making clicks in the tunnel impossible to route.
 			# Sample from inside the carved air column down to its true floor.
 			if archipelago != null and archipelago.terrain != null:
-				var logical_cell:Vector3=game.to_local(Vector3(x,0,z))
+				var logical_cell:Vector3=game.to_local(Vector3(x+offset_xz,0,z+offset_xz))
 				var floor_y: int = archipelago.terrain.caves.floor_at(floori(logical_cell.x),floori(logical_cell.z))
 				if floor_y != -99999 and (closed_access == null or not closed_access.roofed.has(Vector2i(floori(logical_cell.x),floori(logical_cell.z)))):
 					ray_top = float(floor_y) + 1.60
 					ray_bottom = float(floor_y) - 2.0
-			var query := PhysicsRayQueryParameters3D.create(Vector3(x, ray_top, z), Vector3(x, ray_bottom, z), 1, excluded)
+			var query := PhysicsRayQueryParameters3D.create(Vector3(x+offset_xz,ray_top,z+offset_xz),Vector3(x+offset_xz,ray_bottom,z+offset_xz),1,excluded)
 			var hit: Dictionary = space.intersect_ray(query)
 			if hit.is_empty() or (hit.normal as Vector3).y < 0.7:
 				continue

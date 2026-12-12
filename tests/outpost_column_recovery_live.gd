@@ -554,9 +554,10 @@ func _walk_natural_seam(game,world,checkpoint:Dictionary,areas:Array,multi:bool)
 	if not world.queue_teleport(start): return false
 	if not await _wait(func()->bool: return not world.pending_teleport.is_finite(),90.0): return false
 	if not await _await_native_floor(game,world,start,0.40,"seam start"): return false
-	# Only the approach above may teleport. Walk the same actual cells
-	# forwards and backwards, observing a grounded receipt on each side.
-	for index:int in [1,2,3,2,1,0]:
+	# Only the approach above may teleport. First require a continuous
+	# click route into the opposite interior and back, then exercise
+	# the stricter boundary-adjacent stop/return sequence as well.
+	for index:int in [3,0,1,2,3,2,1,0]:
 		var goal:Vector3=route[index]
 		var native:bool=multi or index<2
 		if not await _seam_walk_leg(game,world,goal,native): return false
